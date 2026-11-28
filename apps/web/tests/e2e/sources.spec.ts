@@ -271,6 +271,22 @@ test.describe('DLG-1 クロール起動', () => {
     await expect(page).toHaveURL(/\/admin\/jobs\/job-20261122T010000Z-bbbb0002$/)
   })
 
+  test('375px の 409 lock_held: 既存ジョブの値が読める幅で表示される(1 文字ずつ縦に並ばない)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await openSources(page, { [CRAWL_JOBS]: lockRefusals.heldCrawl() })
+    await crawlButton(page).click()
+    const dlg = dialog(page, 'dlg-crawl-start')
+
+    await dlg.getByRole('button', { name: 'クロールを起動' }).click()
+
+    const jobId = dlg.getByRole('alert').getByText('job-20261122T010000Z-bbbb0002')
+    await expect(jobId).toBeVisible()
+    const box = await jobId.boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(150)
+  })
+
   test('メンテナンス中: error。次の行動なし。「閉じる」で戻る', async ({ page }) => {
     await openSources(page, { [CRAWL_JOBS]: apiErrorResponse(409, 'maintenance_enabled') })
     await crawlButton(page).click()
