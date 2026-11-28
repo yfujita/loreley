@@ -310,14 +310,15 @@ describe('mutation(EP-03〜08)', () => {
       },
     )
 
-    it('成功のあとは従来どおり(prefix の sources 全体)。編集用も取り直す(S4 は S2 へ移動し、編集用は gcTime: 0 で残らない)', async () => {
+    it('成功のあとも編集用は取り直さない(S2 へ移動する間の不要な EP-02)。一覧・S2 の詳細は従来どおり取り直す', async () => {
       const { error, list, detailAndEdit } = await saveWithActiveQueries(
         jsonResponse(savedSettings.updated()),
       )
 
       expect(error).toBeNull()
       expect(list).toBe(1)
-      expect(detailAndEdit).toBe(2)
+      // EP-02 は S2 の詳細の 1 回だけ
+      expect(detailAndEdit).toBe(1)
     })
 
     it('invalidateAfter の keepEditQueries: 編集用の key だけを外す(jobs など他の prefix・一覧・詳細には影響しない)', async () => {

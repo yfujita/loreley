@@ -55,6 +55,17 @@ describe('toConnectorConfig / readFileSystemConfig', () => {
     expect(readFileSystemConfig(toConnectorConfig(config))).toEqual(config)
   })
 
+  it.each([
+    ['root が文字列でない', { root: 1 }],
+    ['root がない', { include_patterns: [] }],
+    ['include_patterns が配列でない', { root: '/a', include_patterns: 'a' }],
+    ['exclude_patterns に文字列でない要素', { root: '/a', exclude_patterns: [1] }],
+    ['follow_symlinks が真偽値でない', { root: '/a', follow_symlinks: 'yes' }],
+    ['include_hidden が真偽値でない', { root: '/a', include_hidden: 1 }],
+  ])('型違い(%s)は読めない(5 キーそれぞれ)', (_name, raw) => {
+    expect(readFileSystemConfig(raw)).toBeNull()
+  })
+
   it.each([null, undefined, 'x', [], 1])('オブジェクトでない(%j)は読めない', (raw) => {
     expect(readFileSystemConfig(raw)).toBeNull()
   })

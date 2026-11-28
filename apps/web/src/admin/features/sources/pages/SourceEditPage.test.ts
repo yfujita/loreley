@@ -3,6 +3,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
+import { keys } from '@/admin/queries/keys'
 import { useSnackbar } from '@/shared/ui/useSnackbar'
 
 import {
@@ -209,6 +210,42 @@ describe('S4 編集: 読めない値・丸め・TTL のモード・初期の開�
   })
 })
 
+describe('S4 編集: 取得した時点で削除中(編集不可)', () => {
+  it('入力欄をすべて無効にし、保存ボタンを無効(理由つき)に、削除中のアラートと「詳細へ戻る」を出す。form の submit でも送らない', async () => {
+    const mounted = await openEdit(
+      sourceDetail({ ...sourceDetails.deleting(), source_id: 'source-a' }),
+    )
+
+    expect(mounted.wrapper.get('[data-testid="s4-state-deleting"]').text()).toContain(
+      'このデータソースは削除中のため、編集できません',
+    )
+    for (const id of [
+      'source-form-root',
+      'source-form-schedule-cron',
+      'source-form-ttl',
+      'source-form-ratio-threshold',
+      'source-form-min-delete-count',
+    ]) {
+      expect(mounted.wrapper.get(`#${id}`).attributes('disabled')).toBeDefined()
+    }
+    expect(
+      mounted.wrapper.get('[data-testid="source-form-submit"]').attributes('disabled'),
+    ).toBeDefined()
+    expect(mounted.wrapper.get('#source-form-submit-reason').text()).toContain(
+      '削除中のため保存できません',
+    )
+    expect(mounted.wrapper.get('[data-testid="source-form-cancel"]').text()).toBe('詳細へ戻る')
+    // 取得しただけの状態では、フォーカスを奪わない
+    expect(document.activeElement).not.toBe(
+      mounted.wrapper.get('[data-testid="s4-state-deleting"]').element.parentElement,
+    )
+
+    await mounted.wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(puts()).toHaveLength(0)
+  })
+})
+
 describe('S4 編集: 保存', () => {
   it('EP-04 に全置換の本文を送る: source_id・connector_type を含めず、ttl_days だけ、connector_config は 5 項目。成功で S2 へ移動+スナックバー', async () => {
     const mounted = await openEdit(detailA(), { [PUT_A]: jsonResponse(savedSettings.updated()) })
@@ -343,6 +380,14 @@ describe('S4 編集: 保存の失敗で入力を失わない(編集用クエリ�
     )
     expect(mounted.wrapper.get('[data-testid="source-form-cancel"]').text()).toBe('詳細へ戻る')
     expect(mounted.wrapper.find('[data-testid="s4-state-reflection-note"]').exists()).toBe(false)
+    // 編集不可に切り替わったことを、削除中のアラートへのフォーカスで知らせる
+    expect(document.activeElement).toBe(
+      mounted.wrapper.get('[data-testid="s4-state-deleting"]').element.parentElement,
+    )
+    // 削除中は form の submit でも送らない(PUT は最初の 1 回だけ)
+    await mounted.wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(puts()).toHaveLength(1)
   })
 
   it('404 source_config_not_found: 「見つかりません」に切り替えず、上部アラート。入力は残す。EP-02 は取り直さない', async () => {
@@ -411,6 +456,21 @@ describe('S4 編集: ID が変わったら作り直す(E 5.8。別の ID の設�
     expect(value(mounted, 'source-form-root')).toBe('/data/b')
     expect(value(mounted, 'source-form-ttl')).toBe('7')
     expect(value(mounted, 'source-form-schedule-cron')).toBe('')
+    expect(mounted.wrapper.get('h1').text()).toBe('データソースを編集source-b')
+  })
+
+  it('b の編集用クエリがキャッシュ済みでも、a から b へ移ると、フォームは b の値で作り直される(:key。入力済みの a の値を持ち越さない)', async () => {
+    const mounted = await openWithBoth()
+    mounted.queryClient.setQueryData(keys.sources.edit('source-b'), detailB())
+    await fill(mounted.wrapper, 'source-form-root', '/data/edited-for-a')
+    await fill(mounted.wrapper, 'source-form-ttl', '999')
+
+    await mounted.router.push('/sources/source-b/edit')
+    await flushPromises()
+
+    expect(value(mounted, 'source-form-source-id')).toBe('source-b')
+    expect(value(mounted, 'source-form-root')).toBe('/data/b')
+    expect(value(mounted, 'source-form-ttl')).toBe('7')
     expect(mounted.wrapper.get('h1').text()).toBe('データソースを編集source-b')
   })
 

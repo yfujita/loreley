@@ -34,14 +34,12 @@ export type PatternListKey = 'includePatterns' | 'excludePatterns'
 /** 項目定義の表(ラベル・説明文・`data-testid`)。画面の検証は `admin/lib/validation`。 */
 export const FILE_SYSTEM_FIELDS = {
   root: {
-    apiKey: 'root',
     label: '取得元のパス',
     placeholder: '例: /mnt/docs',
     help: 'Crawler のコンテナから見た、検索対象のディレクトリの絶対パスです(「/」で始まります)。末尾の「/」は除いて保存されます。保存時に接続の確認はしません。',
     testid: 'source-form-root',
   },
   includePatterns: {
-    apiKey: 'include_patterns',
     label: '追加で対象にするパターン',
     help: '既定の拡張子に追加で対象にするパターンです。対象を絞る用途には使えません(絞るには下の「除外するパターン」を使います)。同じパターンを重ねて書いても構いません。',
     emphasis:
@@ -49,14 +47,12 @@ export const FILE_SYSTEM_FIELDS = {
     testid: 'source-form-include-patterns',
   },
   excludePatterns: {
-    apiKey: 'exclude_patterns',
     label: '除外するパターン',
     help: '一致したファイル・ディレクトリを対象から除きます。ディレクトリに一致すると、配下は調べません。同じパターンを重ねて書いても構いません。',
     emphasis: null,
     testid: 'source-form-exclude-patterns',
   },
   followSymlinks: {
-    apiKey: 'follow_symlinks',
     label: 'シンボリックリンクをたどる',
     help: 'オフ(既定)のときは、たどらず、対象にもしません。',
     warning:
@@ -64,7 +60,6 @@ export const FILE_SYSTEM_FIELDS = {
     testid: 'source-form-follow-symlinks',
   },
   includeHidden: {
-    apiKey: 'include_hidden',
     label: '隠しファイルを対象にする',
     help: '名前が「.」で始まるファイル・ディレクトリ(.git、.DS_Store など)です。オフ(既定)のときは、対象にしません。',
     warning:

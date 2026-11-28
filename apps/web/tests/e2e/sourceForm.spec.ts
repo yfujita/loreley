@@ -26,6 +26,9 @@ const UPDATE: ApiRouteKey = 'PUT /sources/demo-handbook'
 
 const snackbar = (page: Page) => page.locator('.v-snackbar__wrapper')
 const rootInput = (page: Page) => page.getByLabel('取得元のパス')
+/** `⋮` のメニューの項目(Vuetify 標準の DOM role は listitem。フェーズ 10 で menuitem にするときはここだけ直す) */
+const menuItem = (page: Page, name: string) =>
+  page.getByRole('listitem').filter({ hasText: name }).first()
 
 async function openCreate(page: Page, overrides: MockApiTable | Record<string, never> = {}) {
   const api = await mockApi(page, {
@@ -241,6 +244,7 @@ test.describe('S3 データソース登録', () => {
     await other.goto('sources/new')
     await expect(other.getByText('適用されるタイムゾーンを取得できません')).toBeVisible()
     await expect(other.getByRole('button', { name: '登録', exact: true })).toBeEnabled()
+    await other.close()
   })
 
   test('375px: 入力欄の高さは 44px、横スクロールなし。パターンの追加・削除・上限が使える', async ({
@@ -299,7 +303,7 @@ test.describe('S4 データソース編集', () => {
     })
     await page.goto('sources')
     await page.getByRole('button', { name: 'その他の操作(demo-handbook)' }).click()
-    await page.getByRole('listitem').filter({ hasText: '編集' }).first().click()
+    await menuItem(page, '編集').click()
 
     await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook\/edit$/)
     await expect(page.getByTestId('s4-form')).toBeVisible()
@@ -410,6 +414,8 @@ test.describe('S4 データソース編集', () => {
     )
     await expect(rootInput(page)).toHaveValue('/data/edited')
     await expect(rootInput(page)).toBeDisabled()
+    // 編集不可に切り替わったことを、削除中のアラートへのフォーカスで知らせる
+    await expect(page.getByTestId('s4-state-deleting').locator('..')).toBeFocused()
     await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
     await expect(page.getByRole('link', { name: '詳細へ戻る' })).toBeVisible()
     expect(api.callCount(DETAIL)).toBe(1)

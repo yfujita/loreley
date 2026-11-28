@@ -84,6 +84,24 @@ describe('PatternListInput(DS 4.18)', () => {
       expect(document.activeElement).toBe(input(wrapper, 1).element)
     })
 
+    it('IME の変換の確定の Enter(isComposing・keyCode 229)は、行を足さない(送信の抑止もしない)', async () => {
+      const { wrapper, model } = await mountList(['あ'])
+
+      for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+        const event = new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        })
+        input(wrapper, 0).element.dispatchEvent(event)
+        expect(event.defaultPrevented).toBe(false)
+      }
+      await flushPromises()
+
+      expect(model.value).toEqual(['あ'])
+    })
+
     it('入力が空のときの Enter は、何もしない(送信もしない)', async () => {
       const { wrapper, model } = await mountList([''])
       const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })

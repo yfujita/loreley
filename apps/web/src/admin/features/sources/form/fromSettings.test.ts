@@ -141,16 +141,40 @@ describe('fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7)',
       expect(result.unreadableFields).toEqual(['ratioThresholdPercent'])
     })
 
-    it('値があっても malformed と示された項目は、その値を信用しない', () => {
-      const result = ok(
-        fromSettings(
-          sourceDetail({ min_delete_count: 5, unavailable: { min_delete_count: 'malformed' } }),
-        ),
-      )
+    it.each([
+      [
+        'TTL',
+        { ttl_days: 7, ttl_seconds: 604_800, unavailable: { ttl_seconds: 'malformed' } },
+        'ttlValue',
+        'ttl',
+      ],
+      [
+        'しきい値',
+        { ratio_threshold_percent: 5, unavailable: { ratio_threshold_percent: 'malformed' } },
+        'ratioThresholdPercent',
+        'ratioThresholdPercent',
+      ],
+      [
+        '最小件数',
+        { min_delete_count: 5, unavailable: { min_delete_count: 'malformed' } },
+        'minDeleteCount',
+        'minDeleteCount',
+      ],
+      [
+        'cron',
+        { schedule_cron: '0 3 * * *', unavailable: { schedule_cron: 'malformed' } },
+        'scheduleCron',
+        'scheduleCron',
+      ],
+    ] as const)(
+      '値があっても malformed と示された項目(%s)は、その値を信用しない',
+      (_name, overrides, valueKey, fieldKey) => {
+        const result = ok(fromSettings(sourceDetail({ ...overrides })))
 
-      expect(result.values.minDeleteCount).toBe('')
-      expect(result.unreadableFields).toEqual(['minDeleteCount'])
-    })
+        expect(result.values[valueKey]).toBe('')
+        expect(result.unreadableFields).toEqual([fieldKey])
+      },
+    )
 
     it('cron が malformed: 空にして警告(任意の項目なので必須にはしない)', () => {
       const result = ok(

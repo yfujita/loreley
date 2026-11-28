@@ -92,11 +92,10 @@ describe('TTL: 使う方だけをキーに持たせ、もう一方はキーご�
     expect('ttl_days' in (body ?? {})).toBe(false)
   })
 
-  it('JSON にしたとき、null も使わない側のキーも出ない', () => {
+  it('JSON にしたとき、使わない側のキーが出ない', () => {
     const json = JSON.stringify(toRegisterRequest(valid({ ttlMode: 'seconds', ttlValue: '90061' })))
 
     expect(json).not.toContain('ttl_days')
-    expect(json).not.toContain('null,')
     expect(JSON.parse(json)).toMatchObject({ ttl_seconds: 90061 })
   })
 

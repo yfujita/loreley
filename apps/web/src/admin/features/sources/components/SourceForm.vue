@@ -100,7 +100,6 @@ function onSummarySelect(item: ErrorSummaryItem): void {
 }
 
 // ── 値の組み立て(入力欄の下の補足)
-const timezoneText = computed(() => props.timezone)
 
 const ttlUnit = computed(() => (values.ttlMode === 'days' ? '日' : '秒'))
 const ttlHelp = computed(() =>
@@ -127,6 +126,10 @@ const formLabel = isCreate ? 'データソースの登録' : 'データソース
 function onSubmit(): void {
   void form.submit()
 }
+
+function onResend(): void {
+  void form.resend()
+}
 </script>
 
 <template>
@@ -146,12 +149,12 @@ function onSubmit(): void {
     <SourceFormAlerts
       ref="alerts"
       :mode="mode"
-      :source-id="values.sourceId"
+      :source-id="form.sentSourceId.value"
       :is-deleting="form.isDeleting.value"
       :unreadable-fields="unreadableFields"
       :alert="form.alert.value"
       :is-submitting="form.isSubmitting.value"
-      @resend="onSubmit"
+      @resend="onResend"
     />
 
     <DetailCard title="基本" testid="source-form-card-basic">
@@ -351,8 +354,8 @@ function onSubmit(): void {
             分 時 日 月 曜日の 5 項目を空白 1 つで区切ります(例: 0 3 * * * は毎日
             3:00)。空にすると手動のみで実行します。
             <template v-if="timezoneLoading" />
-            <template v-else-if="timezoneText !== null">
-              この cron は <strong>{{ timezoneText }}</strong>(Crawler の設定)で解釈されます。
+            <template v-else-if="timezone !== null">
+              この cron は <strong>{{ timezone }}</strong>(Crawler の設定)で解釈されます。
             </template>
             <span v-else class="source-form__notice"
               ><v-icon

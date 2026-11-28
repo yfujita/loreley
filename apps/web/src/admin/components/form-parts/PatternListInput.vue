@@ -195,8 +195,16 @@ function onBlur(index: number): void {
   }
 }
 
+/** Enter。IME の変換の確定(`isComposing`・Safari の `keyCode 229`)は、行の追加にしない。 */
+function onEnterKey(event: KeyboardEvent, index: number): void {
+  if (event.isComposing || event.keyCode === 229) return
+  // フォームの送信にしない
+  event.preventDefault()
+  onEnter(index)
+}
+
 function onEnter(index: number): void {
-  // フォームの送信にしない(`.prevent`)。入力が空のとき・上限のときは何もしない
+  // 入力が空のとき・上限のときは何もしない
   if (props.disabled || (patterns.value[index] ?? '') === '' || atLimit.value) return
   const next = insertRows(index + 1, [''])
   announceAdded(1, index + 2, next.length)
@@ -272,7 +280,7 @@ function onPaste(event: ClipboardEvent, index: number): void {
             :data-testid="`${testid}-${index}`"
             @update:model-value="onInput(index, $event)"
             @blur="onBlur(index)"
-            @keydown.enter.prevent="onEnter(index)"
+            @keydown.enter="onEnterKey($event, index)"
             @paste="onPaste($event, index)"
           />
           <v-btn

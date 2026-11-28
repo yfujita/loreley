@@ -240,6 +240,106 @@ describe('S3 登録: 送信と成功', () => {
   })
 })
 
+describe('S3 登録: 取得設定の値の取り違え', () => {
+  it('追加・除外のパターン・2 つのスイッチ・cron を UI から入力すると、connector_config の各項目に、それぞれの値が入る', async () => {
+    const { wrapper, router } = await openCreate()
+    await fillValid(wrapper)
+    const add = (list: string) =>
+      wrapper.get(`[data-testid="source-form-${list}-patterns-add"]`).trigger('click')
+    await add('include')
+    await fill(wrapper, 'source-form-include-patterns-0', 'docs/**')
+    await add('include')
+    await fill(wrapper, 'source-form-include-patterns-1', 'a/**')
+    await add('exclude')
+    await fill(wrapper, 'source-form-exclude-patterns-0', '**/*.draft.md')
+    // 取り違えを検出できるよう、2 つのスイッチは違う値(シンボリックリンクだけオン)にする
+    await wrapper.get('[data-testid="source-form-follow-symlinks"] input').setValue(true)
+    await fill(wrapper, 'source-form-schedule-cron', '0 4 * * 1')
+
+    await submit(wrapper)
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+    )
+
+    expect(posts()[0]?.bodyJson).toMatchObject({
+      connector_config: {
+        root: '/data/handbook',
+        include_patterns: ['docs/**', 'a/**'],
+        exclude_patterns: ['**/*.draft.md'],
+        follow_symlinks: true,
+        include_hidden: false,
+      },
+      schedule_cron: '0 4 * * 1',
+    })
+    expect(
+      (posts()[0]?.bodyJson as { connector_config: Record<string, unknown> }).connector_config,
+    ).toEqual({
+      root: '/data/handbook',
+      include_patterns: ['docs/**', 'a/**'],
+      exclude_patterns: ['**/*.draft.md'],
+      follow_symlinks: true,
+      include_hidden: false,
+    })
+  })
+})
+
+describe('S3 登録: 送信中・送信後の画面の状態', () => {
+  /** 応答を保留した POST を送ったところまで進める。 */
+  async function submitHeld() {
+    let release: (response: ReturnType<typeof jsonResponse>) => void = () => {}
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: () => new Promise((resolve) => (release = resolve)),
+    })
+    const mounted = await mountSourceFormPage('/sources/new')
+    await flushPromises()
+    await fillValid(mounted.wrapper)
+    await submit(mounted.wrapper)
+    await vi.waitFor(() => expect(posts()).toHaveLength(1))
+    return { ...mounted, release }
+  }
+
+  it('送信中に別の画面へ移動して画面が破棄されたら、保存が成功しても S2 へ連れ戻さない(スナックバーだけ)', async () => {
+    useSnackbar().close()
+    const { router, release } = await submitHeld()
+
+    await router.push('/sources')
+    await flushPromises()
+    release(jsonResponse(savedSettings.registered(), 201))
+    await vi.waitFor(() =>
+      expect(useSnackbar().message.value?.text).toBe('データソースを登録しました'),
+    )
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/sources')
+  })
+
+  it('S2 への移動が失敗(ガードで中止)したら、同じ画面に残り、再び送れる', async () => {
+    const { wrapper, router, release } = await submitHeld()
+    router.beforeEach((to) => to.name !== 'source-detail')
+
+    release(jsonResponse(savedSettings.registered(), 201))
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/sources/new')
+    await vi.waitFor(() =>
+      expect(
+        wrapper.get('[data-testid="source-form-submit"]').attributes('disabled'),
+      ).toBeUndefined(),
+    )
+  })
+
+  it('サーバーのエラーは、送信した時点の値と比べる: 送信中に編集した項目のエラーは、応答が来ても消えたまま', async () => {
+    const { wrapper, release } = await submitHeld()
+    await fill(wrapper, 'source-form-ttl', '31')
+
+    release(fieldErrorsResponse([{ field: 'ttl_days', reason: 'range' }]) as never)
+    await flushPromises()
+
+    expect(wrapper.find('#source-form-ttl-error').exists()).toBe(false)
+  })
+})
+
 describe('S3 登録: サーバーのエラー', () => {
   async function submitWith(response: Parameters<typeof stub.routes>[0][string]) {
     stub.routes({ 'GET /meta': jsonResponse(meta.normal()), [POST]: response })
@@ -353,19 +453,19 @@ describe('S3 登録: サーバーのエラー', () => {
     )
   })
 
-  it('次に送信を試みると、前の上部アラートは消える', async () => {
+  it('次に送信を試みると、前の上部アラートは消える(次の送信が、クライアントの検証で止まっても消える)', async () => {
     const { wrapper } = await submitWith(
       apiErrorResponse(503, 'crawler_unreachable', { retryable: true }),
     )
     expect(wrapper.find('[data-testid="source-form-alert-unreachable"]').exists()).toBe(true)
+    const postsBefore = posts().length
 
-    stub.routes({
-      'GET /meta': jsonResponse(meta.normal()),
-      [POST]: jsonResponse(savedSettings.registered(), 201),
-    })
+    await fill(wrapper, 'source-form-root', '')
     await submit(wrapper)
     await flushPromises()
 
+    expect(posts()).toHaveLength(postsBefore)
+    expect(wrapper.find('[data-testid="s3-error-summary"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="source-form-alert-unreachable"]').exists()).toBe(false)
   })
 
@@ -402,6 +502,34 @@ describe('S3 登録: サーバーのエラー', () => {
 
       expect(posts()).toHaveLength(2)
       expect(posts()[1]?.bodyJson).toEqual(first)
+    })
+
+    it('送信後に識別子の欄を編集しても、確認リンク・「もう一度登録」は、送信した識別子・内容を使う', async () => {
+      const { wrapper, router } = await submitWith(networkErrorResponse())
+      const first = posts()[0]?.bodyJson
+      await fill(wrapper, 'source-form-source-id', 'another-id')
+      stub.routes({
+        'GET /meta': jsonResponse(meta.normal()),
+        [POST]: jsonResponse(savedSettings.registered(), 200),
+      })
+
+      await wrapper.get('[data-testid="source-form-resend"]').trigger('click')
+      await vi.waitFor(() =>
+        expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+      )
+
+      expect(posts()[1]?.bodyJson).toEqual(first)
+    })
+
+    it('確認リンクは、送信後に編集した識別子でなく、送信した識別子の S2 へ', async () => {
+      const { wrapper, router } = await submitWith(networkErrorResponse())
+      await fill(wrapper, 'source-form-source-id', 'another-id')
+
+      await wrapper.get('[data-testid="source-form-check-detail"]').trigger('click')
+
+      await vi.waitFor(() =>
+        expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+      )
     })
 
     it('「データソースの詳細で確認」は S2 へ(入力した識別子)', async () => {

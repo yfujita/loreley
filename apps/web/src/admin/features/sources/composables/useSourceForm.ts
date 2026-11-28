@@ -6,7 +6,7 @@
 // - 結果: 成功は S2 へ移動+スナックバー。失敗は入力を残し、項目別・上部アラートに出す(スナックバーは使わない)
 // - 結果不明(結果が分からない失敗): 同じ内容の再送は安全なので「もう一度保存」(`submit` をもう一度呼ぶ)
 // - S4 の保存の失敗では、編集用クエリを取り直さない(`useInvalidatingMutation`。入力の元の値が差し替わらない)
-import { computed, reactive, ref } from 'vue'
+import { computed, onScopeDispose, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { describeError } from '@/admin/api'
@@ -58,6 +58,10 @@ export function useSourceForm(options: UseSourceFormOptions) {
   const updateMutation = useUpdateSourceMutation()
 
   const values = reactive<SourceFormValues>(cloneSourceFormValues(options.initial))
+  let isDisposed = false
+  onScopeDispose(() => {
+    isDisposed = true
+  })
 
   const touchedFields = reactive(new Set<FieldKey>())
   /** 送信を試みたか。以降は、触れていない項目のエラーも出す */
@@ -115,19 +119,71 @@ export function useSourceForm(options: UseSourceFormOptions) {
     if (items.length > 0) summaryVersion.value += 1
   }
 
-  function applyFailure(thrown: unknown): void {
+  function applyFailure(thrown: unknown, snapshot: SourceFormValues): void {
     const operation = mode === 'create' ? 'registerSource' : 'updateSource'
     const failure = describeSaveFailure(describeError(thrown, { operation }), { mode })
-    if (failure.deleting) isDeleting.value = true
+    if (failure.deleting) {
+      isDeleting.value = true
+      // 編集不可に切り替わったことを、削除中のアラートにフォーカスして知らせる
+      alertVersion.value += 1
+    }
 
-    serverState.value = { errors: failure.fieldErrors, snapshot: cloneSourceFormValues(values) }
+    // エラーを受けた時点ではなく、**送信した時点**の値と比べる(送信中に編集した項目のエラーを、誤って消さない)
+    serverState.value = { errors: failure.fieldErrors, snapshot }
     alert.value = failure.alert
     if (failure.alert !== null) alertVersion.value += 1
     // 項目別のエラーがあるときは、クライアントの検証と同じ形でエラー要約を出す(sources 2.4)
     showSummary(toSummaryItems(failure.fieldErrors))
   }
 
-  /** 保存(S3 は登録)。「もう一度保存」も同じ関数を呼ぶ(結果不明のとき、再送は安全)。 */
+  /** 送信した内容(「もう一度保存」は、これをそのまま送り直す。同じ内容の再送は安全。E 6.5)。 */
+  type SentRequest = {
+    /** S2 の遷移先・確認リンクの識別子(送信時の値。送信後に入力欄を編集しても変わらない) */
+    sourceId: string
+    snapshot: SourceFormValues
+    send: () => Promise<{ source_id: string }>
+    successMessage: string
+  }
+  const lastSent = ref<SentRequest | null>(null)
+  /** 結果不明のアラートの「確認」リンクが指す識別子(送信時の値) */
+  const sentSourceId = computed(() => lastSent.value?.sourceId ?? values.sourceId)
+
+  function buildRequest(): SentRequest | null {
+    const snapshot = cloneSourceFormValues(values)
+    if (mode === 'create') {
+      const body = toRegisterRequest(snapshot)
+      if (body === null) return null
+      return {
+        sourceId: snapshot.sourceId,
+        snapshot,
+        send: () => createMutation.mutateAsync({ body }),
+        successMessage: 'データソースを登録しました',
+      }
+    }
+    const body = toUpdateRequest(snapshot)
+    if (body === null) return null
+    return {
+      sourceId: snapshot.sourceId,
+      snapshot,
+      send: () => updateMutation.mutateAsync({ path: { source_id: snapshot.sourceId }, body }),
+      successMessage: '設定を保存しました',
+    }
+  }
+
+  async function execute(request: SentRequest): Promise<void> {
+    lastSent.value = request
+    isPending.value = true
+    try {
+      const saved = await request.send()
+      await onSaved(saved.source_id, request.successMessage)
+    } catch (thrown) {
+      applyFailure(thrown, request.snapshot)
+    } finally {
+      isPending.value = false
+    }
+  }
+
+  /** 保存(S3 は登録)。検証に通れば送る。 */
   async function submit(): Promise<void> {
     // 二重送信を防ぐ(ボタンの無効化が間に合わない連打も)。削除中は送らない。
     if (isSubmitting.value || isDeleting.value) return
@@ -143,36 +199,32 @@ export function useSourceForm(options: UseSourceFormOptions) {
     }
     showSummary([])
 
-    isPending.value = true
-    try {
-      if (mode === 'create') {
-        const body = toRegisterRequest(values)
-        if (body === null) return
-        const saved = await createMutation.mutateAsync({ body })
-        await onSaved(saved.source_id, 'データソースを登録しました')
-      } else {
-        const body = toUpdateRequest(values)
-        if (body === null) return
-        const saved = await updateMutation.mutateAsync({
-          path: { source_id: values.sourceId },
-          body,
-        })
-        await onSaved(saved.source_id, '設定を保存しました')
-      }
-    } catch (thrown) {
-      applyFailure(thrown)
-    } finally {
-      isPending.value = false
-    }
+    const request = buildRequest()
+    if (request === null) return
+    await execute(request)
+  }
+
+  /** 「もう一度保存」(結果不明のとき)。直前に送った内容を、そのまま送り直す。 */
+  async function resend(): Promise<void> {
+    const request = lastSent.value
+    if (request === null || isSubmitting.value || isDeleting.value) return
+
+    alert.value = null
+    serverState.value = null
+    showSummary([])
+    await execute(request)
   }
 
   async function onSaved(sourceId: string, message: string): Promise<void> {
     isCompleted.value = true
     show(message)
+    // 画面が破棄されたあと(送信中に別の画面へ移動した)に、保存の遷移で利用者を連れ戻さない
+    if (isDisposed) return
     try {
-      await router.push({ name: ROUTE_NAMES.sourceDetail, params: { sourceId } })
-    } catch {
+      const failure = await router.push({ name: ROUTE_NAMES.sourceDetail, params: { sourceId } })
       // 移動に失敗しても、保存は成功している(同じ画面に残るので、再び送れるようにする)
+      if (failure !== undefined) isCompleted.value = false
+    } catch {
       isCompleted.value = false
     }
   }
@@ -191,5 +243,7 @@ export function useSourceForm(options: UseSourceFormOptions) {
     patternDisplay,
     touch,
     submit,
+    resend,
+    sentSourceId,
   }
 }

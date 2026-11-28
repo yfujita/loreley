@@ -1,10 +1,13 @@
 // フォームの入力欄の `id`(エラー要約のリンク先・`data-testid`)。画面仕様 2.7 の `data-testid` と同じ名前にする。
-import type { PatternListKey } from '@/admin/features/sources/form/connectors/fileSystem'
+import {
+  FILE_SYSTEM_FIELDS,
+  type PatternListKey,
+} from '@/admin/features/sources/form/connectors/fileSystem'
 
 export const FORM_FIELD_IDS = {
   sourceId: 'source-form-source-id',
   connectorType: 'source-form-connector-type',
-  root: 'source-form-root',
+  root: FILE_SYSTEM_FIELDS.root.testid,
   scheduleCron: 'source-form-schedule-cron',
   ttl: 'source-form-ttl',
   ratioThresholdPercent: 'source-form-ratio-threshold',
@@ -14,13 +17,8 @@ export const FORM_FIELD_IDS = {
 } as const
 
 const PATTERN_LIST_IDS: Readonly<Record<PatternListKey, string>> = {
-  includePatterns: 'source-form-include-patterns',
-  excludePatterns: 'source-form-exclude-patterns',
-}
-
-/** パターン一覧の `id`(一覧のコンテナ・各行・追加ボタンの接頭辞)。 */
-export function patternListId(list: PatternListKey): string {
-  return PATTERN_LIST_IDS[list]
+  includePatterns: FILE_SYSTEM_FIELDS.includePatterns.testid,
+  excludePatterns: FILE_SYSTEM_FIELDS.excludePatterns.testid,
 }
 
 /** `i` 行目(0 起点)の入力欄の `id`。 */

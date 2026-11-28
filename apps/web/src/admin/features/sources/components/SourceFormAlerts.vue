@@ -28,10 +28,15 @@ const props = defineProps<{
 const emit = defineEmits<{ resend: [] }>()
 
 const alertElement = useTemplateRef<HTMLElement>('alertElement')
+const deletingElement = useTemplateRef<HTMLElement>('deletingElement')
 
-/** 上部アラートにフォーカスを移す(送信の失敗を、長いフォームの末尾で押した利用者に気づかせる)。 */
+/**
+ * 上部アラートにフォーカスを移す(送信の失敗を、長いフォームの末尾で押した利用者に気づかせる)。
+ * 保存で削除中(編集不可)に切り替わったときは、削除中のアラートへ。
+ */
 function focusAlert(): void {
-  alertElement.value?.focus()
+  if (props.isDeleting) deletingElement.value?.focus()
+  else alertElement.value?.focus()
 }
 defineExpose({ focusAlert })
 
@@ -53,15 +58,16 @@ const resendLabel = computed(() => (props.mode === 'create' ? 'もう一度登�
       </p>
     </PageAlert>
 
-    <PageAlert
-      v-if="isDeleting"
-      type="warning"
-      role="status"
-      title="このデータソースは削除中のため、編集できません"
-      data-testid="s4-state-deleting"
-    >
-      <p>削除が終わるまで、設定は更新できません。</p>
-    </PageAlert>
+    <div v-if="isDeleting" ref="deletingElement" tabindex="-1" class="source-form-alerts__alert">
+      <PageAlert
+        type="warning"
+        role="status"
+        title="このデータソースは削除中のため、編集できません"
+        data-testid="s4-state-deleting"
+      >
+        <p>削除が終わるまで、設定は更新できません。</p>
+      </PageAlert>
+    </div>
 
     <PageAlert
       v-if="unreadableFields.length > 0"
