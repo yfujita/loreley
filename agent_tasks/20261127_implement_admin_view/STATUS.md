@@ -2,20 +2,19 @@
 
 ## 基本情報
 
-- 状態: in_progress(フェーズ 5 完了。ユーザー判断待ち 1 件・次の PR の指示待ち)
+- 状態: in_progress(フェーズ 5 完了・PR 作成済み。フェーズ 6 開始前)
 - 現在工程: 実施(フェーズ 1〜5 完了 → フェーズ 6 開始前)
-- 最終更新: 2026-11-28
-- 最新作業記録: 0011-phase5-sources-list-detail-and-dialogs.md
+- 最終更新: 2026-11-29
+- 最新作業記録: 0012-release-lock-regardless-of-status.md
 
 ## 現在の状況
 
-フェーズ 1〜4 は PR #27 でマージ済み(`main` = `d57b269`)。**フェーズ 5(S1・S2 と DLG-1・2・5・削除の再実行)が完了**した。作業ブランチ `feature/implement-admin-view-sources`(基準 `d57b269`)。実装コミット `c3a6832`、レビュー修正コミット `bfbe4f2`(+ 記録コミット)。`code-reviewer`・`test-reviewer` の再レビューで Critical・Important なし。検証(`gen:api:check`・`typecheck`・`lint`・`format:check`・`test` 2061 件・`build`・`test:e2e` 222 件)はメインエージェントが再実行して成功。専用 compose 環境は起動していない。push・PR はまだ。
+フェーズ 1〜4 は PR #27 でマージ済み(`main` = `d57b269`)。**フェーズ 5(S1・S2 と DLG-1・2・5・削除の再実行)が完了**した。作業ブランチ `feature/implement-admin-view-sources`(基準 `d57b269`)。実装コミット `c3a6832`、レビュー修正コミット `bfbe4f2`(+ 記録コミット)。`code-reviewer`・`test-reviewer` の再レビューで Critical・Important なし。検証(`gen:api:check`・`typecheck`・`lint`・`format:check`・`test` 2061 件・`build`・`test:e2e` 222 件)はメインエージェントが再実行して成功。専用 compose 環境は起動していない。ユーザー決定(2026-11-29。0012)で `status=null` の S2 でも「ロックを解放…」を出すようにした(検証: `test` 2060 件・`test:e2e` 222 件)。push・PR 作成はユーザーの指示(2026-11-29)で実施。
 
 ## 次のアクション
 
-1. ユーザー判断(下記)を受ける。
-2. フェーズ 6(S3・S4。中間 UI レビュー 2 を含む)を開始する。**開始前に** 0011 の 5 章最終行(失敗時の invalidate が S4 の編集用クエリ `['sources','edit',id]` を再取得する問題。案 a: 失敗時の invalidate から `keys.sources.edit` を除外 / 案 b: `registerSource`・`updateSource` の失敗時は対象にしない)を決め、依頼文に含める。0011 の 8 章(フェーズ 6 の項)と 0009 5 章のテスト方針を含める。専用 compose 環境が要る場合は 0003 3 章の事前確認と scratchpad の `adminview-env.sh` を使う
-3. PR の切り方は 0008 2 章(次の PR = フェーズ 5・6)。push・PR 作成はユーザーの指示を受けてから(base は `main`)
+1. フェーズ 6(S3・S4。中間 UI レビュー 2 を含む)を開始する。**開始前に** 0011 の 5 章最終行(失敗時の invalidate が S4 の編集用クエリ `['sources','edit',id]` を再取得する問題。案 a: 失敗時の invalidate から `keys.sources.edit` を除外 / 案 b: `registerSource`・`updateSource` の失敗時は対象にしない)を決め、依頼文に含める。0011 の 8 章(フェーズ 6 の項)と 0009 5 章のテスト方針を含める。専用 compose 環境が要る場合は 0003 3 章の事前確認と scratchpad の `adminview-env.sh` を使う
+2. 次の PR の切り方は 0008 2 章(フェーズ 5・6 を 1 本の予定だったが、ユーザー指示でフェーズ 5 だけ先に PR にした。フェーズ 6 の PR の base は、マージ状況に応じて決める)
 
 ## 未解決事項
 
@@ -25,5 +24,4 @@
 
 ## ユーザー判断待ち
 
-- **`status=null` の S2 で「ロックを解放…」を出すか**(0011 6 章 9)。現状は出さない(設計の読み方による実装者の判断)。出さない場合、設定が読めないデータソースで止まったロックの解放入口が S2 になく、DLG-1 の孤児ロック・リース切れの案内が行き止まりになりうる(EP-08 は設定なしでも解放できる)。出す場合は `canReleaseLock` の `status` 条件を外すだけ。フェーズ 6 の前または中に回答があればよい
-- PR の作成・base の指示(PR #27 はマージ済みのため base は `main`)
+- なし(PR のレビュー結果の報告・フェーズ 6 の開始の指示を待つ)

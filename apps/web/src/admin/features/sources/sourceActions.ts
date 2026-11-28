@@ -73,7 +73,10 @@ export function rowPrimaryActionId(state: SourceActionState): SourceActionId | n
 /** S2 の主操作は「クロール起動」だけ(削除中は主操作なし。「削除を再実行」は副次の見た目)。 */
 export const DETAIL_PRIMARY_ACTION_ID = SOURCE_ACTION_ID.crawlStart
 
-/** ロック状態カードの「ロックを解放…」を出すか。`status=null` では出さない(状態が読めないデータソースに操作を出さない)。 */
-export function canReleaseLock(view: LockStateView, status: string | null): boolean {
-  return status !== null && view.actions.includes('release-lock')
+/**
+ * ロック状態カードの「ロックを解放…」を出すか。解放できるロック状態のときだけ。
+ * データソースの `status` には依存しない(`status=null`・削除中でも、止まったロックの復旧口を残す。EP-08 は設定がなくても解放できる)。
+ */
+export function canReleaseLock(view: LockStateView): boolean {
+  return view.actions.includes('release-lock')
 }

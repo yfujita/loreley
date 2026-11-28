@@ -98,7 +98,7 @@ const description = computed(() => {
 
 const deleteJobId = computed(() => detail.value?.delete_job?.job_id ?? null)
 const canRelease = computed(() =>
-  lockView.value === null ? false : canReleaseLock(lockView.value, detail.value?.status ?? null),
+  lockView.value === null ? false : canReleaseLock(lockView.value),
 )
 
 function onAction(actionId: string): void {

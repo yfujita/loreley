@@ -69,13 +69,8 @@ describe('canReleaseLock(ロック状態カードの「ロックを解放…」)
   }
   const notReleasable: LockStateView = { ...releasable, kind: 'none', actions: [] }
 
-  it('解放できるロック状態のときだけ。削除中のデータソースでも出す(止まった削除ジョブのロックを解放できる)', () => {
-    expect(canReleaseLock(releasable, 'active')).toBe(true)
-    expect(canReleaseLock(releasable, 'deleting')).toBe(true)
-    expect(canReleaseLock(notReleasable, 'active')).toBe(false)
-  })
-
-  it('status=null(状態が読めない)では出さない', () => {
-    expect(canReleaseLock(releasable, null)).toBe(false)
+  it('解放できるロック状態のときだけ出す(データソースの status には依存しない)', () => {
+    expect(canReleaseLock(releasable)).toBe(true)
+    expect(canReleaseLock(notReleasable)).toBe(false)
   })
 })

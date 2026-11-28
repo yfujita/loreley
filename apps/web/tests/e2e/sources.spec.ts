@@ -625,17 +625,18 @@ test.describe('S2 データソース詳細', () => {
     await expect(page.getByTestId('s2-lock-card')).toBeVisible()
   })
 
-  test('status=null(保存値が読めない): 「削除中」と判定せず、操作を出さない。止まったロックがあっても「ロックを解放…」を出さない', async ({
+  test('status=null(保存値が読めない): 「削除中」と判定せず、編集・起動・削除は出さない。止まったロックの「ロックを解放…」は出す', async ({
     page,
   }) => {
     await openDetail(page, { [DETAIL]: jsonResponse(sourceDetails.statusNullWithOrphanLock()) })
 
     const lockCard = page.getByTestId('s2-lock-card')
-    // 孤児ロックの案内は出る(ロック状態は別に読めている)が、解放の入口は出さない
+    // ロック状態は別に読めているので、止まったロックの復旧口(解放)は残す
     await expect(lockCard).toContainText('孤児ロック')
-    await expect(lockCard.getByRole('button', { name: 'ロックを解放…' })).toHaveCount(0)
     await expect(page.locator('.page-actions')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).not.toContainText('削除中')
+    await lockCard.getByRole('button', { name: 'ロックを解放…' }).click()
+    await expect(dialog(page, 'dlg-lock-release')).toBeVisible()
   })
 
   test('削除中で削除ジョブが失敗: 見出しは「削除中」。アラートに削除ジョブへのリンク。「削除を再実行」だけを出し、押すと再実行のダイアログで EP-05 を 1 回だけ呼ぶ', async ({
