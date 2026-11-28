@@ -104,8 +104,8 @@ function onSummarySelect(item: ErrorSummaryItem): void {
 const ttlUnit = computed(() => (values.ttlMode === 'days' ? '日' : '秒'))
 const ttlHelp = computed(() =>
   values.ttlMode === 'days'
-    ? '最後に見つかった日時(存在確認日時)からこの日数を過ぎた文書が、削除の対象になります。1 以上の整数。'
-    : '最後に見つかった日時(存在確認日時)からこの秒数を過ぎた文書が、削除の対象になります。1 以上の整数。',
+    ? '最後に見つかった日時(存在確認日時)からこの日数を過ぎた文書が、削除の対象になります。1 以上の整数。(単位: 日)'
+    : '最後に見つかった日時(存在確認日時)からこの秒数を過ぎた文書が、削除の対象になります。1 以上の整数。(単位: 秒)',
 )
 const roundedNoticeText = computed(() => {
   const notice = props.roundedNotice
@@ -434,7 +434,7 @@ function onResend(): void {
         >
           <template #help>
             削除対象が、削除前の登録文書数のこの割合を超えると、そのクロールでは削除しません。0 以上
-            100 未満。
+            100 未満。(単位: %)
             <span
               v-if="roundedNoticeText !== null"
               class="source-form__notice"
@@ -467,7 +467,7 @@ function onResend(): void {
           label="最小件数"
           required
           :input-id="FORM_FIELD_IDS.minDeleteCount"
-          help="削除対象がこの件数以下なら、割合に関わらず削除します。0 以上の整数。"
+          help="削除対象がこの件数以下なら、割合に関わらず削除します。0 以上の整数。(単位: 件)"
           :error="form.fieldError('minDeleteCount')"
         >
           <template #default="{ inputId, describedBy, invalid }">

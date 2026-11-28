@@ -259,7 +259,7 @@ describe('invalid_request(Admin API の検証。reason → 画面の文言)', ()
       'ratio_threshold_percent',
       'format',
       'ratioThresholdPercent',
-      '0 以上 100 未満で入力してください',
+      '小数は第 2 位までで入力してください',
     ],
     [
       'ratio_threshold_percent',

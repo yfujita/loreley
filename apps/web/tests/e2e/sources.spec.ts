@@ -97,6 +97,17 @@ test.describe('S1 データソース一覧', () => {
     await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
   })
 
+  test('375px のカード: 識別子のリンクのタップ領域は高さ 44px 以上', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await openSources(page)
+
+    const link = page
+      .getByTestId('s1-row-demo-handbook')
+      .getByRole('link', { name: 'demo-handbook' })
+    const box = await link.boundingBox()
+    expect(box?.height).toBeGreaterThanOrEqual(44)
+  })
+
   test('登録文書数の並べ替え(見出しのボタン)。aria-sort が切り替わる', async ({ page }) => {
     await openSources(page)
 

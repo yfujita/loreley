@@ -47,9 +47,10 @@ function locationOf(action: Exclude<FailureAction, { kind: 'reload' }>): RouteLo
     <dl v-if="failure.existingJob !== null" class="operation-failure__job">
       <dt>ロックを保持するジョブ</dt>
       <dd>
-        <span class="text-id">{{ failure.existingJob.jobId }}</span>({{
-          failure.existingJob.label
-        }})
+        <span class="text-id">{{ failure.existingJob.jobId }}</span>(<span
+          class="operation-failure__job-label"
+          >{{ failure.existingJob.label }}</span
+        >)
       </dd>
       <dt>リース期限</dt>
       <dd>{{ failure.existingJob.leaseExpiry }}</dd>
@@ -93,6 +94,13 @@ function locationOf(action: Exclude<FailureAction, { kind: 'reload' }>): RouteLo
 .operation-failure__job dt,
 .operation-failure__job dd {
   margin: 0;
+}
+/* ジョブの種別・状態の表記は、語の途中(「ク/ロール」)で折り返さない。収まらないときだけ、どこでも折る */
+.operation-failure__job-label {
+  display: inline-block;
+  max-width: 100%;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .operation-failure__diagnostic {
   margin-top: 4px;

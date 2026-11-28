@@ -45,7 +45,7 @@ function hasValue(item: KeyValueItem): boolean {
 <style scoped>
 .key-value-list {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   margin: 0;
 }
 .key-value-list dt,
@@ -56,6 +56,9 @@ function hasValue(item: KeyValueItem): boolean {
 }
 .key-value-list dt {
   color: rgb(var(--v-theme-on-surface-variant));
+  /* 語の途中(「たど/る」)で折り返さない。収まらないときだけ、どこでも折る */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .key-value-list dd {
   overflow-wrap: anywhere;

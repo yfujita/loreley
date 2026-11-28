@@ -85,11 +85,14 @@ watch(
 
 const announcement = ref('')
 const atLimit = computed(() => patterns.value.length >= props.max)
-const countText = computed(() =>
-  atLimit.value
+const countText = computed(() => {
+  const count = patterns.value.length
+  // 複数行の貼り付けで上限を超えたときは、実際の件数を出す(行数と食い違わせない)
+  if (count > props.max) return `${formatCount(count)} / ${formatCount(props.max)} 件(上限超過)`
+  return atLimit.value
     ? `${formatCount(props.max)} / ${formatCount(props.max)} 件(上限)`
-    : `${formatCount(patterns.value.length)} / ${formatCount(props.max)} 件`,
-)
+    : `${formatCount(count)} / ${formatCount(props.max)} 件`
+})
 
 const rowInputId = (index: number) => `${props.testid}-${index}`
 const addButtonId = computed(() => `${props.testid}-add`)

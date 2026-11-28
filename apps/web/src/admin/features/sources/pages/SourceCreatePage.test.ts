@@ -148,6 +148,85 @@ describe('S3 登録: 検証(送信時に全項目。フォーカスが外れた�
   })
 })
 
+describe('S3 登録: エラー要約は、現在も残っているエラーに追従する(sources 2.3・2.4)', () => {
+  const summaryTexts = (wrapper: Awaited<ReturnType<typeof openCreate>>['wrapper']) =>
+    wrapper.findAll('[data-testid="s3-error-summary"] li').map((item) => item.text())
+
+  it('空送信(5 件)→ 2 項目を直す: 直した項目は要約から消え、件数も減る。再フォーカスしない。0 件になったら要約を消す', async () => {
+    const { wrapper } = await openCreate()
+    await submit(wrapper)
+    await flushPromises()
+    expect(summaryTexts(wrapper)).toHaveLength(5)
+    // フォーカスは送信時に要約へ移る。以降の追従では移さない
+    ;(wrapper.get('#source-form-root').element as HTMLElement).focus()
+
+    await fill(wrapper, 'source-form-source-id', 'demo-handbook')
+    await fill(wrapper, 'source-form-ttl', '30')
+
+    const summary = wrapper.get('[data-testid="s3-error-summary"]')
+    expect(summary.text()).toContain('入力内容を確認してください(3 件)')
+    expect(summaryTexts(wrapper)).toEqual([
+      '取得元のパスを入力してください',
+      '削除の割合しきい値を入力してください',
+      '最小件数を入力してください',
+    ])
+    expect(summary.findAll('a').map((link) => link.attributes('href'))).toEqual([
+      '#source-form-root',
+      '#source-form-ratio-threshold',
+      '#source-form-min-delete-count',
+    ])
+    expect(document.activeElement).toBe(wrapper.get('#source-form-root').element)
+
+    await fill(wrapper, 'source-form-root', '/data')
+    await fill(wrapper, 'source-form-ratio-threshold', '20')
+    await fill(wrapper, 'source-form-min-delete-count', '10')
+
+    expect(wrapper.find('[data-testid="s3-error-summary"]').exists()).toBe(false)
+  })
+
+  it('409 の重複した識別子(サーバーのエラー)を直すと、要約からも消える', async () => {
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: apiErrorResponse(409, 'source_already_exists', { details: { status: 'active' } }),
+    })
+    const { wrapper } = await mountSourceFormPage('/sources/new')
+    await flushPromises()
+    await fillValid(wrapper)
+    await submit(wrapper)
+    await flushPromises()
+    expect(summaryTexts(wrapper)).toEqual([
+      'この識別子は既に登録されています。別の識別子を入力してください',
+    ])
+
+    await fill(wrapper, 'source-form-source-id', 'demo-handbook-2')
+
+    expect(wrapper.find('[data-testid="s3-error-summary"]').exists()).toBe(false)
+  })
+
+  it('しきい値に小数第 3 位を入れると、原因が分かる専用の文言(項目と要約で同じ文)。範囲の文言にしない', async () => {
+    const { wrapper } = await openCreate()
+    await fillValid(wrapper)
+    await fill(wrapper, 'source-form-ratio-threshold', '20.555')
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(wrapper.get('#source-form-ratio-threshold-error').text()).toBe(
+      '小数は第 2 位までで入力してください',
+    )
+    expect(summaryTexts(wrapper)).toEqual(['小数は第 2 位までで入力してください'])
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('入力欄のヘルプに単位(日・%・件)を含める(単位の表示は aria-hidden のため、読み上げに伝える)', async () => {
+    const { wrapper } = await openCreate()
+
+    expect(wrapper.get('#source-form-ttl-help').text()).toContain('(単位: 日)')
+    expect(wrapper.get('#source-form-ratio-threshold-help').text()).toContain('(単位: %)')
+    expect(wrapper.get('#source-form-min-delete-count-help').text()).toContain('(単位: 件)')
+  })
+})
+
 describe('S3 登録: 送信と成功', () => {
   it('EP-03 に、型どおりの本文(数値・5 項目・ttl_days だけ・空の cron は null)を送り、S2 へ移動してスナックバーを出す', async () => {
     const { wrapper, router } = await openCreate()

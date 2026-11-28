@@ -36,6 +36,10 @@ const leaseExpiry = computed(() =>
     queued: job.value?.status === 'queued',
   }),
 )
+// 「リース期限: …」の値。期限なし(実行待ち)は「なし(実行待ち)」にして、「期限」が重ならないようにする。
+const leaseExpiryValue = computed(() =>
+  leaseExpiry.value.kind === 'none' ? 'なし(実行待ち)' : leaseExpiry.value.text,
+)
 const jobLocation = computed(() =>
   job.value === null ? null : { name: ROUTE_NAMES.jobDetail, params: { jobId: job.value.job_id } },
 )
@@ -66,7 +70,7 @@ const showReload = computed(() => props.view.actions.includes('reload'))
             job.job_id
           }}</router-link>
           <span v-else class="text-id">{{ job.job_id }}</span>
-          がロックを保持しています(リース期限 {{ leaseExpiry.text }})。
+          がロックを保持しています。リース期限: {{ leaseExpiryValue }}
         </p>
         <p class="lock-card__guide">
           実行中のジョブのロックは解放できません。止めるには、ジョブ詳細で「取消」を使います。
@@ -88,7 +92,7 @@ const showReload = computed(() => props.view.actions.includes('reload'))
             job.job_id
           }}</router-link>
           <span v-else class="text-id">{{ job.job_id }}</span>
-          (ソース削除。リース期限 {{ leaseExpiry.text }})
+          (ソース削除)。リース期限: {{ leaseExpiryValue }}
         </p>
         <p class="lock-card__guide">
           削除ジョブのロックは、リース期限内は解放できません。完了を待ってください。

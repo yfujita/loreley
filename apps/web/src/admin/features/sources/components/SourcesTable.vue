@@ -74,6 +74,7 @@ function rowTestid(row: SourceRow): string {
     <template #[`item.sourceId`]="{ item }">
       <router-link
         class="text-id"
+        :class="{ 'sources-table__id-link--tap': mobile }"
         :to="{ name: ROUTE_NAMES.sourceDetail, params: { sourceId: item.sourceId } }"
         >{{ item.sourceId }}</router-link
       >
@@ -103,3 +104,12 @@ function rowTestid(row: SourceRow): string {
     </template>
   </AdminDataTable>
 </template>
+
+<style scoped>
+/* 840px 未満のカードでは、識別子のリンクのタップ領域を高さ 44px 以上にする(行の最初の押す対象) */
+.sources-table__id-link--tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+</style>

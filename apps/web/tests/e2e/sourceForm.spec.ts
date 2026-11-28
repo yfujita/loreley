@@ -81,6 +81,34 @@ test.describe('S3 データソース登録', () => {
     await expect(rootInput(page)).toBeFocused()
   })
 
+  test('エラー要約は、直した項目から消えて件数が減る(再フォーカスしない)。しきい値の小数第 3 位は専用の文言', async ({
+    page,
+  }) => {
+    await openCreate(page)
+    await page.getByRole('button', { name: '登録', exact: true }).click()
+    const summary = page.getByTestId('s3-error-summary')
+    await expect(summary).toContainText('(5 件)')
+
+    await page.getByLabel('識別子(source_id)').fill('demo-handbook')
+    await page.getByLabel('TTL').fill('30')
+    await expect(summary).toContainText('(3 件)')
+    await expect(summary.getByRole('link')).toHaveText([
+      '取得元のパスを入力してください',
+      '削除の割合しきい値を入力してください',
+      '最小件数を入力してください',
+    ])
+    await expect(summary).not.toBeFocused()
+
+    await rootInput(page).fill('/data')
+    await page.getByLabel('最小件数').fill('10')
+    await page.getByLabel('削除の割合しきい値').fill('20.555')
+    await expect(summary).toContainText('(1 件)')
+    await expect(summary.getByRole('link')).toHaveText('小数は第 2 位までで入力してください')
+
+    await page.getByLabel('削除の割合しきい値').fill('20.55')
+    await expect(summary).toHaveCount(0)
+  })
+
   test('成功すると S2 へ移動し、スナックバーで知らせる。本文は型どおり(数値・5 項目・ttl_days だけ・空の cron は null)', async ({
     page,
   }) => {

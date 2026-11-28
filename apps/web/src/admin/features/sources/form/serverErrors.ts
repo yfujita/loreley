@@ -110,7 +110,9 @@ function topLevelMessage(key: FieldKey, reason: string): string | undefined {
       return undefined
     case 'ratioThresholdPercent':
       if (reason === 'required') return RULE_MESSAGES.ratioRequired
-      if (reason === 'format' || reason === 'range') return RULE_MESSAGES.ratio
+      // `format` は小数第 2 位までの桁数の違反、`range` は 0 以上 100 未満の違反
+      if (reason === 'format') return RULE_MESSAGES.ratioDecimals
+      if (reason === 'range') return RULE_MESSAGES.ratio
       if (reason === 'type') return '削除の割合しきい値の形式が正しくありません'
       return undefined
     case 'minDeleteCount':

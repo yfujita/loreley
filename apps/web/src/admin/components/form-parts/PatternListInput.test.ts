@@ -324,6 +324,15 @@ describe('PatternListInput(DS 4.18)', () => {
       expect(model.value).toEqual([''])
     })
 
+    it('上限を超えたときの件数表示は、実際の行数(「4 / 2 件(上限超過)」)', async () => {
+      const { wrapper } = await mountList([''], { max: 2 })
+
+      paste(input(wrapper, 0).element, 'a\nb\nc\nd')
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="list-count"]').text()).toBe('4 / 2 件(上限超過)')
+    })
+
     it('上限を超えて貼り付けた分は、そのまま残す(一覧のエラー「100 件まで」を出すため。切り捨てない)', async () => {
       const { wrapper, model } = await mountList([''], { max: 2 })
 

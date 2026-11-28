@@ -93,3 +93,39 @@ export function toSummaryItems(errors: SourceFormErrors): ErrorSummaryItem[] {
 export function hasFormErrors(errors: SourceFormErrors): boolean {
   return toSummaryItems(errors).length > 0
 }
+
+const SCALAR_ERROR_KEYS = [
+  'sourceId',
+  'connectorType',
+  'root',
+  'scheduleCron',
+  'ttl',
+  'ratioThresholdPercent',
+  'minDeleteCount',
+] as const
+
+function mergePatternErrors(
+  server: PatternListErrors | undefined,
+  client: PatternListErrors | undefined,
+): PatternListErrors | undefined {
+  if (server === undefined && client === undefined) return undefined
+  const list = server?.list ?? client?.list
+  return { ...(list !== undefined && { list }), rows: { ...client?.rows, ...server?.rows } }
+}
+
+/** 項目の下に出すエラー(サーバーのエラーが先。同じ項目なら、サーバーのエラーで置き換える)。エラー要約の元。 */
+export function mergeFormErrors(
+  server: SourceFormErrors,
+  client: SourceFormErrors,
+): SourceFormErrors {
+  const merged: SourceFormErrors = {}
+  for (const key of SCALAR_ERROR_KEYS) {
+    const message = server[key] ?? client[key]
+    if (message !== undefined) merged[key] = message
+  }
+  const include = mergePatternErrors(server.includePatterns, client.includePatterns)
+  if (include !== undefined) merged.includePatterns = include
+  const exclude = mergePatternErrors(server.excludePatterns, client.excludePatterns)
+  if (exclude !== undefined) merged.excludePatterns = exclude
+  return merged
+}

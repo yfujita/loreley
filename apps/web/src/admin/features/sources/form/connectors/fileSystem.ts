@@ -36,7 +36,7 @@ export const FILE_SYSTEM_FIELDS = {
   root: {
     label: '取得元のパス',
     placeholder: '例: /mnt/docs',
-    help: 'Crawler のコンテナから見た、検索対象のディレクトリの絶対パスです(「/」で始まります)。末尾の「/」は除いて保存されます。保存時に接続の確認はしません。',
+    help: 'Crawler のコンテナから見た、検索対象のディレクトリの絶対パスです(「/」で始まります)。末尾の「/」は無視されます。保存時に接続の確認はしません。',
     testid: 'source-form-root',
   },
   includePatterns: {

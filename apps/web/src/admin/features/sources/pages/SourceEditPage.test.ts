@@ -189,6 +189,41 @@ describe('S4 編集: 読めない値・丸め・TTL のモード・初期の開�
     expect('ttl_days' in body).toBe(false)
   })
 
+  it('9 桁を超える既存値(FARC-U-13): 丸めず入力欄に入れ、初期表示から専用のエラーを出し、保存できない(要約に出る)', async () => {
+    const mounted = await openEdit(
+      sourceDetail({
+        source_id: 'source-a',
+        ttl_days: null,
+        ttl_seconds: 12_345_678_901,
+        min_delete_count: 1_234_567_890,
+      }),
+      { [PUT_A]: jsonResponse(savedSettings.updated()) },
+    )
+
+    expect(value(mounted, 'source-form-ttl')).toBe('12345678901')
+    expect(value(mounted, 'source-form-min-delete-count')).toBe('1234567890')
+    const message = '999,999,999 以下の整数で入力してください'
+    expect(mounted.wrapper.get('#source-form-ttl-error').text()).toBe(message)
+    expect(mounted.wrapper.get('#source-form-min-delete-count-error').text()).toBe(message)
+    // 読めた項目には、初期表示でエラーを出さない
+    expect(mounted.wrapper.find('#source-form-ratio-threshold-error').exists()).toBe(false)
+
+    await save(mounted)
+    await flushPromises()
+
+    expect(puts()).toHaveLength(0)
+    expect(
+      mounted.wrapper.findAll('[data-testid="s4-error-summary"] li').map((item) => item.text()),
+    ).toEqual([message, message])
+
+    // 9 桁以内に直せば保存できる
+    await fill(mounted.wrapper, 'source-form-ttl', '999999999')
+    await fill(mounted.wrapper, 'source-form-min-delete-count', '10')
+    await save(mounted)
+    await vi.waitFor(() => expect(puts()).toHaveLength(1))
+    expect(puts()[0]?.bodyJson).toMatchObject({ ttl_seconds: 999_999_999, min_delete_count: 10 })
+  })
+
   it('「詳細な取得設定」は、既定と違う値があれば開いて始め、すべて既定なら閉じて始める', async () => {
     const withPatterns = await openEdit(
       sourceDetail({

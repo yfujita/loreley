@@ -6,11 +6,12 @@
 // - 結果: 成功は S2 へ移動+スナックバー。失敗は入力を残し、項目別・上部アラートに出す(スナックバーは使わない)
 // - 結果不明(結果が分からない失敗): 同じ内容の再送は安全なので「もう一度保存」(`submit` をもう一度呼ぶ)
 // - S4 の保存の失敗では、編集用クエリを取り直さない(`useInvalidatingMutation`。入力の元の値が差し替わらない)
-import { computed, onScopeDispose, reactive, ref } from 'vue'
+import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { describeError } from '@/admin/api'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
+import { hasTooManyDigits } from '@/admin/lib/validation/rules'
 import { useCreateSourceMutation } from '@/admin/queries/mutations/createSource'
 import { useUpdateSourceMutation } from '@/admin/queries/mutations/updateSource'
 import { useSnackbar } from '@/shared/ui/useSnackbar'
@@ -19,6 +20,7 @@ import type { ErrorSummaryItem } from '@/shared/ui/ErrorSummary.vue'
 import type { FieldKey } from '@/admin/features/sources/form/fieldMap'
 import {
   hasFormErrors,
+  mergeFormErrors,
   toSummaryItems,
   validateSourceForm,
 } from '@/admin/features/sources/form/rules'
@@ -64,6 +66,12 @@ export function useSourceForm(options: UseSourceFormOptions) {
   })
 
   const touchedFields = reactive(new Set<FieldKey>())
+  // S4: 桁数の上限を超える既存値(Crawler の API を直接使った登録など)は、初期表示の時点で専用のエラーを出す(保存はできない。FARC-U-13)。
+  // 空欄の必須(読めない値)は、上部の警告で知らせるので、ここでは出さない。
+  if (mode === 'edit') {
+    if (hasTooManyDigits(values.ttlValue)) touchedFields.add('ttl')
+    if (hasTooManyDigits(values.minDeleteCount)) touchedFields.add('minDeleteCount')
+  }
   /** 送信を試みたか。以降は、触れていない項目のエラーも出す */
   const submitted = ref(false)
   const isPending = ref(false)
@@ -74,7 +82,8 @@ export function useSourceForm(options: UseSourceFormOptions) {
   const serverState = ref<{ errors: SourceFormErrors; snapshot: SourceFormValues } | null>(null)
   const alert = ref<FormAlert | null>(null)
 
-  const summaryItems = ref<readonly ErrorSummaryItem[]>([])
+  /** エラー要約を出しているか(送信で出し、成功・再送で消す。0 件になっても消える) */
+  const isSummaryOpen = ref(false)
   /** エラー要約を新しく出すたびに増やす(画面が、フォーカスを要約に移す合図にする) */
   const summaryVersion = ref(0)
   /** 上部アラートを新しく出すたびに増やす(画面が、フォーカスをアラートに移す合図にする) */
@@ -85,6 +94,22 @@ export function useSourceForm(options: UseSourceFormOptions) {
     serverState.value === null
       ? {}
       : visibleServerErrors(serverState.value.errors, serverState.value.snapshot, values),
+  )
+
+  /**
+   * エラー要約の項目。送信時の内容を控えず、**現在も残っているエラー**に追従する(直した項目は消え、件数も減る)。
+   * 文言は項目のエラーと同一(sources 2.3)。フォーカスの移動は送信時だけ(`summaryVersion`)。
+   */
+  const summaryItems = computed<readonly ErrorSummaryItem[]>(() =>
+    isSummaryOpen.value
+      ? toSummaryItems(mergeFormErrors(serverErrors.value, clientErrors.value))
+      : [],
+  )
+  watch(
+    () => isSummaryOpen.value && summaryItems.value.length === 0,
+    (isEmpty) => {
+      if (isEmpty) isSummaryOpen.value = false
+    },
   )
 
   const isSubmitting = computed(() => isPending.value || isCompleted.value)
@@ -114,9 +139,10 @@ export function useSourceForm(options: UseSourceFormOptions) {
     touchedFields.add(key)
   }
 
-  function showSummary(items: readonly ErrorSummaryItem[]): void {
-    summaryItems.value = items
-    if (items.length > 0) summaryVersion.value += 1
+  /** 送信の結果としてエラー要約を出す(エラーがあるときだけ。フォーカスを要約に移す合図も出す)。 */
+  function showSummary(hasErrors: boolean): void {
+    isSummaryOpen.value = hasErrors
+    if (hasErrors) summaryVersion.value += 1
   }
 
   function applyFailure(thrown: unknown, snapshot: SourceFormValues): void {
@@ -133,7 +159,7 @@ export function useSourceForm(options: UseSourceFormOptions) {
     alert.value = failure.alert
     if (failure.alert !== null) alertVersion.value += 1
     // 項目別のエラーがあるときは、クライアントの検証と同じ形でエラー要約を出す(sources 2.4)
-    showSummary(toSummaryItems(failure.fieldErrors))
+    showSummary(toSummaryItems(failure.fieldErrors).length > 0)
   }
 
   /** 送信した内容(「もう一度保存」は、これをそのまま送り直す。同じ内容の再送は安全。E 6.5)。 */
@@ -194,10 +220,10 @@ export function useSourceForm(options: UseSourceFormOptions) {
 
     const errors = validateSourceForm(values, mode)
     if (hasFormErrors(errors)) {
-      showSummary(toSummaryItems(errors))
+      showSummary(true)
       return
     }
-    showSummary([])
+    showSummary(false)
 
     const request = buildRequest()
     if (request === null) return
@@ -211,7 +237,7 @@ export function useSourceForm(options: UseSourceFormOptions) {
 
     alert.value = null
     serverState.value = null
-    showSummary([])
+    showSummary(false)
     await execute(request)
   }
 
