@@ -309,6 +309,56 @@ describe('書き込み: code ごとの扱い(E 6.3)', () => {
   })
 })
 
+describe('書き込み: 既存ジョブ(409 lock_held・lock_in_use の details.existing_job)', () => {
+  const START_CRAWL: ErrorContext = { operation: 'startCrawl' }
+
+  it('サーバーの値は信用せず、ジョブ ID が文字列のときだけ読む(未知の status・null はそのまま持つ)', () => {
+    const description = describeError(
+      apiError('lock_held', {
+        status: 409,
+        details: {
+          lock_state: 'held_crawl',
+          existing_job: {
+            job_id: 'job-1',
+            job_type: 'crawl',
+            status: 'paused',
+            lease_expires_at: null,
+          },
+        },
+      }),
+      START_CRAWL,
+    )
+
+    expect(description.existingJob).toEqual({
+      jobId: 'job-1',
+      jobType: 'crawl',
+      status: 'paused',
+      leaseExpiresAt: null,
+    })
+  })
+
+  it.each([undefined, null, 'job-1', { status: 'running' }, { job_id: '' }, { job_id: 3 }])(
+    'ジョブ ID を読めない existing_job(%j)は null',
+    (existingJob) => {
+      const details = {
+        lock_state: 'unknown',
+        ...(existingJob !== undefined && { existing_job: existingJob }),
+      }
+      expect(
+        describeError(apiError('lock_held', { status: 409, details }), START_CRAWL).existingJob,
+      ).toBeNull()
+    },
+  )
+
+  it('ロックの拒否以外(400 など)は existing_job を読まない', () => {
+    const details = { existing_job: { job_id: 'job-1' } }
+    expect(
+      describeError(apiError('maintenance_enabled', { status: 409, details }), START_CRAWL)
+        .existingJob,
+    ).toBeNull()
+  })
+})
+
 describe('書き込み: 項目別エラー(S3・S4。E 6.3・6.4)', () => {
   const REGISTER: ErrorContext = { operation: 'registerSource' }
   const errors = [

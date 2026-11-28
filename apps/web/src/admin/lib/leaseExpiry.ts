@@ -18,11 +18,14 @@ export type LeaseExpiry =
   | { kind: 'unknown-expired'; text: string }
   // 期限なし(実行待ち)
   | { kind: 'none'; text: string }
+  // 実行待ちでないジョブ(実行中など)なのに期限が null・読めない: 期限を確認できない(リース切れとは断定しない)
+  | { kind: 'unknown'; text: string }
 
 export const LEASE_EXPIRY_TEXT = {
   expired: '期限切れ',
   unknownExpired: '期限を確認できません(期限切れ)',
   none: '期限なし(実行待ち)',
+  unknown: '期限を確認できません',
 } as const
 
 /**
@@ -31,7 +34,14 @@ export const LEASE_EXPIRY_TEXT = {
  */
 export function formatLeaseExpiry(
   value: string | null | undefined,
-  options: { expired: boolean },
+  options: {
+    expired: boolean
+    /**
+     * ジョブが実行待ちでないとき false を渡す(実行中などで期限が読めないのに「期限なし(実行待ち)」と出さない)。
+     * 省略時は、期限なしを「実行待ち」として扱う。
+     */
+    queued?: boolean
+  },
 ): LeaseExpiry {
   if (typeof value === 'string') {
     const date = parseIsoDateTime(value)
@@ -41,7 +51,8 @@ export function formatLeaseExpiry(
       return { kind: 'datetime', iso: value, text: formatDate(date) }
     }
   }
-  return options.expired
-    ? { kind: 'unknown-expired', text: LEASE_EXPIRY_TEXT.unknownExpired }
+  if (options.expired) return { kind: 'unknown-expired', text: LEASE_EXPIRY_TEXT.unknownExpired }
+  return options.queued === false
+    ? { kind: 'unknown', text: LEASE_EXPIRY_TEXT.unknown }
     : { kind: 'none', text: LEASE_EXPIRY_TEXT.none }
 }

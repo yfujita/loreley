@@ -54,4 +54,18 @@ describe('formatLeaseExpiry(E 5.9。リース期限の整形)', () => {
     })
     expect(formatLeaseExpiry('garbage', { expired: false })).toMatchObject({ kind: 'none' })
   })
+
+  it('実行待ちでない(queued: false)ジョブの null・読めない期限は「期限を確認できません」。「実行待ち」にしない', () => {
+    expect(formatLeaseExpiry(null, { expired: false, queued: false })).toEqual({
+      kind: 'unknown',
+      text: LEASE_EXPIRY_TEXT.unknown,
+    })
+    expect(formatLeaseExpiry(null, { expired: false, queued: true })).toMatchObject({
+      kind: 'none',
+    })
+    // リース切れの判定が優先される
+    expect(formatLeaseExpiry(null, { expired: true, queued: false })).toMatchObject({
+      kind: 'unknown-expired',
+    })
+  })
 })

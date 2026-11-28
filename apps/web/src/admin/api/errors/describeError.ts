@@ -40,6 +40,18 @@ export type DisplayTarget =
   // 成功扱い(`job_already_finished`)
   | 'success'
 
+/**
+ * 409 `lock_held`・`lock_in_use` の `details.existing_job`(ロックを保持しているジョブ)。サーバーの値は信用せず、
+ * `status`・`job_type` は文字列のまま持つ(未知の値がありうる。`canLinkToJob` が判定する。FARC-P-35)。
+ */
+export type ExistingJobDetail = {
+  jobId: string
+  jobType: string | null
+  status: string | null
+  /** 日時として読めないとき `0001-01-01T00:00:00.000Z`(番兵)になりうる。`formatLeaseExpiry` を通す */
+  leaseExpiresAt: string | null
+}
+
 /** `details.errors[]` の 1 件。サーバーの値は信用せず、`reason` は文字列のまま持つ。 */
 export type FieldErrorEntry = {
   field: string
@@ -65,6 +77,8 @@ export type ErrorDescription = {
   crawlerMessage: string | null
   /** `lock_held`・`lock_in_use` の `details.lock_state` */
   lockState: LockState | null
+  /** `lock_held`・`lock_in_use` の `details.existing_job`。ジョブ ID が読めないときは null */
+  existingJob: ExistingJobDetail | null
   /** 診断用の補助文字。入力値・パスは含まない */
   diagnostic: { code: string | null; status: number | null }
 }
@@ -89,6 +103,18 @@ function readFieldErrors(details: ApiErrorDetails | undefined): FieldErrorEntry[
       },
     ]
   })
+}
+
+function readExistingJob(details: ApiErrorDetails | undefined): ExistingJobDetail | null {
+  const job = details?.existing_job
+  if (!isRecord(job)) return null
+  if (typeof job.job_id !== 'string' || job.job_id === '') return null
+  return {
+    jobId: job.job_id,
+    jobType: typeof job.job_type === 'string' ? job.job_type : null,
+    status: typeof job.status === 'string' ? job.status : null,
+    leaseExpiresAt: typeof job.lease_expires_at === 'string' ? job.lease_expires_at : null,
+  }
 }
 
 function statusOf(error: ApiError): number | null {
@@ -123,6 +149,7 @@ function describeReadError(error: ApiError): ErrorDescription {
     fieldErrors: [],
     crawlerMessage: null,
     lockState: null,
+    existingJob: null,
     diagnostic: { code: codeOf(error), status: statusOf(error) },
   } satisfies Partial<ErrorDescription>
 
@@ -167,6 +194,7 @@ function describeWriteError(error: ApiError, operation: WriteOperation): ErrorDe
       fieldErrors: [],
       crawlerMessage: null,
       lockState: null,
+      existingJob: null,
       diagnostic,
     }
   }
@@ -212,6 +240,7 @@ function describeWriteError(error: ApiError, operation: WriteOperation): ErrorDe
     fieldErrors,
     crawlerMessage,
     lockState,
+    existingJob: isLockRefusal ? readExistingJob(details) : null,
     diagnostic,
   }
 }

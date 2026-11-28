@@ -6,7 +6,7 @@
 //
 // 状態ごとの見せ方(拒否の variant・既存ジョブ・結果不明の導線)は、ダイアログの `error`(`describeError` の結果)を読む
 // ダイアログごとの純関数(`refusal.ts` など)が担う。ここは「開閉・実行中・失敗の保持」だけを持つ。
-import { readonly, ref } from 'vue'
+import { readonly, ref, type Ref } from 'vue'
 
 import { describeError, type ErrorDescription, type WriteOperation } from '@/admin/api'
 import { useSnackbar, type SnackbarAction } from '@/shared/ui/useSnackbar'
@@ -18,7 +18,12 @@ export type OperationDialogOptions<TInput, TResult> = {
   operation: WriteOperation
   /** 操作の実行(mutation の `mutateAsync`)。失敗は throw する */
   execute: (input: TInput) => Promise<TResult>
-  /** 成功時のスナックバー。null・省略なら出さない(`released=false` は成功の通知にしない。E 6.3) */
+  /**
+   * true を返すと、成功の応答でも閉じない(EP-08 の 200 `released=false`。成功の文言にせず、ダイアログ内に結果を出す。E 6.3)。
+   * このとき通知も `onSuccess` も呼ばず、結果を `heldResult` に残す。
+   */
+  holdOpen?: (result: TResult, input: TInput) => boolean
+  /** 成功時のスナックバー。null・省略なら出さない */
   successNotice?: (result: TResult, input: TInput) => SuccessNotice | null
   /** 成功時の呼び出し側の処理(遷移など)。ダイアログを閉じた後に呼ぶ */
   onSuccess?: (result: TResult, input: TInput) => void
@@ -37,10 +42,12 @@ export function useOperationDialog<TInput, TResult>(
   const isOpen = ref(false)
   const isPending = ref(false)
   const error = ref<ErrorDescription | null>(null)
+  const heldResult = ref<TResult | null>(null) as Ref<TResult | null>
 
   function open(): void {
-    // 前回の失敗を残さない。
+    // 前回の失敗・結果を残さない。
     error.value = null
+    heldResult.value = null
     isOpen.value = true
   }
 
@@ -72,6 +79,11 @@ export function useOperationDialog<TInput, TResult>(
       isPending.value = false
     }
 
+    if (options.holdOpen?.(result, input) === true) {
+      heldResult.value = result
+      return
+    }
+
     // 成功の後始末(スナックバー・遷移)は、操作の失敗と区別する(ここで投げても、操作の失敗として扱わない)。
     isOpen.value = false
     const notice = options.successNotice?.(result, input) ?? null
@@ -79,5 +91,13 @@ export function useOperationDialog<TInput, TResult>(
     options.onSuccess?.(result, input)
   }
 
-  return { isOpen, isPending: readonly(isPending), error: readonly(error), open, close, run }
+  return {
+    isOpen,
+    isPending: readonly(isPending),
+    error: readonly(error),
+    heldResult: readonly(heldResult),
+    open,
+    close,
+    run,
+  }
 }

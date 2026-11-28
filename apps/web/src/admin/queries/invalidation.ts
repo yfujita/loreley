@@ -7,7 +7,7 @@ import {
   type UseMutationOptions,
 } from '@tanstack/vue-query'
 
-import { describeError, type WriteOperation } from '@/admin/api'
+import { describeError, type ErrorDescription, type WriteOperation } from '@/admin/api'
 import { keys } from '@/admin/queries/keys'
 
 export const INVALIDATION_TABLE: Readonly<Record<WriteOperation, readonly QueryKey[]>> = {
@@ -33,12 +33,35 @@ export function invalidateAfter(queryClient: QueryClient, operation: WriteOperat
   }
 }
 
+/** 拒否のうち、画面の表示と実態の食い違いを示すもの(ロック・削除中・データソースの消失)。 */
+const STATE_MISMATCH_CODES: ReadonlySet<string> = new Set([
+  'lock_held',
+  'lock_in_use',
+  'source_deleting',
+  'source_config_not_found',
+])
+
+/**
+ * 失敗のあとに、表示中のクエリを取り直すか(設計 E 5.8 の拡張)。
+ * - 成功扱い(取消の 409 `job_already_finished`): 終端済みのジョブを J1・J2 で `running` のまま残さない
+ * - 結果不明(E 6.5): 操作が実行されたか分からないので、「S2 を再取得して確認する」導線を成立させる
+ * - ロック・削除中・データソースの消失の拒否: 画面の状態が実態と食い違っていたことが分かった
+ * 400・404 など、状態が変わったとは言えない失敗では取り直さない。
+ */
+function shouldRefreshAfterFailure(description: ErrorDescription): boolean {
+  return (
+    description.target === 'success' ||
+    description.outcomeUnknown ||
+    (description.diagnostic.code !== null && STATE_MISMATCH_CODES.has(description.diagnostic.code))
+  )
+}
+
 /**
  * 生成の `{fn}Mutation()` を `useMutation` に渡し、成功したら invalidate の表で無効化する。
  * 成功後の遷移・スナックバー・ダイアログの開閉は呼び出し側が決める。
  *
- * 失敗でも、`describeError` が成功扱い(`target === 'success'`。取消の 409 `job_already_finished`)と判断したものは、
- * 成功と同じく invalidate する(終端済みのジョブが J1・J2 で `running` のまま残らないように。E 5.8・6.3)。
+ * 失敗でも、状態が変わった・食い違っていたと言えるもの(`shouldRefreshAfterFailure`。成功扱い・結果不明・
+ * ロック等の拒否)は、成功と同じく invalidate する(E 5.8・6.3・6.5)。
  *
  * `error` は `unknown` として扱う(生成型は `ErrorResponse` と見せるが、実行時の値は型と食い違う。E 5.3)。
  * 呼び出し側は `describeError` を通して読む。
@@ -52,7 +75,7 @@ export function useInvalidatingMutation<TData, TGeneratedError, TVariables>(
     ...(options as UseMutationOptions<TData, unknown, TVariables>),
     onSuccess: () => invalidateAfter(queryClient, operation),
     onError: (error) => {
-      if (describeError(error, { operation }).target === 'success') {
+      if (shouldRefreshAfterFailure(describeError(error, { operation }))) {
         invalidateAfter(queryClient, operation)
       }
     },

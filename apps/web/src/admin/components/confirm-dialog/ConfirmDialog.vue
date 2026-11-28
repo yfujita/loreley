@@ -145,8 +145,14 @@ function onUpdate(open: boolean): void {
 .confirm-dialog {
   overflow: hidden;
   box-shadow: 0 8px 24px rgba(26, 37, 48, 0.2);
+  /* 内容が画面より高いとき(両方のオプションを開いた DLG-1・失敗のアラートつき)は、本文だけがスクロールし、
+     見出しと操作ボタン(キャンセル・実行・閉じる)は常に見える */
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
 }
 .confirm-dialog__band {
+  flex: none;
   height: 4px;
 }
 .confirm-dialog--error .confirm-dialog__band {
@@ -156,6 +162,7 @@ function onUpdate(open: boolean): void {
   background: rgb(var(--v-theme-warning));
 }
 .confirm-dialog__header {
+  flex: none;
   padding: 20px 24px 8px;
 }
 .confirm-dialog__header h2 {
@@ -170,9 +177,12 @@ function onUpdate(open: boolean): void {
   gap: 12px;
   padding: 4px 24px 16px;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 .confirm-dialog__actions {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;

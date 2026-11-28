@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 
 import type { ActionSpec } from '@/admin/lib/actions'
@@ -15,12 +15,21 @@ const action = (overrides: Partial<ActionSpec> & Pick<ActionSpec, 'id' | 'label'
 
 async function mountActions(actions: ActionSpec[], primaryId?: string | null) {
   const emitted: string[] = []
+  const focusAtAction: (Element | null)[] = []
   const Host = defineComponent({
     setup: () => () =>
-      h(PageActions, { actions, primaryId, onAction: (id: string) => emitted.push(id) }),
+      h(PageActions, {
+        actions,
+        primaryId,
+        menuLabel: 'demo-handbook のその他の操作',
+        onAction: (id: string) => {
+          emitted.push(id)
+          focusAtAction.push(document.activeElement)
+        },
+      }),
   })
   const mounted = await mountInLayout(Host)
-  return { ...mounted, emitted }
+  return { ...mounted, emitted, focusAtAction }
 }
 
 describe('PageActions(DS 4.13)', () => {
@@ -93,6 +102,60 @@ describe('PageActions(DS 4.13)', () => {
 
     await wrapper.find('button').trigger('click')
 
+    expect(emitted).toEqual([])
+  })
+
+  it('要入力確認の操作(削除)は常設のボタンにせず、「⋮」のメニューに入れる。選ぶと、メニューを閉じて「⋮」にフォーカスを置いてから通知する', async () => {
+    const { wrapper, emitted, focusAtAction } = await mountActions(
+      [
+        action({ id: 'edit', label: '編集', level: 'normal' }),
+        action({ id: 'delete', label: '削除…', level: 'confirm-typed' }),
+      ],
+      null,
+    )
+
+    // 常設のボタンは「編集」と「⋮」だけ。「削除…」はメニューを開くまで出ない
+    const menuButton = wrapper.find('button[aria-label="demo-handbook のその他の操作"]')
+    expect(wrapper.findAll('button').map((b) => b.text())).toEqual(['編集', ''])
+    expect(document.body.textContent).not.toContain('削除…')
+
+    await menuButton.trigger('click')
+    await new Promise((resolve) => window.setTimeout(resolve, 50))
+    const item = [...document.querySelectorAll<HTMLElement>('.v-list-item')].find((element) =>
+      element.textContent?.includes('削除…'),
+    )
+    item?.click()
+
+    await vi.waitFor(() => expect(emitted).toEqual(['delete']))
+    expect(focusAtAction).toEqual([menuButton.element])
+  })
+
+  it('要入力確認の操作がなければ「⋮」を出さない', async () => {
+    const { wrapper } = await mountActions([action({ id: 'edit', label: '編集', level: 'normal' })])
+
+    expect(wrapper.find('button[aria-label$="のその他の操作"]').exists()).toBe(false)
+  })
+
+  it('メニューの項目も、理由があれば無効にして理由を出す。押しても通知しない(RowActions と同じ)', async () => {
+    const { wrapper, emitted } = await mountActions([
+      action({
+        id: 'delete',
+        label: '削除…',
+        level: 'confirm-typed',
+        disabledReason: '実行中のため',
+      }),
+    ])
+
+    await wrapper.find('button[aria-label$="のその他の操作"]').trigger('click')
+    await new Promise((resolve) => window.setTimeout(resolve, 50))
+    const item = [...document.querySelectorAll<HTMLElement>('.v-list-item')].find((element) =>
+      element.textContent?.includes('削除…'),
+    )
+    item?.click()
+    await new Promise((resolve) => window.setTimeout(resolve, 50))
+
+    expect(item?.classList).toContain('v-list-item--disabled')
+    expect(item?.textContent).toContain('実行中のため')
     expect(emitted).toEqual([])
   })
 })

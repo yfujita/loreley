@@ -3,6 +3,7 @@
 // 貼り付けを許可し(`autocomplete="off"`・`spellcheck="false"`)、前後の空白は無視して完全一致(大文字小文字を区別)で判定する。
 // 一致したら「識別子が一致しました」、一致しない間は入力があれば「識別子が一致しません」を `aria-live="polite"` で出す。
 // 判定結果は `update:matched` で親(ConfirmDialog の実行ボタンの有効・無効)に伝える。
+// `hide-details`: 判定は自前の `aria-live` 領域で出すので、Vuetify の入力欄の詳細領域(空の `role="alert"`)は出さない。
 import { computed, watch } from 'vue'
 
 import { matchesIdentifier } from './matchesIdentifier'
@@ -37,6 +38,7 @@ const showMismatch = computed(() => model.value.trim() !== '' && !matched.value)
         autocomplete="off"
         spellcheck="false"
         :disabled="disabled"
+        hide-details
       />
     </template>
   </FormField>

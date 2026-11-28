@@ -89,6 +89,7 @@ export type {
   DisplayTarget,
   ErrorContext,
   ErrorDescription,
+  ExistingJobDetail,
   FieldErrorEntry,
   WriteOperation,
 } from './errors/describeError'

@@ -23,6 +23,8 @@ export type PageHeaderProps = {
   actions?: readonly ActionSpec[]
   /** 主操作の `ActionSpec.id`(DS 4.13: 画面の主操作は 1 つ) */
   primaryActionId?: string | null
+  /** 「その他の操作」(`⋮`)のアクセシブルネーム(対象の識別子を含める。要入力確認の操作があるときだけ使う) */
+  actionsMenuLabel?: string
 }
 
 /** 状態ブロックの出し分け(`ViewStateBody`)に渡す値。 */

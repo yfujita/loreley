@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  FILE_SYSTEM_CONFIG,
+  sourceDetail,
+  sourceDetails,
+} from '../../../../../tests/support/fixtures/sources'
+
+import { buildSourceSettingsRows, PATTERN_PREVIEW_COUNT, type SettingRow } from './settingsView'
+
+const byKey = (rows: SettingRow[], key: string) => rows.find((row) => row.key === key)?.value
+
+describe('buildSourceSettingsRows(S2 の設定値。sources 1.4)', () => {
+  it('11 項目を並べる(識別子・種別・取得設定 5 項目・実行周期・TTL・しきい値・最小件数)', () => {
+    const rows = buildSourceSettingsRows(sourceDetails.normal(), 'Asia/Tokyo')
+
+    expect(rows.map((row) => row.label)).toEqual([
+      '識別子',
+      '種別',
+      '取得元のパス',
+      '追加で対象にするパターン',
+      '除外するパターン',
+      'シンボリックリンクをたどる',
+      '隠しファイルを対象にする',
+      '実行周期',
+      'TTL',
+      '削除の割合しきい値',
+      '最小件数',
+    ])
+    // 単位つきの値(日・%・件)の組み立ては 1 点だけ
+    expect(byKey(rows, 'ttl')).toMatchObject({ text: '30 日' })
+  })
+
+  it('取得設定がすべて既定: パターンは「なし」、スイッチは「いいえ(既定)」', () => {
+    const rows = buildSourceSettingsRows(sourceDetails.normal(), 'Asia/Tokyo')
+
+    expect(byKey(rows, 'includePatterns')).toMatchObject({
+      kind: 'patterns',
+      count: 0,
+      emptyText: 'なし(既定の拡張子だけが対象)',
+      note: '既定の拡張子: .txt .md .markdown .html .htm .pdf(固定)',
+    })
+    expect(byKey(rows, 'excludePatterns')).toMatchObject({
+      count: 0,
+      emptyText: 'なし',
+      note: null,
+    })
+    expect(byKey(rows, 'followSymlinks')).toMatchObject({
+      text: 'いいえ',
+      suffix: '(既定)',
+      notes: [],
+    })
+  })
+
+  it('スイッチがオンなら「はい」+「既定と異なります」。隠しファイルは意味の補足も添える', () => {
+    const rows = buildSourceSettingsRows(sourceDetails.withPatterns(), 'Asia/Tokyo')
+
+    expect(byKey(rows, 'followSymlinks')).toMatchObject({
+      text: 'はい',
+      suffix: null,
+      notes: ['既定(いいえ)と異なります。'],
+    })
+    expect(byKey(rows, 'includeHidden')).toMatchObject({
+      text: 'はい',
+      notes: ['既定(いいえ)と異なります。', '名前が「.」で始まるファイル・ディレクトリ'],
+    })
+  })
+
+  it(`パターンは件数と最初の ${PATTERN_PREVIEW_COUNT} 件。残りは別に持つ(開閉式)`, () => {
+    const patterns = Array.from({ length: 8 }, (_, i) => `dir${i}/**`)
+    const rows = buildSourceSettingsRows(
+      sourceDetail({ connector_config: { ...FILE_SYSTEM_CONFIG, exclude_patterns: patterns } }),
+      'Asia/Tokyo',
+    )
+
+    expect(byKey(rows, 'excludePatterns')).toMatchObject({
+      count: 8,
+      preview: patterns.slice(0, PATTERN_PREVIEW_COUNT),
+      rest: patterns.slice(PATTERN_PREVIEW_COUNT),
+    })
+  })
+
+  describe('実行周期(UC-19。FARC-U-19)', () => {
+    it('cron 式は等幅で、EP-14 のタイムゾーンを補足に出す', () => {
+      expect(
+        byKey(buildSourceSettingsRows(sourceDetails.normal(), 'Asia/Tokyo'), 'schedule'),
+      ).toMatchObject({
+        text: '0 3 * * *',
+        mono: true,
+        notes: ['Asia/Tokyo(Crawler の設定)で解釈'],
+      })
+    })
+
+    it('タイムゾーンを取得できないときは、その旨。応答待ちのあいだは補足を出さない', () => {
+      expect(
+        byKey(buildSourceSettingsRows(sourceDetails.normal(), null), 'schedule'),
+      ).toMatchObject({
+        notes: ['適用されるタイムゾーンを取得できません'],
+      })
+      expect(
+        byKey(buildSourceSettingsRows(sourceDetails.normal(), 'loading'), 'schedule'),
+      ).toMatchObject({
+        notes: [],
+      })
+    })
+
+    it('null は「手動のみ」(タイムゾーンの補足なし)', () => {
+      const rows = buildSourceSettingsRows(sourceDetail({ schedule_cron: null }), 'Asia/Tokyo')
+
+      expect(byKey(rows, 'schedule')).toMatchObject({ text: '手動のみ', muted: true, notes: [] })
+    })
+  })
+
+  describe('TTL・しきい値(保存値のまま。丸めない)', () => {
+    it('日で割り切れない TTL は「N 秒」', () => {
+      expect(
+        byKey(buildSourceSettingsRows(sourceDetails.ttlNotInWholeDays(), 'Asia/Tokyo'), 'ttl'),
+      ).toMatchObject({
+        text: '90,061 秒',
+      })
+    })
+
+    it('小数第 3 位以下のしきい値も、保存値のまま表示する', () => {
+      const rows = buildSourceSettingsRows(sourceDetails.thresholdWithManyDecimals(), 'Asia/Tokyo')
+
+      expect(byKey(rows, 'ratioThreshold')).toMatchObject({ text: '12.345 %' })
+    })
+  })
+
+  describe('読めない項目(E 6.7)', () => {
+    it('unavailable.<項目名>=malformed の項目だけが読めない値になる', () => {
+      const rows = buildSourceSettingsRows(sourceDetails.malformedSettings(), 'Asia/Tokyo')
+
+      expect(byKey(rows, 'ttl')).toEqual({ kind: 'unreadable' })
+      expect(byKey(rows, 'minDeleteCount')).toEqual({ kind: 'unreadable' })
+      expect(byKey(rows, 'ratioThreshold')).toMatchObject({ kind: 'text' })
+    })
+
+    it('connector_config が読めないと、取得設定の 5 項目がすべて読めない値(識別子・種別・周期は読める)', () => {
+      const rows = buildSourceSettingsRows(sourceDetails.malformedConnectorConfig(), 'Asia/Tokyo')
+
+      for (const key of [
+        'root',
+        'includePatterns',
+        'excludePatterns',
+        'followSymlinks',
+        'includeHidden',
+      ])
+        expect(byKey(rows, key)).toEqual({ kind: 'unreadable' })
+      expect(byKey(rows, 'sourceId')).toMatchObject({ kind: 'text' })
+      expect(byKey(rows, 'schedule')).toMatchObject({ kind: 'text' })
+    })
+
+    it('取得設定の中の値が型違いなら、その項目だけが読めない値。キーがなければ既定として読む', () => {
+      const rows = buildSourceSettingsRows(
+        sourceDetail({ connector_config: { root: 42, follow_symlinks: 'yes' } }),
+        'Asia/Tokyo',
+      )
+
+      expect(byKey(rows, 'root')).toEqual({ kind: 'unreadable' })
+      expect(byKey(rows, 'followSymlinks')).toEqual({ kind: 'unreadable' })
+      expect(byKey(rows, 'includePatterns')).toMatchObject({ count: 0 })
+      expect(byKey(rows, 'includeHidden')).toMatchObject({ text: 'いいえ' })
+    })
+  })
+})

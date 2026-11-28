@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 
 import type { ActionSpec } from '@/admin/lib/actions'
@@ -21,18 +21,22 @@ const ACTIONS: ActionSpec[] = [
 
 async function mountRow(props: Record<string, unknown> = {}) {
   const emitted: string[] = []
+  const focusAtAction: (Element | null)[] = []
   const Host = defineComponent({
     setup: () => () =>
       h(RowActions, {
         actions: ACTIONS,
         target: 'demo-handbook',
         primaryId: 'crawl',
-        onAction: (id: string) => emitted.push(id),
+        onAction: (id: string) => {
+          emitted.push(id)
+          focusAtAction.push(document.activeElement)
+        },
         ...props,
       }),
   })
   const mounted = await mountInLayout(Host)
-  return { ...mounted, emitted }
+  return { ...mounted, emitted, focusAtAction }
 }
 
 function menuItems(): HTMLElement[] {
@@ -40,13 +44,13 @@ function menuItems(): HTMLElement[] {
 }
 
 describe('RowActions(DS 4.3)', () => {
-  it('主操作ボタンの名前に、対象の識別子を含める(視覚的に隠した「(識別子)」)', async () => {
+  it('主操作ボタンの名前に、対象の識別子を含める(aria-label)', async () => {
     const { wrapper } = await mountRow()
 
     const primary = wrapper.find('button.bg-primary-container')
-    expect(primary.text()).toContain('クロール起動')
-    expect(primary.find('.sr-only').text()).toBe('(demo-handbook)')
-    expect(primary.text()).toBe('クロール起動(demo-handbook)')
+    // 見える文言は「クロール起動」。名前は aria-label で「クロール起動(識別子)」にする(空白が入らない)
+    expect(primary.text()).toBe('クロール起動')
+    expect(primary.attributes('aria-label')).toBe('クロール起動(demo-handbook)')
   })
 
   it('主操作を押すと、その id を通知する', async () => {
@@ -70,14 +74,16 @@ describe('RowActions(DS 4.3)', () => {
     expect(document.querySelectorAll('.v-divider').length).toBeGreaterThan(0)
   })
 
-  it('メニューの項目を押すと、その id を通知する', async () => {
-    const { wrapper, emitted } = await mountRow()
-    await wrapper.find('button[aria-label="その他の操作(demo-handbook)"]').trigger('click')
+  it('メニューの項目を押すと、メニューを閉じて「⋮」にフォーカスを置いてから、その id を通知する(開くダイアログの戻り先。FMOD-U-5)', async () => {
+    const { wrapper, emitted, focusAtAction } = await mountRow()
+    const menuButton = wrapper.find('button[aria-label="その他の操作(demo-handbook)"]')
+    await menuButton.trigger('click')
     await new Promise((resolve) => window.setTimeout(resolve, 50))
 
     menuItems()[1]?.click()
 
-    expect(emitted).toEqual(['delete'])
+    await vi.waitFor(() => expect(emitted).toEqual(['delete']))
+    expect(focusAtAction).toEqual([menuButton.element])
   })
 
   it('visible が false の操作は出さない。その他の操作がなければ「⋮」も出さない', async () => {
