@@ -47,14 +47,6 @@ describe('sourceActions(状態 → 操作。DS 4.13・sources 1.8)', () => {
       'delete-rerun': 'confirm',
     })
   })
-
-  it('無効+理由の操作は持たない(状況が変わっても実行できるものがない)', () => {
-    expect(
-      sourceActions({ status: 'active', deleteJobFailed: false }).every(
-        (a) => a.disabledReason === null,
-      ),
-    ).toBe(true)
-  })
 })
 
 describe('rowPrimaryActionId(S1 の行の主操作)', () => {

@@ -58,6 +58,7 @@ function open(target: { sourceId: string; documentCount: number | null }): void 
   sourceId.value = target.sourceId
   documentCount.value = target.documentCount
   typed.value = ''
+  matched.value = false
   dialog.open()
 }
 

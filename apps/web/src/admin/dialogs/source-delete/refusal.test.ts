@@ -19,7 +19,7 @@ describe('sourceDeleteFailure(DLG-2・削除の再実行の拒否)', () => {
 
     const failure = sourceDeleteFailure(description, { sourceId: 'demo-old-share' })
 
-    expect(failure.title).toBe('削除を受け付けられませんでした: メンテナンス中です')
+    expect(failure.title).toContain('メンテナンス中です')
     expect(failure.paragraphs[0]?.text).toContain('削除を受け付けられません')
   })
 

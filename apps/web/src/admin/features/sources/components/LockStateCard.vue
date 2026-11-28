@@ -31,7 +31,10 @@ const emit = defineEmits<{ release: []; reload: [] }>()
 const job = computed(() => props.lock?.job ?? null)
 const linkable = computed(() => props.view.actions.includes('show-job'))
 const leaseExpiry = computed(() =>
-  formatLeaseExpiry(job.value?.lease_expires_at, { expired: props.view.kind === 'lease-expired' }),
+  formatLeaseExpiry(job.value?.lease_expires_at, {
+    expired: props.view.kind === 'lease-expired',
+    queued: job.value?.status === 'queued',
+  }),
 )
 const jobLocation = computed(() =>
   job.value === null ? null : { name: ROUTE_NAMES.jobDetail, params: { jobId: job.value.job_id } },

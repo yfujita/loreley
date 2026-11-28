@@ -66,6 +66,8 @@ function open(targetSourceId: string): void {
 }
 
 function execute(): void {
+  // ボタンの無効化に頼らない(確認前・実行中・拒否の後は実行しない)。
+  if (appearance.value.disabledReason !== null || isPending.value || isRefused.value) return
   submitted.value = { ...options.value }
   void dialog.run({ sourceId: sourceId.value, options: submitted.value })
 }

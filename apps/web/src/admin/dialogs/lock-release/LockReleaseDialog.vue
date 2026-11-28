@@ -75,6 +75,12 @@ function open(next: LockReleaseTarget): void {
   dialog.open()
 }
 
+function execute(): void {
+  // ボタンの無効化に頼らない(確認前・実行中・拒否の後は実行しない)。
+  if (!confirmed.value || isPending.value || isRefused.value) return
+  void dialog.run(target.value.sourceId)
+}
+
 function onUpdate(open: boolean): void {
   if (!open) dialog.close()
 }
@@ -95,7 +101,7 @@ defineExpose({ open })
     :hide-execute="isRefused"
     testid="dlg-lock-release"
     @update:model-value="onUpdate"
-    @execute="dialog.run(target.sourceId)"
+    @execute="execute"
   >
     <OperationFailureAlert
       v-if="failure !== null"

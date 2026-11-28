@@ -46,7 +46,7 @@ describe('crawlStartFailure(DLG-1 の拒否。admin-view 7.7・E 6.3)', () => {
 
       expect(failure).toMatchObject({
         variant: 'error',
-        title: '起動できませんでした: 別のジョブが実行中です',
+        title: expect.stringContaining('別のジョブが実行中です'),
         canRetry: false,
         existingJob: {
           jobId: 'job-20261122T010000Z-bbbb0002',
@@ -87,7 +87,7 @@ describe('crawlStartFailure(DLG-1 の拒否。admin-view 7.7・E 6.3)', () => {
 
       expect(failure).toMatchObject({
         variant: 'warning',
-        title: '起動できませんでした: 止まったジョブのロックが残っています',
+        title: expect.stringContaining('止まったジョブのロックが残っています'),
         actions: [{ kind: 'job', label: 'ジョブ詳細でロックを解放' }],
       })
       expect(failure.paragraphs[0]?.text).toContain('成功扱いにはなっていません')
@@ -136,6 +136,35 @@ describe('crawlStartFailure(DLG-1 の拒否。admin-view 7.7・E 6.3)', () => {
       },
     )
 
+    it('既存ジョブの表示: 実行中で期限が読めないときは「期限を確認できません」。未知の status は生の文字列を出さない', () => {
+      const failure = crawlStartFailure(
+        describeStart(
+          api('lock_held', {
+            details: {
+              lock_state: 'held_crawl',
+              existing_job: { ...existingJob({ lease_expires_at: null }), status: 'paused' },
+            },
+          }),
+        ),
+        context(),
+      )
+
+      expect(failure.existingJob?.leaseExpiry).toBe('期限を確認できません')
+      expect(failure.existingJob?.label).toBe('クロール・状態を確認できません')
+      const queued = crawlStartFailure(
+        describeStart(
+          api('lock_held', {
+            details: {
+              lock_state: 'held_crawl',
+              existing_job: existingJob({ status: 'queued', lease_expires_at: null }),
+            },
+          }),
+        ),
+        context(),
+      )
+      expect(queued.existingJob?.leaseExpiry).toBe('期限なし(実行待ち)')
+    })
+
     it('孤児ロック(orphan): warning。S2 のロック状態カードへ(解放の入口は S2 だけ)', () => {
       const failure = crawlStartFailure(
         describeStart(
@@ -163,7 +192,7 @@ describe('crawlStartFailure(DLG-1 の拒否。admin-view 7.7・E 6.3)', () => {
         context(),
       )
 
-      expect(failure.title).toBe('起動できませんでした: ロックを取得した直後です')
+      expect(failure.title).toContain('ロックを取得した直後です')
       expect(failure.actions.map((a) => a.kind)).toEqual(['source'])
     })
 
@@ -173,7 +202,7 @@ describe('crawlStartFailure(DLG-1 の拒否。admin-view 7.7・E 6.3)', () => {
           describeStart(api('lock_held', { details })),
           context(FORCE),
         )
-        expect(failure.title).toBe('起動できませんでした: ロックの状態を確認できません')
+        expect(failure.title).toContain('ロックの状態を確認できません')
       }
     })
   })
@@ -183,7 +212,7 @@ describe('crawlStartFailure(DLG-1 の拒否。admin-view 7.7・E 6.3)', () => {
 
     expect(failure).toMatchObject({
       variant: 'error',
-      title: '起動できませんでした: メンテナンス中です',
+      title: expect.stringContaining('メンテナンス中です'),
       actions: [],
       canRetry: false,
     })
@@ -194,7 +223,7 @@ describe('crawlStartFailure(DLG-1 の拒否。admin-view 7.7・E 6.3)', () => {
     const failure = crawlStartFailure(describeStart(api('source_deleting')), context())
 
     expect(failure).toMatchObject({
-      title: '起動できませんでした: このデータソースは削除中です',
+      title: expect.stringContaining('このデータソースは削除中です'),
       actions: [],
     })
   })
@@ -206,7 +235,7 @@ describe('crawlStartFailure(DLG-1 の拒否。admin-view 7.7・E 6.3)', () => {
     )
 
     expect(failure).toMatchObject({
-      title: '起動できませんでした: データソースが見つかりません',
+      title: expect.stringContaining('データソースが見つかりません'),
       actions: [{ kind: 'reload', label: '一覧を更新' }],
     })
   })

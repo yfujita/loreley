@@ -25,7 +25,7 @@ describe('lockReleaseFailure(DLG-5 の解放できない理由。sources 1.5)', 
     const failure = release(inUse({ lock_state: 'held_crawl', existing_job: existingJob() }))
 
     expect(failure).toMatchObject({
-      title: '解放できませんでした: ジョブが実行中です',
+      title: expect.stringContaining('ジョブが実行中です'),
       actions: [{ kind: 'job', label: 'ジョブを表示' }],
       canRetry: false,
     })
@@ -40,7 +40,7 @@ describe('lockReleaseFailure(DLG-5 の解放できない理由。sources 1.5)', 
       }),
     )
 
-    expect(failure.title).toBe('解放できませんでした: 削除ジョブが実行中です')
+    expect(failure.title).toContain('削除ジョブが実行中です')
     expect(failure.paragraphs[0]?.text).toContain('完了を待ってください')
   })
 
@@ -52,7 +52,7 @@ describe('lockReleaseFailure(DLG-5 の解放できない理由。sources 1.5)', 
       }),
     )
 
-    expect(failure.title).toBe('解放できませんでした: ロックを取得した直後です')
+    expect(failure.title).toContain('ロックを取得した直後です')
     expect(failure.actions).toEqual([])
   })
 

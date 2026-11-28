@@ -11,7 +11,7 @@ import { E2E_BASE_URL, E2E_HOST } from '../support/e2eServer'
 import { dashboard } from '../support/fixtures/dashboard'
 import { meta } from '../support/fixtures/meta'
 import { opensearch } from '../support/fixtures/opensearch'
-import { sourceDetails, sourceList } from '../support/fixtures/sources'
+import { sourceDetail, sourceDetails, sourceList } from '../support/fixtures/sources'
 import { mockApi } from '../support/mockApi'
 
 /**
@@ -31,7 +31,7 @@ const SCREEN_RESPONSES = {
   'GET /sources': jsonResponse(sourceList.normal()),
   'GET /sources/demo-handbook': jsonResponse(sourceDetails.normal()),
   // 識別子に特別な文字を含む URL(`sources/a%2Fb%3F%20c`)。パスの値は encodeURIComponent のまま届く
-  'GET /sources/a%2Fb%3F%20c': jsonResponse({ ...sourceDetails.normal(), source_id: 'a/b? c' }),
+  'GET /sources/a%2Fb%3F%20c': jsonResponse(sourceDetail({ source_id: 'a/b? c' })),
 } as const
 
 const sideNav = (page: Page) => page.getByRole('navigation', { name: 'メインメニュー' })
@@ -294,9 +294,12 @@ test.describe('840px の境(DS 5.1・7。FARC-U-14)', () => {
     await expect(back).toBeFocused()
   })
 
+  // シェル(サイドバー・上部バー・余白)の幅の振る舞いだけを、描画を待たずに済む 404 ページで測る。
+  // 各画面(S1・S2・ダイアログ)の横スクロールは、各画面の spec が担当する(sources.spec.ts)。
   test('ページ全体の横スクロールはない(375・768・840・1024・1280px)', async ({ page }) => {
     await mockMeta(page, meta.noDashboards())
-    await page.goto('sources')
+    await page.goto('no/such/page')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('ページが見つかりません')
 
     for (const width of [375, 768, 840, 1024, 1280]) {
       await page.setViewportSize(viewport(width))

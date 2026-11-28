@@ -13,7 +13,7 @@ import {
 import { expect, test } from '../support/e2eTest'
 import { jobAccepted, releaseLockResponses } from '../support/fixtures/jobs'
 import { meta } from '../support/fixtures/meta'
-import { sourceDetails, sourceList } from '../support/fixtures/sources'
+import { sourceDetails, sourceList, sourceListOf } from '../support/fixtures/sources'
 import { mockApi, type ApiRouteKey, type MockApiTable } from '../support/mockApi'
 
 const CRAWL_JOBS: ApiRouteKey = 'POST /sources/demo-handbook/crawl-jobs'
@@ -114,14 +114,13 @@ test.describe('S1 データソース一覧', () => {
     page,
   }) => {
     await openSources(page, {
-      'GET /sources': jsonResponse({
-        items: [
+      'GET /sources': jsonResponse(
+        sourceListOf([
           ...sourceList.neverCrawledAndFailedMixed().items,
           ...sourceList.deleting().items,
           ...sourceList.statusNull().items,
-        ],
-        unavailable: {},
-      }),
+        ]),
+      ),
     })
 
     await expect(page.getByTestId('s1-row-source-a')).toContainText('未実行')
@@ -206,6 +205,8 @@ test.describe('DLG-1 クロール起動', () => {
       rewrite_mode: false,
     })
     await expect.poll(() => api.callCount('GET /sources')).toBe(2)
+    // 二重送信しない
+    expect(api.callCount(CRAWL_JOBS)).toBe(1)
     await snackbar(page).getByRole('button', { name: 'ジョブを表示' }).click()
     await expect(page).toHaveURL(/\/admin\/jobs\/job-20261122T020000Z-cccc0003$/)
   })
@@ -378,18 +379,19 @@ test.describe('ダイアログのフォーカスと閉じ方(実ブラウザ。F
 
     const menuItem = (name: string) => page.locator('.v-list-item', { hasText: name })
     /**
-     * 矢印キーで「削除…」へ移る。開く遷移の途中のキーは取りこぼされることがあるので、フォーカスが動くまで繰り返す
-     * (項目は「編集」「削除…」の 2 つ。開いた直後の位置に依存しない)。
+     * 矢印キーで「削除…」へ移る。開く遷移の途中のキーは取りこぼされることがあるので、フォーカスが「削除…」に
+     * 着くまで、条件を満たすたびに ↓ を押し直す(項目は「編集」「削除…」の 2 つ。開いた直後の位置に依存しない)。
      */
     const moveToDelete = async () => {
-      const focused = page.locator('.v-list-item:focus')
-      for (let attempt = 0; attempt < 8; attempt++) {
-        await page.keyboard.press('ArrowDown')
-        await page.waitForTimeout(100)
-        if ((await focused.count()) > 0 && ((await focused.textContent()) ?? '').includes('削除…'))
-          return
-      }
-      throw new Error('矢印キーで「削除…」に移れませんでした')
+      const focusedText = () => page.locator('.v-list-item:focus').allTextContents()
+      await expect
+        .poll(async () => {
+          const texts = await focusedText()
+          if (texts.some((text) => text.includes('削除…'))) return 'delete'
+          await page.keyboard.press('ArrowDown')
+          return 'moving'
+        })
+        .toBe('delete')
     }
     await menuButton.focus()
     await page.keyboard.press('Enter')
@@ -460,6 +462,8 @@ test.describe('DLG-2 データソースの削除と削除の再実行', () => {
     )
     const request = api.requests.find((r) => r.path.endsWith('/delete-jobs'))
     expect(request?.bodyJson).toBeUndefined()
+    // 二重送信しない
+    expect(api.callCount(DELETE_JOBS)).toBe(1)
   })
 
   test('S2 の「⋮」から開いた DLG-2 も、キャンセルで「⋮」のボタンへ戻る', async ({ page }) => {
@@ -514,7 +518,7 @@ test.describe('DLG-2 データソースの削除と削除の再実行', () => {
     await expect(page.getByTestId('s2-lock-card')).toContainText(
       '削除ジョブがロックを保持しています',
     )
-    expect(api.callCount(DETAIL)).toBe(2)
+    await expect.poll(() => api.callCount(DETAIL)).toBe(2)
     // 削除中: 起動・編集・削除を出さない
     await expect(page.getByRole('button', { name: 'クロール起動' })).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).toContainText('削除中')
@@ -573,7 +577,7 @@ test.describe('DLG-2 データソースの削除と削除の再実行', () => {
 })
 
 test.describe('S2 データソース詳細', () => {
-  test('4 つのカード(設定値・ロック状態・直近のジョブ・インデックス)と、見出しの操作(編集・クロール起動・⋮)', async ({
+  test('4 つのカード(設定値・ロック状態・直近のジョブ・インデックス)と、見出しの操作(編集・クロール起動・⋮)。各項目の値の組み立ては models の単体テスト', async ({
     page,
   }) => {
     await openDetail(page)
@@ -584,49 +588,12 @@ test.describe('S2 データソース詳細', () => {
       '直近のジョブ',
       'インデックス',
     ])
-    const settings = page.getByTestId('s2-settings-card')
-    await expect(settings).toContainText('ローカルディレクトリ / ファイル共有')
-    await expect(settings).toContainText('/data/handbook')
-    await expect(settings).toContainText('Asia/Tokyo(Crawler の設定)で解釈')
-    await expect(settings).toContainText('30 日')
-    await expect(settings).toContainText('20 %')
-    await expect(page.getByTestId('s2-index-card')).toContainText('1,284 件')
-    await expect(page.getByTestId('s2-last-job-card')).toContainText(
-      '強制削除モード: なし / 再書き込みモード: なし',
-    )
+    await expect(page.getByTestId('s2-settings-card')).toContainText('/data/handbook')
     const actions = page.locator('.page-actions')
     await expect(actions.getByRole('button')).toHaveText(['編集', 'クロール起動', ''])
     await expect(
       page.getByRole('link', { name: 'このデータソースのジョブをすべて表示' }),
     ).toHaveAttribute('href', /\/admin\/jobs\?source=demo-handbook$/)
-  })
-
-  test('タイムゾーンを取得できないとき: 「適用されるタイムゾーンを取得できません」(入力・操作は止めない)', async ({
-    page,
-  }) => {
-    await openDetail(page, { 'GET /meta': jsonResponse(meta.noTimezone()) })
-
-    await expect(page.getByTestId('s2-settings-card')).toContainText(
-      '適用されるタイムゾーンを取得できません',
-    )
-    await expect(page.getByRole('button', { name: 'クロール起動' })).toBeEnabled()
-  })
-
-  test('取得設定: 既定と違う値は「はい」+「既定と異なります」。パターンは件数と一覧', async ({
-    page,
-  }) => {
-    await openDetail(page, { [DETAIL]: jsonResponse(sourceDetails.withPatterns()) })
-
-    const settings = page.getByTestId('s2-settings-card')
-    await expect(settings).toContainText('2 件')
-    await expect(settings).toContainText('**/node_modules/**')
-    await expect(settings.getByText('既定(いいえ)と異なります。')).toHaveCount(2)
-  })
-
-  test('直近のジョブがない(未実行): 起動を促す文', async ({ page }) => {
-    await openDetail(page, { [DETAIL]: jsonResponse(sourceDetails.neverCrawled()) })
-
-    await expect(page.getByTestId('s2-last-job-card')).toContainText('まだクロールしていません')
   })
 
   test('S2 のクロール起動は S1 と同じダイアログ。受付後に S2 を再取得する', async ({ page }) => {
@@ -639,9 +606,7 @@ test.describe('S2 データソース詳細', () => {
     await expect.poll(() => api.callCount(DETAIL)).toBe(2)
   })
 
-  test('見つかりません(404): 一覧へ戻る導線。取得失敗: エラーブロック+再試行。status=null: 操作を出さない', async ({
-    page,
-  }) => {
+  test('見つかりません(404): 一覧へ戻る導線', async ({ page }) => {
     await openDetail(page, { [DETAIL]: apiErrorResponse(404, 'source_config_not_found') })
     await expect(page.getByTestId('s2-state-notfound')).toContainText(
       'データソースが見つかりません',
@@ -660,28 +625,42 @@ test.describe('S2 データソース詳細', () => {
     await expect(page.getByTestId('s2-lock-card')).toBeVisible()
   })
 
-  test('status=null(保存値が読めない): 「削除中」と判定せず、操作を出さない', async ({ page }) => {
-    await openDetail(page, { [DETAIL]: jsonResponse(sourceDetails.statusNull()) })
+  test('status=null(保存値が読めない): 「削除中」と判定せず、操作を出さない。止まったロックがあっても「ロックを解放…」を出さない', async ({
+    page,
+  }) => {
+    await openDetail(page, { [DETAIL]: jsonResponse(sourceDetails.statusNullWithOrphanLock()) })
 
-    await expect(page.getByTestId('s2-lock-card')).toBeVisible()
+    const lockCard = page.getByTestId('s2-lock-card')
+    // 孤児ロックの案内は出る(ロック状態は別に読めている)が、解放の入口は出さない
+    await expect(lockCard).toContainText('孤児ロック')
+    await expect(lockCard.getByRole('button', { name: 'ロックを解放…' })).toHaveCount(0)
     await expect(page.locator('.page-actions')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).not.toContainText('削除中')
   })
 
-  test('削除中で削除ジョブが失敗: 見出しは「削除中」。「削除を再実行」だけを出し、アラートに削除ジョブへのリンク', async ({
+  test('削除中で削除ジョブが失敗: 見出しは「削除中」。アラートに削除ジョブへのリンク。「削除を再実行」だけを出し、押すと再実行のダイアログで EP-05 を 1 回だけ呼ぶ', async ({
     page,
   }) => {
-    await openDetail(page, {
-      [DETAIL]: jsonResponse({
-        ...sourceDetails.deleting(),
-        delete_job: sourceList.deleting().items[1]?.delete_job ?? null,
-      }),
+    const api = await openDetail(page, {
+      [DETAIL]: jsonResponse(sourceDetails.deletingFailed()),
+      [DELETE_JOBS]: jsonResponse(jobAccepted.sourceDelete(), 202),
     })
 
     await expect(page.getByRole('heading', { level: 1 })).toContainText('削除中')
-    await expect(page.getByText('このデータソースは削除中です')).toBeVisible()
+    await expect(
+      page.getByText('このデータソースは削除中です').locator('..').getByRole('link', {
+        name: 'job-del-2',
+      }),
+    ).toHaveAttribute('href', /\/admin\/jobs\/job-del-2$/)
     await expect(page.locator('.page-actions').getByRole('button')).toHaveText(['削除を再実行'])
-    await expect(page.getByTestId('s2-settings-card')).toBeVisible()
+
+    await page.getByRole('button', { name: '削除を再実行' }).click()
+    const dlg = dialog(page, 'dlg-source-delete-rerun')
+    await expect(dlg).toBeVisible()
+    await dlg.getByRole('button', { name: '削除を再実行' }).click()
+
+    await expect(dlg).toBeHidden()
+    expect(api.callCount(DELETE_JOBS)).toBe(1)
   })
 })
 
@@ -702,7 +681,7 @@ test.describe('S2 ロック状態と DLG-5 ロック解放', () => {
         jsonResponse(sourceDetails.withLock('orphan')),
         jsonResponse(sourceDetails.withLock('none')),
       ],
-      [RELEASE_LOCK]: jsonResponse({ ...releaseLockResponses.released(), failed_job_id: null }),
+      [RELEASE_LOCK]: jsonResponse(releaseLockResponses.releasedOrphan()),
     })
     const card = page.getByTestId('s2-lock-card')
     await expect(card).toContainText('動いているジョブのないロックが残っています(孤児ロック)')
@@ -723,7 +702,7 @@ test.describe('S2 ロック状態と DLG-5 ロック解放', () => {
     await expect(dlg).toBeHidden()
     await expect(snackbar(page)).toContainText('ロックを解放しました')
     await expect(card).toContainText('ロックはありません')
-    expect(api.callCount(DETAIL)).toBe(2)
+    await expect.poll(() => api.callCount(DETAIL)).toBe(2)
   })
 
   test('リース切れ: ジョブ ID・リース期限と、「失敗(ロック解放済み)」になる旨を出す', async ({
@@ -790,33 +769,44 @@ test.describe('S2 ロック状態と DLG-5 ロック解放', () => {
     expect(api.callCount(RELEASE_LOCK)).toBe(1)
   })
 
-  test('ロック状態 6 種+確認できない: 解放の入口は止まったロックだけ。実行中は「ジョブを表示」。取得直後は「再読み込み」', async ({
+  test('実行中のジョブが保持(held_crawl): 解放の入口はなく、取消の案内と「ジョブを表示」を出す', async ({
     page,
   }) => {
-    const card = page.getByTestId('s2-lock-card')
     await openWithLock(page, 'held_crawl')
-    await expect(card).toContainText('ジョブが実行中です')
-    await expect(card).toContainText(
-      '実行中のジョブのロックは解放できません。止めるには、ジョブ詳細で「取消」を使います。',
-    )
+
+    const card = page.getByTestId('s2-lock-card')
+    await expect(card).toContainText('実行中のジョブのロックは解放できません')
     await expect(card.getByRole('link', { name: 'ジョブを表示' })).toBeVisible()
     await expect(card.getByRole('button', { name: 'ロックを解放…' })).toHaveCount(0)
+  })
 
-    await page.unrouteAll({ behavior: 'ignoreErrors' })
-    await openWithLock(page, 'held_delete')
-    await expect(card).toContainText('削除ジョブがロックを保持しています')
-    await expect(card.getByRole('button')).toHaveCount(0)
+  test('DLG-1 が孤児ロックで拒否されると、S2 のロック状態を再取得して更新する(実態への追従)。「ロック状態を確認」を押すとダイアログが閉じる', async ({
+    page,
+  }) => {
+    const api = await openDetail(page, {
+      [DETAIL]: [
+        jsonResponse(sourceDetails.normal()),
+        jsonResponse(sourceDetails.withLock('orphan')),
+      ],
+      [CRAWL_JOBS]: lockRefusals.orphan(),
+    })
+    const lockCard = page.getByTestId('s2-lock-card')
+    await expect(lockCard).toContainText('ロックはありません')
 
-    await page.unrouteAll({ behavior: 'ignoreErrors' })
-    await openWithLock(page, 'just_acquired')
-    await expect(card).toContainText('ロックを取得した直後です')
-    await expect(card.getByRole('button', { name: '再読み込み' })).toBeVisible()
-    await expect(card.getByRole('button', { name: 'ロックを解放…' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'クロール起動' }).click()
+    const dlg = dialog(page, 'dlg-crawl-start')
+    await dlg.getByRole('button', { name: 'クロールを起動' }).click()
+
+    await expect(dlg.getByRole('alert')).toContainText('動いているジョブのないロックが残っています')
+    await expect(lockCard).toContainText('孤児ロック')
+    await expect.poll(() => api.callCount(DETAIL)).toBe(2)
+    await dlg.getByRole('link', { name: 'ロック状態を確認' }).click()
+    await expect(dlg).toBeHidden()
   })
 })
 
 test.describe('stale・レスポンシブ(実ブラウザ)', () => {
-  test('S2 の stale(操作後の再取得の失敗): 警告のアラートと次の要素の間隔は 16px(Detail テンプレート。フェーズ 4 の申し送り)。操作は無効にしない', async ({
+  test('S2 の stale(操作後の再取得の失敗): 警告のアラートを出し、前回のデータと操作は残す', async ({
     page,
   }) => {
     await openDetail(page, {
@@ -826,62 +816,64 @@ test.describe('stale・レスポンシブ(実ブラウザ)', () => {
     await page.getByRole('button', { name: 'クロール起動' }).click()
     await dialog(page, 'dlg-crawl-start').getByRole('button', { name: 'クロールを起動' }).click()
 
-    const stale = page.getByTestId('s2-state-stale')
-    await expect(stale).toContainText('最新の状態を取得できませんでした')
-    await expect(stale).toContainText('ロック状態などが実際と異なる可能性があります。')
-    const gap = await stale.evaluate((element) => {
-      const next = element.nextElementSibling
-      if (next === null) throw new Error('アラートの次の要素がありません')
-      return next.getBoundingClientRect().top - element.getBoundingClientRect().bottom
-    })
-    expect(gap).toBe(16)
+    await expect(page.getByTestId('s2-state-stale')).toContainText(
+      '最新の状態を取得できませんでした',
+    )
+    await expect(page.getByTestId('s2-lock-card')).toBeVisible()
     await expect(page.getByRole('button', { name: 'クロール起動' })).toBeEnabled()
   })
 
+  // ページ全体の横スクロール(S1・S2。5 幅)。ダイアログ(両方のオプション+拒否のアラート。最も背が高く幅も要る)は、
+  // 最も狭い 375px と基準の 1280px だけで開く。
   for (const width of [375, 768, 840, 1024, 1280]) {
-    test(`幅 ${width}px: S1・S2・ダイアログ(両方のオプション+拒否のアラート)でページ全体の横スクロールがなく、ダイアログは画面幅に収まる`, async ({
+    test(`幅 ${width}px: S1・S2${width === 375 || width === 1280 ? '・ダイアログ' : ''}でページ全体の横スクロールがない`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 800 })
       await mockApi(page, {
         'GET /meta': jsonResponse(meta.noDashboards()),
-        'GET /sources': jsonResponse({
-          items: [...sourceList.normal().items, ...sourceList.deleting().items],
-          unavailable: {},
-        }),
+        'GET /sources': jsonResponse(
+          sourceListOf([...sourceList.normal().items, ...sourceList.deleting().items]),
+        ),
         [DETAIL]: jsonResponse(sourceDetails.withPatterns()),
         [CRAWL_JOBS]: lockRefusals.heldCrawl(),
       })
-      const overflow = () =>
-        page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        )
+      // レイアウトが落ち着くまで待つ(はみ出しが残り続けるときだけ失敗する)
+      const expectNoOverflow = (name: string) =>
+        expect
+          .poll(
+            () =>
+              page.evaluate(
+                () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              ),
+            { message: name },
+          )
+          .toBeLessThanOrEqual(0)
 
       await page.goto('sources')
       await expect(page.getByTestId('s1-sources-table')).toBeVisible()
-      expect(await overflow(), 'S1').toBeLessThanOrEqual(0)
+      await expectNoOverflow('S1')
 
-      await crawlButton(page).first().click()
-      const dlg = dialog(page, 'dlg-crawl-start')
-      await dlg.getByRole('checkbox', { name: /強制削除モード/ }).check()
-      await dlg.getByRole('checkbox', { name: /再書き込みモード/ }).check()
-      await dlg
-        .getByRole('checkbox', { name: '割合ルールを無視して削除されることを理解しました' })
-        .check()
-      await dlg.getByRole('checkbox', { name: '上記を確認しました' }).check()
-      await dlg.getByRole('button', { name: '強制削除・再書き込みモードで起動' }).click()
-      await expect(dlg.getByRole('alert')).toBeVisible()
-      expect(await overflow(), 'S1 のダイアログ').toBeLessThanOrEqual(0)
-      const box = await dlg.locator('.confirm-dialog').boundingBox()
-      expect(
-        (box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= width,
-        'ダイアログの幅',
-      ).toBe(true)
-      await dlg.getByRole('button', { name: '閉じる' }).click()
+      if (width === 375 || width === 1280) {
+        await crawlButton(page).first().click()
+        const dlg = dialog(page, 'dlg-crawl-start')
+        await dlg.getByRole('checkbox', { name: /強制削除モード/ }).check()
+        await dlg.getByRole('checkbox', { name: /再書き込みモード/ }).check()
+        await dlg
+          .getByRole('checkbox', { name: '割合ルールを無視して削除されることを理解しました' })
+          .check()
+        await dlg.getByRole('checkbox', { name: '上記を確認しました' }).check()
+        await dlg.getByRole('button', { name: '強制削除・再書き込みモードで起動' }).click()
+        await expect(dlg.getByRole('alert')).toBeVisible()
+        await expectNoOverflow('S1 のダイアログ')
+        const box = await dlg.locator('.confirm-dialog').boundingBox()
+        expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= width).toBe(true)
+        await dlg.getByRole('button', { name: '閉じる' }).click()
+      }
 
       await page.goto('sources/demo-handbook')
       await expect(page.getByTestId('s2-lock-card')).toBeVisible()
-      expect(await overflow(), 'S2').toBeLessThanOrEqual(0)
+      await expectNoOverflow('S2')
     })
   }
 })

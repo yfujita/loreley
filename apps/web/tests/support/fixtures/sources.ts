@@ -37,7 +37,8 @@ export function sourceListItem(overrides: Partial<SourceListItem> = {}): SourceL
   } satisfies SourceListItem
 }
 
-function listResponse(items: SourceListItem[]): SourceListResponse {
+/** 任意の行からなる EP-01 の応答(状態の混在など、E2E が行を組み合わせるとき)。 */
+export function sourceListOf(items: SourceListItem[]): SourceListResponse {
   // 一覧の EP の最上位 `unavailable` は常に `{}`(行に属さない項目がない。B 2.2)
   return { items, unavailable: {} } satisfies SourceListResponse
 }
@@ -45,14 +46,14 @@ function listResponse(items: SourceListItem[]): SourceListResponse {
 /** EP-01 の一覧。 */
 export const sourceList = {
   normal: () =>
-    listResponse([
+    sourceListOf([
       sourceListItem(),
       sourceListItem({ source_id: 'demo-wiki', schedule_cron: null, document_count: 52 }),
     ]),
-  empty: () => listResponse([]),
+  empty: () => sourceListOf([]),
   /** 未実行(`last_crawl=null`・キーなし)の行と、読み取りに失敗した行(キーあり)。2 つは行の `unavailable` で区別できる */
   neverCrawledAndFailedMixed: () =>
-    listResponse([
+    sourceListOf([
       sourceListItem({
         source_id: 'source-a',
         last_crawl: null,
@@ -72,7 +73,7 @@ export const sourceList = {
     ]),
   /** 全行が失敗(一括の読み取りの失敗は、全行の `unavailable` に同じキーを付ける。最上位ではなく行に) */
   allRowsUnavailable: () =>
-    listResponse(
+    sourceListOf(
       ['source-a', 'source-b'].map((source_id) =>
         sourceListItem({
           source_id,
@@ -83,7 +84,7 @@ export const sourceList = {
     ),
   /** 1 行だけ失敗(他の行には影響しない) */
   oneRowUnavailable: () =>
-    listResponse([
+    sourceListOf([
       sourceListItem({ source_id: 'source-a' }),
       sourceListItem({
         source_id: 'source-b',
@@ -93,12 +94,12 @@ export const sourceList = {
     ]),
   /** `status=null`・`connector_type=null`(保存値が読めない行。削除中の判定も操作も出さない。S-D2) */
   statusNull: () =>
-    listResponse([
+    sourceListOf([
       sourceListItem({ source_id: 'source-unreadable', status: null, connector_type: null }),
     ]),
   /** 削除中(削除ジョブが実行中・失敗) */
   deleting: () =>
-    listResponse([
+    sourceListOf([
       sourceListItem({
         source_id: 'source-deleting-running',
         status: 'deleting',
@@ -123,14 +124,14 @@ export const sourceList = {
     ]),
   /** 直近のクロールがリース切れ(`last_crawl.stalled=true`) */
   lastCrawlStalled: () =>
-    listResponse([
+    sourceListOf([
       sourceListItem({
         last_crawl: jobBrief({ status: 'running', stalled: true, finished_at: null }),
       }),
     ]),
   /** `last_crawl.stalled` を取得できない(`stalled=null`。行の `unavailable` の相対パス) */
   lastCrawlStalledUnavailable: () =>
-    listResponse([
+    sourceListOf([
       sourceListItem({
         last_crawl: jobBrief({ status: 'running', stalled: null, finished_at: null }),
         unavailable: { 'last_crawl.stalled': 'store_unavailable' },
@@ -216,6 +217,21 @@ export const sourceDetails = {
     }),
   /** `status=null`(保存値が読めない。削除中の判定も操作の出し分けもしない) */
   statusNull: () => sourceDetail({ status: null }),
+  /** `status=null` で、止まったロック(孤児ロック)が残っている(解放の入口を出さない) */
+  statusNullWithOrphanLock: () => sourceDetail({ status: null, lock: lock('orphan') }),
+  /** 削除中で、削除ジョブが失敗している(「削除を再実行」だけを出す) */
+  deletingFailed: () =>
+    sourceDetail({
+      status: 'deleting',
+      lock: lock('none'),
+      delete_job: jobBrief({
+        job_id: 'job-del-2',
+        job_type: 'source_delete',
+        status: 'failed',
+        failure_reason: 'internal_error',
+        cancellable: false,
+      }),
+    }),
   /** 日で割り切れない TTL(`ttl_days=null`。S4 が「N 秒」の表示に切り替える) */
   ttlNotInWholeDays: () => sourceDetail({ ttl_seconds: 90_061, ttl_days: null }),
   /** 保存値のしきい値が小数第 3 位以下を持つ(Crawler API を直接使って登録した値。7.7) */

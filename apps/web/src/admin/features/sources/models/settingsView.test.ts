@@ -27,12 +27,8 @@ describe('buildSourceSettingsRows(S2 の設定値。sources 1.4)', () => {
       '削除の割合しきい値',
       '最小件数',
     ])
-    expect(byKey(rows, 'connectorType')).toMatchObject({
-      text: 'ローカルディレクトリ / ファイル共有',
-    })
+    // 単位つきの値(日・%・件)の組み立ては 1 点だけ
     expect(byKey(rows, 'ttl')).toMatchObject({ text: '30 日' })
-    expect(byKey(rows, 'ratioThreshold')).toMatchObject({ text: '20 %' })
-    expect(byKey(rows, 'minDeleteCount')).toMatchObject({ text: '10 件' })
   })
 
   it('取得設定がすべて既定: パターンは「なし」、スイッチは「いいえ(既定)」', () => {

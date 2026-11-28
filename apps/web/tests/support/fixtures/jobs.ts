@@ -378,6 +378,13 @@ export const releaseLockResponses = {
       released: true,
       failed_job_id: 'job-stalled',
     }) satisfies ReleaseLockResponse,
+  /** 孤児ロックの解放(対応するジョブがないので `failed_job_id` は null) */
+  releasedOrphan: () =>
+    ({
+      source_id: 'demo-handbook',
+      released: true,
+      failed_job_id: null,
+    }) satisfies ReleaseLockResponse,
   /** ロック文書がなく解放するものがなかった(`released=false`。成功の文言にしない。J-E6) */
   notReleased: () =>
     ({

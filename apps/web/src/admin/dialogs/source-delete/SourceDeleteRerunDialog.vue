@@ -44,6 +44,12 @@ function open(targetSourceId: string): void {
   dialog.open()
 }
 
+function execute(): void {
+  // ボタンの無効化に頼らない(実行中・拒否の後は実行しない)。
+  if (isPending.value || isRefused.value) return
+  void dialog.run(sourceId.value)
+}
+
 function onUpdate(open: boolean): void {
   if (!open) dialog.close()
 }
@@ -62,7 +68,7 @@ defineExpose({ open })
     :hide-execute="isRefused"
     testid="dlg-source-delete-rerun"
     @update:model-value="onUpdate"
-    @execute="dialog.run(sourceId)"
+    @execute="execute"
   >
     <OperationFailureAlert
       v-if="failure !== null"

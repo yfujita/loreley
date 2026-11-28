@@ -68,16 +68,22 @@ function existingJobSummary(
   job: ExistingJobDetail,
   options: { expired: boolean },
 ): ExistingJobSummary {
+  // 未知の値(Crawler の文字列をそのまま通すため、ありうる)は、生の文字列を出さず中立の表示にする。
   const typeLabel =
     job.jobType !== null && Object.hasOwn(JOB_TYPE_LABELS, job.jobType)
-      ? (JOB_TYPE_LABELS[job.jobType] ?? job.jobType)
-      : '種別不明'
+      ? (JOB_TYPE_LABELS[job.jobType] ?? '種別を確認できません')
+      : '種別を確認できません'
   const statusLabel =
-    job.status === null ? '状態不明' : (findStatusEntry('job', job.status)?.label ?? job.status)
+    (job.status === null ? undefined : findStatusEntry('job', job.status)?.label) ??
+    '状態を確認できません'
   return {
     jobId: job.jobId,
     label: `${typeLabel}・${statusLabel}`,
-    leaseExpiry: formatLeaseExpiry(job.leaseExpiresAt, options).text,
+    // 実行待ち以外のジョブで期限が読めないときは「期限なし(実行待ち)」にしない。
+    leaseExpiry: formatLeaseExpiry(job.leaseExpiresAt, {
+      expired: options.expired,
+      queued: job.status === 'queued',
+    }).text,
     linkable: canLinkToJob({ job_id: job.jobId, status: job.status, job_type: job.jobType }),
   }
 }

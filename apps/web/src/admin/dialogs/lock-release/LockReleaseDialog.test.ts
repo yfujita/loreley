@@ -1,22 +1,16 @@
-// DLG-5(要確認・警告つき): 確認チェック・variant ごとの警告枠・released の扱い・解放できない理由。
+// DLG-5(要確認・警告つき): 確認チェック・variant ごとの警告枠。released=true/false・lock_in_use・結果不明は
+// tests/e2e/sources.spec.ts、失敗の組み立ては refusal.test.ts が担う(重複して持たない)。
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
-import { jsonResponse, lockRefusals } from '../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../tests/support/fetchStub'
-import { releaseLockResponses } from '../../../../tests/support/fixtures/jobs'
 import { mountInLayout } from '../../../../tests/support/mount'
 import { ROUTE_STUBS } from '../../../../tests/support/routeStubs'
-import { useSnackbar } from '@/shared/ui/useSnackbar'
 
 import LockReleaseDialog, { type LockReleaseTarget } from './LockReleaseDialog.vue'
 
-const stub = useFetchStub()
-const RELEASE_ROUTE = 'DELETE /sources/demo-handbook/lock'
 const TESTID = 'dlg-lock-release'
 
 const dialog = () => document.querySelector<HTMLElement>(`[data-testid="${TESTID}"]`)
-const isOpen = () => dialog()?.classList.contains('v-overlay--active') === true
 const button = (name: string) =>
   [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === name)
 
@@ -32,13 +26,6 @@ async function openRelease(target: LockReleaseTarget) {
   mounted.wrapper.findComponent(LockReleaseDialog).vm.open(target)
   await flushPromises()
   return mounted
-}
-
-async function confirmAndRelease() {
-  dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click()
-  await flushPromises()
-  button('ロックを解放')?.click()
-  await flushPromises()
 }
 
 describe('LockReleaseDialog(DLG-5。sources 1.5・jobs 2.10)', () => {
@@ -74,44 +61,5 @@ describe('LockReleaseDialog(DLG-5。sources 1.5・jobs 2.10)', () => {
       .vm.open({ ...LEASE_EXPIRED, job: { jobId: 'job-stalled', leaseExpiresAt: null } })
     await flushPromises()
     expect(dialog()?.textContent).toContain('は、リース期限を過ぎて止まっています。')
-  })
-
-  it('released=true: 閉じて、スナックバー「ロックを解放しました」', async () => {
-    stub.routes({ [RELEASE_ROUTE]: jsonResponse(releaseLockResponses.released()) })
-    await openRelease(ORPHAN)
-
-    await confirmAndRelease()
-
-    expect(stub.requests[0]?.bodyText).toBeNull()
-    expect(isOpen()).toBe(false)
-    expect(useSnackbar().message.value?.text).toBe('ロックを解放しました')
-  })
-
-  it('released=false: 成功の文言にしない。閉じず、info のアラート「解放するロックがありませんでした」。スナックバーなし', async () => {
-    stub.routes({ [RELEASE_ROUTE]: jsonResponse(releaseLockResponses.notReleased()) })
-    await openRelease(LEASE_EXPIRED)
-
-    await confirmAndRelease()
-
-    expect(isOpen()).toBe(true)
-    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
-      '解放するロックがありませんでした',
-    )
-    expect(useSnackbar().message.value).toBeNull()
-    expect(button('ロックを解放')).toBeUndefined()
-    expect(button('閉じる')).toBeDefined()
-  })
-
-  it('409 lock_in_use: 開いたまま、解放できない理由を内側のアラートに出す(スナックバーなし)', async () => {
-    stub.routes({ [RELEASE_ROUTE]: lockRefusals.releaseInUseRunning() })
-    await openRelease(LEASE_EXPIRED)
-
-    await confirmAndRelease()
-
-    expect(isOpen()).toBe(true)
-    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
-      '解放できませんでした: ジョブが実行中です',
-    )
-    expect(useSnackbar().message.value).toBeNull()
   })
 })

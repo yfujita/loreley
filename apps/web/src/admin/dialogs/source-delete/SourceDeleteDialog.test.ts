@@ -2,12 +2,16 @@
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
-import { jsonResponse, lockRefusals } from '../../../../tests/support/apiErrors'
+import {
+  apiErrorResponse,
+  jsonResponse,
+  lockRefusals,
+  networkErrorResponse,
+} from '../../../../tests/support/apiErrors'
 import { useFetchStub } from '../../../../tests/support/fetchStub'
 import { jobAccepted } from '../../../../tests/support/fixtures/jobs'
 import { mountInLayout } from '../../../../tests/support/mount'
 import { ROUTE_STUBS } from '../../../../tests/support/routeStubs'
-import { useSnackbar } from '@/shared/ui/useSnackbar'
 
 import SourceDeleteDialog from './SourceDeleteDialog.vue'
 import SourceDeleteRerunDialog from './SourceDeleteRerunDialog.vue'
@@ -73,22 +77,6 @@ describe('SourceDeleteDialog(DLG-2。admin-view 7.8)', () => {
     expect(dialog('dlg-source-delete')?.textContent).toContain('識別子が一致しました')
   })
 
-  it('一致したら実行できる。受付(202)で閉じ、スナックバー(完了まで「削除中」)を出す。本文は送らない', async () => {
-    stub.routes({ [DELETE_ROUTE]: jsonResponse(jobAccepted.sourceDelete(), 202) })
-    await openDelete()
-    await typeIdentifier('demo-handbook')
-
-    button('dlg-source-delete', 'データソースを削除')?.click()
-    await flushPromises()
-
-    expect(stub.requests).toHaveLength(1)
-    expect(stub.requests[0]?.bodyText).toBeNull()
-    expect(isOpen('dlg-source-delete')).toBe(false)
-    expect(useSnackbar().message.value?.text).toBe(
-      'データソース「demo-handbook」の削除を受け付けました。完了まで「削除中」と表示されます。',
-    )
-  })
-
   it('Enter での送信も、一致するまで行わない(一致後は送る)', async () => {
     stub.routes({ [DELETE_ROUTE]: jsonResponse(jobAccepted.sourceDelete(), 202) })
     await openDelete()
@@ -103,43 +91,41 @@ describe('SourceDeleteDialog(DLG-2。admin-view 7.8)', () => {
     await flushPromises()
     expect(stub.requests).toHaveLength(1)
   })
-
-  it('409 lock_held(別のジョブが実行中): 開いたまま内側にアラート。実行ボタンの代わりに「閉じる」。削除は実行されていない旨', async () => {
-    stub.routes({ [DELETE_ROUTE]: lockRefusals.heldCrawl() })
-    await openDelete()
-    await typeIdentifier('demo-handbook')
-
-    button('dlg-source-delete', 'データソースを削除')?.click()
-    await flushPromises()
-
-    const alert = dialog('dlg-source-delete')?.querySelector('[role="alert"]')
-    expect(alert?.textContent).toContain('削除を受け付けられませんでした: 別のジョブが実行中です')
-    expect(button('dlg-source-delete', 'データソースを削除')).toBeUndefined()
-    expect(button('dlg-source-delete', '閉じる')).toBeDefined()
-  })
 })
 
+// 受付(202)・フォーカスは tests/e2e/sources.spec.ts。ここは、失敗のときに実行ボタンが消える(再実行・再送を出さない)ことを守る。
 describe('SourceDeleteRerunDialog(削除の再実行。jobs 2.10)', () => {
-  it('要確認・標準。削除は取り消せない旨を示し、実行すると同じ EP-05 を呼ぶ', async () => {
-    stub.routes({ [DELETE_ROUTE]: jsonResponse(jobAccepted.sourceDelete(), 202) })
+  const testid = 'dlg-source-delete-rerun'
+
+  async function openRerunAndRun(response: ReturnType<typeof jsonResponse>) {
+    stub.routes({ [DELETE_ROUTE]: response })
     const { wrapper } = await mountInLayout(SourceDeleteRerunDialog, { routes: ROUTE_STUBS })
     wrapper.findComponent(SourceDeleteRerunDialog).vm.open('demo-handbook')
     await flushPromises()
-
-    const testid = 'dlg-source-delete-rerun'
-    expect(dialog(testid)?.querySelector('h2')?.textContent).toBe(
-      'データソースの削除を再実行しますか',
-    )
-    expect(dialog(testid)?.textContent).toContain('削除は取り消せません')
     expect(dialog(testid)?.querySelector('.confirm-dialog__band')).toBeNull()
-
     button(testid, '削除を再実行')?.click()
     await flushPromises()
+  }
 
-    expect(stub.requests.map((r) => `${r.method} ${r.pathname}`)).toEqual([
-      'POST /api/admin/v1/sources/demo-handbook/delete-jobs',
-    ])
-    expect(isOpen(testid)).toBe(false)
-    expect(useSnackbar().message.value?.text).toContain('削除の再実行を受け付けました')
+  it('結果不明(通信断): 「操作が実行されたか確認できません」を出し、実行ボタンを外す。送るのは 1 回だけ', async () => {
+    await openRerunAndRun(networkErrorResponse())
+
+    expect(dialog(testid)?.querySelector('[role="alert"]')?.textContent).toContain(
+      '操作が実行されたか確認できません',
+    )
+    expect(button(testid, '削除を再実行')).toBeUndefined()
+    expect(button(testid, '閉じる')).toBeDefined()
+    expect(stub.requests).toHaveLength(1)
+  })
+
+  it.each([
+    ['lock_held', lockRefusals.heldCrawl()],
+    ['maintenance_enabled', apiErrorResponse(409, 'maintenance_enabled')],
+  ])('拒否(%s): 開いたまま内側にアラートを出し、実行ボタンを外す', async (_name, response) => {
+    await openRerunAndRun(response)
+
+    expect(dialog(testid)?.querySelector('[role="alert"]')).not.toBeNull()
+    expect(isOpen(testid)).toBe(true)
+    expect(button(testid, '削除を再実行')).toBeUndefined()
   })
 })

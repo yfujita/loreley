@@ -4,7 +4,12 @@ import { describe, expect, it, vi } from 'vitest'
 import type { WriteOperation } from '@/admin/api'
 import type { ApiError } from '@/shared/api/apiError'
 
-import { apiErrorResponse, jsonResponse, nginxHtmlResponse } from '../../../tests/support/apiErrors'
+import {
+  apiErrorResponse,
+  jsonResponse,
+  networkErrorResponse,
+  nginxHtmlResponse,
+} from '../../../tests/support/apiErrors'
 import { runComposable } from '../../../tests/support/composableTesting'
 import { useFetchStub } from '../../../tests/support/fetchStub'
 import { jobAccepted, jobDetails, releaseLockResponses } from '../../../tests/support/fixtures/jobs'
@@ -181,20 +186,60 @@ describe('mutation(EP-03〜08)', () => {
     ])
   })
 
-  it('失敗したときは invalidate しない', async () => {
-    stub.respondWith(apiErrorResponse(409, 'lock_held', { details: { lock_state: 'held_crawl' } }))
-    const queryClient = createTestQueryClient()
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
-    const { result } = await runComposable(() => useStartCrawlMutation(), { queryClient })
+  describe('失敗のあとの再取得(E 5.8 の拡張。状態が変わった・食い違っていたと言えるときだけ)', () => {
+    async function failWith(response: ReturnType<typeof apiErrorResponse>) {
+      stub.respondWith(response)
+      const queryClient = createTestQueryClient()
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+      const { result } = await runComposable(() => useStartCrawlMutation(), { queryClient })
+      await result
+        .mutateAsync({
+          path: { source_id: 'demo-handbook' },
+          body: { force_delete: false, rewrite_mode: false },
+        })
+        .catch(() => {})
+      return invalidate
+    }
 
-    await result
-      .mutateAsync({
-        path: { source_id: 'demo-handbook' },
-        body: { force_delete: false, rewrite_mode: false },
-      })
-      .catch(() => {})
+    it.each([
+      [
+        '409 lock_held',
+        apiErrorResponse(409, 'lock_held', { details: { lock_state: 'held_crawl' } }),
+      ],
+      ['409 source_deleting', apiErrorResponse(409, 'source_deleting')],
+      ['404 source_config_not_found', apiErrorResponse(404, 'source_config_not_found')],
+      ['Nginx の HTML の 504(結果不明)', nginxHtmlResponse(504)],
+      ['通信断(結果不明)', networkErrorResponse()],
+    ])('%s: 成功時と同じ prefix を invalidate する', async (_name, response) => {
+      const invalidate = await failWith(response)
 
-    expect(invalidate).not.toHaveBeenCalled()
+      expect(
+        invalidate.mock.calls.map(
+          ([filters]) => (filters as { queryKey: readonly unknown[] }).queryKey[0],
+        ),
+      ).toEqual(['sources', 'jobs'])
+    })
+
+    it.each([
+      ['400 invalid_request', apiErrorResponse(400, 'invalid_request')],
+      ['409 maintenance_enabled', apiErrorResponse(409, 'maintenance_enabled')],
+      ['502 crawler_error', apiErrorResponse(502, 'crawler_error')],
+    ])('%s: 状態が変わったとは言えないので invalidate しない', async (_name, response) => {
+      expect(await failWith(response)).not.toHaveBeenCalled()
+    })
+
+    it('lock_in_use(EP-08)も invalidate する', async () => {
+      stub.respondWith(
+        apiErrorResponse(409, 'lock_in_use', { details: { lock_state: 'held_crawl' } }),
+      )
+      const queryClient = createTestQueryClient()
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+      const { result } = await runComposable(() => useReleaseLockMutation(), { queryClient })
+
+      await result.mutateAsync({ path: { source_id: 'demo-handbook' } }).catch(() => {})
+
+      expect(invalidate).toHaveBeenCalledTimes(2)
+    })
   })
 
   it('失敗は ApiError として error に載る(unknown として扱う。mutation の isPending は終わる)', async () => {
@@ -325,13 +370,23 @@ describe('取消の 409 job_already_finished(成功扱い)でも invalidate す�
     ['409 job_not_cancellable(想定外)', apiErrorResponse(409, 'job_not_cancellable')],
     ['404 job_not_found', apiErrorResponse(404, 'job_not_found')],
     ['503 crawler_unreachable', apiErrorResponse(503, 'crawler_unreachable', { retryable: true })],
-    ['504 crawler_response_lost(結果不明)', apiErrorResponse(504, 'crawler_response_lost')],
-    ['Nginx の HTML の 502', nginxHtmlResponse(502)],
   ])('他のエラーでは invalidate しない: %s', async (_name, mock) => {
     const { prefixes } = await cancelWith(mock)
 
     expect(prefixes).toEqual([])
   })
+
+  it.each([
+    ['504 crawler_response_lost', apiErrorResponse(504, 'crawler_response_lost')],
+    ['Nginx の HTML の 502', nginxHtmlResponse(502)],
+  ])(
+    '結果不明(%s)は、取消が実行されたか分からないので invalidate する(E 6.5)',
+    async (_name, mock) => {
+      const { prefixes } = await cancelWith(mock)
+
+      expect(prefixes).toEqual(['jobs', 'sources'])
+    },
+  )
 })
 
 describe('jobs 一覧の取り直し(取消の後)', () => {
