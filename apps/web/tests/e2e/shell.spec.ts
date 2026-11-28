@@ -11,6 +11,7 @@ import { E2E_BASE_URL, E2E_HOST } from '../support/e2eServer'
 import { dashboard } from '../support/fixtures/dashboard'
 import { meta } from '../support/fixtures/meta'
 import { opensearch } from '../support/fixtures/opensearch'
+import { sourceDetails, sourceList } from '../support/fixtures/sources'
 import { mockApi } from '../support/mockApi'
 
 /**
@@ -27,6 +28,10 @@ async function mockMeta(page: Page, body: MetaResponse | null = null) {
 const SCREEN_RESPONSES = {
   'GET /dashboard': jsonResponse(dashboard.allNormal()),
   'GET /opensearch/cluster': jsonResponse(opensearch.green()),
+  'GET /sources': jsonResponse(sourceList.normal()),
+  'GET /sources/demo-handbook': jsonResponse(sourceDetails.normal()),
+  // 識別子に特別な文字を含む URL(`sources/a%2Fb%3F%20c`)。パスの値は encodeURIComponent のまま届く
+  'GET /sources/a%2Fb%3F%20c': jsonResponse({ ...sourceDetails.normal(), source_id: 'a/b? c' }),
 } as const
 
 const sideNav = (page: Page) => page.getByRole('navigation', { name: 'メインメニュー' })
@@ -295,6 +300,11 @@ test.describe('840px の境(DS 5.1・7。FARC-U-14)', () => {
 
     for (const width of [375, 768, 840, 1024, 1280]) {
       await page.setViewportSize(viewport(width))
+      // 幅が変わった直後は、サイドバーの常時表示・一時表示の切り替え(Vuetify の `mobile`。非同期)が済んでいない。
+      // 切り替わった後の状態(840px 未満はメニューのボタンが出る)を待ってから測る。
+      await expect(page.getByRole('button', { name: 'メニューを開く' })).toHaveCount(
+        width < 840 ? 1 : 0,
+      )
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       )
@@ -366,7 +376,8 @@ test.describe('SPA 内の 404(admin-view 4.2)', () => {
 
       await page.goto(path)
 
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading)
+      // S2 の見出しは識別子+直近のクロールの状態タグなので、識別子を含むことを確かめる
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(heading)
       await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
     })
   }
@@ -391,7 +402,8 @@ test.describe('遷移後の h1 へのフォーカスとタイトル(E 4.5・DS 8
 
     await page.goto('sources/a%2Fb%3F%20c')
 
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('a/b? c')
+    // S2 の見出しは識別子+直近のクロールの状態タグ
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('a/b? c')
     await expect(page).toHaveTitle('a/b? c - Loreley 管理')
   })
 

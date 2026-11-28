@@ -89,6 +89,29 @@ describe('useOperationDialog(E 7.4・6.3。F 3.8)', () => {
     expect(useSnackbar().message.value).toBeNull()
   })
 
+  it('holdOpen が true の成功(released=false): 閉じず、通知も onSuccess もなし。結果を heldResult に残し、開き直すと消える', async () => {
+    const onSuccess = vi.fn()
+    const dialog = await mountDialog({
+      operation: 'releaseLock',
+      execute: async () => ({ released: false }),
+      holdOpen: (result) => !result.released,
+      successNotice: () => ({ text: '解放しました' }),
+      onSuccess,
+    })
+    dialog.open()
+
+    await dialog.run(undefined)
+
+    expect(dialog.isOpen.value).toBe(true)
+    expect(dialog.heldResult.value).toEqual({ released: false })
+    expect(dialog.error.value).toBeNull()
+    expect(useSnackbar().message.value).toBeNull()
+    expect(onSuccess).not.toHaveBeenCalled()
+
+    dialog.open()
+    expect(dialog.heldResult.value).toBeNull()
+  })
+
   it('失敗: 開いたまま、describeError の結果をダイアログ内アラートに出す(消えない)。スナックバーは使わない', async () => {
     const dialog = await mountDialog({
       operation: 'startCrawl',

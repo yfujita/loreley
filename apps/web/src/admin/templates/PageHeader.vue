@@ -18,6 +18,7 @@ defineProps<{
   description?: string
   actions?: readonly ActionSpec[]
   primaryActionId?: string | null
+  actionsMenuLabel?: string
 }>()
 
 const emit = defineEmits<{ action: [id: string] }>()
@@ -46,6 +47,7 @@ const breadcrumbs = inject(breadcrumbsKey, ref([]))
         v-if="actions !== undefined"
         :actions="actions"
         :primary-id="primaryActionId"
+        :menu-label="actionsMenuLabel"
         @action="emit('action', $event)"
       />
       <slot name="aside" />

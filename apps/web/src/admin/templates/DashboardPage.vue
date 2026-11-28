@@ -19,6 +19,7 @@ const emit = defineEmits<{ action: [id: string]; retry: [] }>()
     :description="description"
     :actions="actions"
     :primary-action-id="primaryActionId"
+    :actions-menu-label="actionsMenuLabel"
     @action="emit('action', $event)"
   >
     <template v-if="$slots.aside" #aside><slot name="aside" /></template>

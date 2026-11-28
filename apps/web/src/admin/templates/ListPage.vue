@@ -23,6 +23,7 @@ const showFooter = computed(() => ['ready', 'stale'].includes(props.viewState.ki
     :description="description"
     :actions="actions"
     :primary-action-id="primaryActionId"
+    :actions-menu-label="actionsMenuLabel"
     @action="emit('action', $event)"
   />
   <v-card

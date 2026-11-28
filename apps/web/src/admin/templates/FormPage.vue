@@ -18,6 +18,7 @@ const emit = defineEmits<{ action: [id: string]; retry: [] }>()
     :description="description"
     :actions="actions"
     :primary-action-id="primaryActionId"
+    :actions-menu-label="actionsMenuLabel"
     @action="emit('action', $event)"
   />
   <div class="form-page__body">
