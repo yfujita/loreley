@@ -8,6 +8,7 @@ import { useRouter } from 'vue-router'
 import type { JobAccepted } from '@/admin/api'
 import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
 import OperationFailureAlert from '@/admin/dialogs/OperationFailureAlert.vue'
+import { executeLabelFor } from '@/admin/dialogs/operationFailure'
 import { useOperationDialog } from '@/admin/dialogs/useOperationDialog'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 import { useStartCrawlMutation } from '@/admin/queries/mutations/startCrawl'
@@ -85,7 +86,7 @@ defineExpose({ open })
     :level="appearance.level"
     :severities="appearance.severities"
     title="クロールを起動"
-    :execute-label="appearance.executeLabel"
+    :execute-label="executeLabelFor(failure, appearance.executeLabel)"
     :cancel-label="isRefused ? '閉じる' : 'キャンセル'"
     :disabled-reason="appearance.disabledReason"
     :pending="isPending"

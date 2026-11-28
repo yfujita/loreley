@@ -7,6 +7,7 @@ import { useRouter } from 'vue-router'
 import type { JobAccepted } from '@/admin/api'
 import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
 import OperationFailureAlert from '@/admin/dialogs/OperationFailureAlert.vue'
+import { executeLabelFor } from '@/admin/dialogs/operationFailure'
 import { useOperationDialog } from '@/admin/dialogs/useOperationDialog'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 import { useDeleteSourceMutation } from '@/admin/queries/mutations/deleteSource'
@@ -62,7 +63,7 @@ defineExpose({ open })
     :model-value="isOpen"
     level="confirm"
     title="データソースの削除を再実行しますか"
-    execute-label="削除を再実行"
+    :execute-label="executeLabelFor(failure, '削除を再実行')"
     :cancel-label="isRefused ? '閉じる' : 'キャンセル'"
     :pending="isPending"
     :hide-execute="isRefused"

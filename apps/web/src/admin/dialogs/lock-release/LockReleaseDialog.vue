@@ -10,6 +10,7 @@ import ConfirmCheck from '@/admin/components/confirm-dialog/ConfirmCheck.vue'
 import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
 import ConsequenceBox from '@/admin/components/confirm-dialog/ConsequenceBox.vue'
 import OperationFailureAlert from '@/admin/dialogs/OperationFailureAlert.vue'
+import { executeLabelFor } from '@/admin/dialogs/operationFailure'
 import { useOperationDialog } from '@/admin/dialogs/useOperationDialog'
 import { formatLeaseExpiry } from '@/admin/lib/leaseExpiry'
 import { useReleaseLockMutation } from '@/admin/queries/mutations/releaseLock'
@@ -94,7 +95,7 @@ defineExpose({ open })
     level="confirm-warning"
     :severities="['warning']"
     title="ロックを解放しますか"
-    execute-label="ロックを解放"
+    :execute-label="executeLabelFor(failure, 'ロックを解放')"
     :cancel-label="isRefused ? '閉じる' : 'キャンセル'"
     :disabled-reason="confirmed ? null : '確認にチェックすると解放できます。'"
     :pending="isPending"

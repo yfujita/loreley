@@ -135,4 +135,27 @@ describe('PageActions(DS 4.13)', () => {
 
     expect(wrapper.find('button[aria-label$="のその他の操作"]').exists()).toBe(false)
   })
+
+  it('メニューの項目も、理由があれば無効にして理由を出す。押しても通知しない(RowActions と同じ)', async () => {
+    const { wrapper, emitted } = await mountActions([
+      action({
+        id: 'delete',
+        label: '削除…',
+        level: 'confirm-typed',
+        disabledReason: '実行中のため',
+      }),
+    ])
+
+    await wrapper.find('button[aria-label$="のその他の操作"]').trigger('click')
+    await new Promise((resolve) => window.setTimeout(resolve, 50))
+    const item = [...document.querySelectorAll<HTMLElement>('.v-list-item')].find((element) =>
+      element.textContent?.includes('削除…'),
+    )
+    item?.click()
+    await new Promise((resolve) => window.setTimeout(resolve, 50))
+
+    expect(item?.classList).toContain('v-list-item--disabled')
+    expect(item?.textContent).toContain('実行中のため')
+    expect(emitted).toEqual([])
+  })
 })

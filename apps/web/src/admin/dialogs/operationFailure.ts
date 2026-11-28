@@ -101,6 +101,11 @@ function failure(
   }
 }
 
+/** 実行ボタンの文言。再試行できる失敗(`canRetry`)のあとは「再試行」にする(E 6.1・6.3)。初回・拒否では通常の文言。 */
+export function executeLabelFor(failure: OperationFailure | null, defaultLabel: string): string {
+  return failure?.canRetry === true ? '再試行' : defaultLabel
+}
+
 const plain = (text: string): FailureParagraph => ({ strong: null, text })
 
 function diagnosticText(description: ErrorDescription): string {

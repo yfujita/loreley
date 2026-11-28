@@ -17,3 +17,8 @@ export const ROUTE_STUBS: RouteRecordRaw[] = [
   { path: '/documents', name: ROUTE_NAMES.documents, component: EMPTY_PAGE },
   { path: '/opensearch', name: ROUTE_NAMES.opensearch, component: EMPTY_PAGE },
 ]
+
+/** `/sources/:sourceId` だけを持つ route(composable がパラメータを読むテスト用)。 */
+export const EMPTY_ROUTE_STUBS: RouteRecordRaw[] = [
+  { path: '/sources/:sourceId', name: ROUTE_NAMES.sourceDetail, component: EMPTY_PAGE },
+]

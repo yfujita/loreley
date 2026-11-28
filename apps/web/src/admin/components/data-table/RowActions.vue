@@ -45,6 +45,8 @@ const menuButton = ref<{ $el: HTMLElement } | null>(null)
 // メニューの項目から開くダイアログが、閉じたときに `⋮` のボタンへフォーカスを戻せるよう、項目を選んだらメニューを閉じて
 // `⋮` にフォーカスを置いてから `action` を出す(閉じるメニューの項目へは戻れない。FMOD-U-5)。
 async function onMenuAction(id: string): Promise<void> {
+  // 無効の項目は実行しない(スタイルの pointer-events に頼らない)。
+  if (menuActions.value.find((action) => action.id === id)?.disabledReason != null) return
   menuOpen.value = false
   // メニューを閉じてから(開いている間は、メニューの外へのフォーカスがメニューに引き戻される)。
   await nextTick()

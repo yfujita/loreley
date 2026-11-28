@@ -10,6 +10,7 @@ import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
 import ConsequenceBox from '@/admin/components/confirm-dialog/ConsequenceBox.vue'
 import TypeToConfirm from '@/admin/components/confirm-dialog/TypeToConfirm.vue'
 import OperationFailureAlert from '@/admin/dialogs/OperationFailureAlert.vue'
+import { executeLabelFor } from '@/admin/dialogs/operationFailure'
 import { useOperationDialog } from '@/admin/dialogs/useOperationDialog'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 import { useDeleteSourceMutation } from '@/admin/queries/mutations/deleteSource'
@@ -80,7 +81,7 @@ defineExpose({ open })
     :model-value="isOpen"
     level="confirm-typed"
     :title="`データソース「${sourceId}」を削除`"
-    execute-label="データソースを削除"
+    :execute-label="executeLabelFor(failure, 'データソースを削除')"
     :cancel-label="isRefused ? '閉じる' : 'キャンセル'"
     :disabled-reason="matched ? null : '識別子を入力すると削除できます。'"
     :pending="isPending"

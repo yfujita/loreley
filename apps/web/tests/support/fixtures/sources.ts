@@ -217,7 +217,7 @@ export const sourceDetails = {
     }),
   /** `status=null`(保存値が読めない。削除中の判定も操作の出し分けもしない) */
   statusNull: () => sourceDetail({ status: null }),
-  /** `status=null` で、止まったロック(孤児ロック)が残っている(解放の入口を出さない) */
+  /** `status=null` で、止まったロック(孤児ロック)が残っている(解放の入口は、status に依存せず出す) */
   statusNullWithOrphanLock: () => sourceDetail({ status: null, lock: lock('orphan') }),
   /** 削除中で、削除ジョブが失敗している(「削除を再実行」だけを出す) */
   deletingFailed: () =>

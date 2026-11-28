@@ -36,6 +36,8 @@ const menuOpen = ref(false)
 const menuButton = ref<{ $el: HTMLElement } | null>(null)
 
 async function onMenuAction(id: string): Promise<void> {
+  // 無効の項目は実行しない(スタイルの pointer-events に頼らない)。
+  if (menuActions.value.find((action) => action.id === id)?.disabledReason != null) return
   menuOpen.value = false
   // メニューを閉じてから(開いている間は、メニューの外へのフォーカスがメニューに引き戻される)。
   await nextTick()
@@ -85,6 +87,8 @@ function reasonId(action: ActionSpec): string {
           v-for="action in menuActions"
           :key="action.id"
           :title="action.label"
+          :subtitle="action.disabledReason ?? undefined"
+          :disabled="action.disabledReason !== null"
           class="page-actions__danger"
           @click="onMenuAction(action.id)"
         />

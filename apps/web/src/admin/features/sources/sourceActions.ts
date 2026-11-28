@@ -2,7 +2,7 @@
 //
 // - 削除中(`status=deleting`)は、起動・編集・削除を出さない(拒否されるため)。削除ジョブが失敗しているときだけ「削除を再実行」
 // - **`status=null`(保存値が読めない)の行は、「削除中」の判定も操作も出さない**(状態が読めないため。詳細への遷移は操作ではないので残る)
-// - 「ロックを解放…」の入口はロック状態カード(`lockStateView`)で、ここには置かない。`status=null` のときだけ `canReleaseLock` で止める
+// - 「ロックを解放…」の入口はロック状態カード(`lockStateView`)で、ここには置かない。可否はロック状態だけで決まり、`status` に依存しない(`canReleaseLock`)
 import type { ActionSpec } from '@/admin/lib/actions'
 import type { LockStateView } from '@/admin/lib/lockStateView'
 

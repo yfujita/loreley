@@ -25,7 +25,12 @@ export function useSourceDetailPage() {
   const viewState = useViewState(query, {
     invalidPathId: () => !isValidPathId(sourceId.value),
   })
-  const detail = computed<SourceDetailResponse | null>(() => query.data.value ?? null)
+  // 見出しの操作・状態タグは、本文(`ViewStateBody`)の外に出るので、`detail` は表示してよい状態(ready・stale)のときだけ返す。
+  // 再取得が 404 になったとき(`notfound`)は、キャッシュに前回のデータが残っていても、それに基づく操作・タグを出さない。
+  const detail = computed<SourceDetailResponse | null>(() => {
+    const kind = viewState.value.kind
+    return kind === 'ready' || kind === 'stale' ? (query.data.value ?? null) : null
+  })
   const { isLoading: timezoneLoading, timezone } = useCronTimezoneState()
 
   const actionState = computed<SourceActionState | null>(() => {

@@ -46,7 +46,7 @@ describe('CrawlStartDialog(DLG-1)', () => {
     expect(button('再書き込みモードで起動')?.disabled).toBe(true)
   })
 
-  it('503 crawler_unreachable: 実行ボタンを再試行として残す。再度押せば、もう一度送る', async () => {
+  it('503 crawler_unreachable(retryable): 実行ボタンが「再試行」になって残る。再度押せば、もう一度送る', async () => {
     stub.routes({
       'POST /sources/demo-handbook/crawl-jobs': apiErrorResponse(503, 'crawler_unreachable', {
         retryable: true,
@@ -60,8 +60,9 @@ describe('CrawlStartDialog(DLG-1)', () => {
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
       'Crawler に接続できません',
     )
-    expect(button('クロールを起動')?.disabled).toBe(false)
-    button('クロールを起動')?.click()
+    expect(button('クロールを起動')).toBeUndefined()
+    expect(button('再試行')?.disabled).toBe(false)
+    button('再試行')?.click()
     await flushPromises()
     expect(stub.requests).toHaveLength(2)
   })

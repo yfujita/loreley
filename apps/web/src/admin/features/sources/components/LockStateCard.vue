@@ -22,7 +22,7 @@ import StatusTag from '@/shared/ui/StatusTag.vue'
 const props = defineProps<{
   view: LockStateView
   lock: Pick<Lock, 'job'> | null
-  /** 「ロックを解放…」を出せるか(`status=null` では出さない) */
+  /** 「ロックを解放…」を出せるか(ロック状態で決まる。データソースの `status` には依存しない) */
   canRelease: boolean
 }>()
 

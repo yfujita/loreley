@@ -770,6 +770,32 @@ test.describe('S2 ロック状態と DLG-5 ロック解放', () => {
     expect(api.callCount(RELEASE_LOCK)).toBe(1)
   })
 
+  test('操作後の再取得が 404 になると「見つかりません」を出し、前回のデータに基づく操作・状態タグ・ロック解放を残さない', async ({
+    page,
+  }) => {
+    await openDetail(page, {
+      [DETAIL]: [
+        jsonResponse(sourceDetails.withLock('orphan')),
+        apiErrorResponse(404, 'source_config_not_found'),
+      ],
+      [CRAWL_JOBS]: lockRefusals.orphan(),
+    })
+    await expect(page.getByTestId('s2-lock-card')).toContainText('孤児ロック')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('成功')
+
+    await page.getByRole('button', { name: 'クロール起動' }).click()
+    const dlg = dialog(page, 'dlg-crawl-start')
+    await dlg.getByRole('button', { name: 'クロールを起動' }).click()
+    await expect(dlg.getByRole('alert')).toBeVisible()
+    await dlg.getByRole('button', { name: '閉じる' }).click()
+
+    await expect(page.getByTestId('s2-state-notfound')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('demo-handbook')
+    await expect(page.locator('.page-actions')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'ロックを解放…' })).toHaveCount(0)
+    await expect(page.getByTestId('s2-lock-card')).toHaveCount(0)
+  })
+
   test('実行中のジョブが保持(held_crawl): 解放の入口はなく、取消の案内と「ジョブを表示」を出す', async ({
     page,
   }) => {
