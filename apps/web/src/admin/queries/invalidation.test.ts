@@ -23,7 +23,7 @@ import { useDeleteSourceMutation } from './mutations/deleteSource'
 import { useReleaseLockMutation } from './mutations/releaseLock'
 import { useStartCrawlMutation } from './mutations/startCrawl'
 import { useUpdateSourceMutation } from './mutations/updateSource'
-import { useSourceDetailQuery, useSourcesListQuery } from './sources'
+import { useSourceDetailQuery, useSourceEditQuery, useSourcesListQuery } from './sources'
 import { useJobDetailQuery } from './jobs'
 import { createAppQueryClient } from './queryClient'
 
@@ -239,6 +239,114 @@ describe('mutation(EP-03〜08)', () => {
       await result.mutateAsync({ path: { source_id: 'demo-handbook' } }).catch(() => {})
 
       expect(invalidate).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe('S4 の編集用クエリは、失敗のあとの再取得の対象から外す(編集中の入力を失わない)', () => {
+    const OPERATION_VARIABLES = {
+      path: { source_id: 'a' },
+      body: {
+        connector_config: {},
+        ttl_days: 30,
+        ratio_threshold_percent: 20,
+        min_delete_count: 10,
+      },
+    }
+
+    /** 一覧・詳細(S2)・編集用(S4)が同時に表示中の状態で、S4 の保存を実行し、EP の呼び出しを数える。 */
+    async function saveWithActiveQueries(saveResponse: Parameters<typeof stub.respondWith>[0]) {
+      stub.routes({
+        'GET /sources': () => jsonResponse(sourceList.normal()),
+        'GET /sources/a': () => jsonResponse(sourceDetails.normal()),
+        'PUT /sources/a': saveResponse,
+      })
+      const queryClient = createTestQueryClient()
+      const { result } = await runComposable(
+        () => ({
+          list: useSourcesListQuery(),
+          detail: useSourceDetailQuery('a'),
+          edit: useSourceEditQuery('a'),
+          save: useUpdateSourceMutation(),
+        }),
+        { queryClient },
+      )
+      await flushPromises()
+      stub.requests.length = 0
+
+      const error = await result.save.mutateAsync(OPERATION_VARIABLES).then(
+        () => null,
+        (caught: unknown) => caught,
+      )
+      await vi.waitFor(() => expect(stub.requests.length).toBeGreaterThan(1))
+      await flushPromises()
+
+      const gets = (pathname: string) =>
+        stub.requests.filter((r) => r.method === 'GET' && r.pathname === pathname).length
+      return {
+        error,
+        queryClient,
+        list: gets('/api/admin/v1/sources'),
+        // S2 の詳細と S4 の編集用は同じ EP-02。取り直されたクエリの数
+        detailAndEdit: gets('/api/admin/v1/sources/a'),
+      }
+    }
+
+    it.each([
+      ['409 source_deleting', apiErrorResponse(409, 'source_deleting')],
+      ['404 source_config_not_found', apiErrorResponse(404, 'source_config_not_found')],
+      ['Nginx の HTML の 504(結果不明)', nginxHtmlResponse(504)],
+      ['通信断(結果不明)', networkErrorResponse()],
+    ])(
+      '%s: 一覧・詳細は従来どおり取り直すが、編集用は取り直さない(無効化もしない)',
+      async (_name, response) => {
+        const { error, queryClient, list, detailAndEdit } = await saveWithActiveQueries(response)
+
+        expect(error).not.toBeNull()
+        expect(list).toBe(1)
+        // EP-02 は S2 の詳細の 1 回だけ(編集用が取り直されると 2 回になる)
+        expect(detailAndEdit).toBe(1)
+        expect(queryClient.getQueryState(keys.sources.edit('a'))?.isInvalidated).toBe(false)
+        expect(queryClient.getQueryState(keys.sources.detail('a'))?.isInvalidated).toBe(false)
+      },
+    )
+
+    it('成功のあとは従来どおり(prefix の sources 全体)。編集用も取り直す(S4 は S2 へ移動し、編集用は gcTime: 0 で残らない)', async () => {
+      const { error, list, detailAndEdit } = await saveWithActiveQueries(
+        jsonResponse(savedSettings.updated()),
+      )
+
+      expect(error).toBeNull()
+      expect(list).toBe(1)
+      expect(detailAndEdit).toBe(2)
+    })
+
+    it('invalidateAfter の keepEditQueries: 編集用の key だけを外す(jobs など他の prefix・一覧・詳細には影響しない)', async () => {
+      stub.routes({
+        'GET /sources': jsonResponse(sourceList.normal()),
+        'GET /sources/a': jsonResponse(sourceDetails.normal()),
+        'GET /jobs/j': jsonResponse(jobDetails.succeeded()),
+      })
+      const queryClient = createTestQueryClient()
+      await runComposable(
+        () => ({
+          list: useSourcesListQuery(),
+          detail: useSourceDetailQuery('a'),
+          edit: useSourceEditQuery('a'),
+          job: useJobDetailQuery('j'),
+        }),
+        { queryClient },
+      )
+      await flushPromises()
+      stub.requests.length = 0
+
+      invalidateAfter(queryClient, 'startCrawl', { keepEditQueries: true })
+      await flushPromises()
+
+      expect(stub.requests.map((request) => request.pathname).sort()).toEqual([
+        '/api/admin/v1/jobs/j',
+        '/api/admin/v1/sources',
+        '/api/admin/v1/sources/a',
+      ])
     })
   })
 

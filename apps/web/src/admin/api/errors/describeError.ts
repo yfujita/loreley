@@ -79,6 +79,8 @@ export type ErrorDescription = {
   lockState: LockState | null
   /** `lock_held`・`lock_in_use` の `details.existing_job`。ジョブ ID が読めないときは null */
   existingJob: ExistingJobDetail | null
+  /** 409 `source_already_exists` の `details.status`(既存のデータソースの状態。`deleting` なら削除中。読めなければ null) */
+  existingSourceStatus: string | null
   /** 診断用の補助文字。入力値・パスは含まない */
   diagnostic: { code: string | null; status: number | null }
 }
@@ -150,6 +152,7 @@ function describeReadError(error: ApiError): ErrorDescription {
     crawlerMessage: null,
     lockState: null,
     existingJob: null,
+    existingSourceStatus: null,
     diagnostic: { code: codeOf(error), status: statusOf(error) },
   } satisfies Partial<ErrorDescription>
 
@@ -195,6 +198,7 @@ function describeWriteError(error: ApiError, operation: WriteOperation): ErrorDe
       crawlerMessage: null,
       lockState: null,
       existingJob: null,
+      existingSourceStatus: null,
       diagnostic,
     }
   }
@@ -241,6 +245,10 @@ function describeWriteError(error: ApiError, operation: WriteOperation): ErrorDe
     crawlerMessage,
     lockState,
     existingJob: isLockRefusal ? readExistingJob(details) : null,
+    existingSourceStatus:
+      error.code === 'source_already_exists' && typeof details?.status === 'string'
+        ? details.status
+        : null,
     diagnostic,
   }
 }

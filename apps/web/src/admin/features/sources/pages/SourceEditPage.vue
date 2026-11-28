@@ -1,16 +1,19 @@
 <script setup lang="ts">
-// S4 のスタブ(フェーズ 3)。route・テンプレート・見出し・フォーカスを確認するための最小のページで、
-// 画面のフェーズで本実装に差し替える。
-import { useRouteTitle } from '@/admin/composables/useRouteTitle'
-import { READY_VIEW_STATE } from '@/admin/lib/viewState'
-import FormPage from '@/admin/templates/FormPage.vue'
+// S4 データソース編集(AF-1)。route のパラメータ `sourceId` で本体を `:key` する。
+// Vue Router は、ルートパラメータだけが変わる遷移(`/sources/a/edit` → `/sources/b/edit`。戻る・進む・URL の直接変更)では
+// 同じコンポーネントを再利用する。ID が変わったら本体を作り直し、前の ID の入力・エラー・送信状態を残さない(E 5.8)。
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 
-const title = useRouteTitle()
-const viewState = READY_VIEW_STATE
+import SourceEditView from '@/admin/features/sources/components/SourceEditView.vue'
+
+const route = useRoute()
+const sourceId = computed(() => {
+  const param = route.params.sourceId
+  return Array.isArray(param) ? param.join('/') : (param ?? '')
+})
 </script>
 
 <template>
-  <FormPage :title="title" :view-state="viewState" testid-prefix="s4">
-    <p class="pa-4 ma-0">S4(画面は後続のフェーズで実装します)</p>
-  </FormPage>
+  <SourceEditView :key="sourceId" :source-id="sourceId" />
 </template>

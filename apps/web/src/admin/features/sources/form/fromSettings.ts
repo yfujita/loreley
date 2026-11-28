@@ -1,0 +1,112 @@
+// EP-02 の応答(`SourceDetailResponse`。保存値が読めないときに備えて各項目が null 許容)→ S4 のフォームの値(E 7.3・7.6・7.7・F 3.9)。
+//
+// S4 は全置換なので、読めなかった項目を `null` のまま、または別の値で送ると設定を壊す。そこで:
+// - 読めない項目(`unavailable.<項目名>=malformed`、または値が null)は**空欄にして必須にする**(既定値を補わない)。上部の警告で知らせる
+// - `connector_config`(と種別)が読めないときは、5 項目の再入力で意図しない設定になりうるので、フォームを出さない(`unreadable-config`)
+// - TTL のモードは応答の `ttl_days` の有無で決める(`null` なら秒。日で割り切れない既存値を、丸めずそのまま編集できるようにする)
+// - しきい値が小数第 3 位以下を持つとき(Crawler の API を直接使って登録した値)は、小数第 2 位に丸めた値を入れ、`roundedNotice` を返す
+import type { SourceDetailResponse } from '@/admin/api'
+import { topUnavailableReason } from '@/admin/lib/unavailable'
+import { hasMoreThanTwoDecimals, roundToTwoDecimals } from '@/admin/lib/units'
+
+import {
+  FILE_SYSTEM_CONNECTOR_TYPE,
+  readFileSystemConfig,
+} from '@/admin/features/sources/form/connectors/fileSystem'
+import type { SourceFormValues } from '@/admin/features/sources/form/sourceFormModel'
+
+/** 保存値が読めなかった項目(上部の警告に出す)。 */
+export type UnreadableField = 'ttl' | 'ratioThresholdPercent' | 'minDeleteCount' | 'scheduleCron'
+
+export const UNREADABLE_FIELD_LABELS: Readonly<Record<UnreadableField, string>> = {
+  ttl: 'TTL',
+  ratioThresholdPercent: '削除の割合しきい値',
+  minDeleteCount: '最小件数',
+  scheduleCron: 'cron 式',
+}
+
+/** しきい値を小数第 2 位に丸めたことの注意(E 7.7)。 */
+export type RoundedNotice = { original: number; rounded: number }
+
+export type FromSettingsResult =
+  // 取得設定(または種別)が読めない: フォームを出さない
+  | { kind: 'unreadable-config' }
+  | {
+      kind: 'ok'
+      values: SourceFormValues
+      /** `active`・`deleting`。読めない(null・未知の値)とき null */
+      status: string | null
+      roundedNotice: RoundedNotice | null
+      unreadableFields: readonly UnreadableField[]
+    }
+
+function isMalformed(detail: SourceDetailResponse, field: string): boolean {
+  return topUnavailableReason(detail, field) !== undefined
+}
+
+export function fromSettings(detail: SourceDetailResponse): FromSettingsResult {
+  if (detail.connector_type !== FILE_SYSTEM_CONNECTOR_TYPE) return { kind: 'unreadable-config' }
+  if (isMalformed(detail, 'connector_config')) return { kind: 'unreadable-config' }
+  const connectorConfig = readFileSystemConfig(detail.connector_config)
+  if (connectorConfig === null) return { kind: 'unreadable-config' }
+
+  const unreadableFields: UnreadableField[] = []
+
+  // TTL: `ttl_days`(日で割り切れるときだけ非 null)があれば日、なければ `ttl_seconds` を秒で。
+  const ttlMalformed = isMalformed(detail, 'ttl_seconds') || isMalformed(detail, 'ttl_days')
+  let ttlMode: SourceFormValues['ttlMode'] = 'days'
+  let ttlValue = ''
+  if (!ttlMalformed && detail.ttl_days !== null) {
+    ttlValue = String(detail.ttl_days)
+  } else if (!ttlMalformed && detail.ttl_seconds !== null) {
+    ttlMode = 'seconds'
+    ttlValue = String(detail.ttl_seconds)
+  } else {
+    unreadableFields.push('ttl')
+  }
+
+  let ratioThresholdPercent = ''
+  let roundedNotice: RoundedNotice | null = null
+  const ratio = detail.ratio_threshold_percent
+  if (ratio === null || isMalformed(detail, 'ratio_threshold_percent')) {
+    unreadableFields.push('ratioThresholdPercent')
+  } else if (hasMoreThanTwoDecimals(ratio)) {
+    const rounded = roundToTwoDecimals(ratio)
+    ratioThresholdPercent = String(rounded)
+    roundedNotice = { original: ratio, rounded }
+  } else {
+    ratioThresholdPercent = String(ratio)
+  }
+
+  let minDeleteCount = ''
+  if (detail.min_delete_count === null || isMalformed(detail, 'min_delete_count')) {
+    unreadableFields.push('minDeleteCount')
+  } else {
+    minDeleteCount = String(detail.min_delete_count)
+  }
+
+  // cron は任意(`null` は手動のみで、読めないのではない)。読めないときだけ空にして警告する。
+  let scheduleCron = ''
+  if (isMalformed(detail, 'schedule_cron')) {
+    unreadableFields.push('scheduleCron')
+  } else {
+    scheduleCron = detail.schedule_cron ?? ''
+  }
+
+  return {
+    kind: 'ok',
+    status: detail.status,
+    roundedNotice,
+    unreadableFields,
+    values: {
+      sourceId: detail.source_id,
+      connectorType: FILE_SYSTEM_CONNECTOR_TYPE,
+      connectorConfig,
+      scheduleCron,
+      ttlMode,
+      ttlValue,
+      ratioThresholdPercent,
+      minDeleteCount,
+    },
+  }
+}

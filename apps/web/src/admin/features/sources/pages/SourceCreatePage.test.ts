@@ -1,0 +1,425 @@
+// S3 データソース登録(AF-1): 検証・送信・二重送信の防止・成功の遷移・サーバーのエラー(項目別・上部アラート)・結果不明の再送。
+import { flushPromises } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
+
+import { useSnackbar } from '@/shared/ui/useSnackbar'
+
+import {
+  apiErrorResponse,
+  fieldErrorsResponse,
+  jsonResponse,
+  networkErrorResponse,
+  nginxHtmlResponse,
+} from '../../../../../tests/support/apiErrors'
+import { useFetchStub } from '../../../../../tests/support/fetchStub'
+import { meta } from '../../../../../tests/support/fixtures/meta'
+import { savedSettings } from '../../../../../tests/support/fixtures/sources'
+import { fill, mountSourceFormPage } from '../../../../../tests/support/sourceFormPages'
+
+const stub = useFetchStub()
+const POST: `POST /sources` = 'POST /sources'
+
+async function openCreate(metaResponse = jsonResponse(meta.normal())) {
+  stub.routes({ 'GET /meta': metaResponse, [POST]: jsonResponse(savedSettings.registered(), 201) })
+  const mounted = await mountSourceFormPage('/sources/new')
+  await flushPromises()
+  return mounted
+}
+
+async function fillValid(wrapper: Awaited<ReturnType<typeof openCreate>>['wrapper']) {
+  await fill(wrapper, 'source-form-source-id', 'demo-handbook')
+  await fill(wrapper, 'source-form-root', '/data/handbook')
+  await fill(wrapper, 'source-form-ttl', '30')
+  await fill(wrapper, 'source-form-ratio-threshold', '20')
+  await fill(wrapper, 'source-form-min-delete-count', '10')
+}
+
+const posts = () => stub.requests.filter((request) => request.method === 'POST')
+const submit = (wrapper: Awaited<ReturnType<typeof openCreate>>['wrapper']) =>
+  wrapper.get('[data-testid="source-form-submit"]').trigger('click')
+
+describe('S3 登録: 初期表示', () => {
+  it('空欄で始める(必須項目に既定値を補わない)。「詳細な取得設定」は閉じて始める。見出しは route の title', async () => {
+    const { wrapper } = await openCreate()
+
+    expect(wrapper.get('h1').text()).toBe('データソースを登録')
+    for (const id of [
+      'source-form-source-id',
+      'source-form-root',
+      'source-form-ttl',
+      'source-form-ratio-threshold',
+      'source-form-min-delete-count',
+      'source-form-schedule-cron',
+    ]) {
+      expect((wrapper.get(`#${id}`).element as HTMLInputElement).value).toBe('')
+    }
+    expect(wrapper.get('.v-expansion-panel-title').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('[data-testid="s4-state-reflection-note"]').exists()).toBe(false)
+  })
+
+  it('cron のヘルプに EP-14 のタイムゾーン。取得できないときは警告(入力・保存は止めない)', async () => {
+    const ok = await openCreate()
+    expect(ok.wrapper.text()).toContain('この cron は Asia/Tokyo(Crawler の設定)で解釈されます。')
+
+    const none = await openCreate(jsonResponse(meta.noTimezone()))
+    expect(none.wrapper.text()).toContain('適用されるタイムゾーンを取得できません')
+    expect(
+      none.wrapper.get('[data-testid="source-form-submit"]').attributes('disabled'),
+    ).toBeUndefined()
+  })
+
+  it('EP-14 が失敗しても、同じ警告(フォームは止めない)', async () => {
+    const { wrapper } = await openCreate(apiErrorResponse(503, 'unavailable'))
+
+    expect(wrapper.text()).toContain('適用されるタイムゾーンを取得できません')
+    expect(wrapper.find('form').exists()).toBe(true)
+  })
+
+  it('入力欄は hide-details(Vuetify の空の role=alert を出さない)', async () => {
+    const { wrapper } = await openCreate()
+
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(0)
+  })
+})
+
+describe('S3 登録: 検証(送信時に全項目。フォーカスが外れたときは触れた項目)', () => {
+  it('必須の空欄のまま送信: 送らず、件数つきのエラー要約を出して、フォーカスを移す', async () => {
+    const { wrapper } = await openCreate()
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(posts()).toHaveLength(0)
+    const summary = wrapper.get('[data-testid="s3-error-summary"]')
+    expect(summary.attributes('role')).toBe('alert')
+    expect(summary.text()).toContain('入力内容を確認してください(5 件)')
+    expect(summary.findAll('li').map((item) => item.text())).toEqual([
+      '識別子を入力してください',
+      '取得元のパスを入力してください',
+      'TTL を入力してください',
+      '削除の割合しきい値を入力してください',
+      '最小件数を入力してください',
+    ])
+    expect(document.activeElement).toBe(summary.element)
+    // 項目の下にも同じ文言(aria-invalid・aria-describedby)
+    expect(wrapper.get('#source-form-source-id').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('#source-form-source-id-error').text()).toBe('識別子を入力してください')
+  })
+
+  it('フォーカスが外れたときに、触れた項目だけ検証する(触れていない項目は出さない)', async () => {
+    const { wrapper } = await openCreate()
+
+    await fill(wrapper, 'source-form-ratio-threshold', '100')
+    await wrapper.get('#source-form-ratio-threshold').trigger('blur')
+
+    expect(wrapper.get('#source-form-ratio-threshold-error').text()).toBe(
+      '0 以上 100 未満で入力してください',
+    )
+    expect(wrapper.find('#source-form-ttl-error').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="s3-error-summary"]').exists()).toBe(false)
+  })
+
+  it('エラーのある行を含む折りたたみは、要約のリンクで開いて、その行にフォーカスする', async () => {
+    const { wrapper } = await openCreate()
+    await fillValid(wrapper)
+    // 閉じたまま、折りたたみの中の行にエラーを作る(eager で DOM にはある)
+    await wrapper.get('[data-testid="source-form-include-patterns-add"]').trigger('click')
+    await flushPromises()
+    await fill(wrapper, 'source-form-include-patterns-0', '/bad')
+
+    await submit(wrapper)
+    await flushPromises()
+
+    // エラーがあるときは、折りたたみを開く
+    expect(wrapper.get('.v-expansion-panel-title').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-testid="s3-error-summary"]').text()).toContain('(1 件)')
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('cron の書式は画面では検証しない(Crawler に任せる)', async () => {
+    const { wrapper } = await openCreate()
+    await fillValid(wrapper)
+    await fill(wrapper, 'source-form-schedule-cron', 'every day')
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(posts()).toHaveLength(1)
+  })
+})
+
+describe('S3 登録: 送信と成功', () => {
+  it('EP-03 に、型どおりの本文(数値・5 項目・ttl_days だけ・空の cron は null)を送り、S2 へ移動してスナックバーを出す', async () => {
+    const { wrapper, router } = await openCreate()
+    await fillValid(wrapper)
+
+    await submit(wrapper)
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+    )
+
+    expect(posts()).toHaveLength(1)
+    expect(posts()[0]).toMatchObject({ pathname: '/api/admin/v1/sources' })
+    expect(posts()[0]?.bodyJson).toEqual({
+      source_id: 'demo-handbook',
+      connector_type: 'file_system',
+      connector_config: {
+        root: '/data/handbook',
+        include_patterns: [],
+        exclude_patterns: [],
+        follow_symlinks: false,
+        include_hidden: false,
+      },
+      ttl_days: 30,
+      ratio_threshold_percent: 20,
+      min_delete_count: 10,
+      schedule_cron: null,
+    })
+    expect(useSnackbar().message.value?.text).toBe('データソースを登録しました')
+  })
+
+  it('二重送信を防ぐ: 送信中に押し直しても、1 回だけ送る。応答の前にボタンは「登録中…」で無効', async () => {
+    let release: () => void = () => {}
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: async () => {
+        await new Promise<void>((resolve) => (release = resolve))
+        return jsonResponse(savedSettings.registered(), 201)
+      },
+    })
+    const { wrapper, router } = await mountSourceFormPage('/sources/new')
+    await flushPromises()
+    await fillValid(wrapper)
+
+    await submit(wrapper)
+    await submit(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => expect(posts()).toHaveLength(1))
+    await flushPromises()
+
+    const button = wrapper.get('[data-testid="source-form-submit"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.text()).toBe('登録中…')
+    expect(wrapper.get('[data-testid="source-form-submit-reason"]').text()).toContain(
+      '登録しています。',
+    )
+    release()
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+    )
+    expect(posts()).toHaveLength(1)
+  })
+
+  it('成功したあとも、移動が終わるまでは再び送れない', async () => {
+    const { wrapper, router } = await openCreate()
+    await fillValid(wrapper)
+
+    await submit(wrapper)
+    await submit(wrapper)
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+    )
+
+    expect(posts()).toHaveLength(1)
+  })
+
+  it('200(冪等な再登録)も成功として扱う', async () => {
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: jsonResponse(savedSettings.registered(), 200),
+    })
+    const { wrapper, router } = await mountSourceFormPage('/sources/new')
+    await flushPromises()
+    await fillValid(wrapper)
+
+    await submit(wrapper)
+
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+    )
+  })
+})
+
+describe('S3 登録: サーバーのエラー', () => {
+  async function submitWith(response: Parameters<typeof stub.routes>[0][string]) {
+    stub.routes({ 'GET /meta': jsonResponse(meta.normal()), [POST]: response })
+    const mounted = await mountSourceFormPage('/sources/new')
+    await flushPromises()
+    await fillValid(mounted.wrapper)
+    await submit(mounted.wrapper)
+    await flushPromises()
+    return mounted
+  }
+
+  it('config_invalid の項目別: 該当の行の下に出し(折りたたみを開く)、エラー要約・入力内容も残す。移動しない', async () => {
+    const { wrapper, router } = await openCreate()
+    await fillValid(wrapper)
+    await wrapper.get('[data-testid="source-form-include-patterns-add"]').trigger('click')
+    await fill(wrapper, 'source-form-include-patterns-0', 'docs/**')
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: fieldErrorsResponse(
+        [
+          {
+            field: 'connector_config.include_patterns[0]',
+            reason: 'config_invalid',
+            detail: '`\\` を含む(エスケープはない)',
+          },
+        ],
+        'config_invalid',
+      ),
+    })
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(wrapper.get('#source-form-include-patterns-0-error').text()).toBe(
+      '「\\」は使えません(エスケープはありません)',
+    )
+    expect(wrapper.get('#source-form-include-patterns-0').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('.v-expansion-panel-title').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-testid="s3-error-summary"]').text()).toContain('(1 件)')
+    expect((wrapper.get('#source-form-root').element as HTMLInputElement).value).toBe(
+      '/data/handbook',
+    )
+    expect(router.currentRoute.value.fullPath).toBe('/sources/new')
+  })
+
+  it('config_invalid の connector_config 自身: 上部アラートに Crawler の固定文をそのまま出す', async () => {
+    const { wrapper } = await submitWith(
+      apiErrorResponse(400, 'config_invalid', {
+        details: {
+          errors: [
+            { field: 'connector_config', reason: 'config_invalid', detail: '未知の項目がある' },
+          ],
+          crawler_message: 'connector_config: 未知の項目がある',
+        },
+      }),
+    )
+
+    const alert = wrapper.get('[data-testid="source-form-alert-config-message"]')
+    expect(alert.attributes('role')).toBe('alert')
+    expect(alert.text()).toContain('connector_config: 未知の項目がある')
+    expect(wrapper.find('[data-testid="s3-error-summary"]').exists()).toBe(false)
+  })
+
+  it('409 source_already_exists: 識別子の項目の下', async () => {
+    const { wrapper } = await submitWith(
+      apiErrorResponse(409, 'source_already_exists', { details: { status: 'deleting' } }),
+    )
+
+    expect(wrapper.get('#source-form-source-id-error').text()).toContain(
+      'この識別子は既に登録されています',
+    )
+    expect(wrapper.get('#source-form-source-id-error').text()).toContain('削除中のデータソース')
+  })
+
+  it('サーバーが返した項目のエラーは、その項目を編集すると消える', async () => {
+    const { wrapper } = await submitWith(
+      apiErrorResponse(409, 'source_already_exists', { details: { status: 'active' } }),
+    )
+    expect(wrapper.find('#source-form-source-id-error').exists()).toBe(true)
+
+    await fill(wrapper, 'source-form-source-id', 'demo-handbook-2')
+
+    expect(wrapper.find('#source-form-source-id-error').exists()).toBe(false)
+  })
+
+  it('本文の違反は項目別に出す(例: ttl_days の range)', async () => {
+    const { wrapper } = await submitWith(
+      fieldErrorsResponse([{ field: 'ttl_days', reason: 'range' }]),
+    )
+
+    expect(wrapper.get('#source-form-ttl-error').text()).toBe('1 以上の整数で入力してください')
+  })
+
+  it('503 crawler_unreachable: 上部の消えないアラート。入力は残り、再び保存できる(スナックバーは使わない)', async () => {
+    useSnackbar().close()
+    const { wrapper } = await submitWith(
+      apiErrorResponse(503, 'crawler_unreachable', { retryable: true }),
+    )
+
+    const alert = wrapper.get('[data-testid="source-form-alert-unreachable"]')
+    expect(alert.text()).toContain('Crawler に接続できません')
+    expect(alert.text()).toContain('入力内容はそのままです')
+    expect((wrapper.get('#source-form-source-id').element as HTMLInputElement).value).toBe(
+      'demo-handbook',
+    )
+    expect(useSnackbar().message.value).toBeNull()
+    expect(wrapper.get('[data-testid="source-form-submit"]').attributes('disabled')).toBeUndefined()
+    // 上部アラートにフォーカスが移る(長いフォームの末尾で押した利用者に気づかせる)
+    expect(wrapper.get('[data-testid="source-form-alert-unreachable"]').element.parentElement).toBe(
+      document.activeElement,
+    )
+  })
+
+  it('次に送信を試みると、前の上部アラートは消える', async () => {
+    const { wrapper } = await submitWith(
+      apiErrorResponse(503, 'crawler_unreachable', { retryable: true }),
+    )
+    expect(wrapper.find('[data-testid="source-form-alert-unreachable"]').exists()).toBe(true)
+
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: jsonResponse(savedSettings.registered(), 201),
+    })
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="source-form-alert-unreachable"]').exists()).toBe(false)
+  })
+
+  describe('結果不明(504 crawler_response_lost・Nginx の HTML の 502/504・通信断): 確認と「もう一度登録」', () => {
+    it.each([
+      [
+        '504 crawler_response_lost',
+        apiErrorResponse(504, 'crawler_response_lost', { details: { outcome_unknown: true } }),
+      ],
+      ['Nginx の HTML の 504', nginxHtmlResponse(504)],
+      ['Nginx の HTML の 502', nginxHtmlResponse(502)],
+      ['通信断', networkErrorResponse()],
+    ])('%s', async (_name, response) => {
+      const { wrapper } = await submitWith(response)
+
+      const alert = wrapper.get('[data-testid="source-form-alert-outcome-unknown"]')
+      expect(alert.text()).toContain('操作が実行されたか確認できません')
+      expect(alert.find('[data-testid="source-form-check-detail"]').exists()).toBe(true)
+      expect(alert.find('[data-testid="source-form-resend"]').exists()).toBe(true)
+    })
+
+    it('「もう一度登録」は、同じ内容をもう一度送る。成功したら S2 へ移動する', async () => {
+      const { wrapper, router } = await submitWith(nginxHtmlResponse(504))
+      const first = posts()[0]?.bodyJson
+      stub.routes({
+        'GET /meta': jsonResponse(meta.normal()),
+        [POST]: jsonResponse(savedSettings.registered(), 200),
+      })
+
+      await wrapper.get('[data-testid="source-form-resend"]').trigger('click')
+      await vi.waitFor(() =>
+        expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+      )
+
+      expect(posts()).toHaveLength(2)
+      expect(posts()[1]?.bodyJson).toEqual(first)
+    })
+
+    it('「データソースの詳細で確認」は S2 へ(入力した識別子)', async () => {
+      const { wrapper, router } = await submitWith(networkErrorResponse())
+
+      await wrapper.get('[data-testid="source-form-check-detail"]').trigger('click')
+
+      await vi.waitFor(() =>
+        expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+      )
+    })
+  })
+
+  it('想定外のエラー(502 crawler_error): 一般的な文言+診断。再送のボタンは出さない', async () => {
+    const { wrapper } = await submitWith(apiErrorResponse(502, 'crawler_error'))
+
+    const alert = wrapper.get('[data-testid="source-form-alert-unexpected-error"]')
+    expect(alert.text()).toContain('code: crawler_error / HTTP 502')
+    expect(wrapper.find('[data-testid="source-form-resend"]').exists()).toBe(false)
+  })
+})

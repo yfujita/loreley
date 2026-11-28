@@ -225,6 +225,21 @@ describe('DetailPage(DS 6.2)', () => {
 })
 
 describe('FormPage(DS 6.3)', () => {
+  it('sectioned: フォーム本体が複数のカードを自分で持つ。外側のカードで包まず、最大幅 720px の本文に置く(S3・S4。sources 2.2)', async () => {
+    const { wrapper } = await mountPage(FormPage, viewStates.ready(), {}, { sectioned: true })
+
+    expect(wrapper.find('.form-page__card').exists()).toBe(false)
+    expect(wrapper.find('.form-page__body--sectioned > #body').exists()).toBe(true)
+  })
+
+  it('tag スロットは、見出し(h1)の中に出す(S4 の識別子)', async () => {
+    const { wrapper } = await mountPage(FormPage, viewStates.ready(), {
+      tag: () => h('span', { id: 'tag' }, 'source-a'),
+    })
+
+    expect(wrapper.find('h1 #tag').exists()).toBe(true)
+  })
+
   it('フォーム本体は最大幅 640px の 1 列のカードに置く', async () => {
     const { wrapper } = await mountPage(FormPage, viewStates.ready())
 

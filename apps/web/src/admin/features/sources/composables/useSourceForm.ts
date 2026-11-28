@@ -1,0 +1,195 @@
+// S3・S4 のフォームの状態(F 3.9): 値・クライアントの検証・サーバーのエラー・送信中。保存は `createSource`・`updateSource`。
+//
+// 管理操作としての要点(E 5.8・6.3・6.5・7.1・7.4):
+// - 検証: 項目からフォーカスが外れたときと、送信時(全項目)。エラーがあれば送信せず、エラー要約を出す
+// - 二重送信の防止: 送信中は送信しない。成功したあとも、移動が終わるまで再び送れない
+// - 結果: 成功は S2 へ移動+スナックバー。失敗は入力を残し、項目別・上部アラートに出す(スナックバーは使わない)
+// - 結果不明(結果が分からない失敗): 同じ内容の再送は安全なので「もう一度保存」(`submit` をもう一度呼ぶ)
+// - S4 の保存の失敗では、編集用クエリを取り直さない(`useInvalidatingMutation`。入力の元の値が差し替わらない)
+import { computed, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+
+import { describeError } from '@/admin/api'
+import { ROUTE_NAMES } from '@/admin/lib/routeNames'
+import { useCreateSourceMutation } from '@/admin/queries/mutations/createSource'
+import { useUpdateSourceMutation } from '@/admin/queries/mutations/updateSource'
+import { useSnackbar } from '@/shared/ui/useSnackbar'
+import type { ErrorSummaryItem } from '@/shared/ui/ErrorSummary.vue'
+
+import type { FieldKey } from '@/admin/features/sources/form/fieldMap'
+import {
+  hasFormErrors,
+  toSummaryItems,
+  validateSourceForm,
+} from '@/admin/features/sources/form/rules'
+import {
+  describeSaveFailure,
+  visibleServerErrors,
+  type FormAlert,
+} from '@/admin/features/sources/form/serverErrors'
+import {
+  cloneSourceFormValues,
+  type SourceFormErrors,
+  type SourceFormMode,
+  type SourceFormValues,
+} from '@/admin/features/sources/form/sourceFormModel'
+import { toRegisterRequest, toUpdateRequest } from '@/admin/features/sources/form/toRequest'
+
+export type UseSourceFormOptions = {
+  mode: SourceFormMode
+  /** S3 は空欄の初期値、S4 は `fromSettings` の結果。複製して使う */
+  initial: SourceFormValues
+  /** S4: 取得した時点で削除中(編集不可)か */
+  initialDeleting?: boolean
+}
+
+/** パターン一覧に渡すエラー(行のクライアントの検証は入力欄が「触れたか」で出し分けるので、全行を渡す)。 */
+export type PatternListDisplay = {
+  list: string | undefined
+  clientRows: Record<number, string>
+  serverRows: Record<number, string>
+}
+
+export function useSourceForm(options: UseSourceFormOptions) {
+  const { mode } = options
+  const router = useRouter()
+  const { show } = useSnackbar()
+  const createMutation = useCreateSourceMutation()
+  const updateMutation = useUpdateSourceMutation()
+
+  const values = reactive<SourceFormValues>(cloneSourceFormValues(options.initial))
+
+  const touchedFields = reactive(new Set<FieldKey>())
+  /** 送信を試みたか。以降は、触れていない項目のエラーも出す */
+  const submitted = ref(false)
+  const isPending = ref(false)
+  /** 保存が成功し、S2 への移動を待っている(二重送信を防ぐ) */
+  const isCompleted = ref(false)
+  const isDeleting = ref(options.initialDeleting === true)
+
+  const serverState = ref<{ errors: SourceFormErrors; snapshot: SourceFormValues } | null>(null)
+  const alert = ref<FormAlert | null>(null)
+
+  const summaryItems = ref<readonly ErrorSummaryItem[]>([])
+  /** エラー要約を新しく出すたびに増やす(画面が、フォーカスを要約に移す合図にする) */
+  const summaryVersion = ref(0)
+  /** 上部アラートを新しく出すたびに増やす(画面が、フォーカスをアラートに移す合図にする) */
+  const alertVersion = ref(0)
+
+  const clientErrors = computed(() => validateSourceForm(values, mode))
+  const serverErrors = computed<SourceFormErrors>(() =>
+    serverState.value === null
+      ? {}
+      : visibleServerErrors(serverState.value.errors, serverState.value.snapshot, values),
+  )
+
+  const isSubmitting = computed(() => isPending.value || isCompleted.value)
+
+  function shownClientError(key: FieldKey): string | undefined {
+    if (!submitted.value && !touchedFields.has(key)) return undefined
+    return clientErrors.value[key]
+  }
+
+  /** 項目の下に出すエラー(サーバーのエラーが先。サーバーのエラーは、その項目を編集するまで残る)。 */
+  function fieldError(key: FieldKey): string | null {
+    return serverErrors.value[key] ?? shownClientError(key) ?? null
+  }
+
+  function patternDisplay(list: 'includePatterns' | 'excludePatterns'): PatternListDisplay {
+    const client = clientErrors.value[list]
+    const server = serverErrors.value[list]
+    return {
+      // 件数の超過は、触れる前でも(貼り付け・追加で超えた時点で)一覧の下に出す
+      list: server?.list ?? client?.list,
+      clientRows: client?.rows ?? {},
+      serverRows: server?.rows ?? {},
+    }
+  }
+
+  function touch(key: FieldKey): void {
+    touchedFields.add(key)
+  }
+
+  function showSummary(items: readonly ErrorSummaryItem[]): void {
+    summaryItems.value = items
+    if (items.length > 0) summaryVersion.value += 1
+  }
+
+  function applyFailure(thrown: unknown): void {
+    const operation = mode === 'create' ? 'registerSource' : 'updateSource'
+    const failure = describeSaveFailure(describeError(thrown, { operation }), { mode })
+    if (failure.deleting) isDeleting.value = true
+
+    serverState.value = { errors: failure.fieldErrors, snapshot: cloneSourceFormValues(values) }
+    alert.value = failure.alert
+    if (failure.alert !== null) alertVersion.value += 1
+    // 項目別のエラーがあるときは、クライアントの検証と同じ形でエラー要約を出す(sources 2.4)
+    showSummary(toSummaryItems(failure.fieldErrors))
+  }
+
+  /** 保存(S3 は登録)。「もう一度保存」も同じ関数を呼ぶ(結果不明のとき、再送は安全)。 */
+  async function submit(): Promise<void> {
+    // 二重送信を防ぐ(ボタンの無効化が間に合わない連打も)。削除中は送らない。
+    if (isSubmitting.value || isDeleting.value) return
+
+    submitted.value = true
+    alert.value = null
+    serverState.value = null
+
+    const errors = validateSourceForm(values, mode)
+    if (hasFormErrors(errors)) {
+      showSummary(toSummaryItems(errors))
+      return
+    }
+    showSummary([])
+
+    isPending.value = true
+    try {
+      if (mode === 'create') {
+        const body = toRegisterRequest(values)
+        if (body === null) return
+        const saved = await createMutation.mutateAsync({ body })
+        await onSaved(saved.source_id, 'データソースを登録しました')
+      } else {
+        const body = toUpdateRequest(values)
+        if (body === null) return
+        const saved = await updateMutation.mutateAsync({
+          path: { source_id: values.sourceId },
+          body,
+        })
+        await onSaved(saved.source_id, '設定を保存しました')
+      }
+    } catch (thrown) {
+      applyFailure(thrown)
+    } finally {
+      isPending.value = false
+    }
+  }
+
+  async function onSaved(sourceId: string, message: string): Promise<void> {
+    isCompleted.value = true
+    show(message)
+    try {
+      await router.push({ name: ROUTE_NAMES.sourceDetail, params: { sourceId } })
+    } catch {
+      // 移動に失敗しても、保存は成功している(同じ画面に残るので、再び送れるようにする)
+      isCompleted.value = false
+    }
+  }
+
+  return {
+    values,
+    mode,
+    submitted,
+    isSubmitting,
+    isDeleting,
+    alert,
+    alertVersion,
+    summaryItems,
+    summaryVersion,
+    fieldError,
+    patternDisplay,
+    touch,
+    submit,
+  }
+}
