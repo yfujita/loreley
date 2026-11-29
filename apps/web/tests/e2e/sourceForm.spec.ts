@@ -429,6 +429,58 @@ test.describe('S4 データソース編集', () => {
     )
   })
 
+  test('保存されている cron 式が読めないときは、cron 式の入力か「手動実行のみにする」を選ぶまで保存できない', async ({
+    page,
+  }) => {
+    const api = await openEdit(page, {
+      [DETAIL]: jsonResponse(
+        sourceDetail({ schedule_cron: null, unavailable: { schedule_cron: 'malformed' } }),
+      ),
+    })
+    await expect(page.getByTestId('source-form-unreadable')).toContainText('cron 式')
+
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('#source-form-schedule-cron-error')).toContainText(
+      '「手動実行のみにする」を選んでください',
+    )
+    await expect(page.getByTestId('s4-error-summary')).toContainText('(1 件)')
+    expect(api.callCount(UPDATE)).toBe(0)
+
+    await page.getByRole('button', { name: '手動実行のみにする' }).click()
+    await expect(page.getByLabel('cron 式')).toBeFocused()
+    await expect(page.locator('#source-form-schedule-cron-error')).toHaveCount(0)
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+
+    await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
+    const body = api.requests.find((request) => request.method === 'PUT')?.bodyJson as {
+      schedule_cron: unknown
+    }
+    expect(body.schedule_cron).toBeNull()
+  })
+
+  test('結果不明のあとに入力を変えると「もう一度保存」は無効になる(画面と違う内容を再送しない)。通常の保存で新しい内容を送る', async ({
+    page,
+  }) => {
+    const api = await openEdit(page, {
+      [UPDATE]: [networkErrorResponse(), jsonResponse(savedSettings.updated())],
+    })
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    const resend = page.getByRole('button', { name: 'もう一度保存' })
+    await expect(resend).toBeEnabled()
+
+    await page.getByLabel('TTL').fill('60')
+
+    await expect(resend).toBeDisabled()
+    await expect(page.getByTestId('source-form-resend-reason')).toContainText(
+      '通常の「保存」ボタンで送ってください',
+    )
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+
+    await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
+    const bodies = api.requests.filter((request) => request.method === 'PUT').map((r) => r.bodyJson)
+    expect((bodies[1] as { ttl_days: number }).ttl_days).toBe(60)
+  })
+
   test('保存が 409 source_deleting: 編集不可(削除中)に切り替える。入力は残し、EP-02 は取り直さない', async ({
     page,
   }) => {

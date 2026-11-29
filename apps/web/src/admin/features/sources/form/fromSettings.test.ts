@@ -5,7 +5,7 @@ import {
   sourceDetail,
   sourceDetails,
 } from '../../../../../tests/support/fixtures/sources'
-import { fromSettings } from './fromSettings'
+import { fromSettings, roundedNoticeText } from './fromSettings'
 
 function ok(result: ReturnType<typeof fromSettings>) {
   if (result.kind !== 'ok') throw new Error('フォームを出せる結果ではありません')
@@ -176,7 +176,7 @@ describe('fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7)',
       },
     )
 
-    it('cron が malformed: 空にして警告(任意の項目なので必須にはしない)', () => {
+    it('cron が malformed: 空にして警告に挙げる(空のままでは保存させない。cron 式の入力か「手動実行のみ」の選択は、フォーム側の rules・useSourceForm が求める)', () => {
       const result = ok(
         fromSettings(
           sourceDetail({ schedule_cron: null, unavailable: { schedule_cron: 'malformed' } }),
@@ -233,5 +233,31 @@ describe('fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7)',
 
     expect(result.values.ttlValue).toBe('12345678901')
     expect(result.values.minDeleteCount).toBe('1234567890')
+  })
+})
+
+describe('roundedNoticeText(しきい値の丸めの注意。E 7.7)', () => {
+  const notice = { original: 12.345, rounded: 12.35 }
+
+  it('現在の入力が丸めた初期値のままのときだけ出す(直したら消え、戻したら再び出る)', () => {
+    expect(roundedNoticeText(notice, '12.35')).toContain('12.345 %')
+    expect(roundedNoticeText(notice, ' 12.35 ')).not.toBeNull()
+    expect(roundedNoticeText(notice, '20')).toBeNull()
+    expect(roundedNoticeText(notice, '')).toBeNull()
+    expect(roundedNoticeText(notice, '12.35')).toContain('12.35 % に丸めて保存されます')
+  })
+
+  it('丸めの注意がなければ(null)出さない', () => {
+    expect(roundedNoticeText(null, '12.35')).toBeNull()
+  })
+
+  it('丸めた値が 100 以上(99.999 → 100)のときは、保存できない旨と、100 % 未満に直す旨の文', () => {
+    const text = roundedNoticeText({ original: 99.999, rounded: 100 }, '100')
+
+    expect(text).toContain('99.999 %')
+    expect(text).toContain('丸めると 100 % になり、保存できません')
+    expect(text).toContain('100 % 未満の値に直してください')
+    expect(text).not.toContain('丸めて保存されます')
+    expect(roundedNoticeText({ original: 99.999, rounded: 100 }, '99')).toBeNull()
   })
 })

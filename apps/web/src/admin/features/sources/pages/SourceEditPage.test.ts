@@ -167,6 +167,134 @@ describe('S4 編集: 読めない値・丸め・TTL のモード・初期の開�
     expect(notice.text()).toContain('12.35 % に丸めて保存されます')
   })
 
+  describe('読めない cron(E 7.6): cron 式の入力か「手動実行のみにする」の選択まで保存できない', () => {
+    const malformedCron = () =>
+      sourceDetail({
+        source_id: 'source-a',
+        schedule_cron: null,
+        unavailable: { schedule_cron: 'malformed' },
+      })
+    const MESSAGE =
+      '保存されている cron 式を読めません。cron 式を入力するか、「手動実行のみにする」を選んでください'
+    const cronBody = () => (puts()[0]?.bodyJson as { schedule_cron: unknown }).schedule_cron
+
+    it('(1) 選ばないまま他の項目(TTL)だけ直して保存しても、送らない。cron 欄にエラー(要約にも同じ文)', async () => {
+      const mounted = await openEdit(malformedCron(), {
+        [PUT_A]: jsonResponse(savedSettings.updated()),
+      })
+      expect(mounted.wrapper.get('[data-testid="source-form-unreadable"]').text()).toContain(
+        'cron 式',
+      )
+      // 初期表示ではエラーを出さない(警告と「手動実行のみにする」で知らせる)
+      expect(mounted.wrapper.find('#source-form-schedule-cron-error').exists()).toBe(false)
+      await fill(mounted.wrapper, 'source-form-ttl', '31')
+
+      await save(mounted)
+      await flushPromises()
+
+      expect(puts()).toHaveLength(0)
+      expect(mounted.wrapper.get('#source-form-schedule-cron-error').text()).toBe(MESSAGE)
+      expect(
+        mounted.wrapper.findAll('[data-testid="s4-error-summary"] li').map((item) => item.text()),
+      ).toEqual([MESSAGE])
+    })
+
+    it('(2)「手動実行のみにする」を選ぶと、cron は空のまま schedule_cron: null で保存できる。cron 欄にフォーカスが戻る', async () => {
+      const mounted = await openEdit(malformedCron(), {
+        [PUT_A]: jsonResponse(savedSettings.updated()),
+      })
+
+      await mounted.wrapper.get('[data-testid="source-form-cron-manual"]').trigger('click')
+      await flushPromises()
+
+      expect(mounted.wrapper.find('[data-testid="source-form-cron-manual"]').exists()).toBe(false)
+      expect(
+        mounted.wrapper.get('[data-testid="source-form-cron-manual-chosen"]').text(),
+      ).toContain('手動実行のみで保存します')
+      expect(document.activeElement).toBe(mounted.wrapper.get('#source-form-schedule-cron').element)
+      await save(mounted)
+      await vi.waitFor(() => expect(puts()).toHaveLength(1))
+      expect(cronBody()).toBeNull()
+    })
+
+    it('(3) cron 式を入力すれば(選ばなくても)、その値で保存できる', async () => {
+      const mounted = await openEdit(malformedCron(), {
+        [PUT_A]: jsonResponse(savedSettings.updated()),
+      })
+
+      await fill(mounted.wrapper, 'source-form-schedule-cron', '0 5 * * *')
+      // 入力があれば「手動実行のみにする」は出さない
+      expect(mounted.wrapper.find('[data-testid="source-form-cron-manual"]').exists()).toBe(false)
+      await save(mounted)
+      await vi.waitFor(() => expect(puts()).toHaveLength(1))
+
+      expect(cronBody()).toBe('0 5 * * *')
+    })
+
+    it('入力した cron 式を消して空に戻すと、また選択が必要になる(選んでいなければ)', async () => {
+      const mounted = await openEdit(malformedCron(), {
+        [PUT_A]: jsonResponse(savedSettings.updated()),
+      })
+      await fill(mounted.wrapper, 'source-form-schedule-cron', '0 5 * * *')
+      await fill(mounted.wrapper, 'source-form-schedule-cron', '')
+
+      await save(mounted)
+      await flushPromises()
+
+      expect(puts()).toHaveLength(0)
+      expect(mounted.wrapper.find('[data-testid="source-form-cron-manual"]').exists()).toBe(true)
+    })
+
+    it('(4) 通常の null の cron(手動のみ)は、従来どおり空欄で保存できる。「手動実行のみにする」は出さない', async () => {
+      const mounted = await openEdit(sourceDetail({ source_id: 'source-a', schedule_cron: null }), {
+        [PUT_A]: jsonResponse(savedSettings.updated()),
+      })
+
+      expect(mounted.wrapper.find('[data-testid="source-form-cron-choice"]').exists()).toBe(false)
+      await save(mounted)
+      await vi.waitFor(() => expect(puts()).toHaveLength(1))
+
+      expect(cronBody()).toBeNull()
+    })
+  })
+
+  describe('しきい値の丸めの注意は、入力が丸めた初期値のままのときだけ出す(E 7.7)', () => {
+    const notice = (mounted: Mounted) =>
+      mounted.wrapper.find('[data-testid="source-form-rounded-notice"]')
+
+    it('12.345 %: 直すと消え、元に戻すと再び出る', async () => {
+      const mounted = await openEdit(
+        sourceDetail({ source_id: 'source-a', ratio_threshold_percent: 12.345 }),
+      )
+      expect(notice(mounted).text()).toContain('12.35 % に丸めて保存されます')
+
+      await fill(mounted.wrapper, 'source-form-ratio-threshold', '20')
+      expect(notice(mounted).exists()).toBe(false)
+
+      await fill(mounted.wrapper, 'source-form-ratio-threshold', '12.35')
+      expect(notice(mounted).exists()).toBe(true)
+    })
+
+    it('99.999 %: 丸めると 100 % になり保存できない旨の文。送信は範囲のエラーでブロックされる', async () => {
+      const mounted = await openEdit(
+        sourceDetail({ source_id: 'source-a', ratio_threshold_percent: 99.999 }),
+        {
+          [PUT_A]: jsonResponse(savedSettings.updated()),
+        },
+      )
+
+      expect(value(mounted, 'source-form-ratio-threshold')).toBe('100')
+      expect(notice(mounted).text()).toContain('丸めると 100 % になり、保存できません')
+      expect(notice(mounted).text()).not.toContain('丸めて保存されます')
+      await save(mounted)
+      await flushPromises()
+      expect(puts()).toHaveLength(0)
+      expect(mounted.wrapper.get('#source-form-ratio-threshold-error').text()).toBe(
+        '0 以上 100 未満で入力してください',
+      )
+    })
+  })
+
   it('日で割り切れない TTL は、秒で表示・編集する(注記つき)。送るのは ttl_seconds だけ(ttl_days のキーは省く)', async () => {
     const mounted = await openEdit(
       sourceDetail({ source_id: 'source-a', ttl_seconds: 90_061, ttl_days: null }),
@@ -449,6 +577,35 @@ describe('S4 編集: 保存の失敗で入力を失わない(編集用クエリ�
       expect(mounted.wrapper.get('[data-testid="source-form-resend"]').text()).toBe('もう一度保存')
     },
   )
+
+  it('結果不明のあとに入力(TTL)を変えると、「もう一度保存」は無効になり理由を案内する。戻すと再び有効。通常の「保存」で新しい内容が送られる', async () => {
+    const { mounted } = await failSave(networkErrorResponse())
+    const resend = () => mounted.wrapper.get('[data-testid="source-form-resend"]')
+    expect(resend().attributes('disabled')).toBeUndefined()
+
+    await fill(mounted.wrapper, 'source-form-ttl', '60')
+
+    expect(resend().attributes('disabled')).toBeDefined()
+    expect(mounted.wrapper.get('#source-form-resend-reason').text()).toBe(
+      '入力内容を変更したため、通常の「保存」ボタンで送ってください。',
+    )
+    await resend().trigger('click')
+    await flushPromises()
+    expect(puts()).toHaveLength(1)
+
+    await fill(mounted.wrapper, 'source-form-ttl', '30')
+    expect(resend().attributes('disabled')).toBeUndefined()
+
+    await fill(mounted.wrapper, 'source-form-ttl', '60')
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [GET_A]: jsonResponse(detailA()),
+      [PUT_A]: jsonResponse(savedSettings.updated()),
+    })
+    await save(mounted)
+    await vi.waitFor(() => expect(puts()).toHaveLength(2))
+    expect((puts()[1]?.bodyJson as { ttl_days: number }).ttl_days).toBe(60)
+  })
 
   it('「もう一度保存」は、編集した内容でもう一度 EP-04 を送り、成功したら S2 へ', async () => {
     const { mounted } = await failSave(networkErrorResponse())

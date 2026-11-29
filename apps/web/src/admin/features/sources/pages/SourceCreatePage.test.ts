@@ -583,10 +583,51 @@ describe('S3 登録: サーバーのエラー', () => {
       expect(posts()[1]?.bodyJson).toEqual(first)
     })
 
-    it('送信後に識別子の欄を編集しても、確認リンク・「もう一度登録」は、送信した識別子・内容を使う', async () => {
+    it('送信後に入力を変えたら、「もう一度登録」は無効(理由を案内)。通常の「登録」で新しい内容が送られる。戻すと再び有効', async () => {
+      const { wrapper } = await submitWith(networkErrorResponse())
+      const first = posts()[0]?.bodyJson as { source_id: string }
+      const resend = () => wrapper.get('[data-testid="source-form-resend"]')
+      expect(resend().attributes('disabled')).toBeUndefined()
+      expect(wrapper.find('[data-testid="source-form-resend-reason"]').exists()).toBe(false)
+
+      await fill(wrapper, 'source-form-source-id', 'another-id')
+
+      expect(resend().attributes('disabled')).toBeDefined()
+      expect(resend().attributes('aria-describedby')).toBe('source-form-resend-reason')
+      expect(wrapper.get('#source-form-resend-reason').text()).toBe(
+        '入力内容を変更したため、通常の「登録」ボタンで送ってください。',
+      )
+      // 無効のボタンを押しても送らない
+      await resend().trigger('click')
+      await flushPromises()
+      expect(posts()).toHaveLength(1)
+
+      // 元に戻すと、同じ内容なので再び有効
+      await fill(wrapper, 'source-form-source-id', first.source_id)
+      expect(resend().attributes('disabled')).toBeUndefined()
+
+      // 変えたまま通常の登録を押すと、新しい内容が送られ、結果不明のアラートは消える
+      await fill(wrapper, 'source-form-source-id', 'another-id')
+      stub.routes({
+        'GET /meta': jsonResponse(meta.normal()),
+        [POST]: jsonResponse(savedSettings.registered(), 201),
+      })
+      await submit(wrapper)
+      await vi.waitFor(() => expect(posts()).toHaveLength(2))
+      expect((posts()[1]?.bodyJson as { source_id: string }).source_id).toBe('another-id')
+    })
+
+    it('入力を検証エラーにして(組み立てられない)も、「もう一度登録」は無効', async () => {
+      const { wrapper } = await submitWith(networkErrorResponse())
+
+      await fill(wrapper, 'source-form-ttl', '')
+
+      expect(wrapper.get('[data-testid="source-form-resend"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('同じ内容のままなら、「もう一度登録」は同じ本文を再送する(従来どおり)', async () => {
       const { wrapper, router } = await submitWith(networkErrorResponse())
       const first = posts()[0]?.bodyJson
-      await fill(wrapper, 'source-form-source-id', 'another-id')
       stub.routes({
         'GET /meta': jsonResponse(meta.normal()),
         [POST]: jsonResponse(savedSettings.registered(), 200),

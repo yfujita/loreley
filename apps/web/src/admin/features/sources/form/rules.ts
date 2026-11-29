@@ -36,9 +36,18 @@ function patternErrors(patterns: readonly string[]): PatternListErrors | undefin
  * 全項目を検証する(すべて出す。画面は 1 件ずつ直させない)。S4 は識別子・種別を検証しない(読み取り専用)。
  * `schedule_cron` は書式を検証しない(Crawler に任せる。複製しない。E 7.2)。
  */
+export const CRON_UNREADABLE_MESSAGE =
+  '保存されている cron 式を読めません。cron 式を入力するか、「手動実行のみにする」を選んでください'
+
+export type ValidateOptions = {
+  /** 読めない cron のまま、cron 式も「手動実行のみにする」の選択もない(S4。E 7.6)。保存できない */
+  requireCron?: boolean
+}
+
 export function validateSourceForm(
   values: SourceFormValues,
   mode: SourceFormMode,
+  options: ValidateOptions = {},
 ): SourceFormErrors {
   const errors: SourceFormErrors = {}
   if (mode === 'create') {
@@ -52,6 +61,10 @@ export function validateSourceForm(
   if (includePatterns !== undefined) errors.includePatterns = includePatterns
   const excludePatterns = patternErrors(values.connectorConfig.excludePatterns)
   if (excludePatterns !== undefined) errors.excludePatterns = excludePatterns
+
+  if (options.requireCron === true && values.scheduleCron.trim() === '') {
+    errors.scheduleCron = CRON_UNREADABLE_MESSAGE
+  }
 
   const ttl = failureOf(parseTtl(values.ttlValue))
   if (ttl !== undefined) errors.ttl = ttl

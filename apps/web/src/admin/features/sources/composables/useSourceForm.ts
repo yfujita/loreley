@@ -43,6 +43,11 @@ export type UseSourceFormOptions = {
   initial: SourceFormValues
   /** S4: 取得した時点で削除中(編集不可)か */
   initialDeleting?: boolean
+  /**
+   * S4: 保存されている cron 式が読めない(`unavailable.schedule_cron=malformed`)。cron は任意項目だが、空のまま保存すると
+   * 読めなかった値を「手動のみ」で上書きするので、cron 式を入力するか「手動実行のみにする」を選ぶまで保存できない(E 7.6)。
+   */
+  unreadableCron?: boolean
 }
 
 /** パターン一覧に渡すエラー(行のクライアントの検証は入力欄が「触れたか」で出し分けるので、全行を渡す)。 */
@@ -89,7 +94,16 @@ export function useSourceForm(options: UseSourceFormOptions) {
   /** 上部アラートを新しく出すたびに増やす(画面が、フォーカスをアラートに移す合図にする) */
   const alertVersion = ref(0)
 
-  const clientErrors = computed(() => validateSourceForm(values, mode))
+  /** 読めない cron について、「手動実行のみにする」を選んだ */
+  const isManualCronChosen = ref(false)
+  const isCronUnreadable = options.unreadableCron === true
+  /** cron の扱いを決める必要がある(読めない cron のまま、cron 式の入力も「手動のみ」の選択もない) */
+  const isCronChoiceRequired = computed(
+    () => isCronUnreadable && !isManualCronChosen.value && values.scheduleCron.trim() === '',
+  )
+  const clientErrors = computed(() =>
+    validateSourceForm(values, mode, { requireCron: isCronChoiceRequired.value }),
+  )
   const serverErrors = computed<SourceFormErrors>(() =>
     serverState.value === null
       ? {}
@@ -164,6 +178,8 @@ export function useSourceForm(options: UseSourceFormOptions) {
 
   /** 送信した内容(「もう一度保存」は、これをそのまま送り直す。同じ内容の再送は安全。E 6.5)。 */
   type SentRequest = {
+    /** 送った内容の識別(`requestFingerprint`)。画面の現在の内容と比べて、同じ内容の再送かを判定する */
+    fingerprint: string
     /** S2 の遷移先・確認リンクの識別子(送信時の値。送信後に入力欄を編集しても変わらない) */
     sourceId: string
     snapshot: SourceFormValues
@@ -174,12 +190,29 @@ export function useSourceForm(options: UseSourceFormOptions) {
   /** 結果不明のアラートの「確認」リンクが指す識別子(送信時の値) */
   const sentSourceId = computed(() => lastSent.value?.sourceId ?? values.sourceId)
 
+  /** リクエスト(送り先の識別子と本文)の識別。検証に通らず本文を組み立てられないときは null。 */
+  function requestFingerprint(source: SourceFormValues): string | null {
+    const body = mode === 'create' ? toRegisterRequest(source) : toUpdateRequest(source)
+    return body === null ? null : JSON.stringify({ sourceId: source.sourceId, body })
+  }
+
+  /**
+   * 結果不明のあとの「もう一度保存」は、直前に送った内容をそのまま送り直す。画面の入力がそれと違う(検証エラーで組み立てられない場合も含む)間は、
+   * 画面と違う内容を送らないよう無効にする(通常の保存ボタンで、画面の内容を送る)。
+   */
+  const canResend = computed(
+    () => lastSent.value !== null && lastSent.value.fingerprint === requestFingerprint(values),
+  )
+
   function buildRequest(): SentRequest | null {
     const snapshot = cloneSourceFormValues(values)
+    const fingerprint = requestFingerprint(snapshot)
+    if (fingerprint === null) return null
     if (mode === 'create') {
       const body = toRegisterRequest(snapshot)
       if (body === null) return null
       return {
+        fingerprint,
         sourceId: snapshot.sourceId,
         snapshot,
         send: () => createMutation.mutateAsync({ body }),
@@ -189,6 +222,7 @@ export function useSourceForm(options: UseSourceFormOptions) {
     const body = toUpdateRequest(snapshot)
     if (body === null) return null
     return {
+      fingerprint,
       sourceId: snapshot.sourceId,
       snapshot,
       send: () => updateMutation.mutateAsync({ path: { source_id: snapshot.sourceId }, body }),
@@ -218,7 +252,7 @@ export function useSourceForm(options: UseSourceFormOptions) {
     alert.value = null
     serverState.value = null
 
-    const errors = validateSourceForm(values, mode)
+    const errors = clientErrors.value
     if (hasFormErrors(errors)) {
       showSummary(true)
       return
@@ -233,12 +267,17 @@ export function useSourceForm(options: UseSourceFormOptions) {
   /** 「もう一度保存」(結果不明のとき)。直前に送った内容を、そのまま送り直す。 */
   async function resend(): Promise<void> {
     const request = lastSent.value
-    if (request === null || isSubmitting.value || isDeleting.value) return
+    if (request === null || !canResend.value || isSubmitting.value || isDeleting.value) return
 
     alert.value = null
     serverState.value = null
     showSummary(false)
     await execute(request)
+  }
+
+  /** 読めない cron について、「手動実行のみにする」(cron は空のまま `null` で保存する)を選ぶ。 */
+  function chooseManualCron(): void {
+    isManualCronChosen.value = true
   }
 
   async function onSaved(sourceId: string, message: string): Promise<void> {
@@ -270,6 +309,11 @@ export function useSourceForm(options: UseSourceFormOptions) {
     touch,
     submit,
     resend,
+    canResend,
     sentSourceId,
+    isCronUnreadable,
+    isCronChoiceRequired,
+    isManualCronChosen,
+    chooseManualCron,
   }
 }

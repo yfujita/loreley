@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { hasFormErrors, toSummaryItems, validateSourceForm } from './rules'
+import { CRON_UNREADABLE_MESSAGE, hasFormErrors, toSummaryItems, validateSourceForm } from './rules'
 import { emptySourceFormValues, type SourceFormValues } from './sourceFormModel'
 
 function valid(overrides: Partial<SourceFormValues> = {}): SourceFormValues {
@@ -65,6 +65,37 @@ describe('validateSourceForm(送信時に全項目を検証する。sources 2.3�
     expect(
       validateSourceForm(valid({ ttlMode: 'seconds', ttlValue: '0' }), 'edit').ttl,
     ).toBeDefined()
+  })
+})
+
+describe('読めない cron(requireCron。E 7.6): cron 式の入力か「手動実行のみにする」の選択まで保存できない', () => {
+  it('cron が空で requireCron のとき、cron 欄にエラー(要約にも同じ文)', () => {
+    const errors = validateSourceForm(valid({ scheduleCron: '' }), 'edit', { requireCron: true })
+
+    expect(errors.scheduleCron).toBe(CRON_UNREADABLE_MESSAGE)
+    expect(CRON_UNREADABLE_MESSAGE).toBe(
+      '保存されている cron 式を読めません。cron 式を入力するか、「手動実行のみにする」を選んでください',
+    )
+    expect(toSummaryItems(errors)).toEqual([
+      { fieldId: 'source-form-schedule-cron', message: CRON_UNREADABLE_MESSAGE },
+    ])
+  })
+
+  it('空白だけも空として扱う。cron 式があれば通る(書式は検証しない)', () => {
+    expect(
+      validateSourceForm(valid({ scheduleCron: '   ' }), 'edit', { requireCron: true })
+        .scheduleCron,
+    ).toBe(CRON_UNREADABLE_MESSAGE)
+    expect(
+      validateSourceForm(valid({ scheduleCron: '0 3 * * *' }), 'edit', { requireCron: true }),
+    ).toEqual({})
+  })
+
+  it('requireCron でなければ(通常の null の cron)、空でもエラーにしない', () => {
+    expect(validateSourceForm(valid({ scheduleCron: '' }), 'edit')).toEqual({})
+    expect(validateSourceForm(valid({ scheduleCron: '' }), 'edit', { requireCron: false })).toEqual(
+      {},
+    )
   })
 })
 

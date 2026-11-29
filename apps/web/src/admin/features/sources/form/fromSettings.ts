@@ -28,6 +28,21 @@ export const UNREADABLE_FIELD_LABELS: Readonly<Record<UnreadableField, string>> 
 /** しきい値を小数第 2 位に丸めたことの注意(E 7.7)。 */
 export type RoundedNotice = { original: number; rounded: number }
 
+/**
+ * しきい値の欄の下に出す、丸めの注意の文。**現在の入力が丸めた初期値のままのときだけ**出す(直したら消え、戻したら再び出る)。
+ * 丸めた値が 100 以上(`99.999` → `100`)のときは、そのままでは保存できない(0 以上 100 未満)ので、直す旨にする(E 7.7)。
+ */
+export function roundedNoticeText(
+  notice: RoundedNotice | null,
+  currentInput: string,
+): string | null {
+  if (notice === null || currentInput.trim() !== String(notice.rounded)) return null
+  if (notice.rounded >= 100) {
+    return `保存されている値は ${notice.original} % で、小数第 3 位以下があります。小数第 2 位に丸めると ${notice.rounded} % になり、保存できません。100 % 未満の値に直してください。`
+  }
+  return `保存されている値は ${notice.original} % で、小数第 3 位以下があるため、${notice.rounded} % に丸めて保存されます。値を変えずに他の項目だけ編集して保存しても、しきい値は丸めた値に更新されます。`
+}
+
 export type FromSettingsResult =
   // 取得設定(または種別)が読めない: フォームを出さない
   | { kind: 'unreadable-config' }
@@ -86,6 +101,7 @@ export function fromSettings(detail: SourceDetailResponse): FromSettingsResult {
   }
 
   // cron は任意(`null` は手動のみで、読めないのではない)。読めないときだけ空にして警告する。
+  // 空のまま保存すると読めなかった値を「手動のみ」で上書きするので、フォーム側が、cron 式の入力か「手動実行のみにする」の選択を求める(E 7.6)。
   let scheduleCron = ''
   if (isMalformed(detail, 'schedule_cron')) {
     unreadableFields.push('scheduleCron')

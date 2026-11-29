@@ -23,6 +23,11 @@ const props = defineProps<{
   alert: FormAlert | null
   /** 保存中(「もう一度保存」を押せない) */
   isSubmitting: boolean
+  /**
+   * 「もう一度保存」を押せない: 入力内容が直前に送った内容と違う(画面と違う内容を再送しない)。
+   * 通常の保存ボタンで、画面の内容を送る。
+   */
+  resendDisabled: boolean
 }>()
 
 const emit = defineEmits<{ resend: [] }>()
@@ -43,6 +48,7 @@ defineExpose({ focusAlert })
 const unreadableLabels = computed(() =>
   props.unreadableFields.map((field) => UNREADABLE_FIELD_LABELS[field]).join('・'),
 )
+const saveLabel = computed(() => (props.mode === 'create' ? '登録' : '保存'))
 const resendLabel = computed(() => (props.mode === 'create' ? 'もう一度登録' : 'もう一度保存'))
 </script>
 
@@ -91,6 +97,14 @@ const resendLabel = computed(() => (props.mode === 'create' ? 'もう一度登�
       >
         <p v-for="paragraph in alert.paragraphs" :key="paragraph">{{ paragraph }}</p>
         <p v-if="alert.diagnostic !== null" class="text-caption-sm">{{ alert.diagnostic }}</p>
+        <p
+          v-if="alert.actions.includes('resend') && resendDisabled"
+          id="source-form-resend-reason"
+          class="text-caption-sm"
+          data-testid="source-form-resend-reason"
+        >
+          入力内容を変更したため、通常の「{{ saveLabel }}」ボタンで送ってください。
+        </p>
         <template v-if="alert.actions.length > 0" #actions>
           <template v-for="action in alert.actions" :key="action">
             <v-btn
@@ -105,7 +119,8 @@ const resendLabel = computed(() => (props.mode === 'create' ? 'もう一度登�
               v-else-if="action === 'resend'"
               variant="outlined"
               size="small"
-              :disabled="isSubmitting"
+              :disabled="isSubmitting || resendDisabled"
+              :aria-describedby="resendDisabled ? 'source-form-resend-reason' : undefined"
               data-testid="source-form-resend"
               @click="emit('resend')"
               >{{ resendLabel }}</v-btn

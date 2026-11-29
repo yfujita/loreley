@@ -25,7 +25,11 @@ import {
   summarizeAdvancedConfig,
 } from '@/admin/features/sources/form/connectors/fileSystem'
 import { FORM_FIELD_IDS } from '@/admin/features/sources/form/fieldIds'
-import type { RoundedNotice, UnreadableField } from '@/admin/features/sources/form/fromSettings'
+import {
+  roundedNoticeText,
+  type RoundedNotice,
+  type UnreadableField,
+} from '@/admin/features/sources/form/fromSettings'
 import type {
   SourceFormMode,
   SourceFormValues,
@@ -57,6 +61,7 @@ const form = useSourceForm({
   mode: props.mode,
   initial: props.initial,
   initialDeleting: props.initialDeleting,
+  unreadableCron: props.unreadableFields.includes('scheduleCron'),
 })
 const { values } = form
 
@@ -107,11 +112,9 @@ const ttlHelp = computed(() =>
     ? '最後に見つかった日時(存在確認日時)からこの日数を過ぎた文書が、削除の対象になります。1 以上の整数。(単位: 日)'
     : '最後に見つかった日時(存在確認日時)からこの秒数を過ぎた文書が、削除の対象になります。1 以上の整数。(単位: 秒)',
 )
-const roundedNoticeText = computed(() => {
-  const notice = props.roundedNotice
-  if (notice === null) return null
-  return `保存されている値は ${notice.original} % で、小数第 3 位以下があるため、${notice.rounded} % に丸めて保存されます。値を変えずに他の項目だけ編集して保存しても、しきい値は丸めた値に更新されます。`
-})
+const roundedNoticeMessage = computed(() =>
+  roundedNoticeText(props.roundedNotice, values.ratioThresholdPercent),
+)
 
 const disabled = computed(() => form.isDeleting.value)
 const submitDisabled = computed(() => form.isSubmitting.value || form.isDeleting.value)
@@ -125,6 +128,12 @@ const formLabel = isCreate ? 'データソースの登録' : 'データソース
 
 function onSubmit(): void {
   void form.submit()
+}
+
+/** 「手動実行のみにする」。選んだあとは、cron 欄にフォーカスを戻す(押したボタンが消えるため)。 */
+function onChooseManualCron(): void {
+  form.chooseManualCron()
+  void nextTick(() => document.getElementById(FORM_FIELD_IDS.scheduleCron)?.focus())
 }
 
 function onResend(): void {
@@ -154,6 +163,7 @@ function onResend(): void {
       :unreadable-fields="unreadableFields"
       :alert="form.alert.value"
       :is-submitting="form.isSubmitting.value"
+      :resend-disabled="!form.canResend.value"
       @resend="onResend"
     />
 
@@ -381,6 +391,31 @@ function onResend(): void {
               data-testid="source-form-schedule-cron"
               @blur="form.touch('scheduleCron')"
             />
+            <!-- 保存されている cron 式が読めないとき(S4): cron 式を入力するか、「手動実行のみにする」を選ぶまで保存できない(E 7.6) -->
+            <div
+              v-if="form.isCronUnreadable"
+              class="source-form__cron-choice"
+              data-testid="source-form-cron-choice"
+            >
+              <v-btn
+                v-if="form.isCronChoiceRequired.value"
+                type="button"
+                variant="outlined"
+                size="small"
+                :disabled="disabled"
+                data-testid="source-form-cron-manual"
+                @click="onChooseManualCron"
+                >手動実行のみにする</v-btn
+              >
+              <p
+                v-else-if="values.scheduleCron.trim() === ''"
+                class="text-caption-sm text-on-surface-variant"
+                role="status"
+                data-testid="source-form-cron-manual-chosen"
+              >
+                手動実行のみで保存します(cron 式は空のままです)。
+              </p>
+            </div>
           </template>
         </FormField>
       </div>
@@ -436,10 +471,10 @@ function onResend(): void {
             削除対象が、削除前の登録文書数のこの割合を超えると、そのクロールでは削除しません。0 以上
             100 未満。(単位: %)
             <span
-              v-if="roundedNoticeText !== null"
+              v-if="roundedNoticeMessage !== null"
               class="source-form__notice"
               data-testid="source-form-rounded-notice"
-              ><v-icon :icon="mdiAlertOutline" size="16" />{{ roundedNoticeText }}</span
+              ><v-icon :icon="mdiAlertOutline" size="16" />{{ roundedNoticeMessage }}</span
             >
           </template>
           <template #default="{ inputId, describedBy, invalid }">
@@ -618,6 +653,12 @@ function onResend(): void {
   align-items: flex-start;
   font-weight: 600;
   color: rgb(var(--v-theme-on-warning-container));
+}
+.source-form__cron-choice {
+  margin-top: 8px;
+}
+.source-form__cron-choice p {
+  margin: 0;
 }
 .source-form__actions {
   display: flex;
