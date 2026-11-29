@@ -134,6 +134,14 @@ describe('ListPage(DS 6.1)', () => {
     expect(plain.wrapper.find('.list-page__card').attributes('aria-label')).toBeUndefined()
   })
 
+  it('cardTestid を渡すと、カードに data-testid が付く(X1 の x1-card)。なければ付けない', async () => {
+    const withId = await mountPage(ListPage, viewStates.ready(), {}, { cardTestid: 'x1-card' })
+    const without = await mountPage(ListPage, viewStates.ready())
+
+    expect(withId.wrapper.find('.list-page__card').attributes('data-testid')).toBe('x1-card')
+    expect(without.wrapper.find('.list-page__card').attributes('data-testid')).toBeUndefined()
+  })
+
   it('再取得中は、カード上端に進行バーを出す。本文は消えない', async () => {
     const { wrapper } = await mountPage(ListPage, viewStates.refreshing())
 

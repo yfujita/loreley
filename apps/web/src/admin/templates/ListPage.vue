@@ -8,7 +8,9 @@ import TopProgress from '@/shared/ui/TopProgress.vue'
 import ViewStateBody from './ViewStateBody.vue'
 import type { PageHeaderProps, ViewStateProps } from './types'
 
-const props = defineProps<PageHeaderProps & ViewStateProps & { cardLabel?: string }>()
+const props = defineProps<
+  PageHeaderProps & ViewStateProps & { cardLabel?: string; cardTestid?: string }
+>()
 
 const emit = defineEmits<{ action: [id: string]; retry: [] }>()
 
@@ -30,6 +32,7 @@ const showFooter = computed(() => ['ready', 'stale'].includes(props.viewState.ki
     class="list-page__card"
     :role="cardLabel !== undefined ? 'region' : undefined"
     :aria-label="cardLabel"
+    :data-testid="cardTestid"
   >
     <TopProgress :active="viewState.isRefreshing" />
     <!-- ツールバーの上の絞り込みバー(J1。`FilterBar`) -->

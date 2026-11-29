@@ -27,17 +27,29 @@ const FIELDS = (source: string, status: string): FilterField[] => [
   },
 ]
 
-async function mountBar(options: { showReset?: boolean; source?: string } = {}) {
+async function mountBar(
+  options: {
+    showReset?: boolean
+    source?: string
+    fields?: FilterField[]
+    /** `trailing` スロットに入れる文字列 */
+    trailing?: string
+  } = {},
+) {
   const events: string[] = []
   const source = ref(options.source ?? '')
   const Host = defineComponent({
     setup: () => () =>
-      h(FilterBar, {
-        fields: FIELDS(source.value, ''),
-        showReset: options.showReset,
-        onChange: (key: string, value: string) => events.push(`change:${key}=${value}`),
-        onReset: () => events.push('reset'),
-      }),
+      h(
+        FilterBar,
+        {
+          fields: options.fields ?? FIELDS(source.value, ''),
+          showReset: options.showReset,
+          onChange: (key: string, value: string) => events.push(`change:${key}=${value}`),
+          onReset: () => events.push('reset'),
+        },
+        options.trailing === undefined ? undefined : { trailing: () => options.trailing },
+      ),
   })
   const mounted = await mountInLayout(Host)
   return { ...mounted, events, source }
@@ -90,5 +102,39 @@ describe('FilterBar(DS 4.12)', () => {
     expect(hidden.wrapper.text()).not.toContain('条件を解除')
     await shown.wrapper.find('button').trigger('click')
     expect(shown.events).toEqual(['reset'])
+  })
+
+  it('disabled の選択肢は選べず、選択しても change を通知しない', async () => {
+    const { wrapper, events } = await mountBar({
+      fields: [
+        {
+          key: 'source',
+          label: 'データソース',
+          options: [
+            { title: 'demo-a', value: 'demo-a' },
+            { title: 'demo-b(削除中)', value: 'demo-b', disabled: true },
+          ],
+          value: 'demo-a',
+        },
+      ],
+    })
+
+    await wrapper.find('.v-field').trigger('mousedown')
+    await nextTick()
+    const items = [...document.querySelectorAll<HTMLElement>('.v-list-item')]
+    const deleting = items.find((item) => item.textContent?.includes('削除中'))
+    expect(deleting?.classList.contains('v-list-item--disabled')).toBe(true)
+    deleting?.click()
+    await nextTick()
+
+    expect(events).toEqual([])
+  })
+
+  it('trailing スロットは、条件の右(右寄せの領域)に置く。スロットがなければ領域を作らない', async () => {
+    const withSlot = await mountBar({ trailing: '登録文書数' })
+    const without = await mountBar()
+
+    expect(withSlot.wrapper.find('.filter-bar__trailing').text()).toBe('登録文書数')
+    expect(without.wrapper.find('.filter-bar__trailing').exists()).toBe(false)
   })
 })

@@ -97,6 +97,43 @@ function response(
   } satisfies DocumentListResponse
 }
 
+/** 任意の行からなる EP-11 の応答(`total` は行数。`overrides` で変える)。 */
+export function documentListOf(
+  tab: DocumentTab,
+  items: DocumentListResponse['items'],
+  overrides: Partial<DocumentListResponse> = {},
+): DocumentListResponse {
+  return response(tab, items, overrides)
+}
+
+/** タブの行を `count` 件並べた EP-11 の応答(表を縦に長くするとき・ページングの確認用。`total` は `total` で指定)。 */
+export function manyDocuments(
+  tab: DocumentTab,
+  count: number,
+  total = count,
+): DocumentListResponse {
+  const ids = Array.from({ length: count }, (_, index) => String(index).padStart(2, '0'))
+  const items: DocumentListResponse['items'] = ids.map((id) => {
+    switch (tab) {
+      case 'skipped':
+        return skippedDocument({ document_id: `s${id}`, external_id: `manuals/skipped-${id}.pdf` })
+      case 'extract_failed':
+        return extractFailedDocument({
+          document_id: `e${id}`,
+          external_id: `manuals/failed-${id}.pdf`,
+        })
+      case 'oversize':
+        return oversizeDocument({ document_id: `o${id}`, external_id: `archive/huge-${id}.pdf` })
+      case 'summary_pending':
+        return summaryPendingDocument({
+          document_id: `p${id}`,
+          external_id: `handbook/doc-${id}.md`,
+        })
+    }
+  })
+  return response(tab, items, { total })
+}
+
 /** EP-11 の応答。 */
 export const documents = {
   /** スキップ(既存・新規・確認できないが混在) */

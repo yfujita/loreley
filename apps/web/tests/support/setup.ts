@@ -31,6 +31,9 @@ if (typeof window !== 'undefined') {
   // jsdom は `window.scrollTo` を実装していない(呼ぶと「Not implemented」のノイズが出る)。vue-router の scrollBehavior が呼ぶ。
   window.scrollTo = () => {}
 
+  // jsdom は `Element.scrollIntoView` を実装していない。X1 のタブ移動の後に、表の上端までスクロールするために呼ぶ。
+  Element.prototype.scrollIntoView = () => {}
+
   // VOverlay(VDialog など)が位置の計算で `visualViewport` を読む。
   Object.defineProperty(window, 'visualViewport', {
     configurable: true,
