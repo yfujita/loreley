@@ -9,7 +9,7 @@
 
 ## 現在の状況
 
-フェーズ 1〜5 は `main` にマージ済み(`6b61134`)。**フェーズ 6(S3 登録・S4 編集。中間 UI レビュー 2 を含む)が完了**した。作業ブランチ `feature/implement-admin-view-source-form`(基準 `6b61134`)。コミット: 実装 `f1ee0c7`、コード・テストレビュー修正 `464df5d`、UI レビュー修正 `463df18`、DLG-1 の狭幅修正 `cc25287`(+ 記録コミット)。`code-reviewer`(Critical・Important なし)、`test-reviewer`(Important 3 を修正)、`web-ui-reviewer`(専用 compose の実 API で S1〜S4・DLG を確認。Important 2 ほかを修正し再確認)。検証(`gen:api:check`・`typecheck`・`lint`・`format:check`・`build`・`test` 2366 件・`test:e2e` 243 件)はメインエージェントが再実行して成功。専用 compose 環境は後始末済み。push・PR は未実施。
+フェーズ 1〜5 は `main` にマージ済み(`6b61134`)。**フェーズ 6(S3 登録・S4 編集。中間 UI レビュー 2 を含む)が完了**した。作業ブランチ `feature/implement-admin-view-source-form`(基準 `6b61134`)。コミット: 実装 `f1ee0c7`、コード・テストレビュー修正 `464df5d`、UI レビュー修正 `463df18`、DLG-1 の狭幅修正 `cc25287`(+ 記録コミット)。`code-reviewer`(Critical・Important なし)、`test-reviewer`(Important 3 を修正)、`web-ui-reviewer`(専用 compose の実 API で S1〜S4・DLG を確認。Important 2 ほかを修正し再確認)。検証(`gen:api:check`・`typecheck`・`lint`・`format:check`・`build`・`test` 2366 件・`test:e2e` 243 件)はメインエージェントが再実行して成功。専用 compose 環境は後始末済み。PR #29 を作成・push 済み(下記のレビュー対応は `7fbf4a9`)。
 
 ユーザー決定(2026-11-29): (1) FARC-U-13 は 9 桁の制限を維持し、超える既存値は専用エラーで保存不可(実装済み)。(2) S2 に手動の「更新」ボタンと最終更新日時を足す設計見直し(**フェーズ 10 まで**。設計書も追従)。
 
