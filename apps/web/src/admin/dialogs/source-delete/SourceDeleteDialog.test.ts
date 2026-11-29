@@ -1,6 +1,6 @@
 // DLG-2(要入力確認)と削除の再実行(要確認・標準)の主要な状態。実ブラウザの挙動(フォーカス・背面クリック)は E2E。
 import { flushPromises } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   apiErrorResponse,
@@ -10,6 +10,8 @@ import {
 } from '../../../../tests/support/apiErrors'
 import { useFetchStub } from '../../../../tests/support/fetchStub'
 import { jobAccepted } from '../../../../tests/support/fixtures/jobs'
+import { sourceDetails } from '../../../../tests/support/fixtures/sources'
+import type { SourceDetailResponse } from '@/admin/api'
 import { mountInLayout } from '../../../../tests/support/mount'
 import { ROUTE_STUBS } from '../../../../tests/support/routeStubs'
 
@@ -127,5 +129,117 @@ describe('SourceDeleteRerunDialog(削除の再実行。jobs 2.10)', () => {
     expect(dialog(testid)?.querySelector('[role="alert"]')).not.toBeNull()
     expect(isOpen(testid)).toBe(true)
     expect(button(testid, '削除を再実行')).toBeUndefined()
+  })
+})
+
+// J2 から開くときだけ、実行ボタンを押した時点で現在のデータソースを取り直して確かめる(S1・S2 から開くときは確かめない)。
+describe('SourceDeleteRerunDialog: J2 から開いたときの実行直前の再確認', () => {
+  const testid = 'dlg-source-delete-rerun'
+  const alertText = () => dialog(testid)?.querySelector('[role="alert"]')?.textContent ?? ''
+
+  async function openFromJ2(fetchLatestSource: (id: string) => Promise<SourceDetailResponse>) {
+    stub.routes({ [DELETE_ROUTE]: jsonResponse(jobAccepted.sourceDelete(), 202) })
+    const { wrapper } = await mountInLayout(SourceDeleteRerunDialog, { routes: ROUTE_STUBS })
+    wrapper
+      .findComponent(SourceDeleteRerunDialog)
+      .vm.open('demo-handbook', { jobId: 'job-del', fetchLatestSource })
+    await flushPromises()
+    button(testid, '削除を再実行')?.click()
+    await flushPromises()
+  }
+
+  it('削除中で、削除ジョブがこのジョブかつ失敗: データソース ID を渡して取り直し、そのあとで送る', async () => {
+    const fetchLatestSource = vi.fn(async () => sourceDetails.deletingFailed('job-del'))
+
+    await openFromJ2(fetchLatestSource)
+
+    expect(fetchLatestSource).toHaveBeenCalledTimes(1)
+    expect(fetchLatestSource).toHaveBeenCalledWith('demo-handbook')
+    expect(stub.requests).toHaveLength(1)
+    expect(isOpen(testid)).toBe(false)
+  })
+
+  it.each([
+    ['再登録されて active', sourceDetails.normal()],
+    ['別の削除ジョブが delete_job', sourceDetails.deletingFailed('job-del-newer')],
+    [
+      'このジョブだが失敗していない(実行中)',
+      {
+        ...sourceDetails.deleting(),
+        delete_job: { ...sourceDetails.deleting().delete_job!, job_id: 'job-del' },
+      },
+    ],
+    ['status が読めない', { ...sourceDetails.deletingFailed('job-del'), status: null }],
+  ])(
+    '現在のデータソースが条件を満たさない(%s): 送らず、理由と詳細への導線を出す。「閉じる」だけ',
+    async (_name, latest) => {
+      await openFromJ2(async () => latest)
+
+      expect(stub.requests).toEqual([])
+      expect(isOpen(testid)).toBe(true)
+      expect(alertText()).toContain('削除を受け付けられませんでした: 状態が変わっています')
+      expect(alertText()).toContain('別の削除ジョブが記録されています')
+      expect(alertText()).toContain('何も送っていません')
+      expect(dialog(testid)?.querySelector('[role="alert"] a')?.textContent).toContain(
+        'データソースの詳細で確認',
+      )
+      expect(button(testid, '削除を再実行')).toBeUndefined()
+      expect(button(testid, '再試行')).toBeUndefined()
+      expect(button(testid, '閉じる')).toBeDefined()
+    },
+  )
+
+  it('取得が 404(削除済み): 送らない。削除済みの旨。詳細への導線も再試行も出さない', async () => {
+    await openFromJ2(() =>
+      Promise.reject({
+        kind: 'api',
+        status: 404,
+        code: 'source_config_not_found',
+        retryable: false,
+        outcomeUnknown: false,
+      }),
+    )
+
+    expect(stub.requests).toEqual([])
+    expect(alertText()).toContain('データソースは既に削除されています。')
+    expect(dialog(testid)?.querySelector('[role="alert"] a')).toBeNull()
+    expect(button(testid, '再試行')).toBeUndefined()
+  })
+
+  it('取得に失敗(通信断): 送らない。「再試行」で取り直し、成功したら送る', async () => {
+    const fetchLatestSource = vi
+      .fn<(id: string) => Promise<SourceDetailResponse>>()
+      .mockRejectedValueOnce({ kind: 'network' })
+      .mockResolvedValueOnce(sourceDetails.deletingFailed('job-del'))
+
+    await openFromJ2(fetchLatestSource)
+
+    expect(stub.requests).toEqual([])
+    expect(alertText()).toContain('最新の状態を確認できません')
+    expect(button(testid, '削除を再実行')).toBeUndefined()
+
+    button(testid, '再試行')?.click()
+    await flushPromises()
+
+    expect(fetchLatestSource).toHaveBeenCalledTimes(2)
+    expect(stub.requests).toHaveLength(1)
+    expect(isOpen(testid)).toBe(false)
+  })
+
+  it('S1・S2 から開く(確認を渡さない): 取り直さず、そのまま送る。前回の J2 の確認を引き継がない', async () => {
+    stub.routes({ [DELETE_ROUTE]: jsonResponse(jobAccepted.sourceDelete(), 202) })
+    const fetchLatestSource = vi.fn(async () => sourceDetails.normal())
+    const { wrapper } = await mountInLayout(SourceDeleteRerunDialog, { routes: ROUTE_STUBS })
+    const vm = wrapper.findComponent(SourceDeleteRerunDialog).vm
+    vm.open('demo-handbook', { jobId: 'job-del', fetchLatestSource })
+    await flushPromises()
+
+    vm.open('demo-handbook')
+    await flushPromises()
+    button(testid, '削除を再実行')?.click()
+    await flushPromises()
+
+    expect(fetchLatestSource).not.toHaveBeenCalled()
+    expect(stub.requests).toHaveLength(1)
   })
 })

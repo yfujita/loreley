@@ -220,12 +220,12 @@ export const sourceDetails = {
   /** `status=null` で、止まったロック(孤児ロック)が残っている(解放の入口は、status に依存せず出す) */
   statusNullWithOrphanLock: () => sourceDetail({ status: null, lock: lock('orphan') }),
   /** 削除中で、削除ジョブが失敗している(「削除を再実行」だけを出す) */
-  deletingFailed: () =>
+  deletingFailed: (deleteJobId = 'job-del-2') =>
     sourceDetail({
       status: 'deleting',
       lock: lock('none'),
       delete_job: jobBrief({
-        job_id: 'job-del-2',
+        job_id: deleteJobId,
         job_type: 'source_delete',
         status: 'failed',
         failure_reason: 'internal_error',

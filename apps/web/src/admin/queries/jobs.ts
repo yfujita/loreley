@@ -1,8 +1,14 @@
 // EP-09 `GET /jobs`・EP-10 `GET /jobs/{job_id}`(J1・J2)。
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 
-import { getJobOptions, isValidPathId, listJobsOptions, type JobListResponse } from '@/admin/api'
+import {
+  getJobOptions,
+  isValidPathId,
+  listJobsOptions,
+  type JobDetailResponse,
+  type JobListResponse,
+} from '@/admin/api'
 import { keys } from '@/admin/queries/keys'
 import { jobsScopeOf, type JobsQuery } from '@/admin/queries/params'
 import { jobDetailRefetchInterval } from '@/admin/queries/polling'
@@ -52,4 +58,19 @@ export function useJobDetailQuery(jobId: MaybeRefOrGetter<string>) {
       }
     }),
   )
+}
+
+/**
+ * 操作の直前の再確認用に、ジョブの詳細(EP-10)を**キャッシュを使わず**取り直す関数を返す(DLG-4)。
+ * 結果は J2 と同じ key のキャッシュに入るので、画面も最新の状態に追従する(取得に失敗したときも、画面は stale になる)。
+ * 再試行しない(操作の直前に待たせない。失敗は呼び出し側が「送らない」と表示する)。
+ */
+export function useFetchLatestJob(): (jobId: string) => Promise<JobDetailResponse> {
+  const queryClient = useQueryClient()
+  return (jobId) =>
+    queryClient.fetchQuery({
+      ...withKey(getJobOptions({ path: { job_id: jobId } }), keys.jobs.detail(jobId)),
+      staleTime: 0,
+      retry: false,
+    })
 }

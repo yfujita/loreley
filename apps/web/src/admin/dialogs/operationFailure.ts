@@ -120,6 +120,39 @@ export function isRefusedFailure(failure: OperationFailure | null): boolean {
 
 const plain = (text: string): FailureParagraph => ({ strong: null, text })
 
+/**
+ * 実行直前の再確認(最新の状態の取得)で、状態が画面と変わっていて**送らなかった**ときの表示。
+ * 開き直す前の状態では実行できないので、実行ボタンを外して「閉じる」だけにする(画面は最新の状態に追従済み)。
+ */
+export function stateChangedFailure(
+  context: { headline: string; reason: string },
+  actions: readonly FailureAction[] = [],
+): OperationFailure {
+  return failure({
+    variant: 'error',
+    title: `${context.headline}: 状態が変わっています`,
+    paragraphs: [
+      plain(context.reason),
+      plain('実行前に最新の状態を確認したため、何も送っていません。'),
+    ],
+    actions,
+    canRetry: false,
+  })
+}
+
+/** 実行直前の再確認(最新の状態の取得)に失敗したときの表示。**送っていない**ので、もう一度試せる。 */
+export function stateUnverifiedFailure(context: { headline: string }): OperationFailure {
+  return failure({
+    variant: 'error',
+    title: `${context.headline}: 最新の状態を確認できません`,
+    paragraphs: [
+      plain('実行前の状態の確認に失敗したため、何も送っていません。'),
+      plain('しばらくしてから、もう一度お試しください。'),
+    ],
+    canRetry: true,
+  })
+}
+
 function diagnosticText(description: ErrorDescription): string {
   const { code, status } = description.diagnostic
   return `code: ${code ?? '—'} / HTTP ${status ?? '—'}`

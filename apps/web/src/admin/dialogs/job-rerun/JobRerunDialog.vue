@@ -4,10 +4,13 @@
 // 引き継ぐ指定は読み取り専用で提示し(ダイアログ内で外せない。変えたいときはデータソースの「クロール起動」)、確認チェックのあとで実行する。
 // 水準は指定による: どちらも「なし」= 要確認・標準 / あり = 要確認・警告つき(強制削除=赤、再書き込みのみ=琥珀)。
 // 受付(202)は閉じて、新しいジョブの J2 へ移動する(#32)。拒否・失敗は開いたまま内側のアラート(`refusal.ts`)。
+// 実行ボタンを押した時点で、最新のジョブ(EP-10)をキャッシュを使わず取り直し、再実行できる状態(`rerunnable=true`)で、
+// 表示している指定と一致することを確かめてから送る(開いてから別のクロールが起動・成功していても、古い指定で起動しない)。
+// 確認と送信の間の競合は、サーバー側でしか防げない(ここでは防がない)。取り直せないときも送らない(再試行できる)。
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
-import type { JobAccepted } from '@/admin/api'
+import type { JobAccepted, JobDetailResponse } from '@/admin/api'
 import ConfirmCheck from '@/admin/components/confirm-dialog/ConfirmCheck.vue'
 import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
 import ConsequenceBox from '@/admin/components/confirm-dialog/ConsequenceBox.vue'
@@ -22,7 +25,7 @@ import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 import { useStartCrawlMutation } from '@/admin/queries/mutations/startCrawl'
 import IdText from '@/shared/ui/IdText.vue'
 
-import { jobRerunFailure } from './refusal'
+import { jobRerunFailure, rerunPrecheckFailure, rerunPrecheckFetchFailure } from './refusal'
 import { inheritedOption, rerunAppearance, toStartOptions, type RerunFlags } from './rerunOptions'
 
 export type JobRerunTarget = RerunFlags & {
@@ -31,6 +34,10 @@ export type JobRerunTarget = RerunFlags & {
   sourceId: string
 }
 
+const props = defineProps<{
+  /** 最新のジョブ(EP-10)をキャッシュを使わず取り直す。結果は J2 の表示にも反映される(`useFetchLatestJob`) */
+  fetchLatestJob: (jobId: string) => Promise<JobDetailResponse>
+}>()
 const emit = defineEmits<{ reload: [] }>()
 
 type StartInput = { sourceId: string; options: CrawlStartOptions }
@@ -54,19 +61,26 @@ const dialog = useOperationDialog<StartInput, JobAccepted>({
       path: { source_id: sourceId },
       body: { force_delete: options.forceDelete, rewrite_mode: options.rewriteMode },
     }),
+  precheck: async () => {
+    try {
+      return rerunPrecheckFailure(await props.fetchLatestJob(target.value.jobId), target.value)
+    } catch (thrown) {
+      return rerunPrecheckFetchFailure(thrown)
+    }
+  },
   // 成功は新しいジョブの J2 へ移動する(結果の確認が次の行動。J1 には戻らない。#32)。
   onSuccess: (accepted) =>
     void router.push({ name: ROUTE_NAMES.jobDetail, params: { jobId: accepted.job_id } }),
 })
-const { isOpen, isPending, error } = dialog
+const { isOpen, isPending, error, blocked } = dialog
 
 const options = computed(() => toStartOptions(target.value))
 const appearance = computed(() => rerunAppearance(target.value, confirmed.value))
-const failure = computed(() =>
-  error.value === null
-    ? null
-    : jobRerunFailure(error.value, { sourceId: target.value.sourceId, options: options.value }),
-)
+const failure = computed(() => {
+  if (blocked.value !== null) return blocked.value
+  if (error.value === null) return null
+  return jobRerunFailure(error.value, { sourceId: target.value.sourceId, options: options.value })
+})
 const isRefused = computed(() => isRefusedFailure(failure.value))
 const hasOptions = computed(() => options.value.forceDelete || options.value.rewriteMode)
 

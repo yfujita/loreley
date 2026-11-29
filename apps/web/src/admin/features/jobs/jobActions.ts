@@ -5,9 +5,16 @@
 // - `stalled`・`rerunnable`・`latest_for_source` が `null`(取得失敗)のときは、取消・再実行を出さず、理由を補足(`notes`)に出す
 // - クロールの再実行は `rerun_blocked_reason` で分ける: `superseded`・`stalled` は無効+理由、`not_failed`・`not_crawl` は出さない、
 //   `source_deleting`・`source_missing`(設定がない=削除済み。AAPI-P-41)は出さず補足だけ(「削除中」とは表示しない)
-// - ロック解放は `stalled=true`(保存上は実行中のままリース切れ)のとき。ソース削除ジョブは失敗のときだけ「削除を再実行」
+// - ロック解放は `stalled=true`(保存上は実行中のままリース切れ)のとき
+// - ソース削除ジョブの「削除を再実行」は、失敗で、かつ現在のデータソース(EP-02)がこのジョブの削除の失敗で止まっているときだけ
+//   (`DeleteRerunCheck`。削除が完了して同じ ID で再登録されたデータソースを、古いジョブから削除させない)
 import type { JobDetailResponse } from '@/admin/api'
 import type { ActionSpec } from '@/admin/lib/actions'
+import {
+  RERUN_STALLED_REASON,
+  RERUN_SUPERSEDED_REASON,
+  rerunBlockedText,
+} from '@/admin/lib/rerunBlockedReason'
 
 export const JOB_ACTION_ID = {
   refresh: 'refresh',
@@ -19,7 +26,18 @@ export const JOB_ACTION_ID = {
 
 export type JobActionId = (typeof JOB_ACTION_ID)[keyof typeof JOB_ACTION_ID]
 
-/** 操作の出し分けに使う、EP-10 の項目。 */
+/**
+ * ソース削除ジョブ(失敗)の「削除を再実行」を出してよいかの確認結果(現在のデータソース(EP-02)から導く)。
+ * - `checking`: 取得中(まだ出さない。補足も出さない)
+ * - `allowed`: 削除中で、削除ジョブがこのジョブかつ失敗
+ * - `not-current`: 削除中でない(再登録された・状態が読めない)、または別の削除ジョブ
+ * - `source-missing`: データソースがない(404。削除済み)
+ * - `unavailable`: 取得できなかった(確認できない)
+ */
+export type DeleteRerunCheck =
+  'checking' | 'allowed' | 'not-current' | 'source-missing' | 'unavailable'
+
+/** 操作の出し分けに使う、EP-10 の項目と、EP-02 から導いた「削除を再実行」の確認結果。 */
 export type JobActionState = Pick<
   JobDetailResponse,
   | 'status'
@@ -29,7 +47,7 @@ export type JobActionState = Pick<
   | 'rerunnable'
   | 'rerun_blocked_reason'
   | 'latest_for_source'
->
+> & { deleteRerun: DeleteRerunCheck }
 
 export type JobActionsView = {
   actions: ActionSpec[]
@@ -39,9 +57,6 @@ export type JobActionsView = {
   primaryActionId: JobActionId | null
 }
 
-export const RERUN_SUPERSEDED_REASON =
-  '新しいジョブがあるため再実行できません。データソースからクロールを起動してください。'
-export const RERUN_STALLED_REASON = 'ロックを解放すると再実行できます。'
 const SOURCE_DELETE_NOTE = 'ソース削除ジョブは取消できません。完了を待ってください。'
 
 function action(
@@ -95,10 +110,24 @@ function unavailableNotes(state: JobActionState): string[] {
 function rerunNote(state: JobActionState): string | null {
   switch (state.rerun_blocked_reason) {
     case 'source_deleting':
-      return 'データソースは削除中のため、再実行できません。'
     case 'source_missing':
-      return 'データソースが登録されていないため、再実行できません。'
+      return rerunBlockedText(state.rerun_blocked_reason)
     default:
+      return null
+  }
+}
+
+/** 「削除を再実行」を出さない理由(失敗のソース削除ジョブ)。取得中は出さない。 */
+function deleteRerunNote(check: DeleteRerunCheck): string | null {
+  switch (check) {
+    case 'unavailable':
+      return 'データソースの状態を確認できないため、削除の再実行を表示できません。'
+    case 'source-missing':
+      return 'データソースは既に削除されています。'
+    case 'not-current':
+      return '現在のデータソースの状態では再実行できません。データソースの詳細で確認してください。'
+    case 'checking':
+    case 'allowed':
       return null
   }
 }
@@ -145,22 +174,41 @@ function crawlActions(state: JobActionState): JobActionsView {
 
 function sourceDeleteActions(state: JobActionState): JobActionsView {
   const failed = state.status === 'failed'
+  const canDeleteRerun = failed && state.deleteRerun === 'allowed'
   const canReleaseLock = isLeaseExpired(state)
+  const deleteRerunReason = failed ? deleteRerunNote(state.deleteRerun) : null
+  const notes = [
+    ...(isActiveJob(state) && !canReleaseLock ? [SOURCE_DELETE_NOTE] : []),
+    ...(deleteRerunReason === null ? [] : [deleteRerunReason]),
+  ]
   return {
     actions: [
       action(JOB_ACTION_ID.refresh, '更新', 'normal', { visible: isLiveJob(state) }),
       action(JOB_ACTION_ID.releaseLock, 'ロックを解放…', 'confirm-warning', {
         visible: canReleaseLock,
       }),
-      action(JOB_ACTION_ID.deleteRerun, '削除を再実行', 'confirm', { visible: failed }),
+      action(JOB_ACTION_ID.deleteRerun, '削除を再実行', 'confirm', { visible: canDeleteRerun }),
     ],
-    notes: isActiveJob(state) && !canReleaseLock ? [SOURCE_DELETE_NOTE] : [],
+    notes,
     primaryActionId: canReleaseLock
       ? JOB_ACTION_ID.releaseLock
-      : failed
+      : canDeleteRerun
         ? JOB_ACTION_ID.deleteRerun
         : null,
   }
+}
+
+/**
+ * 「再実行」(クロール)・「削除を再実行」(ソース削除)が、実際に押せる形で出ているか。
+ * 失敗アラートの次の行動(再実行の案内)を、画面に出ている操作と食い違わせないために使う。
+ */
+export function isRerunOffered(view: JobActionsView): boolean {
+  return view.actions.some(
+    (a) =>
+      (a.id === JOB_ACTION_ID.rerun || a.id === JOB_ACTION_ID.deleteRerun) &&
+      a.visible &&
+      a.disabledReason === null,
+  )
 }
 
 export function jobActions(state: JobActionState): JobActionsView {

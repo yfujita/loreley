@@ -320,6 +320,18 @@ export const jobDetails = {
       deletion: deletion(),
       cancellable: false,
     }),
+  /** 失敗したソース削除ジョブ(J2 の「削除を再実行」。現在のデータソース(EP-02)がこのジョブの失敗で止まっているときだけ出る) */
+  sourceDeleteFailed: (jobId = 'job-del') =>
+    jobDetail({
+      job_id: jobId,
+      job_type: 'source_delete',
+      status: 'failed',
+      failure_reason: 'store_unavailable',
+      failure_detail: 'store_unavailable',
+      registration: null,
+      deletion: deletion(),
+      cancellable: false,
+    }),
   /** 削除の現在値を読めない(`unavailable`。`fetched_at` が入っていても取得時刻として出さない。J-E10) */
   deletionUnavailable: () =>
     jobDetail({

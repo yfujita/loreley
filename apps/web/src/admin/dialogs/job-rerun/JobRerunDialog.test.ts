@@ -6,7 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { lockRefusals } from '../../../../tests/support/apiErrors'
 import { useFetchStub } from '../../../../tests/support/fetchStub'
-import { jobAccepted } from '../../../../tests/support/fixtures/jobs'
+import type { JobDetailResponse } from '@/admin/api'
+
+import { jobAccepted, jobDetails } from '../../../../tests/support/fixtures/jobs'
 import { mountInLayout } from '../../../../tests/support/mount'
 import { ROUTE_STUBS } from '../../../../tests/support/routeStubs'
 import { jsonResponse } from '../../../../tests/support/apiErrors'
@@ -24,8 +26,25 @@ const target = (overrides: Partial<JobRerunTarget> = {}): JobRerunTarget => ({
   ...overrides,
 })
 
-async function openRerun(next: JobRerunTarget = target()) {
-  const mounted = await mountInLayout(JobRerunDialog, { routes: ROUTE_STUBS })
+/** 実行直前に取り直した最新のジョブ(再実行できる。指定は開いたときの対象と同じ)。 */
+const latestJob = (
+  next: JobRerunTarget,
+  overrides: Partial<JobDetailResponse> = {},
+): JobDetailResponse => ({
+  ...jobDetails.failedRerunnable(),
+  force_delete: next.forceDelete,
+  rewrite_mode: next.rewriteMode,
+  ...overrides,
+})
+
+async function openRerun(
+  next: JobRerunTarget = target(),
+  fetchLatestJob: (jobId: string) => Promise<JobDetailResponse> = async () => latestJob(next),
+) {
+  const mounted = await mountInLayout(JobRerunDialog, {
+    routes: ROUTE_STUBS,
+    props: { fetchLatestJob },
+  })
   mounted.wrapper.findComponent(JobRerunDialog).vm.open(next)
   await flushPromises()
   return mounted
@@ -170,5 +189,133 @@ describe('JobRerunDialog(DLG-4)', () => {
     await flushPromises()
 
     expect(stub.requests[0]?.bodyJson).toEqual({ force_delete: false, rewrite_mode: true })
+  })
+})
+
+describe('JobRerunDialog: 実行直前に最新のジョブを取り直して確かめる(開いてから状態が変わっていても、古い指定で送らない)', () => {
+  const alertText = () => dialog()?.querySelector('[role="alert"]')?.textContent ?? ''
+
+  async function run(
+    fetchLatestJob: (jobId: string) => Promise<JobDetailResponse>,
+    next = target(),
+  ) {
+    const opened = await openRerun(next, fetchLatestJob)
+    button('同じ指定で再実行')?.click()
+    await flushPromises()
+    return opened
+  }
+
+  it('rerunnable=true: ジョブ ID を渡して取り直し、そのあとで送る', async () => {
+    stub.routes({ [CRAWL]: jsonResponse(jobAccepted.crawl(), 202) })
+    const fetchLatestJob = vi.fn(async () => latestJob(target()))
+
+    await run(fetchLatestJob)
+
+    expect(fetchLatestJob).toHaveBeenCalledTimes(1)
+    expect(fetchLatestJob).toHaveBeenCalledWith('job-5')
+    expect(stub.requests).toHaveLength(1)
+    expect(stub.requests[0]?.pathname).toContain('/crawl-jobs')
+  })
+
+  it.each([
+    [
+      'superseded',
+      '新しいジョブがあるため再実行できません。データソースからクロールを起動してください。',
+    ],
+    ['stalled', 'ロックを解放すると再実行できます。'],
+    ['source_deleting', 'データソースは削除中のため、再実行できません。'],
+    ['source_missing', 'データソースが登録されていないため、再実行できません。'],
+    ['not_failed', '再実行できない状態になっています。最新の状態を確認してください。'],
+    [null, '再実行できない状態になっています。最新の状態を確認してください。'],
+  ] as const)('rerunnable=false(%s): 送らず、理由を出す。「閉じる」だけ', async (reason, text) => {
+    await run(async () => latestJob(target(), { rerunnable: false, rerun_blocked_reason: reason }))
+
+    expect(stub.requests).toEqual([])
+    expect(isOpen()).toBe(true)
+    expect(alertText()).toContain('再実行できませんでした: 状態が変わっています')
+    expect(alertText()).toContain(text)
+    expect(alertText()).toContain('何も送っていません')
+    expect(button('同じ指定で再実行')).toBeUndefined()
+    expect(button('再試行')).toBeUndefined()
+    expect(button('閉じる')).toBeDefined()
+  })
+
+  it('rerunnable=null(確認できない): 送らない', async () => {
+    await run(async () => latestJob(target(), { rerunnable: null, rerun_blocked_reason: null }))
+
+    expect(stub.requests).toEqual([])
+    expect(alertText()).toContain('再実行できない状態になっています。')
+  })
+
+  it.each([
+    ['強制削除', { force_delete: true }],
+    ['再書き込み', { rewrite_mode: true }],
+    ['記録なし(null)', { force_delete: null }],
+  ] as const)(
+    '表示している指定と最新の記録が食い違う(%s): 送らず、開き直すよう促す',
+    async (_name, overrides) => {
+      await run(async () => latestJob(target(), overrides))
+
+      expect(stub.requests).toEqual([])
+      expect(alertText()).toContain('引き継ぐ指定が、ジョブの最新の記録と異なります')
+      expect(button('同じ指定で再実行')).toBeUndefined()
+    },
+  )
+
+  it('取得に失敗(通信断): 送らず、再試行できる(「再試行」)。再試行で取り直し、成功したら送る', async () => {
+    stub.routes({ [CRAWL]: jsonResponse(jobAccepted.crawl(), 202) })
+    const fetchLatestJob = vi
+      .fn<(jobId: string) => Promise<JobDetailResponse>>()
+      .mockRejectedValueOnce({ kind: 'network' })
+      .mockResolvedValueOnce(latestJob(target()))
+    await run(fetchLatestJob)
+
+    expect(stub.requests).toEqual([])
+    expect(alertText()).toContain('再実行できませんでした: 最新の状態を確認できません')
+    expect(alertText()).toContain('何も送っていません')
+    expect(button('同じ指定で再実行')).toBeUndefined()
+
+    button('再試行')?.click()
+    await flushPromises()
+
+    expect(fetchLatestJob).toHaveBeenCalledTimes(2)
+    expect(stub.requests).toHaveLength(1)
+    expect(isOpen()).toBe(false)
+  })
+
+  it('取得が 404(ジョブの記録がない): 送らない。再試行は出さず「閉じる」だけ', async () => {
+    await run(() =>
+      Promise.reject({
+        kind: 'api',
+        status: 404,
+        code: 'job_not_found',
+        retryable: false,
+        outcomeUnknown: false,
+      }),
+    )
+
+    expect(stub.requests).toEqual([])
+    expect(alertText()).toContain('ジョブの記録が見つかりません')
+    expect(button('再試行')).toBeUndefined()
+    expect(button('閉じる')).toBeDefined()
+  })
+
+  it('取り直しの間も実行中。連打しても取り直しは 1 回', async () => {
+    let release: (job: JobDetailResponse) => void = () => {}
+    const fetchLatestJob = vi.fn(
+      () => new Promise<JobDetailResponse>((resolve) => (release = resolve)),
+    )
+    stub.routes({ [CRAWL]: jsonResponse(jobAccepted.crawl(), 202) })
+    await openRerun(target(), fetchLatestJob)
+
+    button('同じ指定で再実行')?.click()
+    await flushPromises()
+    button('同じ指定で再実行')?.click()
+    await flushPromises()
+
+    expect(fetchLatestJob).toHaveBeenCalledTimes(1)
+    release(latestJob(target()))
+    await flushPromises()
+    expect(stub.requests).toHaveLength(1)
   })
 })

@@ -9,6 +9,7 @@ import {
   lockRefusals,
   networkErrorResponse,
   nginxHtmlResponse,
+  type MockResponse,
 } from '../support/apiErrors'
 import { expect, test } from '../support/e2eTest'
 import {
@@ -16,6 +17,7 @@ import {
   deletion as deletionOf,
   existingJob,
   jobAccepted,
+  jobDetail,
   jobDetails,
   jobList,
   jobListItem,
@@ -48,6 +50,8 @@ async function openJobs(
 }
 
 const jobDetailKey = (jobId: string): ApiRouteKey => `GET /jobs/${jobId}`
+/** J2 のソース削除ジョブ(失敗)が、現在のデータソースを確かめる EP-02(demo-handbook) */
+const SOURCE_KEY: ApiRouteKey = 'GET /sources/demo-handbook'
 
 /** J2 を開く。 */
 async function openJob(
@@ -1079,19 +1083,15 @@ test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
   test('ソース削除ジョブ(失敗): 登録結果・削除結果のカードなし。「削除を再実行」が主操作。error のアラート', async ({
     page,
   }) => {
-    await openJob(page, 'job-del', {
-      ...jobDetails.sourceDelete(),
-      job_id: 'job-del',
-      status: 'failed',
-      failure_reason: 'store_unavailable',
-      failure_detail: 'store_unavailable',
+    await openJob(page, 'job-del', jobDetails.sourceDeleteFailed(), {
+      [SOURCE_KEY]: jsonResponse(sourceDetails.deletingFailed('job-del')),
     })
 
     await expect(page.getByText('データソース demo-handbook のソース削除')).toBeVisible()
     await expect(heading2(page)).toHaveText(['概要'])
     await expect(page.getByTestId('j2-alert-failed')).toContainText('削除を完了できませんでした')
     await expect(page.getByTestId('j2-alert-failed')).toContainText(
-      'ソース削除ジョブは取消できません。',
+      '「削除を再実行」で再開してください。ソース削除ジョブは取消できません。',
     )
     await expect(actions(page).getByRole('button')).toHaveText(['削除を再実行'])
     await expect(page.getByTestId('j2-summary')).not.toContainText('起動時の指定')
@@ -1790,8 +1790,8 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
       await expect(dlg.getByRole('button', { name: '再試行' })).toHaveCount(0)
       expect(api.callCount(wikiCrawl)).toBe(1)
       await expect(page).toHaveURL(/\/admin\/jobs\/job-fail$/)
-      // 実行されたか分からないので、J2 を取り直して状態を確かめる
-      await expect.poll(() => api.callCount(jobDetailKey('job-fail'))).toBe(2)
+      // 開いたとき・実行直前の再確認・(実行されたか分からないので)状態を確かめる取り直し
+      await expect.poll(() => api.callCount(jobDetailKey('job-fail'))).toBe(3)
     })
   }
 
@@ -1820,8 +1820,10 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
     page,
   }) => {
     const key = jobDetailKey('job-fail')
+    // 開いたとき・実行直前の再確認(まだ再実行できる)・送って拒否された後の取り直し(より新しいジョブがある)
     await openJob(page, 'job-fail', crawl('job-fail', jobDetails.failedRerunnable()), {
       [key]: [
+        jsonResponse(crawl('job-fail', jobDetails.failedRerunnable())),
         jsonResponse(crawl('job-fail', jobDetails.failedRerunnable())),
         jsonResponse(crawl('job-fail', jobDetails.failedSuperseded())),
       ],
@@ -1938,14 +1940,8 @@ test.describe('J2 からの DLG-5(リース切れ版)と削除の再実行', () 
     page,
   }) => {
     const delKey = jobDetailKey('job-del')
-    const failedDelete = () => ({
-      ...jobDetails.sourceDelete(),
-      job_id: 'job-del',
-      status: 'failed' as const,
-      failure_reason: 'store_unavailable',
-      failure_detail: 'store_unavailable',
-    })
-    const api = await openJob(page, 'job-del', failedDelete(), {
+    const api = await openJob(page, 'job-del', jobDetails.sourceDeleteFailed(), {
+      [SOURCE_KEY]: jsonResponse(sourceDetails.deletingFailed('job-del')),
       'POST /sources/demo-handbook/delete-jobs': jsonResponse(jobAccepted.sourceDelete(), 202),
     })
 
@@ -1960,6 +1956,349 @@ test.describe('J2 からの DLG-5(リース切れ版)と削除の再実行', () 
     await expect(snackbar(page)).toContainText('削除の再実行を受け付けました')
     await expect.poll(() => api.callCount(delKey)).toBe(2)
     expect(api.callCount('POST /sources/demo-handbook/delete-jobs')).toBe(1)
+    // 送る前に、現在のデータソースを取り直している(開いたときの 1 回に加えて、実行直前の 1 回)
+    const requested = api.requests.map((r) => `${r.method} ${r.path}`)
+    const beforePost = requested.slice(
+      0,
+      requested.indexOf('POST /sources/demo-handbook/delete-jobs'),
+    )
+    expect(beforePost.filter((request) => request === SOURCE_KEY)).toHaveLength(2)
+  })
+})
+
+test.describe('J2: ソース削除ジョブの「削除を再実行」は、現在のデータソース(EP-02)で確かめる', () => {
+  const RERUN_ADVICE = '「削除を再実行」で再開してください。'
+  const openDeleteJob = (page: Page, source: MockResponse) =>
+    openJob(page, 'job-del', jobDetails.sourceDeleteFailed(), { [SOURCE_KEY]: source })
+
+  test('削除中で、削除ジョブがこのジョブかつ失敗: 「削除を再実行」が主操作。補足なし。アラートが再実行を案内する', async ({
+    page,
+  }) => {
+    await openDeleteJob(page, jsonResponse(sourceDetails.deletingFailed('job-del')))
+
+    await expect(actions(page).getByRole('button')).toHaveText(['削除を再実行'])
+    await expect(page.getByTestId('j2-action-note')).toHaveCount(0)
+    await expect(page.getByTestId('j2-alert-failed')).toContainText(RERUN_ADVICE)
+  })
+
+  const NOT_SHOWN: [string, MockResponse, string][] = [
+    [
+      '削除が完了して同じ ID で再登録された(active)',
+      jsonResponse(sourceDetails.normal()),
+      '現在のデータソースの状態では再実行できません。データソースの詳細で確認してください。',
+    ],
+    [
+      '別の削除ジョブが delete_job',
+      jsonResponse(sourceDetails.deletingFailed('job-del-newer')),
+      '現在のデータソースの状態では再実行できません。データソースの詳細で確認してください。',
+    ],
+    [
+      'データソースがない(404)',
+      apiErrorResponse(404, 'source_config_not_found'),
+      'データソースは既に削除されています。',
+    ],
+    [
+      '取得に失敗(500)',
+      apiErrorResponse(500, 'internal_error'),
+      'データソースの状態を確認できないため、削除の再実行を表示できません。',
+    ],
+  ]
+  for (const [name, source, note] of NOT_SHOWN) {
+    test(`${name}: 「削除を再実行」を出さず、理由を補足に出す。アラートも再実行を案内しない`, async ({
+      page,
+    }) => {
+      await openDeleteJob(page, source)
+
+      await expect(page.getByTestId('j2-action-note')).toHaveText(note)
+      await expect(actions(page)).toHaveCount(0)
+      const alert = page.getByTestId('j2-alert-failed')
+      await expect(alert).toContainText('削除を完了できませんでした')
+      await expect(alert).toContainText('ソース削除ジョブは取消できません。')
+      await expect(alert).not.toContainText('削除を再実行')
+    })
+  }
+
+  test('取得中(EP-02 が返らない): 「削除を再実行」も補足も出さない(確認できてから出す)', async ({
+    page,
+  }) => {
+    await openDeleteJob(page, { kind: 'hang' })
+
+    await expect(page.getByTestId('j2-alert-failed')).toBeVisible()
+    await expect(actions(page)).toHaveCount(0)
+    await expect(page.getByTestId('j2-action-note')).toHaveCount(0)
+  })
+
+  test('実行中のソース削除ジョブでは、データソースを取得しない(未モックの EP-02 を呼ばない)', async ({
+    page,
+  }) => {
+    const api = await openJob(page, 'job-del', { ...jobDetails.sourceDelete(), job_id: 'job-del' })
+
+    await expect(actions(page).getByRole('button')).toHaveText(['更新'])
+    expect(api.callCount(SOURCE_KEY)).toBe(0)
+  })
+})
+
+test.describe('J2: 操作の実行直前に最新の状態を確かめる(開いてから状態が変わっていたら、送らない)', () => {
+  const DELETE: ApiRouteKey = 'POST /sources/demo-handbook/delete-jobs'
+  const CRAWL: ApiRouteKey = 'POST /sources/demo-handbook/crawl-jobs'
+  const writes = (api: Awaited<ReturnType<typeof mockApi>>) =>
+    api.requests.filter((r) => r.method === 'POST')
+
+  // 書き込みの EP(DELETE・CRAWL)は表に載せない。呼ばれたら、未モックの API としてテストが失敗する。
+  test.describe('削除の再実行(EP-05)', () => {
+    const dlgId = 'dlg-source-delete-rerun'
+
+    const openRerun = async (page: Page, sources: MockResponse[]) => {
+      const api = await openJob(page, 'job-del', jobDetails.sourceDeleteFailed(), {
+        [SOURCE_KEY]: [jsonResponse(sourceDetails.deletingFailed('job-del')), ...sources],
+      })
+      await headerAction(page, '削除を再実行').click()
+      const dlg = dialog(page, dlgId)
+      await dlg.getByRole('button', { name: '削除を再実行', exact: true }).click()
+      return { api, dlg }
+    }
+
+    for (const [name, source] of [
+      ['再登録された(active)', jsonResponse(sourceDetails.normal())],
+      ['別の削除ジョブが delete_job', jsonResponse(sourceDetails.deletingFailed('job-del-newer'))],
+    ] as const) {
+      test(`ダイアログを開いたあとに${name}: EP-05 を送らず、理由を出す。画面は最新の状態に追従する`, async ({
+        page,
+      }) => {
+        const { api, dlg } = await openRerun(page, [source])
+
+        const alert = dlg.getByRole('alert')
+        await expect(alert).toContainText('削除を受け付けられませんでした: 状態が変わっています')
+        await expect(alert).toContainText('何も送っていません')
+        await expect(dlg.getByRole('button', { name: '削除を再実行', exact: true })).toHaveCount(0)
+        expect(writes(api)).toEqual([])
+        expect(api.callCount(DELETE)).toBe(0)
+
+        await dlg.getByRole('button', { name: '閉じる' }).click()
+        await expect(dlg).toBeHidden()
+        await expect(actions(page)).toHaveCount(0)
+        await expect(page.getByTestId('j2-action-note')).toContainText(
+          '現在のデータソースの状態では再実行できません',
+        )
+      })
+    }
+
+    test('ダイアログを開いたあとにデータソースが削除された(404): 送らず、削除済みの旨。画面も追従する', async ({
+      page,
+    }) => {
+      const { api, dlg } = await openRerun(page, [apiErrorResponse(404, 'source_config_not_found')])
+
+      await expect(dlg.getByRole('alert')).toContainText('データソースは既に削除されています。')
+      expect(writes(api)).toEqual([])
+      await dlg.getByRole('button', { name: '閉じる' }).click()
+      await expect(page.getByTestId('j2-action-note')).toHaveText(
+        'データソースは既に削除されています。',
+      )
+    })
+
+    test('実行直前の取得に失敗: 送らず、「再試行」で取り直す。条件を満たしていれば、そのとき送る', async ({
+      page,
+    }) => {
+      const { api, dlg } = await openRerun(page, [
+        apiErrorResponse(500, 'internal_error'),
+        jsonResponse(sourceDetails.deletingFailed('job-del')),
+      ])
+
+      await expect(dlg.getByRole('alert')).toContainText('最新の状態を確認できません')
+      expect(writes(api)).toEqual([])
+
+      // EP-05 はここで初めて必要になる
+      await api.respond(DELETE, jsonResponse(jobAccepted.sourceDelete(), 202))
+      await dlg.getByRole('button', { name: '再試行' }).click()
+
+      await expect(dlg).toBeHidden()
+      expect(api.callCount(DELETE)).toBe(1)
+    })
+  })
+
+  test.describe('クロールの再実行(DLG-4。EP-06)', () => {
+    const dlgId = 'dlg-job-rerun'
+    const noFlags = (overrides: Partial<JobDetailResponse> = {}) =>
+      crawl('job-fail', {
+        ...jobDetails.failedRerunnable(),
+        force_delete: false,
+        rewrite_mode: false,
+        ...overrides,
+      })
+
+    const openRerun = async (page: Page, latest: MockResponse) => {
+      const api = await openJob(page, 'job-fail', noFlags(), {
+        [jobDetailKey('job-fail')]: [jsonResponse(noFlags()), latest],
+      })
+      await headerAction(page, '再実行').click()
+      const dlg = dialog(page, dlgId)
+      await dlg.getByRole('button', { name: '同じ指定で再実行', exact: true }).click()
+      return { api, dlg }
+    }
+
+    test('ダイアログを開いたあとに、別のクロールが起動された(superseded): EP-06 を送らず、理由を出す。画面の「再実行」は無効に追従する', async ({
+      page,
+    }) => {
+      const { api, dlg } = await openRerun(
+        page,
+        jsonResponse(crawl('job-fail', jobDetails.failedSuperseded())),
+      )
+
+      const alert = dlg.getByRole('alert')
+      await expect(alert).toContainText('再実行できませんでした: 状態が変わっています')
+      await expect(alert).toContainText(
+        '新しいジョブがあるため再実行できません。データソースからクロールを起動してください。',
+      )
+      await expect(dlg.getByRole('button', { name: '同じ指定で再実行' })).toHaveCount(0)
+      expect(writes(api)).toEqual([])
+      expect(api.callCount(CRAWL)).toBe(0)
+
+      await dlg.getByRole('button', { name: '閉じる' }).click()
+      await expect(headerAction(page, '再実行')).toBeDisabled()
+    })
+
+    test('ダイアログを開いたあとに、ロックが残った(stalled): 送らず、「ロックを解放すると再実行できます。」', async ({
+      page,
+    }) => {
+      const { api, dlg } = await openRerun(
+        page,
+        jsonResponse(
+          noFlags({ rerunnable: false, rerun_blocked_reason: 'stalled', status: 'failed' }),
+        ),
+      )
+
+      await expect(dlg.getByRole('alert')).toContainText('ロックを解放すると再実行できます。')
+      expect(writes(api)).toEqual([])
+    })
+
+    test('実行直前の再取得で rerunnable が確認できない(null): 送らない', async ({ page }) => {
+      const { api, dlg } = await openRerun(
+        page,
+        jsonResponse(noFlags({ rerunnable: null, rerun_blocked_reason: null })),
+      )
+
+      await expect(dlg.getByRole('alert')).toContainText('再実行できない状態になっています')
+      expect(writes(api)).toEqual([])
+    })
+
+    test('表示している指定と、取り直した記録の指定が食い違う: 送らず、開き直すよう促す', async ({
+      page,
+    }) => {
+      const { api, dlg } = await openRerun(page, jsonResponse(noFlags({ force_delete: true })))
+
+      await expect(dlg.getByRole('alert')).toContainText(
+        '引き継ぐ指定が、ジョブの最新の記録と異なります',
+      )
+      expect(writes(api)).toEqual([])
+    })
+
+    test('実行直前の取得に失敗(通信断): 送らず、「再試行」を出す。再試行で取り直し、再実行できれば送って新しいジョブへ移る', async ({
+      page,
+    }) => {
+      const newJobId = jobAccepted.crawl().job_id
+      const key = jobDetailKey('job-fail')
+      const api = await openJob(page, 'job-fail', noFlags(), {
+        [key]: [jsonResponse(noFlags()), networkErrorResponse(), jsonResponse(noFlags())],
+        [jobDetailKey(newJobId)]: jsonResponse(
+          withId(newJobId, { ...jobDetails.queued(), source_id: 'demo-handbook' }),
+        ),
+      })
+      await headerAction(page, '再実行').click()
+      const dlg = dialog(page, dlgId)
+      await dlg.getByRole('button', { name: '同じ指定で再実行', exact: true }).click()
+
+      await expect(dlg.getByRole('alert')).toContainText('最新の状態を確認できません')
+      expect(writes(api)).toEqual([])
+
+      await api.respond(CRAWL, jsonResponse(jobAccepted.crawl(), 202))
+      await dlg.getByRole('button', { name: '再試行' }).click()
+
+      await expect(page).toHaveURL(new RegExp(`/admin/jobs/${newJobId}$`))
+      expect(api.callCount(CRAWL)).toBe(1)
+    })
+  })
+})
+
+test.describe('J2: 失敗アラートの次の行動は、画面に出ている操作と食い違わない', () => {
+  test('より新しいジョブがある(「再実行」は無効): 理由の見出し・詳細は出すが、「しばらくしてから再実行してください」は案内しない', async ({
+    page,
+  }) => {
+    await openJob(
+      page,
+      'job-old',
+      crawl('job-old', {
+        ...jobDetails.failedSuperseded(),
+        failure_reason: 'indexer_unavailable',
+        failure_detail: 'indexer 503',
+      }),
+    )
+
+    await expect(headerAction(page, '再実行')).toBeDisabled()
+    await expect(page.getByText('新しいジョブがあるため再実行できません。')).toBeVisible()
+    const alert = page.getByTestId('j2-alert-failed')
+    await expect(alert).toContainText('詳細: indexer 503')
+    await expect(alert).not.toContainText('再実行')
+  })
+
+  test('再実行できる(最新のジョブ): 同じ理由で、再実行を案内する', async ({ page }) => {
+    await openJob(
+      page,
+      'job-fail',
+      crawl('job-fail', {
+        ...jobDetails.failedRerunnable(),
+        failure_reason: 'indexer_unavailable',
+      }),
+    )
+
+    await expect(headerAction(page, '再実行')).toBeEnabled()
+    await expect(page.getByTestId('j2-alert-failed')).toContainText(
+      'しばらくしてから再実行してください。',
+    )
+  })
+
+  for (const [name, base] of [
+    ['データソースがない(source_missing)', jobDetails.failedSourceMissing()],
+    [
+      'データソースが削除中(source_deleting)',
+      jobDetail({ status: 'failed', rerunnable: false, rerun_blocked_reason: 'source_deleting' }),
+    ],
+  ] as const) {
+    test(`${name}: 「再実行」を出さない。アラートも再実行を案内しない(設定へのリンクは残る)`, async ({
+      page,
+    }) => {
+      await openJob(
+        page,
+        'job-gone',
+        crawl('job-gone', { ...base, failure_reason: 'config_invalid' }),
+      )
+
+      await expect(actions(page)).toHaveCount(0)
+      const alert = page.getByTestId('j2-alert-failed')
+      await expect(alert).toContainText('設定を確認してください。')
+      await expect(alert.getByRole('link', { name: '設定を確認' })).toBeVisible()
+      await expect(alert).not.toContainText('再実行')
+    })
+  }
+
+  test('リース切れ: ロック解放後の再実行を約束しない。解放済み(再実行できない状態)も「再実行」を案内しない', async ({
+    page,
+  }) => {
+    await openJob(page, 'job-stalled', crawl('job-stalled', jobDetails.stalledWithLeaseExpiry()))
+    await expect(page.getByTestId('j2-alert-stalled')).not.toContainText('再実行')
+  })
+
+  test('ロック解放済みで、より新しいジョブがある: 「再実行でクロールを起動し直して」を案内しない', async ({
+    page,
+  }) => {
+    await openJob(
+      page,
+      'job-released',
+      crawl('job-released', { ...jobDetails.failedSuperseded(), failure_reason: 'lock_released' }),
+    )
+
+    const alert = page.getByTestId('j2-alert-lock-released')
+    await expect(alert).toContainText('ジョブは再起動されません。')
+    await expect(alert).not.toContainText('再実行')
   })
 })
 

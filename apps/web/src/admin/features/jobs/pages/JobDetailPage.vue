@@ -13,6 +13,8 @@ import JobRerunDialog from '@/admin/dialogs/job-rerun/JobRerunDialog.vue'
 import LockReleaseDialog from '@/admin/dialogs/lock-release/LockReleaseDialog.vue'
 import SourceDeleteRerunDialog from '@/admin/dialogs/source-delete/SourceDeleteRerunDialog.vue'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
+import { useFetchLatestJob } from '@/admin/queries/jobs'
+import { useFetchLatestSource } from '@/admin/queries/sources'
 import DetailPage from '@/admin/templates/DetailPage.vue'
 import StatusTag from '@/shared/ui/StatusTag.vue'
 import TimeText from '@/shared/ui/TimeText.vue'
@@ -30,8 +32,11 @@ import { cancelAfterFinishNoticeAlert, jobAlertView } from '@/admin/features/job
 import { jobTypeLabel } from '@/admin/features/jobs/models/jobLabels'
 
 const title = useRouteTitle()
-const { jobId, viewState, job, actionsView, statusView, autoRefreshing, reload } =
+const { jobId, viewState, job, actionsView, rerunOffered, statusView, autoRefreshing, reload } =
   useJobDetailPage()
+// 再実行の実行直前に、最新の状態を取り直して確かめる(開いてから状態が変わっていても、古い指定で送らない)。
+const fetchLatestJob = useFetchLatestJob()
+const fetchLatestSource = useFetchLatestSource()
 
 const TEXTS = computed(() => ({
   loadingLabel: 'ジョブ詳細を読み込み中',
@@ -47,7 +52,9 @@ const rerunDialog = ref<InstanceType<typeof JobRerunDialog> | null>(null)
 const releaseDialog = ref<InstanceType<typeof LockReleaseDialog> | null>(null)
 const deleteRerunDialog = ref<InstanceType<typeof SourceDeleteRerunDialog> | null>(null)
 
-const alertView = computed(() => (job.value === null ? null : jobAlertView(job.value)))
+const alertView = computed(() =>
+  job.value === null ? null : jobAlertView(job.value, { rerunOffered: rerunOffered.value }),
+)
 const warnings = computed(() => (job.value?.warnings ?? []).map(describeWarning))
 // ソース削除ジョブには登録結果・削除結果のカードを出さない。種別が読めないジョブは、記録があるものを出す(読めない値は「—」)。
 const hasCrawlResults = computed(() => job.value?.job_type !== 'source_delete')
@@ -90,7 +97,10 @@ function onAction(actionId: string): void {
       })
       return
     case JOB_ACTION_ID.deleteRerun:
-      deleteRerunDialog.value?.open(current.source_id)
+      deleteRerunDialog.value?.open(current.source_id, {
+        jobId: current.job_id,
+        fetchLatestSource,
+      })
       return
   }
 }
@@ -179,7 +189,7 @@ function onAction(actionId: string): void {
   </DetailPage>
 
   <JobCancelDialog ref="cancelDialog" @reload="reload" />
-  <JobRerunDialog ref="rerunDialog" @reload="reload" />
+  <JobRerunDialog ref="rerunDialog" :fetch-latest-job="fetchLatestJob" @reload="reload" />
   <LockReleaseDialog ref="releaseDialog" @reload="reload" />
   <SourceDeleteRerunDialog ref="deleteRerunDialog" @reload="reload" />
 </template>

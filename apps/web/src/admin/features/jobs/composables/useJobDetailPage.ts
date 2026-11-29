@@ -1,13 +1,22 @@
 // J2 のページの状態(F 3.9): ジョブの詳細(EP-10。実行待ち・実行中の間だけ 10 秒ごとに自動更新)・画面の状態・操作の出し分け。
 // `jobId` が `isValidPathId` で不正なとき(`.`・`..` など)は、取得せず「見つかりません」にする(E 5.3。FMOD-U-9)。
+// ソース削除ジョブの失敗のときだけ、現在のデータソース(EP-02)も取得し、「削除を再実行」を出してよいかを確かめる
+// (削除が終わって同じ ID で再登録されたデータソースを、古いジョブから削除させない)。
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { isValidPathId, type JobDetailResponse } from '@/admin/api'
+import { isApiError, isValidPathId, type JobDetailResponse } from '@/admin/api'
 import { useViewState } from '@/admin/composables/useViewState'
+import { isFailedDeleteJobOfSource } from '@/admin/lib/deleteRerun'
 import { useJobDetailQuery } from '@/admin/queries/jobs'
+import { useSourceDetailQuery } from '@/admin/queries/sources'
 
-import { jobActions, isLiveJob } from '@/admin/features/jobs/jobActions'
+import {
+  isLiveJob,
+  isRerunOffered,
+  jobActions,
+  type DeleteRerunCheck,
+} from '@/admin/features/jobs/jobActions'
 import { jobStatusView } from '@/admin/features/jobs/models/jobStatus'
 
 function routeParamText(value: string | string[] | undefined): string {
@@ -31,7 +40,35 @@ export function useJobDetailPage() {
     return kind === 'ready' || kind === 'stale' ? (query.data.value ?? null) : null
   })
 
-  const actionsView = computed(() => (job.value === null ? null : jobActions(job.value)))
+  // 現在のデータソースの確認が要るのは、失敗したソース削除ジョブだけ(それ以外では取得しない)。
+  const needsSourceCheck = computed(
+    () => job.value?.job_type === 'source_delete' && job.value.status === 'failed',
+  )
+  const sourceQuery = useSourceDetailQuery(() => job.value?.source_id ?? '', {
+    enabled: needsSourceCheck,
+  })
+  const deleteRerun = computed<DeleteRerunCheck>(() => {
+    const current = job.value
+    if (current === null || !needsSourceCheck.value) return 'checking'
+    if (!isValidPathId(current.source_id)) return 'unavailable'
+    const error: unknown = sourceQuery.error.value
+    if (error !== null && error !== undefined) {
+      return isApiError(error) && error.kind === 'api' && error.status === 404
+        ? 'source-missing'
+        : 'unavailable'
+    }
+    const source = sourceQuery.data.value
+    if (source === undefined) return 'checking'
+    return isFailedDeleteJobOfSource(source, current.job_id) ? 'allowed' : 'not-current'
+  })
+
+  const actionsView = computed(() =>
+    job.value === null ? null : jobActions({ ...job.value, deleteRerun: deleteRerun.value }),
+  )
+  /** 「再実行」「削除を再実行」が押せる形で出ているか。失敗アラートの次の行動(再実行の案内)を、操作と合わせるために使う。 */
+  const rerunOffered = computed(
+    () => actionsView.value !== null && isRerunOffered(actionsView.value),
+  )
   const statusView = computed(() =>
     job.value === null
       ? null
@@ -49,5 +86,5 @@ export function useJobDetailPage() {
     await query.refetch({ cancelRefetch: false })
   }
 
-  return { jobId, viewState, job, actionsView, statusView, autoRefreshing, reload }
+  return { jobId, viewState, job, actionsView, rerunOffered, statusView, autoRefreshing, reload }
 }

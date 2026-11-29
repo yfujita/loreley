@@ -2,30 +2,34 @@
 
 ## 基本情報
 
-- 状態: in_progress(フェーズ 7 完了。PR 作成の指示待ち。フェーズ 8 開始前)
+- 状態: in_progress(フェーズ 7 完了・PR #30 のレビュー対応済み。ユーザーの再レビュー待ち。フェーズ 8 開始前)
 - 現在工程: 実施(フェーズ 1〜7 完了 → フェーズ 8 開始前)
 - 最終更新: 2026-11-29
-- 最新作業記録: 0016-phase7-jobs-list-detail-and-dialogs.md
+- 最新作業記録: 0017-pr30-review-response.md
 
 ## 現在の状況
 
-フェーズ 1〜6 は `main` にマージ済み(`1edcc2c`。PR #29 まで)。**フェーズ 7(J1・J2・DLG-3・DLG-4)が完了**した。作業ブランチ `feature/implement-admin-view-jobs`(基準 `1edcc2c`)。コミット: 共通化 `a4912b1`、実装 `0a8a71e`、コード・テストレビュー修正 `95cbf27`(+ 記録コミット)。着手前に 4 ダイアログの重複(メニュー項目選択・`onUpdate`・`isRefused`)を共通化した。`code-reviewer`(Critical・Important なし)、`test-reviewer`(Important 2 件=テスト不足を修正。変異 52 件)。検証(`gen:api:check`・`typecheck`・`lint`・`format:check`・`build`・`test` 2561 件・`test:e2e` 354 件)はメインエージェントが再実行して成功。E2E は負荷時に毎回別のテストが 1 件落ちる既存のばらつきがある(単独では成功。0016 5 章)。**push・PR は未実施**(指示待ち)。
+フェーズ 1〜6 は `main` にマージ済み(`1edcc2c`。PR #29 まで)。**フェーズ 7(J1・J2・DLG-3・DLG-4)が完了**した。作業ブランチ `feature/implement-admin-view-jobs`(基準 `1edcc2c`)。コミット: 共通化 `a4912b1`、実装 `0a8a71e`、コード・テストレビュー修正 `95cbf27`(+ 記録コミット)。着手前に 4 ダイアログの重複(メニュー項目選択・`onUpdate`・`isRefused`)を共通化した。`code-reviewer`(Critical・Important なし)、`test-reviewer`(Important 2 件=テスト不足を修正。変異 52 件)。検証(`gen:api:check`・`typecheck`・`lint`・`format:check`・`build`・`test` 2561 件・`test:e2e` 354 件)はメインエージェントが再実行して成功。E2E は負荷時に毎回別のテストが 1 件落ちる既存のばらつきがある(単独では成功。0016 5 章)。PR #30(https://github.com/yfujita/loreley/pull/30)を作成・push 済み。
+
+## PR #30 のレビュー対応(2026-11-29。詳細は 0017)
+
+ユーザーのレビュー(Important 2・Minor 1・Suggestion 1)に対応済み: (1) J2 の「削除を再実行」は EP-02 で `deleting` かつ `delete_job` がこのジョブのときだけ出し、実行直前にも再確認(**ユーザー決定: J2 で現在の状態を確認**)、(2) DLG-4 は実行直前に EP-10 を取り直し `rerunnable=true` のときだけ送る、(3) 失敗アラートの次の行動を操作の有無と整合。Suggestion(リース切れ時の自動更新の表示)はフェーズ 10。検証は `test` 2638 件・`test:e2e` 376 件で成功(メインエージェントが再実行)。ユーザーの再レビュー待ち。
 
 ユーザー決定(2026-11-29。0014 から継続): (1) FARC-U-13 は 9 桁の制限を維持し、超える既存値は専用エラーで保存不可(実装済み)。(2) S2 に手動の「更新」ボタンと最終更新日時を足す設計見直し(**フェーズ 10 まで**。設計書も追従)。
 
 ## 次のアクション
 
-1. ユーザーの指示を待って、本ブランチを push し PR を作成する(base は `main`)
-2. フェーズ 8(X1 文書確認ビュー)を開始する。比較基準は 0016 のコミットの SHA。J2 のリンク(`documents?source=…&tab=skipped|oversize|extract-failed`)と X1 の `documentTabs` の ID の一致を確認する。X1 の `notfound` の再取得 404 でタブ・件数が残らないこと(0013 4 章)
+1. PR #30 のユーザーの再レビュー・マージを待つ
+2. フェーズ 8(X1 文書確認ビュー)を開始する。比較基準は 0017 のコミットの SHA。J2 のリンク(`documents?source=…&tab=skipped|oversize|extract-failed`)と X1 の `documentTabs` の ID の一致を確認する。X1 の `notfound` の再取得 404 でタブ・件数が残らないこと(0013 4 章)
 3. フェーズ 10 までに: S2 の「更新」ボタン・最終更新日時と設計書の追従(0014 4 章 3)
 
 ## 未解決事項
 
-- 0016 8 章の申し送り(フェーズ 8・10 の確認項目、`failureReasons` 等の重複、見送り)
+- 0016 8 章・0017 8 章の申し送り(フェーズ 8・10 の確認項目、`failureReasons` 等の重複、見送り)
 - 0014 10 章の申し送り、0004〜0007・0011・0013 の申し送り(フェーズ 8 以降・11 で対応)
 - 2^53 を超える TTL・件数の JSON 精度落ち(対象外)
 - DLG-1 の狭幅修正は専用環境での実機再確認なし(E2E で代替。0014 7 章)
 
 ## ユーザー判断待ち
 
-- なし(フェーズ 7 の push・PR 作成の指示と、フェーズ 8 の開始の指示を待つ)
+- なし(PR #30 の再レビュー・マージの報告と、フェーズ 8 の開始の指示を待つ)

@@ -3,7 +3,9 @@
 // - ロック解放済み(失敗の理由が `lock_released`): info「ロックを解放しました」。失敗の error アラートは出さない
 // - 失敗(クロール): error。理由の見出し・詳細(`failure_detail`)・次の行動(`catalogs/failureReasons`)
 // - 失敗(ソース削除): error「削除を完了できませんでした」
-// 種別が読めないジョブ(`job_type=null`)には操作を出さない(`jobActions`)ので、「再実行」「ロックを解放」を案内しない中立の文にする。
+// 次の行動の文(「再実行」「削除を再実行」の案内)は、画面に出ている操作と食い違わせない。種別が読めないジョブ(`job_type=null`)や、
+// 新しいジョブがある・ロックが残っている・データソースがない・状態を確認できない、などで操作が出ないときは、再実行を案内しない
+// (`rerunOffered`。`jobActions` の結果から導く)。失敗の理由の見出し・詳細・設定へのリンクは、操作の有無によらず出す。
 // 終了通知の後の取消(`cancel_after_finish_notice`)は別のアラート(`cancelAfterFinishNoticeAlert`)。
 import type { JobDetailResponse } from '@/admin/api'
 import { formatLeaseExpiry } from '@/admin/lib/leaseExpiry'
@@ -33,13 +35,22 @@ type AlertInput = Pick<
   | 'finished_at'
 >
 
-/** リース切れで、期限を過ぎても終了していないことの後に続く文(ロックが何を止めていて、解放すると何が起きるか)。 */
+/** アラートの次の行動を、画面の操作に合わせるための入力。 */
+export type AlertOptions = {
+  /** 「再実行」(クロール)・「削除を再実行」(ソース削除)が押せる形で出ているか(`isRerunOffered`) */
+  rerunOffered: boolean
+}
+
+/**
+ * リース切れで、期限を過ぎても終了していないことの後に続く文(ロックが何を止めていて、解放すると何が起きるか)。
+ * 解放した後に再実行できるかは、解放後の状態で決まる(ここでは約束しない。解放後の案内はロック解放済みのアラートが出す)。
+ */
 function staleConsequence(jobType: AlertInput['job_type']): string {
   switch (jobType) {
     case 'crawl':
       return 'ロックが残っているため、このデータソースのクロールを起動できません。ロックを解放すると、ジョブは「失敗(ロック解放済み)」になります。'
     case 'source_delete':
-      return 'ロックが残っているため、このデータソースの削除は進みません。ロックを解放すると、ジョブは「失敗(ロック解放済み)」になり、「削除を再実行」でやり直せます。'
+      return 'ロックが残っているため、このデータソースの削除は進みません。ロックを解放すると、ジョブは「失敗(ロック解放済み)」になります。'
     default:
       return 'ジョブの種別を読み取れないため、操作を表示していません。'
   }
@@ -57,7 +68,8 @@ function staleAlert(job: AlertInput): JobAlertView {
   }
 }
 
-function lockReleasedRetry(jobType: AlertInput['job_type']): string {
+function lockReleasedRetry(jobType: AlertInput['job_type'], options: AlertOptions): string {
+  if (!options.rerunOffered) return ''
   switch (jobType) {
     case 'crawl':
       return '「再実行」でクロールを起動し直してください。'
@@ -68,10 +80,10 @@ function lockReleasedRetry(jobType: AlertInput['job_type']): string {
   }
 }
 
-function lockReleasedAlert(job: AlertInput): JobAlertView {
+function lockReleasedAlert(job: AlertInput, options: AlertOptions): JobAlertView {
   const at = job.finished_at === null ? null : formatDateTime(job.finished_at)
   const when = at === null ? '' : `(${at})`
-  const retry = lockReleasedRetry(job.job_type)
+  const retry = lockReleasedRetry(job.job_type, options)
   return {
     type: 'info',
     title: `ロックを解放しました${when}`,
@@ -85,21 +97,22 @@ function detailParagraph(detail: string | null): string[] {
   return detail === null || detail === '' ? [] : [`詳細: ${detail}`]
 }
 
-function sourceDeleteFailedAlert(job: AlertInput): JobAlertView {
+function sourceDeleteFailedAlert(job: AlertInput, options: AlertOptions): JobAlertView {
+  const cancelNote = 'ソース削除ジョブは取消できません。'
   return {
     type: 'error',
     title: '削除を完了できませんでした',
     paragraphs: [
       ...detailParagraph(job.failure_detail),
-      '「削除を再実行」で再開してください。ソース削除ジョブは取消できません。',
+      options.rerunOffered ? `「削除を再実行」で再開してください。${cancelNote}` : cancelNote,
     ],
     link: null,
     testid: 'j2-alert-failed',
   }
 }
 
-function crawlFailedAlert(job: AlertInput): JobAlertView {
-  const failure = describeFailure(job.failure_reason, job.failure_detail)
+function crawlFailedAlert(job: AlertInput, options: AlertOptions): JobAlertView {
+  const failure = describeFailure(job.failure_reason, job.failure_detail, options)
   // 種別が読めないジョブは操作を出さないので、次の行動(「再実行」など)は案内しない。
   const advice = job.job_type === null ? null : failure.advice
   return {
@@ -116,11 +129,13 @@ function crawlFailedAlert(job: AlertInput): JobAlertView {
   }
 }
 
-export function jobAlertView(job: AlertInput): JobAlertView | null {
+export function jobAlertView(job: AlertInput, options: AlertOptions): JobAlertView | null {
   if (isLeaseExpired(job)) return staleAlert(job)
   if (job.status !== 'failed') return null
-  if (job.failure_reason === 'lock_released') return lockReleasedAlert(job)
-  return job.job_type === 'source_delete' ? sourceDeleteFailedAlert(job) : crawlFailedAlert(job)
+  if (job.failure_reason === 'lock_released') return lockReleasedAlert(job, options)
+  return job.job_type === 'source_delete'
+    ? sourceDeleteFailedAlert(job, options)
+    : crawlFailedAlert(job, options)
 }
 
 /** 終了通知の後に取消が受け付けられたジョブ。取消は Indexer の削除を止めない(`CAPI-U-6`。承認済み(ゲート C。#9))。 */

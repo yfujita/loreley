@@ -4,6 +4,7 @@ import { useSnackbar } from '@/shared/ui/useSnackbar'
 import type { ApiError } from '@/shared/api/apiError'
 
 import { runComposable } from '../../../tests/support/composableTesting'
+import { stateChangedFailure } from './operationFailure'
 import { useOperationDialog } from './useOperationDialog'
 
 const api = (status: number, code: string, extra: Partial<ApiError> = {}): ApiError =>
@@ -304,5 +305,88 @@ describe('useOperationDialog(E 7.4・6.3。F 3.8)', () => {
     await dialog.run({})
 
     expect(openAtCall).toBe(false)
+  })
+})
+
+describe('useOperationDialog の precheck(実行直前の確認)', () => {
+  const blockedFailure = () =>
+    stateChangedFailure({ headline: '再実行できませんでした', reason: '理由' })
+
+  it('null を返したら、そのまま実行する', async () => {
+    const execute = vi.fn(async () => ({ ok: true }))
+    const dialog = await mountDialog({
+      operation: 'startCrawl',
+      execute,
+      precheck: async () => null,
+    })
+    dialog.open()
+
+    await dialog.run({})
+
+    expect(execute).toHaveBeenCalledTimes(1)
+    expect(dialog.blocked.value).toBeNull()
+    expect(dialog.isOpen.value).toBe(false)
+  })
+
+  it('失敗(送らない理由)を返したら、execute を呼ばず、開いたまま blocked に残す。成功の後始末もしない', async () => {
+    const execute = vi.fn(async () => ({ ok: true }))
+    const onSuccess = vi.fn()
+    const dialog = await mountDialog({
+      operation: 'startCrawl',
+      execute,
+      precheck: async () => blockedFailure(),
+      onSuccess,
+    })
+    dialog.open()
+
+    await dialog.run({})
+
+    expect(execute).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(dialog.blocked.value?.title).toBe('再実行できませんでした: 状態が変わっています')
+    expect(dialog.error.value).toBeNull()
+    expect(dialog.isOpen.value).toBe(true)
+    expect(dialog.isPending.value).toBe(false)
+  })
+
+  it('precheck の間も実行中(二重送信しない)。入力を precheck に渡す', async () => {
+    const check = deferred<null>()
+    const precheck = vi.fn(() => check.promise)
+    const execute = vi.fn(async () => ({ ok: true }))
+    const dialog = await mountDialog({ operation: 'startCrawl', execute, precheck })
+    dialog.open()
+
+    const first = dialog.run({ sourceId: 'demo' })
+    await dialog.run({ sourceId: 'demo' })
+
+    expect(dialog.isPending.value).toBe(true)
+    expect(precheck).toHaveBeenCalledTimes(1)
+    expect(precheck).toHaveBeenCalledWith({ sourceId: 'demo' })
+    check.resolve(null)
+    await first
+    expect(execute).toHaveBeenCalledTimes(1)
+  })
+
+  it('再実行(再試行)すると前回の blocked を消し、open でも残さない', async () => {
+    let blockNext = true
+    const dialog = await mountDialog({
+      operation: 'startCrawl',
+      execute: async () => ({ ok: true }),
+      precheck: async () => (blockNext ? blockedFailure() : null),
+    })
+    dialog.open()
+    await dialog.run({})
+    expect(dialog.blocked.value).not.toBeNull()
+
+    blockNext = false
+    await dialog.run({})
+    expect(dialog.blocked.value).toBeNull()
+
+    blockNext = true
+    dialog.open()
+    await dialog.run({})
+    dialog.close()
+    dialog.open()
+    expect(dialog.blocked.value).toBeNull()
   })
 })
