@@ -5,7 +5,12 @@
 // 絞り込みの結果が 0 件のときの「条件に合う…がありません」と「条件を解除」は、画面の状態ブロックが出す。
 import { useId } from 'vue'
 
-export type FilterOption = { title: string; value: string }
+export type FilterOption = {
+  title: string
+  value: string
+  /** 選べない選択肢(X1 の削除中のデータソースなど)。表示は残す */
+  disabled?: boolean
+}
 
 export type FilterField = {
   key: string
@@ -29,6 +34,10 @@ const emit = defineEmits<{
 }>()
 
 const idBase = useId()
+
+function optionProps(option: FilterOption): { disabled: boolean } {
+  return { disabled: option.disabled === true }
+}
 </script>
 
 <template>
@@ -41,6 +50,7 @@ const idBase = useId()
         density="compact"
         item-title="title"
         item-value="value"
+        :item-props="optionProps"
         :items="field.options as FilterOption[]"
         :model-value="field.value"
         :data-testid="field.testid"
@@ -48,6 +58,8 @@ const idBase = useId()
       />
     </div>
     <v-btn v-if="showReset" variant="text" size="small" @click="emit('reset')">条件を解除</v-btn>
+    <!-- 条件に続けて右寄せで置く補足(X1 の登録文書数など) -->
+    <div v-if="$slots.trailing" class="filter-bar__trailing"><slot name="trailing" /></div>
   </form>
 </template>
 
@@ -70,6 +82,15 @@ const idBase = useId()
   gap: 12px;
   padding: 12px 16px;
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+.filter-bar__trailing {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
 }
 .filter-bar__field {
   display: grid;

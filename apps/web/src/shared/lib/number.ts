@@ -14,3 +14,28 @@ export const EMPTY_VALUE_MARK = '—'
 export function formatCountOrDash(value: number | null | undefined): string {
   return value === null || value === undefined ? EMPTY_VALUE_MARK : formatCount(value)
 }
+
+const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const
+const ONE_DECIMAL_FORMAT = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 1 })
+
+/**
+ * バイト数を、1024 区切りの単位つきの表記にする(例 432653312 → "412.6 MB"、655360 → "640 KB")。小数は第 1 位まで(末尾の 0 は出さない)。
+ * 1,023.96 KB のように、丸めると次の単位になる値は次の単位で表す(「1,024 KB」にしない)。
+ */
+export function formatBytes(value: number): string {
+  let unitIndex = 0
+  let scaled = value
+  while (unitIndex < BYTE_UNITS.length - 1 && Math.round(scaled * 10) / 10 >= 1024) {
+    scaled /= 1024
+    unitIndex += 1
+  }
+  const unit = BYTE_UNITS[unitIndex]
+  return unitIndex === 0
+    ? `${formatCount(value)} ${unit}`
+    : `${ONE_DECIMAL_FORMAT.format(scaled)} ${unit}`
+}
+
+/** バイト数を、3 桁区切りの正確な値にする(例 432653312 → "432,653,312 B")。 */
+export function formatByteCount(value: number): string {
+  return `${formatCount(value)} B`
+}

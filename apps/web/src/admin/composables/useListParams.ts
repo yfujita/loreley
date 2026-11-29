@@ -6,6 +6,12 @@
 import { computed, watch, type ComputedRef } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 
+/** query の値(文字列または文字列の配列)から、最初の文字列を取り出す。なければ空文字。 */
+export function firstQueryString(value: LocationQuery[string]): string {
+  const first = Array.isArray(value) ? value[0] : value
+  return typeof first === 'string' ? first : ''
+}
+
 export type ListParamsDefinition<TParams extends object> = {
   /** route の query から条件を作る。不正値(範囲外の `page`、未知の `sort`・`tab`・`size`)は既定値にする(正規化) */
   parse: (query: LocationQuery) => TParams
@@ -50,8 +56,11 @@ export function useListParams<TParams extends object>(
   definition: ListParamsDefinition<TParams>,
 ): {
   params: ComputedRef<TParams>
-  /** 条件を変える。`resetPageOn` のキーを変えたときは、1 ページ目に戻す(`page` を指定していなければ) */
-  update: (patch: Partial<TParams>) => Promise<void>
+  /**
+   * 条件を変える。`resetPageOn` のキーを変えたときは、1 ページ目に戻す(`page` を指定していなければ)。
+   * `replace: true` は履歴を積まない(X1 が登録 1 件のデータソースを自動で選ぶときなど、利用者の操作でない変更。戻るの罠を避ける)。
+   */
+  update: (patch: Partial<TParams>, options?: { replace?: boolean }) => Promise<void>
 } {
   const route = useRoute()
   const router = useRouter()
@@ -79,7 +88,10 @@ export function useListParams<TParams extends object>(
   let pending: TParams | null = null
   let latestUpdateId = 0
 
-  async function update(patch: Partial<TParams>): Promise<void> {
+  async function update(
+    patch: Partial<TParams>,
+    options: { replace?: boolean } = {},
+  ): Promise<void> {
     // 画面を離れた後の呼び出し(debounce された絞り込みなど)は、別の画面に query を書き込まないよう無視する。
     if (route.name !== ownerRouteName) return
 
@@ -103,7 +115,8 @@ export function useListParams<TParams extends object>(
     pending = next
     const updateId = ++latestUpdateId
     try {
-      await (definition.navigation === 'push' ? router.push({ query }) : router.replace({ query }))
+      const push = definition.navigation === 'push' && options.replace !== true
+      await (push ? router.push({ query }) : router.replace({ query }))
     } finally {
       if (updateId === latestUpdateId) pending = null
     }

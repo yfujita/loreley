@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { LocationQuery, RouteRecordRaw, Router } from 'vue-router'
 
 import { runComposable } from '../../../tests/support/composableTesting'
-import { useListParams, type ListParamsDefinition } from './useListParams'
+import { firstQueryString, useListParams, type ListParamsDefinition } from './useListParams'
 
 type Params = {
   page: number
@@ -161,6 +161,15 @@ describe('条件の変更(update)', () => {
 
     expect(router.currentRoute.value.fullPath).toBe('/jobs?status=failed')
     // replace なので、戻ると 1 つ前の画面('/')に戻る
+    expect(await goBack(router)).toBe('/')
+  })
+
+  it('push の画面でも、`replace: true` で呼ぶと履歴に積まない(自動の選択)', async () => {
+    const { result, router } = await mountAt('/jobs')
+
+    await result.update({ status: 'failed' }, { replace: true })
+
+    expect(router.currentRoute.value.fullPath).toBe('/jobs?status=failed')
     expect(await goBack(router)).toBe('/')
   })
 
@@ -357,5 +366,15 @@ describe('条件の変更(update)', () => {
 
       expect(router.currentRoute.value.fullPath).toBe('/jobs?status=failed')
     })
+  })
+})
+
+describe('firstQueryString', () => {
+  it('文字列はそのまま、配列は先頭の文字列、なし・null・空配列は空文字', () => {
+    expect(firstQueryString('a')).toBe('a')
+    expect(firstQueryString(['b', 'c'])).toBe('b')
+    expect(firstQueryString(null)).toBe('')
+    expect(firstQueryString([])).toBe('')
+    expect(firstQueryString([null])).toBe('')
   })
 })

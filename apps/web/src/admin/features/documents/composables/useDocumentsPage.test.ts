@@ -1,0 +1,442 @@
+// X1 のページの状態: 件数の保持(データソースが同じ間だけ)・404 でタブと件数を残さない(0013 4 章)・想定外の応答・自動選択・URL の更新。
+import { flushPromises } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+
+import type { DocumentListResponse } from '@/admin/api'
+
+import { apiErrorResponse, jsonResponse } from '../../../../../tests/support/apiErrors'
+import { runComposable } from '../../../../../tests/support/composableTesting'
+import { useFetchStub } from '../../../../../tests/support/fetchStub'
+import {
+  documentListOf,
+  documents,
+  manyDocuments,
+  skippedDocument,
+} from '../../../../../tests/support/fixtures/documents'
+import {
+  sourceList,
+  sourceListItem,
+  sourceListOf,
+} from '../../../../../tests/support/fixtures/sources'
+import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { useDocumentsPage } from './useDocumentsPage'
+
+const stub = useFetchStub()
+const DOCS = 'GET /sources/demo-handbook/documents'
+
+type Table = Parameters<typeof stub.routes>[0]
+
+async function mountPage(path: string, table: Table, options: { previousPath?: string } = {}) {
+  stub.routes({ 'GET /sources': jsonResponse(sourceList.normal()), ...table })
+  const mounted = await runComposable(() => useDocumentsPage(), {
+    routes: ROUTE_STUBS,
+    initialPath: path,
+    ...options,
+  })
+  await flushPromises()
+  return { ...mounted, page: mounted.result }
+}
+
+const countsOf = (page: Awaited<ReturnType<typeof mountPage>>['page']) =>
+  Object.fromEntries(page.tabItems.value.map((item) => [item.id, item.count]))
+
+describe('useDocumentsPage: 取得と状態', () => {
+  it('選んだタブの行・件数・登録文書数・並べ替えを返す', async () => {
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.skipped()),
+    })
+
+    expect(page.viewState.value.kind).toBe('ready')
+    expect(page.tab.value.id).toBe('skipped')
+    expect(page.rows.value).toHaveLength(2)
+    expect(page.total.value).toBe(2)
+    expect(countsOf(page)['skipped']).toEqual({ kind: 'value', value: 2 })
+    expect(page.counts.value.documentCount).toEqual({ kind: 'value', value: 1284 })
+    expect(page.sort.value).toEqual({ key: 'last_skipped_at', order: 'desc' })
+    expect(page.showTabs.value).toBe(true)
+    // tab は必須。API の値(snake_case)で送る
+    expect(stub.requests.at(-1)?.search).toBe('?tab=skipped&page=1&items_per_page=25')
+  })
+
+  it('URL の tab(kebab)を、API の tab(snake)にして送る。sort は昇順のときだけ送る', async () => {
+    await mountPage(
+      '/documents?source=demo-handbook&tab=extract-failed&sort=last_seen_at&size=50',
+      {
+        [DOCS]: jsonResponse(documents.extractFailed()),
+      },
+    )
+
+    const search = new URLSearchParams(stub.requests.at(-1)?.search)
+    expect(Object.fromEntries(search)).toEqual({
+      tab: 'extract_failed',
+      page: '1',
+      items_per_page: '50',
+      sort: 'last_seen_at',
+    })
+  })
+
+  it('0 件は empty。タブの件数は 0', async () => {
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.empty()),
+    })
+
+    expect(page.viewState.value.kind).toBe('empty')
+    expect(page.rows.value).toEqual([])
+    expect(countsOf(page)['skipped']).toEqual({ kind: 'value', value: 0 })
+  })
+
+  it('取得できる窓(window_limit)を超える件数は、ページングが数える件数を切り詰め、超過を示す', async () => {
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.overWindow()),
+    })
+
+    expect(page.total.value).toBe(25_000)
+    expect(page.itemsLength.value).toBe(10_000)
+    expect(page.windowExceeded.value).toBe(true)
+    expect(page.windowLimit.value).toBe(10_000)
+  })
+
+  it('データソースが未選択なら、取得しない(登録が 2 件以上)', async () => {
+    const { page } = await mountPage('/documents', {})
+
+    expect(page.sourceId.value).toBeNull()
+    expect(page.showTabs.value).toBe(false)
+    expect(stub.requests.map((r) => r.pathname)).toEqual(['/api/admin/v1/sources'])
+  })
+
+  it('source が `.`・`..`(パス値として不正)なら、取得せず notfound(別の EP に化けさせない。FMOD-U-9)', async () => {
+    const { page } = await mountPage('/documents?source=..', {})
+
+    expect(page.viewState.value.kind).toBe('notfound')
+    expect(page.showTabs.value).toBe(false)
+    expect(stub.requests.some((r) => r.pathname.includes('/documents'))).toBe(false)
+  })
+})
+
+describe('useDocumentsPage: 想定外の応答(アダプタ)', () => {
+  it('応答の行が、選んだタブの行型に合わないときは、診断つきのエラー(再試行できる)。行は返さない', async () => {
+    const mismatched = documentListOf('skipped', [
+      {
+        ...skippedDocument(),
+        existence: undefined,
+      } as unknown as DocumentListResponse['items'][number],
+    ])
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(mismatched),
+    })
+
+    expect(page.viewState.value).toMatchObject({
+      kind: 'error',
+      canRetry: true,
+      diagnostic: { code: 'unexpected_documents_response', status: 200 },
+    })
+    expect(page.rows.value).toEqual([])
+    // 見出し側のタブ・件数は、応答の値のまま残る(エラーはパネルだけ)
+    expect(page.showTabs.value).toBe(true)
+  })
+
+  it('応答の tab が、求めたタブと違うときも想定外', async () => {
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.oversize()),
+    })
+
+    expect(page.viewState.value.kind).toBe('error')
+  })
+})
+
+describe('useDocumentsPage: タブごとの独立したエラーと、件数の保持(E 5.6)', () => {
+  it('1 つのタブの取得に失敗しても、そのタブのパネルだけエラー。そのタブの数字は「—」、ほかのタブは前回の値を残す', async () => {
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: (request) =>
+        request.search.includes('tab=extract_failed')
+          ? apiErrorResponse(503, 'unavailable', { retryable: true })
+          : jsonResponse(documents.skipped()),
+    })
+    await page.selectTab('extract-failed')
+    await flushPromises()
+
+    expect(page.tab.value.id).toBe('extract-failed')
+    expect(page.viewState.value.kind).toBe('error')
+    expect(page.showTabs.value).toBe(true)
+    expect(countsOf(page)).toEqual({
+      skipped: { kind: 'value', value: 2 },
+      'extract-failed': { kind: 'unavailable' },
+      oversize: { kind: 'value', value: 1 },
+      'summary-pending': { kind: 'value', value: 0 },
+    })
+    expect(page.counts.value.documentCount).toEqual({ kind: 'value', value: 1284 })
+  })
+
+  it('最初の取得に失敗(前回の値がない)なら、全タブ・登録文書数が「—」', async () => {
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: apiErrorResponse(503, 'unavailable', { retryable: true }),
+    })
+
+    expect(page.viewState.value.kind).toBe('error')
+    expect(Object.values(countsOf(page))).toEqual(Array(4).fill({ kind: 'unavailable' }))
+    expect(page.counts.value.documentCount).toEqual({ kind: 'unavailable' })
+  })
+
+  it('取得中(前回の値がない)は、スケルトン。別のタブへ移った取得中は、同じデータソースの前回の値を残す', async () => {
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: async (request) => {
+        if (request.search.includes('tab=oversize')) {
+          await gate
+          return jsonResponse(documents.oversize())
+        }
+        return jsonResponse(documents.skipped())
+      },
+    })
+
+    await page.selectTab('oversize')
+    await flushPromises()
+
+    // 次のタブを取得している間も、数字はスケルトンに戻さず前回の値(スキップ 2)のまま
+    expect(page.viewState.value.kind).toBe('loading')
+    expect(countsOf(page)['skipped']).toEqual({ kind: 'value', value: 2 })
+    expect(page.counts.value.documentCount).toEqual({ kind: 'value', value: 1284 })
+    release?.()
+    await flushPromises()
+    expect(page.viewState.value.kind).toBe('ready')
+  })
+
+  it('別のデータソースへ変えたら、前回の件数は見せない(スケルトンに戻る)', async () => {
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.skipped()),
+      'GET /sources/demo-wiki/documents': async () => {
+        await gate
+        return jsonResponse(documents.empty())
+      },
+    })
+
+    await page.selectSource('demo-wiki')
+    await flushPromises()
+
+    expect(page.viewState.value.kind).toBe('loading')
+    expect(Object.values(countsOf(page))).toEqual(Array(4).fill({ kind: 'loading' }))
+    expect(page.counts.value.documentCount).toEqual({ kind: 'loading' })
+    release?.()
+    await flushPromises()
+  })
+
+  it('取得できない件数(最上位の unavailable)は、そのタブだけ「—」', async () => {
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.countsUnavailable()),
+    })
+
+    expect(countsOf(page)['summary-pending']).toEqual({ kind: 'unavailable' })
+    expect(countsOf(page)['skipped']).toEqual({ kind: 'value', value: 2 })
+    expect(page.counts.value.documentCount).toEqual({ kind: 'unavailable' })
+  })
+
+  it('stale(再取得の失敗): 前回の行・件数を残す', async () => {
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.skipped()),
+    })
+    stub.routes({
+      'GET /sources': jsonResponse(sourceList.normal()),
+      [DOCS]: apiErrorResponse(500, 'internal_error'),
+    })
+
+    await page.refresh()
+    await flushPromises()
+
+    expect(page.viewState.value.kind).toBe('stale')
+    expect(page.rows.value).toHaveLength(2)
+    expect(countsOf(page)['skipped']).toEqual({ kind: 'value', value: 2 })
+  })
+})
+
+describe('useDocumentsPage: 再取得が 404 のとき、タブ・件数・行を残さない(0013 4 章)', () => {
+  it('ready → 再取得が 404 source_config_not_found(notfound): キャッシュに前回のデータが残っていても、行・タブを出さない', async () => {
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.skipped()),
+    })
+    expect(page.showTabs.value).toBe(true)
+    stub.routes({
+      'GET /sources': jsonResponse(sourceList.normal()),
+      [DOCS]: apiErrorResponse(404, 'source_config_not_found'),
+    })
+
+    await page.refresh()
+    await flushPromises()
+
+    expect(page.viewState.value.kind).toBe('notfound')
+    expect(page.showTabs.value).toBe(false)
+    expect(page.rows.value).toEqual([])
+    // 件数・ページングも、前回のデータから出さない
+    expect(page.total.value).toBe(0)
+    expect(page.itemsLength.value).toBe(0)
+    expect(page.windowLimit.value).toBeNull()
+    expect(page.windowExceeded.value).toBe(false)
+    expect(page.counts.value.documentCount).toEqual({ kind: 'loading' })
+    expect(Object.values(countsOf(page))).toEqual(Array(4).fill({ kind: 'loading' }))
+  })
+
+  it('notfound の後に同じデータソースが見つかるようになるまで、前回の件数を引き継がない(再登録された別のデータソース)', async () => {
+    const { page } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.skipped()),
+    })
+    // 404 になった後、別のタブへ移る(キャッシュのない取得)。前回の件数(スキップ 2)を見せない
+    stub.routes({
+      'GET /sources': jsonResponse(sourceList.normal()),
+      [DOCS]: (request) =>
+        request.search.includes('tab=oversize')
+          ? { kind: 'hang' }
+          : apiErrorResponse(404, 'source_config_not_found'),
+    })
+    await page.refresh()
+    await flushPromises()
+    expect(page.viewState.value.kind).toBe('notfound')
+
+    await page.selectTab('oversize')
+    await flushPromises()
+
+    expect(Object.values(countsOf(page))).toEqual(Array(4).fill({ kind: 'loading' }))
+  })
+})
+
+describe('useDocumentsPage: 条件の更新(URL が唯一の正)', () => {
+  it('タブを切り替えると、tab(kebab)を URL に出し、1 ページ目に戻り、並べ替えを解除する', async () => {
+    const { page, router } = await mountPage(
+      '/documents?source=demo-handbook&page=3&sort=last_skipped_at',
+      { [DOCS]: jsonResponse(manyDocuments('skipped', 25, 240)) },
+    )
+
+    await page.selectTab('extract-failed')
+
+    expect(router.currentRoute.value.query).toEqual({
+      source: 'demo-handbook',
+      tab: 'extract-failed',
+    })
+  })
+
+  it('スキップへ戻すと、tab は URL から省く(既定)', async () => {
+    const { page, router } = await mountPage('/documents?source=demo-handbook&tab=oversize', {
+      [DOCS]: jsonResponse(documents.oversize()),
+    })
+
+    await page.selectTab('skipped')
+
+    expect(router.currentRoute.value.query).toEqual({ source: 'demo-handbook' })
+  })
+
+  it('いまのタブを選び直す・未知の id は、何もしない(履歴に積まない。page・sort も消えない)', async () => {
+    const { page, router } = await mountPage(
+      '/documents?source=demo-handbook&page=2&sort=last_skipped_at',
+      { [DOCS]: jsonResponse(manyDocuments('skipped', 25, 240)) },
+    )
+    const before = router.currentRoute.value.fullPath
+
+    await page.selectTab('skipped')
+    await page.selectTab('extract_failed')
+    await page.selectTab('constructor')
+
+    expect(router.currentRoute.value.fullPath).toBe(before)
+    expect(router.currentRoute.value.query).toEqual({
+      source: 'demo-handbook',
+      page: '2',
+      sort: 'last_skipped_at',
+    })
+  })
+
+  it('データソースを変えると、タブは保ったまま 1 ページ目に戻る', async () => {
+    const { page, router } = await mountPage(
+      '/documents?source=demo-handbook&tab=oversize&page=2&size=50',
+      {
+        [DOCS]: jsonResponse(manyDocuments('oversize', 50, 120)),
+        'GET /sources/demo-wiki/documents': jsonResponse(documents.empty()),
+      },
+    )
+
+    await page.selectSource('demo-wiki')
+
+    expect(router.currentRoute.value.query).toEqual({
+      source: 'demo-wiki',
+      tab: 'oversize',
+      size: '50',
+    })
+  })
+
+  it('並べ替え: 昇順で sort(そのタブの列)を URL に出し、降順で外す。ページは保つ', async () => {
+    const { page, router } = await mountPage('/documents?source=demo-handbook&page=2', {
+      [DOCS]: jsonResponse(manyDocuments('skipped', 25, 240)),
+    })
+
+    await page.setSort({ key: 'last_skipped_at', order: 'asc' })
+    expect(router.currentRoute.value.query).toEqual({
+      source: 'demo-handbook',
+      page: '2',
+      sort: 'last_skipped_at',
+    })
+    await page.setSort({ key: 'last_skipped_at', order: 'desc' })
+    expect(router.currentRoute.value.query).toEqual({ source: 'demo-handbook', page: '2' })
+  })
+
+  it('件数を変えると 1 ページ目に戻って size が付く。ページを変えると page が付く', async () => {
+    const { page, router } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(manyDocuments('skipped', 25, 240)),
+    })
+
+    await page.setPage(3)
+    expect(router.currentRoute.value.query).toEqual({ source: 'demo-handbook', page: '3' })
+    await page.setItemsPerPage(100)
+    expect(router.currentRoute.value.query).toEqual({ source: 'demo-handbook', size: '100' })
+  })
+})
+
+describe('useDocumentsPage: データソースの選択', () => {
+  it('登録が 1 件だけなら、そのデータソースを自動で選ぶ(履歴を積まない)', async () => {
+    const { page, router } = await mountPage(
+      '/documents',
+      {
+        'GET /sources': jsonResponse(sourceListOf([sourceListItem({ source_id: 'only' })])),
+        'GET /sources/only/documents': jsonResponse(documents.skipped()),
+      },
+      { previousPath: '/' },
+    )
+
+    expect(page.sourceId.value).toBe('only')
+    expect(router.currentRoute.value.query).toEqual({ source: 'only' })
+    // replace なので、戻ると /documents(未選択)ではなく、1 つ前の画面('/')に戻る
+    router.go(-1)
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  it('1 件でも削除中なら自動で選ばない。2 件以上でも選ばない', async () => {
+    const deleting = await mountPage('/documents', {
+      'GET /sources': jsonResponse(
+        sourceListOf([sourceListItem({ source_id: 'old', status: 'deleting' })]),
+      ),
+    })
+    expect(deleting.page.sourceId.value).toBeNull()
+
+    const many = await mountPage('/documents', {})
+    expect(many.page.sourceId.value).toBeNull()
+  })
+
+  it('URL で指定したデータソースが一覧にないときも、選択肢に残す(選択中の値を表示できる)', async () => {
+    const { page } = await mountPage('/documents?source=ghost', {
+      'GET /sources/ghost/documents': apiErrorResponse(404, 'source_config_not_found'),
+    })
+
+    expect(page.sourceOptions.value[0]?.sourceId).toBe('ghost')
+    expect(page.viewState.value.kind).toBe('notfound')
+  })
+
+  it('削除中のデータソースの選択肢は deleting', async () => {
+    const { page } = await mountPage('/documents', {
+      'GET /sources': jsonResponse(sourceList.deleting()),
+    })
+
+    expect(page.sourceOptions.value.map((o) => [o.sourceId, o.deleting])).toEqual([
+      ['source-deleting-running', true],
+      ['source-deleting-failed', true],
+    ])
+  })
+})
