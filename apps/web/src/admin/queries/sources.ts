@@ -1,8 +1,13 @@
 // EP-01 `GET /sources`・EP-02 `GET /sources/{source_id}`(S1〜S4・J1・X1)。
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 
-import { getSourceOptions, isValidPathId, listSourcesOptions } from '@/admin/api'
+import {
+  getSourceOptions,
+  isValidPathId,
+  listSourcesOptions,
+  type SourceDetailResponse,
+} from '@/admin/api'
 import { keys } from '@/admin/queries/keys'
 import { withKey } from '@/admin/queries/withKey'
 
@@ -18,17 +23,38 @@ export function useSourcesListQuery() {
 /**
  * データソースの詳細(S2)。`sourceId` は route のパラメータ。
  * `isValidPathId` が偽なら取得せず(`enabled: false`)、画面は「見つかりません」にする(E 5.3 の二重の保証の 1 つ目)。
+ * `enabled` を false にすると取得しない(J2 が、ソース削除ジョブの失敗のときだけ現在の状態を確認するため)。
  */
-export function useSourceDetailQuery(sourceId: MaybeRefOrGetter<string>) {
+export function useSourceDetailQuery(
+  sourceId: MaybeRefOrGetter<string>,
+  options: { enabled?: MaybeRefOrGetter<boolean> } = {},
+) {
   return useQuery(
     computed(() => {
       const id = toValue(sourceId)
       return {
         ...withKey(getSourceOptions({ path: { source_id: id } }), keys.sources.detail(id)),
-        enabled: isValidPathId(id),
+        enabled: isValidPathId(id) && (toValue(options.enabled) ?? true),
       }
     }),
   )
+}
+
+/**
+ * 操作の直前の再確認用に、データソースの詳細(EP-02)を**キャッシュを使わず**取り直す関数を返す(J2 の「削除を再実行」)。
+ * 結果は S2 と同じ key のキャッシュに入るので、画面も最新の状態に追従する。再試行しない(`useFetchLatestJob` と同じ)。
+ */
+export function useFetchLatestSource(): (sourceId: string) => Promise<SourceDetailResponse> {
+  const queryClient = useQueryClient()
+  return (sourceId) =>
+    queryClient.fetchQuery({
+      ...withKey(
+        getSourceOptions({ path: { source_id: sourceId } }),
+        keys.sources.detail(sourceId),
+      ),
+      staleTime: 0,
+      retry: false,
+    })
 }
 
 /**

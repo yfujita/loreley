@@ -2,7 +2,7 @@
 // 警告リスト(DS 4.11): ジョブの警告のように、日本語の説明が要る項目を並べる。
 // 1 項目 = 警告アイコン+見出し(14px / 600。日本語の要約)+詳細(14px。直し方・確認すること)+警告コード(12px・等幅。補足)。
 // コードを見出しにしない(利用者に意味が伝わらないため)。コードから文言への対応は画面側の表(features/jobs/catalogs)が持ち、
-// ここは並べるだけ。未知のコードの文言(見出しを「警告(コード)」にして詳細は空)も、画面側が組み立てて渡す。
+// ここは並べるだけ。未知のコードの文言(見出しを「未知の警告」にして詳細は空)も、画面側が組み立てて渡す。
 import { mdiAlertOutline } from '@/shared/theme/icons'
 
 export type WarningItem = {
@@ -13,6 +13,8 @@ export type WarningItem = {
   detail?: string
   /** 警告コード(補足) */
   code?: string
+  /** 関連する画面へのリンク(前回のジョブなど。`router-link` の `to`) */
+  link?: { label: string; to: { name: string; params?: Record<string, string> } }
 }
 
 defineProps<{ items: readonly WarningItem[] }>()
@@ -25,6 +27,9 @@ defineProps<{ items: readonly WarningItem[] }>()
       <div>
         <p class="text-body-strong">{{ item.title }}</p>
         <p v-if="item.detail" class="text-body">{{ item.detail }}</p>
+        <p v-if="item.link" class="text-body">
+          <router-link :to="item.link.to">{{ item.link.label }}</router-link>
+        </p>
         <p v-if="item.code" class="text-id text-on-surface-variant warning-list__code">
           {{ item.code }}
         </p>

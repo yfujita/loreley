@@ -44,15 +44,19 @@ export type OperationFailure = {
   canRetry: boolean
 }
 
-/** ダイアログごとの文面の差。 */
-export type FailureContext = {
+/** Crawler を呼ぶ操作(EP-05〜08)すべてに共通の、文面の差。 */
+export type CallFailureContext = {
   sourceId: string
   /** 失敗の見出しの前半(「起動できませんでした」「削除を受け付けられませんでした」「解放できませんでした」) */
   headline: string
-  /** 「…してから、もう一度{再実行}してください」の動詞 */
-  retryVerb: string
   /** 結果不明の説明の対象(「クロールの起動」「データソースの削除」「ロックの解放」) */
   noun: string
+}
+
+/** ダイアログごとの文面の差(EP-05・06 の拒否まで含む)。 */
+export type FailureContext = CallFailureContext & {
+  /** 「…してから、もう一度{再実行}してください」の動詞 */
+  retryVerb: string
   /** メンテナンス中の説明 */
   maintenanceText: string
   /** 指定が反映されなかったことの注記(クロール起動で指定したとき) */
@@ -106,7 +110,48 @@ export function executeLabelFor(failure: OperationFailure | null, defaultLabel: 
   return failure?.canRetry === true ? '再試行' : defaultLabel
 }
 
+/**
+ * 拒否(再試行できない失敗)か。拒否の後は、実行ボタンを「閉じる」に置き換え、入力を変えられないようにする(再試行は開き直してから)。
+ * 結果不明・拒否・解放するものがなかった(info)が該当し、一時的な障害(`canRetry`)は該当しない。
+ */
+export function isRefusedFailure(failure: OperationFailure | null): boolean {
+  return failure !== null && !failure.canRetry
+}
+
 const plain = (text: string): FailureParagraph => ({ strong: null, text })
+
+/**
+ * 実行直前の再確認(最新の状態の取得)で、状態が画面と変わっていて**送らなかった**ときの表示。
+ * 開き直す前の状態では実行できないので、実行ボタンを外して「閉じる」だけにする(画面は最新の状態に追従済み)。
+ */
+export function stateChangedFailure(
+  context: { headline: string; reason: string },
+  actions: readonly FailureAction[] = [],
+): OperationFailure {
+  return failure({
+    variant: 'error',
+    title: `${context.headline}: 状態が変わっています`,
+    paragraphs: [
+      plain(context.reason),
+      plain('実行前に最新の状態を確認したため、何も送っていません。'),
+    ],
+    actions,
+    canRetry: false,
+  })
+}
+
+/** 実行直前の再確認(最新の状態の取得)に失敗したときの表示。**送っていない**ので、もう一度試せる。 */
+export function stateUnverifiedFailure(context: { headline: string }): OperationFailure {
+  return failure({
+    variant: 'error',
+    title: `${context.headline}: 最新の状態を確認できません`,
+    paragraphs: [
+      plain('実行前の状態の確認に失敗したため、何も送っていません。'),
+      plain('しばらくしてから、もう一度お試しください。'),
+    ],
+    canRetry: true,
+  })
+}
 
 function diagnosticText(description: ErrorDescription): string {
   const { code, status } = description.diagnostic
@@ -114,7 +159,7 @@ function diagnosticText(description: ErrorDescription): string {
 }
 
 /** 結果不明(E 6.5): 実行されたか分からない。再試行を出さず、状態を確認する導線を出す。 */
-function outcomeUnknownFailure(context: FailureContext): OperationFailure {
+function outcomeUnknownFailure(context: CallFailureContext): OperationFailure {
   return failure({
     variant: 'warning',
     title: '操作が実行されたか確認できません',
@@ -132,7 +177,7 @@ function outcomeUnknownFailure(context: FailureContext): OperationFailure {
 
 function unexpectedFailure(
   description: ErrorDescription,
-  context: FailureContext,
+  context: CallFailureContext,
 ): OperationFailure {
   return failure({
     variant: 'error',
@@ -240,6 +285,40 @@ function lockHeldFailure(description: ErrorDescription, context: FailureContext)
   }
 }
 
+/**
+ * Crawler を呼ぶ操作(EP-05〜08)のどれにも起きうる失敗: 結果不明・Crawler への接続・保存先の障害・想定外。
+ * 操作ごとの拒否(409 など)は各ダイアログの `refusal.ts` が先に分け、残りをここに渡す。
+ */
+export function crawlerCallFailure(
+  description: ErrorDescription,
+  context: CallFailureContext,
+): OperationFailure {
+  if (description.outcomeUnknown) return outcomeUnknownFailure(context)
+
+  switch (description.diagnostic.code) {
+    case 'crawler_unreachable':
+      return failure({
+        variant: description.variant,
+        title: `${context.headline}: Crawler に接続できません`,
+        paragraphs: [
+          plain(
+            'Crawler の起動中や再起動中の可能性があります。しばらくしてから再試行してください。',
+          ),
+        ],
+        canRetry: description.retryable,
+      })
+    case 'crawler_unavailable':
+      return failure({
+        variant: description.variant,
+        title: `${context.headline}: Crawler の保存先で一時的な障害が起きています`,
+        paragraphs: [plain('しばらくしてから再試行してください。')],
+        canRetry: description.retryable,
+      })
+    default:
+      return unexpectedFailure(description, context)
+  }
+}
+
 /** EP-05・06(DLG-1・DLG-2・削除の再実行)に共通の拒否・失敗(admin-view 7.7)。 */
 export function commonFailure(
   description: ErrorDescription,
@@ -274,26 +353,8 @@ export function commonFailure(
         ],
         actions: [{ kind: 'reload', label: '一覧を更新' }],
       })
-    case 'crawler_unreachable':
-      return failure({
-        variant: description.variant,
-        title: `${context.headline}: Crawler に接続できません`,
-        paragraphs: [
-          plain(
-            'Crawler の起動中や再起動中の可能性があります。しばらくしてから再試行してください。',
-          ),
-        ],
-        canRetry: description.retryable,
-      })
-    case 'crawler_unavailable':
-      return failure({
-        variant: description.variant,
-        title: `${context.headline}: Crawler の保存先で一時的な障害が起きています`,
-        paragraphs: [plain('しばらくしてから再試行してください。')],
-        canRetry: description.retryable,
-      })
     default:
-      return unexpectedFailure(description, context)
+      return crawlerCallFailure(description, context)
   }
 }
 

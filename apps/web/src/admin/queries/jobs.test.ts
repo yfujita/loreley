@@ -12,7 +12,7 @@ import { useFetchStub } from '../../../tests/support/fetchStub'
 import { jobDetails, jobList } from '../../../tests/support/fixtures/jobs'
 import { createTestQueryClient } from '../../../tests/support/queryTesting'
 import { keys } from './keys'
-import { useJobDetailQuery, useJobsListQuery } from './jobs'
+import { useFetchLatestJob, useJobDetailQuery, useJobsListQuery } from './jobs'
 import type { JobsQuery } from './params'
 import { rowActionsDisabled } from './placeholder'
 
@@ -263,6 +263,35 @@ describe('useJobDetailQuery(EP-10。J2)', () => {
 
     await elapse(60_000)
 
+    expect(stub.requests).toHaveLength(1)
+  })
+})
+
+describe('useFetchLatestJob(EP-10。DLG-4 の実行直前の再確認)', () => {
+  it('キャッシュに新しいデータがあっても、必ず取り直す。結果は J2 と同じ key のキャッシュに入る', async () => {
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(keys.jobs.detail('job-1'), jobDetails.failedRerunnable())
+    stub.respondWith(jsonResponse(jobDetails.failedSuperseded()))
+
+    const { result: fetchLatest } = await runComposable(() => useFetchLatestJob(), { queryClient })
+    const latest = await fetchLatest('job-1')
+
+    expect(stub.requests).toHaveLength(1)
+    expect(stub.requests[0]?.pathname).toBe('/api/admin/v1/jobs/job-1')
+    expect(latest).toEqual(jobDetails.failedSuperseded())
+    expect(queryClient.getQueryData(keys.jobs.detail('job-1'))).toEqual(
+      jobDetails.failedSuperseded(),
+    )
+  })
+
+  it('取得に失敗したら再試行せず(1 回だけ)、正規化した ApiError で reject する', async () => {
+    stub.respondWith(networkErrorResponse())
+
+    const { result: fetchLatest } = await runComposable(() => useFetchLatestJob(), {
+      queryClient: createTestQueryClient(),
+    })
+
+    await expect(fetchLatest('job-1')).rejects.toEqual({ kind: 'network' })
     expect(stub.requests).toHaveLength(1)
   })
 })

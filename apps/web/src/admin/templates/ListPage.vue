@@ -32,6 +32,8 @@ const showFooter = computed(() => ['ready', 'stale'].includes(props.viewState.ki
     :aria-label="cardLabel"
   >
     <TopProgress :active="viewState.isRefreshing" />
+    <!-- ツールバーの上の絞り込みバー(J1。`FilterBar`) -->
+    <slot name="filters" />
     <div v-if="$slots.toolbar" class="list-page__toolbar">
       <slot name="toolbar" />
     </div>

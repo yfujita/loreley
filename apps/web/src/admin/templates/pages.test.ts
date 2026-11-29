@@ -110,6 +110,7 @@ describe('ListPage(DS 6.1)', () => {
       ListPage,
       viewStates.ready(),
       {
+        filters: () => h('div', { id: 'filters' }, '絞り込み'),
         toolbar: () => h('div', { id: 'toolbar' }, '3 件'),
         footer: () => h('div', { id: 'footer' }, 'paging'),
       },
@@ -119,7 +120,8 @@ describe('ListPage(DS 6.1)', () => {
     const card = wrapper.find('.list-page__card')
     expect(card.attributes('aria-label')).toBe('データソース一覧')
     const ids = [...card.element.querySelectorAll('[id]')].map((element) => element.id)
-    expect(ids).toEqual(['toolbar', 'body', 'footer'])
+    // 絞り込みバー(J1)は、ツールバーの上
+    expect(ids).toEqual(['filters', 'toolbar', 'body', 'footer'])
   })
 
   it('カードは、cardLabel があるとき region(aria-label)になる。なければ role を付けない', async () => {

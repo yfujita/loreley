@@ -92,6 +92,12 @@ export const jobList = {
       Array.from({ length: 25 }, (_, index) => jobListItem({ job_id: `job-${index + 1}` })),
       { total: 240 },
     ),
+  /** 取得できる窓(`window_limit`=10,000 件)を超える(`total` は実件数。表示は先頭 10,000 件まで) */
+  overWindow: () =>
+    listResponse(
+      Array.from({ length: 25 }, (_, index) => jobListItem({ job_id: `job-${index + 1}` })),
+      { total: 12_345 },
+    ),
   /** `status=null`(保存値が読めない行。タグも取消も出さない) */
   statusNull: () =>
     listResponse([
@@ -132,7 +138,8 @@ export const jobList = {
     ]),
 }
 
-function registration(overrides: Partial<Registration> = {}): Registration {
+/** EP-10 の `registration`(E2E が詳細の一部を組み合わせるとき)。 */
+export function registration(overrides: Partial<Registration> = {}): Registration {
   return {
     enumerated_count: 120,
     created_count: 2,
@@ -148,7 +155,8 @@ function registration(overrides: Partial<Registration> = {}): Registration {
   } satisfies Registration
 }
 
-function deletion(overrides: Partial<Deletion> = {}): Deletion {
+/** EP-10 の `deletion`(クロールのジョブ。E2E が詳細の一部を組み合わせるとき)。 */
+export function deletion(overrides: Partial<Deletion> = {}): Deletion {
   return {
     current_state: 'available',
     fetched_at: '2026-11-22T01:06:00.000Z',
@@ -308,6 +316,18 @@ export const jobDetails = {
     jobDetail({
       job_type: 'source_delete',
       status: 'running',
+      registration: null,
+      deletion: deletion(),
+      cancellable: false,
+    }),
+  /** 失敗したソース削除ジョブ(J2 の「削除を再実行」。現在のデータソース(EP-02)がこのジョブの失敗で止まっているときだけ出る) */
+  sourceDeleteFailed: (jobId = 'job-del') =>
+    jobDetail({
+      job_id: jobId,
+      job_type: 'source_delete',
+      status: 'failed',
+      failure_reason: 'store_unavailable',
+      failure_detail: 'store_unavailable',
       registration: null,
       deletion: deletion(),
       cancellable: false,

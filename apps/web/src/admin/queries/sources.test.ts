@@ -8,7 +8,12 @@ import { useFetchStub } from '../../../tests/support/fetchStub'
 import { sourceDetails, sourceList } from '../../../tests/support/fixtures/sources'
 import { createTestQueryClient } from '../../../tests/support/queryTesting'
 import { keys } from './keys'
-import { useSourceDetailQuery, useSourceEditQuery, useSourcesListQuery } from './sources'
+import {
+  useFetchLatestSource,
+  useSourceDetailQuery,
+  useSourceEditQuery,
+  useSourcesListQuery,
+} from './sources'
 
 const stub = useFetchStub()
 
@@ -56,6 +61,19 @@ describe('useSourceDetailQuery(EP-02。S2)', () => {
       expect(result.data.value).toBeUndefined()
     },
   )
+
+  it('enabled: false なら、有効な ID でも取得しない。true にすると取得を始める', async () => {
+    stub.respondWith(jsonResponse(sourceDetails.normal()))
+    const enabled = ref(false)
+    await runComposable(() => useSourceDetailQuery('demo', { enabled }))
+    await flushPromises()
+    expect(stub.requests).toEqual([])
+
+    enabled.value = true
+    await flushPromises()
+
+    expect(stub.requests).toHaveLength(1)
+  })
 
   it('ID が変わったら、新しい ID を取得する(別の key)', async () => {
     stub.respondWith(jsonResponse(sourceDetails.normal()))
@@ -153,5 +171,33 @@ describe('useSourceEditQuery(EP-02。S4。FARC-P-12)', () => {
     expect(result.status.value).toBe('pending')
     expect(result.error.value).toBeNull()
     expect(result.isLoading.value).toBe(false)
+  })
+})
+
+describe('useFetchLatestSource(EP-02。J2 の「削除を再実行」の実行直前の再確認)', () => {
+  it('キャッシュに新しいデータがあっても、必ず取り直す。結果は S2 と同じ key のキャッシュに入る', async () => {
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(keys.sources.detail('demo'), sourceDetails.deletingFailed())
+    stub.respondWith(jsonResponse(sourceDetails.normal()))
+
+    const { result: fetchLatest } = await runComposable(() => useFetchLatestSource(), {
+      queryClient,
+    })
+    const latest = await fetchLatest('demo')
+
+    expect(stub.requests).toHaveLength(1)
+    expect(latest).toEqual(sourceDetails.normal())
+    expect(queryClient.getQueryData(keys.sources.detail('demo'))).toEqual(sourceDetails.normal())
+  })
+
+  it('404 は再試行せず、正規化した ApiError(404)で reject する', async () => {
+    stub.respondWith(apiErrorResponse(404, 'source_config_not_found'))
+
+    const { result: fetchLatest } = await runComposable(() => useFetchLatestSource(), {
+      queryClient: createTestQueryClient(),
+    })
+
+    await expect(fetchLatest('gone')).rejects.toMatchObject({ kind: 'api', status: 404 })
+    expect(stub.requests).toHaveLength(1)
   })
 })

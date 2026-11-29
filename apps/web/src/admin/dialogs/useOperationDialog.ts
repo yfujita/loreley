@@ -3,6 +3,7 @@
 // 実行 → mutation(`isPending` の間は実行ボタン・入力を無効にして二重送信を防ぐ)
 //   → 成功: 閉じる+スナックバー(通知があるとき)+呼び出し側の `onSuccess`(遷移など)
 //   → 失敗: **開いたまま**、`describeError` の結果をダイアログ内アラートに出す(消えない。DS 4.7)
+// 実行の前に `precheck` を置けて(最新の状態の再確認など)、送らないと決めたときは mutation を呼ばず `blocked` に理由を残す。
 //
 // 状態ごとの見せ方(拒否の variant・既存ジョブ・結果不明の導線)は、ダイアログの `error`(`describeError` の結果)を読む
 // ダイアログごとの純関数(`refusal.ts` など)が担う。ここは「開閉・実行中・失敗の保持」だけを持つ。
@@ -11,6 +12,8 @@ import { readonly, ref, type Ref } from 'vue'
 import { describeError, type ErrorDescription, type WriteOperation } from '@/admin/api'
 import { useSnackbar, type SnackbarAction } from '@/shared/ui/useSnackbar'
 
+import type { OperationFailure } from './operationFailure'
+
 export type SuccessNotice = { text: string; action?: SnackbarAction }
 
 export type OperationDialogOptions<TInput, TResult> = {
@@ -18,6 +21,12 @@ export type OperationDialogOptions<TInput, TResult> = {
   operation: WriteOperation
   /** 操作の実行(mutation の `mutateAsync`)。失敗は throw する */
   execute: (input: TInput) => Promise<TResult>
+  /**
+   * 実行直前の確認(画面を開いてから状態が変わっていないかを、最新の状態を取り直して確かめる、など)。
+   * 送らないと決めたときは、ダイアログ内アラートに出す内容を返す(`execute` は呼ばない)。送ってよければ null。
+   * 実行中(`isPending`)の間に呼ばれる(二重送信しない)。確認自体の失敗は、呼び出し側が表示に直して返す(throw しない)。
+   */
+  precheck?: (input: TInput) => Promise<OperationFailure | null>
   /**
    * true を返すと、成功の応答でも閉じない(EP-08 の 200 `released=false`。成功の文言にせず、ダイアログ内に結果を出す。E 6.3)。
    * このとき通知も `onSuccess` も呼ばず、結果を `heldResult` に残す。
@@ -42,11 +51,14 @@ export function useOperationDialog<TInput, TResult>(
   const isOpen = ref(false)
   const isPending = ref(false)
   const error = ref<ErrorDescription | null>(null)
+  /** `precheck` が「送らない」とした理由。`error`(送ったあとの失敗)とは別に持つ */
+  const blocked = ref<OperationFailure | null>(null) as Ref<OperationFailure | null>
   const heldResult = ref<TResult | null>(null) as Ref<TResult | null>
 
   function open(): void {
     // 前回の失敗・結果を残さない。
     error.value = null
+    blocked.value = null
     heldResult.value = null
     isOpen.value = true
   }
@@ -57,14 +69,25 @@ export function useOperationDialog<TInput, TResult>(
     isOpen.value = false
   }
 
+  /** `ConfirmDialog` の `@update:model-value` に渡す。ダイアログ側からの閉じる操作(Esc・背面・キャンセル)を `close` に通す。 */
+  function onUpdateOpen(nextOpen: boolean): void {
+    if (!nextOpen) close()
+  }
+
   async function run(input: TInput): Promise<void> {
     // 二重送信を防ぐ(ボタンの無効化が間に合わない連打も)。
     if (isPending.value) return
     isPending.value = true
     error.value = null
+    blocked.value = null
 
     let result: TResult
     try {
+      const blockedBy = (await options.precheck?.(input)) ?? null
+      if (blockedBy !== null) {
+        blocked.value = blockedBy
+        return
+      }
       result = await options.execute(input)
     } catch (thrown) {
       const description = describeError(thrown, { operation: options.operation })
@@ -95,9 +118,11 @@ export function useOperationDialog<TInput, TResult>(
     isOpen,
     isPending: readonly(isPending),
     error: readonly(error),
+    blocked: readonly(blocked),
     heldResult: readonly(heldResult),
     open,
     close,
+    onUpdateOpen,
     run,
   }
 }

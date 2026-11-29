@@ -52,19 +52,22 @@ export function invalidateAfter(
   }
 }
 
-/** 拒否のうち、画面の表示と実態の食い違いを示すもの(ロック・削除中・データソースの消失)。 */
+/** 拒否のうち、画面の表示と実態の食い違いを示すもの(ロック・削除中・データソースの消失・取消できないジョブ・ジョブの消失)。 */
 const STATE_MISMATCH_CODES: ReadonlySet<string> = new Set([
   'lock_held',
   'lock_in_use',
   'source_deleting',
   'source_config_not_found',
+  'job_not_cancellable',
+  'job_not_found',
 ])
 
 /**
  * 失敗のあとに、表示中のクエリを取り直すか(設計 E 5.8 の拡張)。
  * - 成功扱い(取消の 409 `job_already_finished`): 終端済みのジョブを J1・J2 で `running` のまま残さない
  * - 結果不明(E 6.5): 操作が実行されたか分からないので、「S2 を再取得して確認する」導線を成立させる
- * - ロック・削除中・データソースの消失の拒否: 画面の状態が実態と食い違っていたことが分かった
+ * - ロック・削除中・データソースの消失・取消できないジョブ(409 `job_not_cancellable`)・ジョブの消失(404 `job_not_found`)の拒否:
+ *   画面の状態が実態と食い違っていたことが分かった
  * 400・404 など、状態が変わったとは言えない失敗では取り直さない。
  */
 function shouldRefreshAfterFailure(description: ErrorDescription): boolean {

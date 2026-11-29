@@ -8,14 +8,14 @@ import { useRouter } from 'vue-router'
 import type { JobAccepted } from '@/admin/api'
 import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
 import OperationFailureAlert from '@/admin/dialogs/OperationFailureAlert.vue'
-import { executeLabelFor } from '@/admin/dialogs/operationFailure'
+import { executeLabelFor, isRefusedFailure } from '@/admin/dialogs/operationFailure'
 import { useOperationDialog } from '@/admin/dialogs/useOperationDialog'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 import { useStartCrawlMutation } from '@/admin/queries/mutations/startCrawl'
 import IdText from '@/shared/ui/IdText.vue'
 
 import CrawlOption from './CrawlOption.vue'
-import { crawlStartAppearance, type CrawlStartOptions } from './crawlOptions'
+import { CRAWL_OPTION_TEXTS, crawlStartAppearance, type CrawlStartOptions } from './crawlOptions'
 import { crawlStartFailure } from './refusal'
 
 const emit = defineEmits<{ reload: [] }>()
@@ -57,7 +57,7 @@ const failure = computed(() =>
     : crawlStartFailure(error.value, { sourceId: sourceId.value, options: submitted.value }),
 )
 // 拒否(再試行できない)の後は、実行ボタンを「閉じる」に置き換え、指定を変えられないようにする(再試行は開き直してから)。
-const isRefused = computed(() => failure.value !== null && !failure.value.canRetry)
+const isRefused = computed(() => isRefusedFailure(failure.value))
 
 function open(targetSourceId: string): void {
   sourceId.value = targetSourceId
@@ -71,10 +71,6 @@ function execute(): void {
   if (appearance.value.disabledReason !== null || isPending.value || isRefused.value) return
   submitted.value = { ...options.value }
   void dialog.run({ sourceId: sourceId.value, options: submitted.value })
-}
-
-function onUpdate(open: boolean): void {
-  if (!open) dialog.close()
 }
 
 defineExpose({ open })
@@ -92,7 +88,7 @@ defineExpose({ open })
     :pending="isPending"
     :hide-execute="isRefused"
     testid="dlg-crawl-start"
-    @update:model-value="onUpdate"
+    @update:model-value="dialog.onUpdateOpen"
     @execute="execute"
   >
     <OperationFailureAlert
@@ -111,30 +107,23 @@ defineExpose({ open })
       <CrawlOption
         v-model:enabled="options.forceDelete"
         v-model:confirmed="confirmations.forceDelete"
-        title="強制削除モード"
-        description="削除の割合ルール・最小件数ルールを無視して削除します。"
-        tone="error"
-        consequence-title="次のようになります"
-        :consequences="[
-          '削除対象が割合のしきい値を超えていても削除されます。',
-          'TTL が経過した文書だけが対象です。経過していない文書は消えません。',
-          '削除された文書は検索から消え、元に戻せません。',
-        ]"
-        confirm-label="割合ルールを無視して削除されることを理解しました"
+        :title="CRAWL_OPTION_TEXTS.forceDelete.title"
+        :description="CRAWL_OPTION_TEXTS.forceDelete.description"
+        :tone="CRAWL_OPTION_TEXTS.forceDelete.tone"
+        :consequence-title="CRAWL_OPTION_TEXTS.forceDelete.consequenceTitle"
+        :consequences="CRAWL_OPTION_TEXTS.forceDelete.consequences"
+        :confirm-label="CRAWL_OPTION_TEXTS.forceDelete.confirmLabel"
         :disabled="isPending || isRefused"
       />
       <CrawlOption
         v-model:enabled="options.rewriteMode"
         v-model:confirmed="confirmations.rewriteMode"
-        title="再書き込みモード"
-        description="差分チェックをせず、全文書を再書き込みします。"
-        tone="warning"
-        consequence-title="実行前に確認してください"
-        :consequences="[
-          '全文書を書き直すため、時間がかかります。削除の判断には影響しません。',
-          '要約を有効にしている場合は、全文書が「要約未生成」に戻ります。実行前に Indexer の要約生成を止め、終えておく必要があります(手順は Indexer の運用手順)。',
-        ]"
-        confirm-label="上記を確認しました"
+        :title="CRAWL_OPTION_TEXTS.rewriteMode.title"
+        :description="CRAWL_OPTION_TEXTS.rewriteMode.description"
+        :tone="CRAWL_OPTION_TEXTS.rewriteMode.tone"
+        :consequence-title="CRAWL_OPTION_TEXTS.rewriteMode.consequenceTitle"
+        :consequences="CRAWL_OPTION_TEXTS.rewriteMode.consequences"
+        :confirm-label="CRAWL_OPTION_TEXTS.rewriteMode.confirmLabel"
         :disabled="isPending || isRefused"
       />
     </fieldset>
