@@ -135,6 +135,22 @@ describe('useDocumentsPage: 想定外の応答(アダプタ)', () => {
     expect(page.showTabs.value).toBe(true)
   })
 
+  it('行の変換が例外を投げる応答(title のキー欠落)も、画面を壊さず、再試行できる診断つきのエラーにする', async () => {
+    const broken = documentListOf('extract_failed', [
+      { last_seen_at: null, unavailable: {} } as unknown as DocumentListResponse['items'][number],
+    ])
+    const { page } = await mountPage('/documents?source=demo-handbook&tab=extract-failed', {
+      [DOCS]: jsonResponse(broken),
+    })
+
+    expect(page.viewState.value).toMatchObject({
+      kind: 'error',
+      canRetry: true,
+      diagnostic: { code: 'unexpected_documents_response', status: 200 },
+    })
+    expect(page.rows.value).toEqual([])
+  })
+
   it('応答の tab が、求めたタブと違うときも想定外', async () => {
     const { page } = await mountPage('/documents?source=demo-handbook', {
       [DOCS]: jsonResponse(documents.oversize()),

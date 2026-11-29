@@ -68,8 +68,14 @@ function makeAdapter<TDoc extends DocumentItem, TRow extends DocumentRowBase>(
     const rows: TRow[] = []
     for (const [index, item] of response.items.entries()) {
       if (!isRow(item)) return null
-      // `document_id` は null になりうる(スキップ・原本サイズ超過)ので、ページ内の位置で識別する。
-      rows.push(toRow(item, `${response.page}-${index}`))
+      // 判別のキーだけを確かめているので、他の項目の欠落・型違いで変換が例外を投げうる。
+      // 画面の `computed` を壊さないよう、想定外の応答(null)として扱う(OpenAPI 全体のランタイム検証はしない)。
+      try {
+        // `document_id` は null になりうる(スキップ・原本サイズ超過)ので、ページ内の位置で識別する。
+        rows.push(toRow(item, `${response.page}-${index}`))
+      } catch {
+        return null
+      }
     }
     return rows
   }

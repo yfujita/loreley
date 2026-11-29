@@ -113,6 +113,42 @@ describe('DocumentsPage: 通常', () => {
     ])
   })
 
+  it('0 件(empty)でも、更新ボタンと最終更新を出す。押すと再取得し、件数のある応答なら表を出す', async () => {
+    let calls = 0
+    const { wrapper } = await mountDocuments('/documents?source=demo-handbook', {
+      [DOCS]: () => {
+        calls += 1
+        return jsonResponse(calls === 1 ? documents.empty() : documents.skipped())
+      },
+    })
+
+    const empty = wrapper.find('[data-testid="x1-state-empty"]')
+    expect(empty.exists()).toBe(true)
+    expect(empty.text()).toMatch(/最終更新 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/)
+    // ツールバーの更新ボタンは、表があるときだけ(重複しない)
+    expect(wrapper.find('[data-testid="x1-refresh"]').exists()).toBe(false)
+    await empty.find('[data-testid="x1-refresh-empty"]').trigger('click')
+
+    await vi.waitFor(
+      () => expect(wrapper.find('[data-testid="x1-table-skipped"]').exists()).toBe(true),
+      { timeout: 3000 },
+    )
+    expect(calls).toBe(2)
+    expect(wrapper.find('[data-testid="x1-refresh-empty"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="x1-refresh"]').exists()).toBe(true)
+  })
+
+  it('エラー・見つかりませんでは、空状態の更新ボタンを出さない', async () => {
+    const error = await mountDocuments('/documents?source=demo-handbook', {
+      [DOCS]: apiErrorResponse(503, 'unavailable', { retryable: true }),
+    })
+    expect(error.wrapper.find('[data-testid="x1-refresh-empty"]').exists()).toBe(false)
+    const notFound = await mountDocuments('/documents?source=ghost', {
+      'GET /sources/ghost/documents': apiErrorResponse(404, 'source_config_not_found'),
+    })
+    expect(notFound.wrapper.find('[data-testid="x1-refresh-empty"]').exists()).toBe(false)
+  })
+
   it('窓(window_limit)を超える件数は、「表示できるのは先頭 10,000 件までです」を出す', async () => {
     const { wrapper } = await mountDocuments('/documents?source=demo-handbook', {
       [DOCS]: jsonResponse(documents.overWindow()),

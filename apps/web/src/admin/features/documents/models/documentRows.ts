@@ -97,7 +97,10 @@ export function toSkippedRow(doc: SkippedDocument, rowKey: string): SkippedRow {
 
 /** タイトルは「なければ null」(画面は「(タイトルなし)」)。空文字も、タイトルがないものとして扱う。 */
 function titleOf(title: string | null): string | null {
-  return title === null || title.trim() === '' ? null : title
+  if (title === null) return null
+  // キーの欠落(undefined)・文字列でない値は、「タイトルなし」にせず想定外の応答にする(アダプタが例外を捕捉する)。
+  if (typeof title !== 'string') throw new TypeError('title is not a string')
+  return title.trim() === '' ? null : title
 }
 
 export type ExtractFailedRow = DocumentRowBase & {

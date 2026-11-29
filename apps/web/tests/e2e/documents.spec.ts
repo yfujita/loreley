@@ -570,6 +570,66 @@ test.describe('X1: タブごとに独立した状態(documents 8 章)', () => {
     await expect(stale).toHaveCount(0)
   })
 
+  test('0 件(empty)でも「更新」と最終更新を出す。押すと再取得し、2 回目の応答で件数・行が増えて表示される', async ({
+    page,
+  }) => {
+    let calls = 0
+    const api = await openDocuments(
+      page,
+      {
+        [DOCS]: () => {
+          calls += 1
+          return jsonResponse(calls === 1 ? documents.empty() : documents.skipped())
+        },
+      },
+      { waitForPanel: true },
+    )
+
+    const empty = page.getByTestId('x1-state-empty')
+    await expect(empty).toContainText('スキップされた文書はありません')
+    await expect(empty).toContainText(/最終更新 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/)
+    await expect(tab(page, /^スキップ/)).toContainText('0')
+
+    await page.getByTestId('x1-refresh-empty').click()
+
+    await expect(page.getByTestId('x1-table-skipped').locator('tbody tr')).toHaveCount(2)
+    await expect(tab(page, /^スキップ/)).toContainText('2')
+    await expect(page.getByTestId('x1-state-empty')).toHaveCount(0)
+    expect(documentRequests(api)).toHaveLength(2)
+  })
+
+  test('行のキーが欠けた想定外の応答(抽出失敗の title 欠落): 画面を壊さず、診断つきのエラーブロック+再試行。再試行で正常な応答に復旧する', async ({
+    page,
+  }) => {
+    let broken = true
+    await openDocuments(
+      page,
+      {
+        [DOCS]: (request) =>
+          broken && request.searchParams.get('tab') === 'extract_failed'
+            ? jsonResponse(
+                documentListOf('extract_failed', [
+                  { last_seen_at: null, unavailable: {} } as unknown as ReturnType<
+                    typeof skippedDocument
+                  >,
+                ]),
+              )
+            : byTab()(request),
+      },
+      { path: 'documents?source=demo-handbook&tab=extract-failed', waitForPanel: false },
+    )
+
+    const error = page.getByTestId('x1-state-error')
+    await expect(error).toContainText('抽出に失敗した文書を取得できません')
+    await expect(error).toContainText('code: unexpected_documents_response / HTTP 200')
+    await expect(page.getByRole('tab')).toHaveCount(4)
+
+    broken = false
+    await error.getByRole('button', { name: '再試行' }).click()
+    await expect(page.getByTestId('x1-table-extract-failed').locator('tbody tr')).toHaveCount(2)
+    await expect(page.getByTestId('x1-state-error')).toHaveCount(0)
+  })
+
   test('読み込み中: データソースの選択とタブは先に出し、タブの数字・登録文書数・表の中をスケルトンにする(進行を role=status で読み上げる)', async ({
     page,
   }) => {

@@ -183,7 +183,12 @@ function onSelectTab(id: string): void {
             {{ viewState.kind === 'stale' ? '最終更新(成功)' : '最終更新' }}
             <TimeText :value="viewState.updatedAt" with-seconds />
           </span>
-          <v-btn variant="outlined" size="small" :prepend-icon="mdiRefresh" @click="refresh"
+          <v-btn
+            variant="outlined"
+            size="small"
+            :prepend-icon="mdiRefresh"
+            data-testid="x1-refresh"
+            @click="refresh"
             >更新</v-btn
           >
         </div>
@@ -214,6 +219,21 @@ function onSelectTab(id: string): void {
             loading
             data-testid="x1-state-loading"
           />
+        </template>
+
+        <!-- 0 件(empty)では表のツールバーを出さないので、更新は手動のみ(documents 9 章)という仕様どおり、ここに出す -->
+        <template #empty-actions>
+          <span v-if="viewState.updatedAt !== null" class="text-caption-sm text-on-surface-variant">
+            最終更新 <TimeText :value="viewState.updatedAt" with-seconds />
+          </span>
+          <v-btn
+            variant="outlined"
+            size="small"
+            :prepend-icon="mdiRefresh"
+            data-testid="x1-refresh-empty"
+            @click="refresh"
+            >更新</v-btn
+          >
         </template>
 
         <template #error-actions>

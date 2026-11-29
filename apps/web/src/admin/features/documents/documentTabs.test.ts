@@ -177,6 +177,51 @@ describe('アダプタ(応答の items を、そのタブの行型にする)', (
     expect(byTab('oversize').adapt(response)).toHaveLength(1)
   })
 
+  it('判別のキー以外が欠けた行・型が違う行でも、adapt は例外を投げない(行か null を返す)', () => {
+    const keep = <TRow extends object>(row: TRow, key: keyof TRow) => ({
+      [key]: row[key],
+      unavailable: {},
+    })
+    const rows: [DocumentTab, unknown][] = [
+      ['skipped', keep(skippedDocument(), 'existence')],
+      ['extract_failed', keep(extractFailedDocument(), 'last_seen_at')],
+      ['oversize', keep(oversizeDocument(), 'detected_by')],
+      ['summary_pending', keep(summaryPendingDocument(), 'indexed_at')],
+      // 型が違う値
+      ['skipped', { ...skippedDocument(), reason: 42, stage: {}, attempts: 'x' }],
+      ['oversize', { ...oversizeDocument(), size: 'big', detected_by: 7 }],
+    ]
+    for (const [tab, row] of rows) {
+      const response = documentListOf(tab, [row as DocumentListResponse['items'][number]])
+      expect(() => byTab(tab).adapt(response)).not.toThrow()
+    }
+  })
+
+  it('title のキーが欠けた(undefined)・文字列でない行は、「タイトルなし」ではなく想定外の応答(null)', () => {
+    const noTitle = { last_seen_at: null, unavailable: {} }
+    const extract = documentListOf('extract_failed', [
+      noTitle as unknown as DocumentListResponse['items'][number],
+    ])
+    expect(byTab('extract_failed').adapt(extract)).toBeNull()
+    const pending = documentListOf('summary_pending', [
+      { indexed_at: null, unavailable: {} } as unknown as DocumentListResponse['items'][number],
+    ])
+    expect(byTab('summary_pending').adapt(pending)).toBeNull()
+    const numeric = documentListOf('extract_failed', [
+      {
+        ...extractFailedDocument(),
+        title: 123,
+      } as unknown as DocumentListResponse['items'][number],
+    ])
+    expect(byTab('extract_failed').adapt(numeric)).toBeNull()
+    // title が null のキーありは、従来どおり「タイトルなし」の行
+    expect(
+      byTab('extract_failed').adapt(
+        documentListOf('extract_failed', [extractFailedDocument({ title: null })]),
+      ),
+    ).toHaveLength(1)
+  })
+
   it('items が配列でない応答・オブジェクトでない行は null', () => {
     const notArray = { ...documents.skipped(), items: null } as unknown as DocumentListResponse
     expect(byTab('skipped').adapt(notArray)).toBeNull()
