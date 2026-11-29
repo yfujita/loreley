@@ -30,3 +30,11 @@ export const keys = {
     cluster: () => ['opensearch', 'cluster'] as const,
   },
 }
+
+/**
+ * S4 の編集用クエリ(`keys.sources.edit`)の key か。
+ * 編集中の入力の元になる値を、保存の成功・失敗の再取得で取り直さないために見分ける(`invalidateAfter` の `keepEditQueries`)。
+ */
+export function isSourceEditKey(queryKey: readonly unknown[]): boolean {
+  return queryKey[0] === keys.sources.all[0] && queryKey[1] === 'edit'
+}

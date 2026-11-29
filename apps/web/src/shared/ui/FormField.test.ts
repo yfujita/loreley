@@ -58,6 +58,19 @@ describe('FormField(DS 4.6)', () => {
     expect(wrapper.text()).toContain('f1|f1-help|false')
   })
 
+  it('help スロット(太字・注記を含むヘルプ)も、ヘルプの id に結ぶ。文字列のヘルプより優先する', async () => {
+    const { wrapper } = await mountInLayout(FormField, {
+      props: { label: 'ラベル', inputId: 'f1', help: '文字列のヘルプ' },
+      slots: {
+        default: INPUT_SLOT as unknown as () => unknown,
+        help: () => 'スロットのヘルプ',
+      },
+    })
+
+    expect(wrapper.text()).toContain('f1|f1-help|false')
+    expect(wrapper.get('#f1-help').text()).toBe('スロットのヘルプ')
+  })
+
   it('error が null・undefined ならエラーなし', async () => {
     const { wrapper } = await mountField({ error: null })
 

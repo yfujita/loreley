@@ -2,7 +2,7 @@
 // フォーム項目(DS 4.6): ラベルは項目の上(14px / 600)。必須は「必須」の枠付き表示(アスタリスクだけにしない)。
 // ヘルプ文は入力欄の下、検証エラーは「アイコン+文言」で、入力欄に `aria-invalid` と `aria-describedby` を結ぶ。
 // 入力欄そのもの(VTextField など)は default スロットで受け、スロットの値(`inputId`・`describedBy`・`invalid`)を渡してもらう。
-import { computed, useId } from 'vue'
+import { computed, useId, useSlots } from 'vue'
 
 import { mdiAlertCircleOutline } from '@/shared/theme/icons'
 
@@ -16,18 +16,18 @@ const props = defineProps<{
   inputId?: string
 }>()
 
+const slots = useSlots()
 const generatedId = useId()
 const resolvedInputId = computed(() => props.inputId ?? `field-${generatedId}`)
 const helpId = computed(() => `${resolvedInputId.value}-help`)
 const errorId = computed(() => `${resolvedInputId.value}-error`)
 const invalid = computed(() => props.error !== undefined && props.error !== null)
+// ヘルプは文字列、または `help` スロット(太字・注記を含むとき)
+const hasHelp = computed(() => props.help !== undefined || slots.help !== undefined)
 
 // 表示している説明だけを結ぶ(存在しない id を指さない)。エラーが先、ヘルプが後。
 const describedBy = computed(() => {
-  const ids = [
-    ...(invalid.value ? [errorId.value] : []),
-    ...(props.help !== undefined ? [helpId.value] : []),
-  ]
+  const ids = [...(invalid.value ? [errorId.value] : []), ...(hasHelp.value ? [helpId.value] : [])]
   return ids.length > 0 ? ids.join(' ') : undefined
 })
 </script>
@@ -43,8 +43,8 @@ const describedBy = computed(() => {
       <v-icon :icon="mdiAlertCircleOutline" size="16" />
       <span>{{ error }}</span>
     </p>
-    <p v-if="help !== undefined" :id="helpId" class="text-caption-sm text-on-surface-variant">
-      {{ help }}
+    <p v-if="hasHelp" :id="helpId" class="text-caption-sm text-on-surface-variant">
+      <slot name="help">{{ help }}</slot>
     </p>
   </div>
 </template>

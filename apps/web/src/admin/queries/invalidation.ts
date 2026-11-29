@@ -8,7 +8,7 @@ import {
 } from '@tanstack/vue-query'
 
 import { describeError, type ErrorDescription, type WriteOperation } from '@/admin/api'
-import { keys } from '@/admin/queries/keys'
+import { isSourceEditKey, keys } from '@/admin/queries/keys'
 
 export const INVALIDATION_TABLE: Readonly<Record<WriteOperation, readonly QueryKey[]>> = {
   // DLG-1・DLG-4(クロール起動・再実行)
@@ -20,16 +20,35 @@ export const INVALIDATION_TABLE: Readonly<Record<WriteOperation, readonly QueryK
   cancelJob: [keys.jobs.all, keys.sources.all],
   // DLG-5(ロック解放)。`released=false` でも実態に追従させるために同じ
   releaseLock: [keys.sources.all, keys.jobs.all],
-  // S3(登録)。編集用の key は `gcTime: 0` で残らない
+  // S3(登録)
   registerSource: [keys.sources.all],
-  // S4(保存)
+  // S4(保存)。編集用の key(`gcTime: 0`)は、画面を離れれば残らず、画面にいる間は取り直さない(`keepEditQueries`)
   updateSource: [keys.sources.all],
 }
 
-export function invalidateAfter(queryClient: QueryClient, operation: WriteOperation): void {
+export type InvalidateOptions = {
+  /**
+   * S4 の編集用クエリ(`['sources','edit',id]`)を再取得の対象から外す。
+   * 編集用クエリは `staleTime: Infinity` でも、invalidate すると表示中なら再取得される。S4 の保存の失敗(409 `source_deleting`・
+   * 404 `source_config_not_found`・結果不明)で再取得すると、編集中に値が差し替わる・404 で「見つかりません」に切り替わって
+   * 入力が失われうる。成功のあとも、S2 へ移動する間に不要な EP-02 を呼ばないよう外す(`useInvalidatingMutation` は成功・失敗とも指定する)。
+   */
+  keepEditQueries?: boolean
+}
+
+export function invalidateAfter(
+  queryClient: QueryClient,
+  operation: WriteOperation,
+  options: InvalidateOptions = {},
+): void {
   for (const queryKey of INVALIDATION_TABLE[operation]) {
     // 再取得の完了は待たない(ダイアログを閉じる・遷移を、再取得のネットワーク待ちで遅らせない)。
-    void queryClient.invalidateQueries({ queryKey })
+    void queryClient.invalidateQueries({
+      queryKey,
+      ...(options.keepEditQueries === true && {
+        predicate: (query) => !isSourceEditKey(query.queryKey),
+      }),
+    })
   }
 }
 
@@ -61,7 +80,8 @@ function shouldRefreshAfterFailure(description: ErrorDescription): boolean {
  * 成功後の遷移・スナックバー・ダイアログの開閉は呼び出し側が決める。
  *
  * 失敗でも、状態が変わった・食い違っていたと言えるもの(`shouldRefreshAfterFailure`。成功扱い・結果不明・
- * ロック等の拒否)は、成功と同じく invalidate する(E 5.8・6.3・6.5)。
+ * ロック等の拒否)は、成功と同じく invalidate する(E 5.8・6.3・6.5)。ただし S4 の編集用クエリは、成功・失敗とも取り直さない
+ * (`keepEditQueries`。失敗では編集中の入力を失わないため、成功では S2 へ移動する間の不要な再取得を避けるため)。
  *
  * `error` は `unknown` として扱う(生成型は `ErrorResponse` と見せるが、実行時の値は型と食い違う。E 5.3)。
  * 呼び出し側は `describeError` を通して読む。
@@ -73,10 +93,10 @@ export function useInvalidatingMutation<TData, TGeneratedError, TVariables>(
   const queryClient = useQueryClient()
   return useMutation<TData, unknown, TVariables>({
     ...(options as UseMutationOptions<TData, unknown, TVariables>),
-    onSuccess: () => invalidateAfter(queryClient, operation),
+    onSuccess: () => invalidateAfter(queryClient, operation, { keepEditQueries: true }),
     onError: (error) => {
       if (shouldRefreshAfterFailure(describeError(error, { operation }))) {
-        invalidateAfter(queryClient, operation)
+        invalidateAfter(queryClient, operation, { keepEditQueries: true })
       }
     },
   })

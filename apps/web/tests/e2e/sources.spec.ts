@@ -97,6 +97,17 @@ test.describe('S1 データソース一覧', () => {
     await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
   })
 
+  test('375px のカード: 識別子のリンクのタップ領域は高さ 44px 以上', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await openSources(page)
+
+    const link = page
+      .getByTestId('s1-row-demo-handbook')
+      .getByRole('link', { name: 'demo-handbook' })
+    const box = await link.boundingBox()
+    expect(box?.height).toBeGreaterThanOrEqual(44)
+  })
+
   test('登録文書数の並べ替え(見出しのボタン)。aria-sort が切り替わる', async ({ page }) => {
     await openSources(page)
 
@@ -258,6 +269,22 @@ test.describe('DLG-1 クロール起動', () => {
 
     await alert.getByRole('link', { name: 'ジョブを表示' }).click()
     await expect(page).toHaveURL(/\/admin\/jobs\/job-20261122T010000Z-bbbb0002$/)
+  })
+
+  test('375px の 409 lock_held: 既存ジョブの値が読める幅で表示される(1 文字ずつ縦に並ばない)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await openSources(page, { [CRAWL_JOBS]: lockRefusals.heldCrawl() })
+    await crawlButton(page).click()
+    const dlg = dialog(page, 'dlg-crawl-start')
+
+    await dlg.getByRole('button', { name: 'クロールを起動' }).click()
+
+    const jobId = dlg.getByRole('alert').getByText('job-20261122T010000Z-bbbb0002')
+    await expect(jobId).toBeVisible()
+    const box = await jobId.boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(150)
   })
 
   test('メンテナンス中: error。次の行動なし。「閉じる」で戻る', async ({ page }) => {

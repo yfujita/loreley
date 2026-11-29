@@ -1,0 +1,50 @@
+// S2 のロック状態カード: リース期限の文は、括弧が入れ子にならない(期限がないときも)。
+import { describe, expect, it } from 'vitest'
+
+import { lockStateView } from '@/admin/lib/lockStateView'
+
+import { existingJob } from '../../../../../tests/support/fixtures/jobs'
+import { lock } from '../../../../../tests/support/fixtures/sources'
+import { mountInLayout } from '../../../../../tests/support/mount'
+import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import LockStateCard from './LockStateCard.vue'
+
+async function cardText(state: Parameters<typeof lock>[0], job: ReturnType<typeof existingJob>) {
+  const value = lock(state, { job })
+  const { wrapper } = await mountInLayout(LockStateCard, {
+    props: { view: lockStateView(value, false), lock: value, canRelease: false },
+    routes: ROUTE_STUBS,
+  })
+  return wrapper.text()
+}
+
+describe('LockStateCard のリース期限の文', () => {
+  it('実行待ち(期限なし): 「リース期限: なし(実行待ち)」。括弧を入れ子にしない', async () => {
+    const text = await cardText(
+      'held_crawl',
+      existingJob({ status: 'queued', lease_expires_at: null }),
+    )
+
+    expect(text).toContain('リース期限: なし(実行待ち)')
+    expect(text).not.toMatch(/リース期限[^。]*\([^)]*\(/)
+  })
+
+  it('削除ジョブ(実行待ち): 「(ソース削除)。リース期限: なし(実行待ち)」', async () => {
+    const text = await cardText(
+      'held_delete',
+      existingJob({ job_type: 'source_delete', status: 'queued', lease_expires_at: null }),
+    )
+
+    expect(text).toContain('(ソース削除)。リース期限: なし(実行待ち)')
+    expect(text).not.toContain('リース期限 ')
+  })
+
+  it('期限があるとき: 日時をそのまま出す', async () => {
+    const text = await cardText(
+      'held_crawl',
+      existingJob({ lease_expires_at: '2026-11-22T01:07:03.456Z' }),
+    )
+
+    expect(text).toMatch(/リース期限: 2026-11-22 \d\d:\d\d/)
+  })
+})

@@ -450,6 +450,17 @@ describe('書き込み: 項目別エラー(S3・S4。E 6.3・6.4)', () => {
     ).toMatchObject({ target: 'field', unexpected: false })
   })
 
+  it('source_already_exists の details.status(既存の状態)を読む。他の code では読まない。string でなければ null', () => {
+    const status = (code: string, details: Record<string, unknown>) =>
+      describeError(apiError(code, { status: 409, details }), REGISTER).existingSourceStatus
+
+    expect(status('source_already_exists', { status: 'deleting' })).toBe('deleting')
+    expect(status('source_already_exists', { status: 'active' })).toBe('active')
+    expect(status('source_already_exists', { status: null })).toBeNull()
+    expect(status('source_already_exists', { status: 3 })).toBeNull()
+    expect(status('source_deleting', { status: 'deleting' })).toBeNull()
+  })
+
   it('details.errors の不正な要素は捨てる(field・reason が string でないもの)', () => {
     const description = describeError(
       apiError('invalid_request', {
