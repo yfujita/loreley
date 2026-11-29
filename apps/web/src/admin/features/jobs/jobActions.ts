@@ -59,16 +59,27 @@ function action(
   }
 }
 
+type LeaseState = Pick<JobActionState, 'status' | 'stalled'>
+
+/** 保存上の状態が実行待ち・実行中(リース切れを含む。状態が変わりうる)。 */
+export function isActiveJob(state: Pick<JobActionState, 'status'>): boolean {
+  return state.status === 'queued' || state.status === 'running'
+}
+
+/** リース切れ(保存上は実行中のまま、期限を過ぎてロックが残っている)。ロック解放の対象。 */
+export function isLeaseExpired(state: LeaseState): boolean {
+  return state.stalled === true && state.status === 'running'
+}
+
 /** 実行待ち・実行中でリース期限内(自動更新の対象。手動の「更新」を出す)。 */
-export function isLiveJob(state: Pick<JobActionState, 'status' | 'stalled'>): boolean {
-  return (state.status === 'queued' || state.status === 'running') && state.stalled !== true
+export function isLiveJob(state: LeaseState): boolean {
+  return isActiveJob(state) && state.stalled !== true
 }
 
 /** 取得できなかった(`null`)導出値の補足。取消・再実行を出さない理由。 */
 function unavailableNotes(state: JobActionState): string[] {
   const notes: string[] = []
-  const mayChange = state.status === 'queued' || state.status === 'running'
-  if (state.stalled === null && (mayChange || state.status === 'failed')) {
+  if (state.stalled === null && (isActiveJob(state) || state.status === 'failed')) {
     notes.push('リース切れかどうかを確認できないため、取消・再実行を表示しません。')
   }
   if (state.status === 'failed') {
@@ -97,7 +108,7 @@ function crawlActions(state: JobActionState): JobActionsView {
   const flagsKnown = state.stalled !== null && state.latest_for_source !== null
   const canCancel = state.stalled !== null && state.cancellable
   const rerunnable = flagsKnown && state.rerunnable === true
-  const canReleaseLock = state.stalled === true && state.status === 'running'
+  const canReleaseLock = isLeaseExpired(state)
 
   // 無効にして理由を出すのは、状況が変われば実行できる場合だけ(新しいジョブがある・ロックが残っている)。
   let rerunDisabledReason: string | undefined
@@ -134,8 +145,7 @@ function crawlActions(state: JobActionState): JobActionsView {
 
 function sourceDeleteActions(state: JobActionState): JobActionsView {
   const failed = state.status === 'failed'
-  const canReleaseLock = state.stalled === true && state.status === 'running'
-  const live = state.status === 'queued' || state.status === 'running'
+  const canReleaseLock = isLeaseExpired(state)
   return {
     actions: [
       action(JOB_ACTION_ID.refresh, '更新', 'normal', { visible: isLiveJob(state) }),
@@ -144,7 +154,7 @@ function sourceDeleteActions(state: JobActionState): JobActionsView {
       }),
       action(JOB_ACTION_ID.deleteRerun, '削除を再実行', 'confirm', { visible: failed }),
     ],
-    notes: live && !canReleaseLock ? [SOURCE_DELETE_NOTE] : [],
+    notes: isActiveJob(state) && !canReleaseLock ? [SOURCE_DELETE_NOTE] : [],
     primaryActionId: canReleaseLock
       ? JOB_ACTION_ID.releaseLock
       : failed

@@ -160,6 +160,16 @@ describe('JobsListPage: URL の条件', () => {
     await vi.waitFor(() => expect(page.query()).toEqual({ status: 'failed' }))
   })
 
+  it('データソースを変えると 1 ページ目に戻る(page を URL から外す)。他の条件は残す', async () => {
+    const page = await mountJobs(jsonResponse(runningList()), '/jobs?page=3&status=failed')
+
+    page.wrapper.findComponent(FilterBar).vm.$emit('change', 'source', 'demo-handbook')
+
+    await vi.waitFor(() =>
+      expect(page.query()).toEqual({ status: 'failed', source: 'demo-handbook' }),
+    )
+  })
+
   it('データソースの選択肢は EP-01 の識別子+「すべて」。URL で指定された値が一覧にないときも選択肢に残す', async () => {
     const page = await mountJobs(jsonResponse(jobList.empty()), '/jobs?source=gone-source')
 
@@ -194,5 +204,43 @@ describe('JobsListPage: 空の出し分け', () => {
 
     await block.find('button').trigger('click')
     await vi.waitFor(() => expect(page.query()).toEqual({}))
+  })
+})
+
+describe('JobsListPage: 取得できる窓の上限(window_limit。E 5.6)', () => {
+  const NOTE = '表示できるのは先頭 10,000 件までです'
+  const nextPageButton = (page: Awaited<ReturnType<typeof mountJobs>>) =>
+    page.wrapper.find('button[aria-label="次のページ"]')
+
+  it('窓の上限を超える: 件数は実件数のまま。ページャは 10,000 件で止め、最終ページの次へは進めない。注記を出す', async () => {
+    // 25 件 × 400 ページ = 10,000 件(窓の最終ページ)
+    const page = await mountJobs(
+      jsonResponse({ ...jobList.overWindow(), page: 400 }),
+      '/jobs?page=400',
+    )
+
+    const text = page.wrapper.text()
+    expect(text).toContain('12,345 件')
+    expect(text).toContain(NOTE)
+    // ページャは上限の 10,000 件で数える(実件数の 12,345 を総数にしない)
+    expect(text).toContain('9976–10000 / 10000 件')
+    expect(nextPageButton(page).attributes('disabled')).toBeDefined()
+  })
+
+  it('窓の上限を超えていても、最終ページの手前なら次のページへ進める', async () => {
+    const page = await mountJobs(jsonResponse(jobList.overWindow()), '/jobs?page=399')
+
+    expect(page.wrapper.text()).toContain(NOTE)
+    expect(nextPageButton(page).attributes('disabled')).toBeUndefined()
+  })
+
+  it('窓の内(total ≦ window_limit): 注記を出さない。ちょうど上限と同数でも出さない', async () => {
+    const within = await mountJobs(jsonResponse(jobList.manyPages()))
+    expect(within.wrapper.text()).toContain('240 件')
+    expect(within.wrapper.text()).not.toContain('表示できるのは')
+    within.wrapper.unmount()
+
+    const exactly = await mountJobs(jsonResponse({ ...jobList.manyPages(), total: 10_000 }))
+    expect(exactly.wrapper.text()).not.toContain('表示できるのは')
   })
 })

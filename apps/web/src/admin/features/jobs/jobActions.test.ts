@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 
 import { jobDetails } from '../../../../tests/support/fixtures/jobs'
 import {
+  isActiveJob,
+  isLeaseExpired,
   isLiveJob,
   JOB_ACTION_ID,
   jobActions,
@@ -115,6 +117,17 @@ describe('jobActions: クロール', () => {
     expect(missing.notes).toEqual(['データソースが登録されていないため、再実行できません。'])
   })
 
+  it('再実行の補足(source_deleting・source_missing)は失敗のときだけ。成功・取消・実行中では出さない', () => {
+    for (const status of ['succeeded', 'partially_succeeded', 'cancelled', 'running'] as const) {
+      for (const reason of ['source_deleting', 'source_missing'] as const) {
+        const view = jobActions(state({ status, rerun_blocked_reason: reason }))
+
+        expect(view.notes).toEqual([])
+        expect(shown(view)).not.toHaveProperty('rerun')
+      }
+    }
+  })
+
   it('not_crawl・not_failed の失敗でない状態では、再実行を出さず補足も出さない', () => {
     const view = jobActions(state({ status: 'succeeded', rerun_blocked_reason: 'not_failed' }))
 
@@ -193,6 +206,18 @@ describe('jobActions: ソース削除', () => {
     }
   })
 
+  it('stalled=null(リース切れかどうか不明): 実行待ち・実行中は取消できない旨だけ。ロック解放は出さない', () => {
+    for (const status of ['queued', 'running'] as const) {
+      const view = jobActions(
+        state({ job_type: 'source_delete', status, stalled: null, cancellable: false }),
+      )
+
+      expect(shown(view)).toEqual({ refresh: '' })
+      expect(view.primaryActionId).toBeNull()
+      expect(view.notes).toEqual(['ソース削除ジョブは取消できません。完了を待ってください。'])
+    }
+  })
+
   it('失敗: 「削除を再実行」が主操作', () => {
     const view = jobActions(state({ job_type: 'source_delete', status: 'failed' }))
 
@@ -247,5 +272,36 @@ describe('jobActions: 操作の水準(DS 4.13・admin-view 6 章)', () => {
     expect(level(crawl, 'release-lock')).toBe('confirm-warning')
     expect(level(del, 'delete-rerun')).toBe('confirm')
     expect(level(cancellable, 'refresh')).toBe('normal')
+  })
+})
+
+describe('状態の判定(重複させず 1 か所で持つ)', () => {
+  it('isLeaseExpired: 実行中で stalled=true のときだけ(実行待ち・stalled=false・null は違う)', () => {
+    expect(isLeaseExpired({ status: 'running', stalled: true })).toBe(true)
+    expect(isLeaseExpired({ status: 'running', stalled: false })).toBe(false)
+    expect(isLeaseExpired({ status: 'running', stalled: null })).toBe(false)
+    expect(isLeaseExpired({ status: 'queued', stalled: true })).toBe(false)
+    expect(isLeaseExpired({ status: 'failed', stalled: true })).toBe(false)
+  })
+
+  it('isActiveJob: 保存上の状態が実行待ち・実行中(リース切れを含む)', () => {
+    expect(isActiveJob({ status: 'queued' })).toBe(true)
+    expect(isActiveJob({ status: 'running' })).toBe(true)
+    for (const status of [
+      'succeeded',
+      'partially_succeeded',
+      'failed',
+      'cancelled',
+      null,
+    ] as const) {
+      expect(isActiveJob({ status })).toBe(false)
+    }
+  })
+
+  it('isLiveJob: 実行待ち・実行中でリース期限内(stalled=true は対象外。null は対象)', () => {
+    expect(isLiveJob({ status: 'running', stalled: false })).toBe(true)
+    expect(isLiveJob({ status: 'running', stalled: null })).toBe(true)
+    expect(isLiveJob({ status: 'running', stalled: true })).toBe(false)
+    expect(isLiveJob({ status: 'failed', stalled: false })).toBe(false)
   })
 })

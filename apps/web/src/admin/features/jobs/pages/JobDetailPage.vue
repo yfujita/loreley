@@ -24,7 +24,7 @@ import JobSummaryCard from '@/admin/features/jobs/components/JobSummaryCard.vue'
 import LockCard from '@/admin/features/jobs/components/LockCard.vue'
 import RegistrationCard from '@/admin/features/jobs/components/RegistrationCard.vue'
 import { useJobDetailPage } from '@/admin/features/jobs/composables/useJobDetailPage'
-import { JOB_ACTION_ID } from '@/admin/features/jobs/jobActions'
+import { isLeaseExpired, JOB_ACTION_ID } from '@/admin/features/jobs/jobActions'
 import { deletionView } from '@/admin/features/jobs/models/deletionView'
 import { cancelAfterFinishNoticeAlert, jobAlertView } from '@/admin/features/jobs/models/jobAlerts'
 import { jobTypeLabel } from '@/admin/features/jobs/models/jobLabels'
@@ -56,7 +56,7 @@ const deletion = computed(() =>
     ? null
     : deletionView(job.value.deletion, job.value.status),
 )
-const showLockCard = computed(() => job.value?.stalled === true && job.value.status === 'running')
+const showLockCard = computed(() => job.value !== null && isLeaseExpired(job.value))
 const statusTag = computed(() => (statusView.value?.kind === 'tag' ? statusView.value : null))
 const typeLabel = computed(() => (job.value === null ? null : jobTypeLabel(job.value.job_type)))
 

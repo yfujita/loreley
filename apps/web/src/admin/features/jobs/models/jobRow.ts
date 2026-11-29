@@ -4,6 +4,8 @@ import type { JobListItem, JobStatus } from '@/admin/api'
 import type { ActionSpec } from '@/admin/lib/actions'
 import { rowCell, UNAVAILABLE_PATH } from '@/admin/lib/unavailable'
 
+import { isActiveJob } from '@/admin/features/jobs/jobActions'
+
 import { jobTypeLabel, triggerLabel } from './jobLabels'
 import { jobStatusView, type JobStatusView } from './jobStatus'
 
@@ -42,8 +44,9 @@ export type JobRowOptions = {
 
 function noActionNoteOf(item: JobListItem): string {
   if (item.status === null) return '状態を読み取れないため操作できません'
-  const live = item.status === 'queued' || item.status === 'running'
-  if (item.job_type === 'source_delete' && live) return 'ソース削除ジョブは取消できません'
+  if (item.job_type === 'source_delete' && isActiveJob(item)) {
+    return 'ソース削除ジョブは取消できません'
+  }
   if (item.stalled === true) return '操作はジョブ詳細にあります'
   if (item.stalled === null && item.status === 'running') {
     return 'リース切れかどうかを確認できないため、取消できません'

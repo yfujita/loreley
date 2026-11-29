@@ -35,7 +35,7 @@ describe('inheritedOption(引き継ぐ指定の提示)', () => {
 })
 
 describe('rerunAppearance(水準・色・実行ボタン・無効の理由。jobs 2.10)', () => {
-  it('どちらも「なし」(null を含む): 要確認・標準。「再実行」。確認チェックなしで実行できる', () => {
+  it('どちらも「なし」(null を含む): 要確認・標準。実行ボタンは指定がなくても「同じ指定で再実行」。確認チェックなしで実行できる', () => {
     for (const flags of [
       { forceDelete: false, rewriteMode: false },
       { forceDelete: null, rewriteMode: null },
@@ -43,7 +43,7 @@ describe('rerunAppearance(水準・色・実行ボタン・無効の理由。job
       expect(rerunAppearance(flags, false)).toEqual({
         level: 'confirm',
         severities: [],
-        executeLabel: '再実行',
+        executeLabel: '同じ指定で再実行',
         disabledReason: null,
       })
     }

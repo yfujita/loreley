@@ -106,7 +106,7 @@ const KNOWN_WARNINGS: Readonly<
   polling_aborted: pollingAborted,
 }
 
-/** 警告 1 件を `WarningList` の項目にする。未知のコードは見出しを「警告(コード)」にして詳細は空。 */
+/** 警告 1 件を `WarningList` の項目にする。未知のコードは見出しを「未知の警告」にして詳細は空(コードは補足に出す。見出しと重ねない)。 */
 export function describeWarning(raw: unknown, index: number): WarningItem {
   const code = warningCodeOf(raw)
   if (code === null || !isRecord(raw)) {
@@ -115,6 +115,6 @@ export function describeWarning(raw: unknown, index: number): WarningItem {
   }
   const key = `warning-${index}-${code}`
   const build = Object.hasOwn(KNOWN_WARNINGS, code) ? KNOWN_WARNINGS[code] : undefined
-  if (build === undefined) return { key, title: `警告(${code})`, code }
+  if (build === undefined) return { key, title: '未知の警告', code }
   return { key, code, ...build(raw) }
 }

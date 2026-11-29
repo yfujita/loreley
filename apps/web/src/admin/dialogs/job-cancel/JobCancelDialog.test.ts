@@ -112,13 +112,13 @@ describe('JobCancelDialog(DLG-3。要確認・標準)', () => {
     expect(useSnackbar().message.value).toBeNull()
   })
 
-  it('一覧を更新(reload)の導線は、画面へ reload を通知する', async () => {
+  it('最新の状態を取得(reload)の導線は、画面へ reload を通知する', async () => {
     stub.routes({ [CANCEL]: apiErrorResponse(404, 'job_not_found') })
     const { wrapper } = await openCancel()
     button('取消を要求')?.click()
     await flushPromises()
 
-    button('一覧を更新')?.click()
+    button('最新の状態を取得')?.click()
     await flushPromises()
 
     expect(wrapper.findComponent(JobCancelDialog).emitted('reload')).toHaveLength(1)

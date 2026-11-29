@@ -1,7 +1,9 @@
 // DLG-3(ジョブの取消。EP-07)の拒否・失敗の組み立て(jobs 2.10・E 6.3・6.5)。
 // 409 `job_already_finished` は成功扱い(`useOperationDialog` が `onAlreadyDone` へ渡す。ここには来ない)。
+// EP-07 の拒否は 404 `job_not_found`・409 `job_not_cancellable` だけ(メンテナンスフラグ・ロックは確認されない)。それ以外は
+// Crawler を呼ぶ操作に共通の失敗(結果不明・接続・保存先の障害・想定外)として組み立てる。
 import type { ErrorDescription } from '@/admin/api'
-import { commonFailure, type OperationFailure } from '@/admin/dialogs/operationFailure'
+import { crawlerCallFailure, type OperationFailure } from '@/admin/dialogs/operationFailure'
 import { findStatusEntry } from '@/shared/ui/statusMaps'
 
 const HEADLINE = '取消を要求できませんでした'
@@ -27,11 +29,11 @@ export function jobCancelFailure(
           paragraphs: [
             {
               strong: null,
-              text: 'ジョブの記録がなくなっています。一覧を更新して確認してください。',
+              text: 'ジョブの記録がなくなっています。最新の状態を取得して確認してください。',
             },
           ],
           existingJob: null,
-          actions: [{ kind: 'reload', label: '一覧を更新' }],
+          actions: [{ kind: 'reload', label: '最新の状態を取得' }],
           diagnostic: null,
           canRetry: false,
         }
@@ -43,22 +45,19 @@ export function jobCancelFailure(
           paragraphs: [
             {
               strong: null,
-              text: 'ジョブの状態が変わった可能性があります。一覧を更新して、最新の状態を確認してください。',
+              text: 'ジョブの状態が変わった可能性があります。最新の状態を取得して確認してください。',
             },
           ],
           existingJob: null,
-          actions: [{ kind: 'reload', label: '一覧を更新' }],
+          actions: [{ kind: 'reload', label: '最新の状態を取得' }],
           diagnostic: null,
           canRetry: false,
         }
     }
   }
-  return commonFailure(description, {
+  return crawlerCallFailure(description, {
     sourceId: context.sourceId,
     headline: HEADLINE,
-    retryVerb: '取消',
     noun: 'ジョブの取消',
-    maintenanceText:
-      'メンテナンスが終わるまで取消を受け付けられません。メンテナンスの解除は運用者が行います。解除後にもう一度実行してください。',
   })
 }

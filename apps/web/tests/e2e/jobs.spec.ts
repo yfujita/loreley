@@ -532,7 +532,7 @@ test.describe('DLG-3 取消(J1 の行)', () => {
     await expect.poll(() => api.callCount(LIST)).toBe(2)
   })
 
-  test('409 job_not_cancellable: 開いたまま error のアラート(フォーカスが移る)。「閉じる」だけ。一覧を更新する導線', async ({
+  test('409 job_not_cancellable: 開いたまま error のアラート(フォーカスが移る)。「閉じる」だけ。一覧を再取得する', async ({
     page,
   }) => {
     const api = await openJobs(page, {
@@ -576,6 +576,40 @@ test.describe('DLG-3 取消(J1 の行)', () => {
       await expect.poll(() => api.callCount(LIST)).toBe(2)
     })
   }
+
+  test('データソースの違う行(J1): 説明と結果不明の導線が、その行のデータソースを指す', async ({
+    page,
+  }) => {
+    await openJobs(page, {
+      [LIST]: jsonResponse({
+        ...jobList.empty(),
+        items: [
+          jobListItem({
+            job_id: 'job-3',
+            source_id: 'demo-wiki',
+            status: 'running',
+            cancellable: true,
+          }),
+        ],
+        total: 1,
+      }),
+      [CANCEL_JOB_3]: networkErrorResponse(),
+    })
+    await cancelButton(page, 'job-3').click()
+    const dlg = dialog(page, 'dlg-job-cancel')
+    await expect(dlg).toContainText('(データソース demo-wiki)の取消を要求します')
+
+    await dlg.getByRole('button', { name: '取消を要求' }).click()
+
+    await expect(dlg.getByRole('link', { name: 'ジョブ一覧で確認' })).toHaveAttribute(
+      'href',
+      '/admin/jobs?source=demo-wiki',
+    )
+    await expect(dlg.getByRole('link', { name: 'データソースの詳細で確認' })).toHaveAttribute(
+      'href',
+      '/admin/sources/demo-wiki',
+    )
+  })
 
   test('503 crawler_unavailable(再試行できる): 実行ボタンが「再試行」になって残る。押すともう一度送る', async ({
     page,
@@ -885,7 +919,8 @@ test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
     await expect(warnings).toContainText('例: dummy/file?.txt(切り詰めた表示)')
     await expect(warnings).toContainText('invalid_external_id')
     await expect(warnings).toContainText('列挙が 0 件でした(前回は 120 件)')
-    await expect(warnings).toContainText('警告(brand_new_warning)')
+    await expect(warnings.getByText('未知の警告')).toBeVisible()
+    await expect(warnings.getByText('brand_new_warning', { exact: true })).toHaveCount(1)
     await expect(warnings.getByText('警告があります')).toHaveCount(2)
     // 警告は、概要の上(失敗アラートの下)
     await expect(heading2(page).first()).toHaveText('警告(5 件)')
@@ -1289,18 +1324,19 @@ test.describe('J2 のポーリング(Playwright の時計。FARC-U-8)', () => {
 })
 
 test.describe('FARC-U-2・FMOD-U-9: `.`・`..` のパス値の正規化(実ブラウザ)', () => {
-  test('`/jobs/.` はブラウザが `/jobs/` に正規化する(J1 が開き、J2 の EP は呼ばれない)', async ({
-    page,
-  }) => {
-    const api = await openJobs(page, {}, { path: 'jobs/.', waitForTable: false })
+  for (const path of ['jobs/.', 'jobs/%2e', 'jobs/%2E']) {
+    test(`/${path} はブラウザが /jobs/ に正規化する(J1 が開き、J2 の EP は呼ばれない)`, async ({
+      page,
+    }) => {
+      const api = await openJobs(page, {}, { path, waitForTable: false })
 
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('ジョブ')
-    expect(page.url()).toMatch(/\/admin\/jobs\/?$/)
-    expect(api.requests.map((r) => r.path)).not.toContain('/jobs/.')
-    expect(api.requests.filter((r) => r.path.startsWith('/jobs/'))).toEqual([])
-  })
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('ジョブ')
+      expect(new URL(page.url()).pathname).toMatch(/^\/admin\/jobs\/?$/)
+      expect(api.requests.filter((r) => r.path.startsWith('/jobs/'))).toEqual([])
+    })
+  }
 
-  for (const path of ['jobs/..', 'jobs/%2e%2e', 'jobs/%2E%2E']) {
+  for (const path of ['jobs/..', 'jobs/%2e%2e', 'jobs/%2E%2E', 'jobs/.%2e', 'jobs/%2e.']) {
     test(`/${path} はブラウザが 1 階層上(/admin/)に正規化する。J2 の EP は呼ばれない`, async ({
       page,
     }) => {
@@ -1354,14 +1390,15 @@ test.describe('DLG-3 取消(J2 の見出し)', () => {
   const CANCEL: ApiRouteKey = 'POST /jobs/job-run/cancel'
   const running = () => crawl('job-run', jobDetails.running())
 
-  test('実行中のジョブを取消す: 202 でスナックバー。J2 を再取得する。取消ボタンへフォーカスは戻らず、見出しの操作が残る', async ({
+  test('実行中のジョブを取消す: 202 でスナックバー。J2 を再取得する。ダイアログを開いた「取消」へフォーカスが戻り、見出しの操作が残る', async ({
     page,
   }) => {
     const api = await openJob(page, 'job-run', running(), {
       [CANCEL]: jsonResponse({ job_id: 'job-run', status: 'running' }, 202),
     })
 
-    await headerAction(page, '取消').click()
+    await headerAction(page, '取消').focus()
+    await page.keyboard.press('Enter')
     const dlg = dialog(page, 'dlg-job-cancel')
     await expect(dlg).toContainText('実行中のジョブ')
     await expect(dlg).toContainText('job-run')
@@ -1373,6 +1410,59 @@ test.describe('DLG-3 取消(J2 の見出し)', () => {
     )
     await expect.poll(() => api.callCount(KEY)).toBe(2)
     expect(api.callCount(CANCEL)).toBe(1)
+    await expect(headerAction(page, '取消')).toBeVisible()
+    await expect(headerAction(page, '取消')).toBeFocused()
+  })
+
+  test('実行待ちのジョブを取消す: すぐに取消される旨。200 で「取消しました」。J2 を再取得して取消の状態に追従する(状態を画面から渡している)', async ({
+    page,
+  }) => {
+    const queued = () => crawl('job-run', jobDetails.queued())
+    const cancelled = () => ({ ...queued(), status: 'cancelled' as const, cancellable: false })
+    const api = await openJob(page, 'job-run', queued(), {
+      [KEY]: [jsonResponse(queued()), jsonResponse(cancelled())],
+      [CANCEL]: jsonResponse({ job_id: 'job-run', status: 'cancelled' }),
+    })
+
+    await headerAction(page, '取消').click()
+    const dlg = dialog(page, 'dlg-job-cancel')
+    await expect(dlg).toContainText('実行待ちのジョブ')
+    await expect(dlg).toContainText('すぐに取消されます')
+    await expect(dlg).not.toContainText('次の確認点で止まります')
+    await dlg.getByRole('button', { name: '取消を要求' }).click()
+
+    await expect(dlg).toBeHidden()
+    await expect(snackbar(page)).toContainText('取消しました')
+    await expect.poll(() => api.callCount(KEY)).toBe(2)
+    await expect(page.getByRole('button', { name: '取消', exact: true })).toHaveCount(0)
+    expect(api.callCount(CANCEL)).toBe(1)
+  })
+
+  test('データソースの違うジョブ(J2): 説明と結果不明の導線が、そのジョブのデータソースを指す', async ({
+    page,
+  }) => {
+    await openJob(
+      page,
+      'job-run',
+      { ...running(), source_id: 'demo-wiki' },
+      {
+        [CANCEL]: networkErrorResponse(),
+      },
+    )
+    await headerAction(page, '取消').click()
+    const dlg = dialog(page, 'dlg-job-cancel')
+    await expect(dlg).toContainText('(データソース demo-wiki)の取消を要求します')
+
+    await dlg.getByRole('button', { name: '取消を要求' }).click()
+
+    await expect(dlg.getByRole('link', { name: 'ジョブ一覧で確認' })).toHaveAttribute(
+      'href',
+      '/admin/jobs?source=demo-wiki',
+    )
+    await expect(dlg.getByRole('link', { name: 'データソースの詳細で確認' })).toHaveAttribute(
+      'href',
+      '/admin/sources/demo-wiki',
+    )
   })
 
   test('409 job_already_finished: 成功扱い。J2 を再取得して終端の状態に追従する', async ({
@@ -1451,7 +1541,7 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
 
   const rerunDialog = (page: Page) => dialog(page, 'dlg-job-rerun')
 
-  test('指定がどちらも「なし」: 要確認・標準。確認チェックなしで「再実行」。両方 false を明示して送り、新しいジョブの J2 へ移る', async ({
+  test('指定がどちらも「なし」: 要確認・標準。確認チェックなしで「同じ指定で再実行」。両方 false を明示して送り、新しいジョブの J2 へ移る', async ({
     page,
   }) => {
     const detail = crawl('job-fail', {
@@ -1471,7 +1561,8 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
       'データソース demo-handbook の失敗したジョブ job-fail を、同じ指定で新しいジョブとして起動します',
     )
     await expect(dlg.getByRole('checkbox')).toHaveCount(0)
-    await dlg.getByRole('button', { name: '再実行' }).click()
+    // 実行ボタンは、指定がなくても「同じ指定で再実行」(jobs 2.10)
+    await dlg.getByRole('button', { name: '同じ指定で再実行', exact: true }).click()
 
     await expect(page).toHaveURL(new RegExp(`/admin/jobs/${NEW_JOB}$`))
     await expect(page.getByRole('heading', { level: 1 })).toContainText(NEW_JOB)
@@ -1541,7 +1632,7 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
     const dlg = rerunDialog(page)
     await expect(dlg.getByText('記録なし(なしとして実行)')).toHaveCount(2)
     await expect(dlg.getByRole('checkbox')).toHaveCount(0)
-    await dlg.getByRole('button', { name: '再実行' }).click()
+    await dlg.getByRole('button', { name: '同じ指定で再実行' }).click()
 
     await expect(page).toHaveURL(new RegExp(`/admin/jobs/${NEW_JOB}$`))
     expect(api.requests.find((r) => r.path.endsWith('/crawl-jobs'))?.bodyJson).toEqual({
@@ -1549,6 +1640,53 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
       rewrite_mode: false,
     })
   })
+
+  // 強制削除と再書き込みを取り違えない(両方 true では取り違えを区別できない)。
+  for (const [name, flags, shown] of [
+    [
+      '強制削除のみ',
+      { forceDelete: true, rewriteMode: false },
+      [/強制削除モード:\s*あり/, /再書き込みモード:\s*なし/],
+    ],
+    [
+      '再書き込みのみ',
+      { forceDelete: false, rewriteMode: true },
+      [/強制削除モード:\s*なし/, /再書き込みモード:\s*あり/],
+    ],
+  ] as const) {
+    test(`${name}を引き継ぐ: 提示と送る本文が、元の指定と同じ(強制削除と再書き込みを取り違えない)`, async ({
+      page,
+    }) => {
+      const api = await openJob(
+        page,
+        'job-fail',
+        crawl('job-fail', {
+          ...jobDetails.failedRerunnable(),
+          force_delete: flags.forceDelete,
+          rewrite_mode: flags.rewriteMode,
+        }),
+        {
+          [CRAWL]: jsonResponse(
+            jobAccepted.crawl({ force_delete: flags.forceDelete, rewrite_mode: flags.rewriteMode }),
+            202,
+          ),
+          ...newJob(),
+        },
+      )
+
+      await headerAction(page, '再実行').click()
+      const dlg = rerunDialog(page)
+      for (const pattern of shown) await expect(dlg).toContainText(pattern)
+      await dlg.getByRole('checkbox', { name: '引き継がれる指定とその影響を確認しました' }).check()
+      await dlg.getByRole('button', { name: '同じ指定で再実行' }).click()
+
+      await expect(page).toHaveURL(new RegExp(`/admin/jobs/${NEW_JOB}$`))
+      expect(api.requests.find((r) => r.path.endsWith('/crawl-jobs'))?.bodyJson).toEqual({
+        force_delete: flags.forceDelete,
+        rewrite_mode: flags.rewriteMode,
+      })
+    })
+  }
 
   test('警告つき(強制削除・再書き込み)は、Esc・背面クリックでは閉じない。初期フォーカスは確認チェック。キャンセルで閉じ、「再実行」へフォーカスが戻る', async ({
     page,
@@ -1616,30 +1754,44 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
     ['Nginx の HTML の 504', nginxHtmlResponse(504)],
     ['通信断', networkErrorResponse()],
   ] as const) {
-    test(`結果不明(${name}): 再試行を出さず、状態を確認する導線。もう一度は送らない。移動しない`, async ({
+    test(`結果不明(${name}): 再試行を出さず、状態を確認する導線(そのジョブのデータソース)。もう一度は送らない。移動しない。J2 を取り直す`, async ({
       page,
     }) => {
+      const wikiCrawl: ApiRouteKey = 'POST /sources/demo-wiki/crawl-jobs'
       const api = await openJob(
         page,
         'job-fail',
-        crawl('job-fail', {
-          ...jobDetails.failedRerunnable(),
-          force_delete: false,
-          rewrite_mode: false,
-        }),
-        { [CRAWL]: response },
+        {
+          ...crawl('job-fail', {
+            ...jobDetails.failedRerunnable(),
+            force_delete: false,
+            rewrite_mode: false,
+          }),
+          source_id: 'demo-wiki',
+        },
+        { [wikiCrawl]: response },
       )
       await headerAction(page, '再実行').click()
       const dlg = rerunDialog(page)
+      await expect(dlg).toContainText('データソース demo-wiki の失敗したジョブ job-fail')
 
-      await dlg.getByRole('button', { name: '再実行' }).click()
+      await dlg.getByRole('button', { name: '同じ指定で再実行' }).click()
 
       await expect(dlg.getByRole('alert')).toContainText('操作が実行されたか確認できません')
-      await expect(dlg.getByRole('link', { name: 'ジョブ一覧で確認' })).toBeVisible()
-      await expect(dlg.getByRole('button', { name: '再実行' })).toHaveCount(0)
+      await expect(dlg.getByRole('link', { name: 'ジョブ一覧で確認' })).toHaveAttribute(
+        'href',
+        '/admin/jobs?source=demo-wiki',
+      )
+      await expect(dlg.getByRole('link', { name: 'データソースの詳細で確認' })).toHaveAttribute(
+        'href',
+        '/admin/sources/demo-wiki',
+      )
+      await expect(dlg.getByRole('button', { name: '同じ指定で再実行' })).toHaveCount(0)
       await expect(dlg.getByRole('button', { name: '再試行' })).toHaveCount(0)
-      expect(api.callCount(CRAWL)).toBe(1)
+      expect(api.callCount(wikiCrawl)).toBe(1)
       await expect(page).toHaveURL(/\/admin\/jobs\/job-fail$/)
+      // 実行されたか分からないので、J2 を取り直して状態を確かめる
+      await expect.poll(() => api.callCount(jobDetailKey('job-fail'))).toBe(2)
     })
   }
 
@@ -1657,7 +1809,7 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
     await headerAction(page, '再実行').click()
     const dlg = rerunDialog(page)
 
-    await dlg.getByRole('button', { name: '再実行' }).click()
+    await dlg.getByRole('button', { name: '同じ指定で再実行' }).click()
 
     await expect(dlg.getByRole('alert')).toContainText('再実行できませんでした: メンテナンス中です')
     await dlg.getByRole('button', { name: '閉じる' }).click()

@@ -205,6 +205,14 @@ describe('jobList(EP-09)', () => {
     expect(items.filter((item) => item.cancellable).map((item) => item.status)).toEqual(['running'])
   })
 
+  it('overWindow: total が window_limit を超える(manyPages は超えない)', () => {
+    const over = jobList.overWindow()
+
+    expect(over.window_limit).toBe(10_000)
+    expect(over.total).toBeGreaterThan(over.window_limit)
+    expect(jobList.manyPages().total).toBeLessThan(jobList.manyPages().window_limit)
+  })
+
   it('oneRowStalledUnavailable: 1 行目だけ stalled=null・取消不可、2 行目は影響を受けない', () => {
     const [unknown, ok] = jobList.oneRowStalledUnavailable().items
 

@@ -102,12 +102,12 @@ describe('describeWarning(jobs 2.7。警告コードは Crawler 設計の案 CA-
     )
   })
 
-  it('未知のコード: 見出しを「警告(コード)」にして詳細は空。コードを補足に出す', () => {
+  it('未知のコード: 見出しを「未知の警告」にして詳細は空。コードは補足にだけ出す(見出しと重ねない)', () => {
     const item = describeWarning({ code: 'brand_new_warning', detail: 'x' }, 5)
 
     expect(item).toEqual({
       key: 'warning-5-brand_new_warning',
-      title: '警告(brand_new_warning)',
+      title: '未知の警告',
       code: 'brand_new_warning',
     })
   })
@@ -119,7 +119,10 @@ describe('describeWarning(jobs 2.7。警告コードは Crawler 設計の案 CA-
   })
 
   it('プロトタイプのキー(constructor など)は既知のコードとして扱わない', () => {
-    expect(describeWarning({ code: 'constructor' }, 0).title).toBe('警告(constructor)')
+    expect(describeWarning({ code: 'constructor' }, 0)).toMatchObject({
+      title: '未知の警告',
+      code: 'constructor',
+    })
   })
 
   it('key は要素ごとに一意(同じコードが複数あっても)', () => {

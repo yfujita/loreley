@@ -85,7 +85,7 @@ export function useJobsListPage() {
     {
       key: FILTER_KEY.status,
       label: '状態',
-      options: STATUS_OPTIONS as FilterOption[],
+      options: STATUS_OPTIONS,
       value: params.value.status ?? ALL,
       testid: 'j1-filter-status',
     },

@@ -27,17 +27,16 @@ export function toStartOptions(flags: RerunFlags): { forceDelete: boolean; rewri
 export type RerunAppearance = CrawlStartAppearance
 
 /**
- * ダイアログの水準・色・実行ボタンの文言・無効の理由。指定がどちらも「なし」(null を含む)なら、確認チェックなしの要確認・標準
- * (「再実行」)。強制削除・再書き込みがあるときは警告つきで、確認チェックまで実行できない(最も重い指定の色)。
+ * ダイアログの水準・色・実行ボタンの文言・無効の理由。指定がどちらも「なし」(null を含む)なら、確認チェックなしの要確認・標準。強制削除・再書き込みがあるときは警告つきで、確認チェックまで実行できない(最も重い指定の色)。
  */
 export function rerunAppearance(flags: RerunFlags, confirmed: boolean): RerunAppearance {
   const options = toStartOptions(flags)
   // 確認チェックは 1 つ(「引き継がれる指定とその影響を確認しました」)。指定ごとの確認として渡す。
   const base = crawlStartAppearance(options, { forceDelete: confirmed, rewriteMode: confirmed })
-  const hasOptions = options.forceDelete || options.rewriteMode
   return {
     ...base,
-    executeLabel: hasOptions ? '同じ指定で再実行' : '再実行',
+    // 指定の有無によらず「同じ指定で再実行」(jobs 2.10。「なし」の指定も引き継ぐ)。
+    executeLabel: '同じ指定で再実行',
     disabledReason: base.disabledReason === null ? null : '確認にチェックすると再実行できます。',
   }
 }

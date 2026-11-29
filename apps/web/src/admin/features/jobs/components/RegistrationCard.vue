@@ -23,9 +23,11 @@ const PHASE_LABELS: Readonly<Record<RegistrationPhase, string>> = {
   incomplete: '途中までの値',
 }
 
+// 未知の値(Admin API が読めない値を通すことがある)は、空のタグを出さず、タグごと出さない。
 const phaseLabel = computed(() => {
   const phase = props.registration?.phase
-  return phase === null || phase === undefined ? null : PHASE_LABELS[phase]
+  if (phase === null || phase === undefined || !Object.hasOwn(PHASE_LABELS, phase)) return null
+  return PHASE_LABELS[phase]
 })
 
 function documentsLocation(tab: string): NonNullable<StatItem['to']> {

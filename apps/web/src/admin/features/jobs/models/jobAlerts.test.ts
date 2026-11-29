@@ -71,6 +71,45 @@ describe('jobAlertView(jobs 2.3・2.5・2.6)', () => {
     )
   })
 
+  it('リース切れ(ソース削除): クロールを起動できない、とは書かない。削除が進まない旨と「削除を再実行」', () => {
+    const alert = jobAlertView({
+      ...jobDetails.stalledWithLeaseExpiry(),
+      job_type: 'source_delete',
+    })
+
+    expect(alert?.paragraphs[0]).toContain('このデータソースの削除は進みません。')
+    expect(alert?.paragraphs[0]).toContain('「削除を再実行」でやり直せます。')
+    expect(alert?.paragraphs[0]).not.toContain('クロールを起動できません')
+  })
+
+  it('種別が読めない(job_type=null): 操作を出さないので、ロック解放・再実行を案内しない中立の文', () => {
+    const stale = jobAlertView({ ...jobDetails.stalledWithLeaseExpiry(), job_type: null })
+    const failed = jobAlertView({
+      ...jobDetails.failedRerunnable(),
+      job_type: null,
+      failure_reason: 'config_invalid',
+      failure_detail: 'root が不正',
+    })
+    const released = jobAlertView({
+      ...jobDetails.failedRerunnable(),
+      job_type: null,
+      failure_reason: 'lock_released',
+    })
+
+    expect(stale?.paragraphs[0]).toContain(
+      'ジョブの種別を読み取れないため、操作を表示していません。',
+    )
+    expect(stale?.paragraphs[0]).not.toContain('ロックを解放')
+    // 理由の見出し・詳細は出すが、次の行動(「設定を確認」の導線など)は出さない
+    expect(failed).toMatchObject({
+      type: 'error',
+      title: '設定が正しくありません',
+      paragraphs: ['詳細: root が不正'],
+      link: null,
+    })
+    expect(released?.paragraphs).toEqual(['ジョブは再起動されません。'])
+  })
+
   it('ロック解放済み(失敗の理由が lock_released): info。失敗の error アラートは出さない', () => {
     const alert = jobAlertView({
       ...jobDetails.failedRerunnable(),
