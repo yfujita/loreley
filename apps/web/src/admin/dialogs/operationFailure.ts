@@ -106,6 +106,14 @@ export function executeLabelFor(failure: OperationFailure | null, defaultLabel: 
   return failure?.canRetry === true ? '再試行' : defaultLabel
 }
 
+/**
+ * 拒否(再試行できない失敗)か。拒否の後は、実行ボタンを「閉じる」に置き換え、入力を変えられないようにする(再試行は開き直してから)。
+ * 結果不明・拒否・解放するものがなかった(info)が該当し、一時的な障害(`canRetry`)は該当しない。
+ */
+export function isRefusedFailure(failure: OperationFailure | null): boolean {
+  return failure !== null && !failure.canRetry
+}
+
 const plain = (text: string): FailureParagraph => ({ strong: null, text })
 
 function diagnosticText(description: ErrorDescription): string {

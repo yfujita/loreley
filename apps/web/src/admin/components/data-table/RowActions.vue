@@ -3,8 +3,9 @@
 // 操作の表(`ActionSpec[]`)は画面ごとの `*Actions.ts` が返す。実行は `action` イベントで id を渡す(ダイアログを開くのは画面)。
 // 行の主操作ボタンの名前には対象の識別子を含める(`aria-label` の「クロール起動(識別子)」。DS 4.3・8)。
 // 視覚的に隠した文言を足す方法は使わない(実ブラウザの名前が「クロール起動 (識別子)」と空白つきになるため。FMOD-U-5 の実測)。
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed, useId } from 'vue'
 
+import { useActionMenu } from '@/admin/composables/useActionMenu'
 import type { ActionSpec } from '@/admin/lib/actions'
 import { mdiDotsVertical } from '@/shared/theme/icons'
 
@@ -39,20 +40,9 @@ const firstDangerIndex = computed(() =>
 )
 const showIconOnly = computed(() => props.iconOnly === true && props.primaryIcon !== undefined)
 
-const menuOpen = ref(false)
-const menuButton = ref<{ $el: HTMLElement } | null>(null)
-
-// メニューの項目から開くダイアログが、閉じたときに `⋮` のボタンへフォーカスを戻せるよう、項目を選んだらメニューを閉じて
-// `⋮` にフォーカスを置いてから `action` を出す(閉じるメニューの項目へは戻れない。FMOD-U-5)。
-async function onMenuAction(id: string): Promise<void> {
-  // 無効の項目は実行しない(スタイルの pointer-events に頼らない)。
-  if (menuActions.value.find((action) => action.id === id)?.disabledReason != null) return
-  menuOpen.value = false
-  // メニューを閉じてから(開いている間は、メニューの外へのフォーカスがメニューに引き戻される)。
-  await nextTick()
-  menuButton.value?.$el.focus({ preventScroll: true })
-  emit('action', id)
-}
+const { menuOpen, menuButton, onMenuAction } = useActionMenu(menuActions, (id) =>
+  emit('action', id),
+)
 </script>
 
 <template>

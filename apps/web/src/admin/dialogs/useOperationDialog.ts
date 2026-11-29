@@ -57,6 +57,11 @@ export function useOperationDialog<TInput, TResult>(
     isOpen.value = false
   }
 
+  /** `ConfirmDialog` の `@update:model-value` に渡す。ダイアログ側からの閉じる操作(Esc・背面・キャンセル)を `close` に通す。 */
+  function onUpdateOpen(nextOpen: boolean): void {
+    if (!nextOpen) close()
+  }
+
   async function run(input: TInput): Promise<void> {
     // 二重送信を防ぐ(ボタンの無効化が間に合わない連打も)。
     if (isPending.value) return
@@ -98,6 +103,7 @@ export function useOperationDialog<TInput, TResult>(
     heldResult: readonly(heldResult),
     open,
     close,
+    onUpdateOpen,
     run,
   }
 }

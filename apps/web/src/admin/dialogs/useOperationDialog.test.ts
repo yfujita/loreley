@@ -52,6 +52,26 @@ describe('useOperationDialog(E 7.4・6.3。F 3.8)', () => {
     expect(dialog.error.value).toBeNull()
   })
 
+  it('onUpdateOpen: ダイアログ側の閉じる操作(false)は close に通す。開く通知(true)では何もしない', async () => {
+    const pending = deferred<{ ok: true }>()
+    const dialog = await mountDialog({ operation: 'startCrawl', execute: () => pending.promise })
+    dialog.open()
+
+    dialog.onUpdateOpen(true)
+    expect(dialog.isOpen.value).toBe(true)
+
+    // 実行中は close と同じく閉じない
+    const running = dialog.run({})
+    dialog.onUpdateOpen(false)
+    expect(dialog.isOpen.value).toBe(true)
+
+    pending.resolve({ ok: true })
+    await running
+    dialog.open()
+    dialog.onUpdateOpen(false)
+    expect(dialog.isOpen.value).toBe(false)
+  })
+
   it('成功: 閉じて、スナックバーを出し、呼び出し側の onSuccess を(閉じた後に)呼ぶ', async () => {
     const order: string[] = []
     const dialog = await mountDialog({

@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router'
 import type { JobAccepted } from '@/admin/api'
 import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
 import OperationFailureAlert from '@/admin/dialogs/OperationFailureAlert.vue'
-import { executeLabelFor } from '@/admin/dialogs/operationFailure'
+import { executeLabelFor, isRefusedFailure } from '@/admin/dialogs/operationFailure'
 import { useOperationDialog } from '@/admin/dialogs/useOperationDialog'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 import { useDeleteSourceMutation } from '@/admin/queries/mutations/deleteSource'
@@ -38,7 +38,7 @@ const { isOpen, isPending, error } = dialog
 const failure = computed(() =>
   error.value === null ? null : sourceDeleteFailure(error.value, { sourceId: sourceId.value }),
 )
-const isRefused = computed(() => failure.value !== null && !failure.value.canRetry)
+const isRefused = computed(() => isRefusedFailure(failure.value))
 
 function open(targetSourceId: string): void {
   sourceId.value = targetSourceId
@@ -49,10 +49,6 @@ function execute(): void {
   // ボタンの無効化に頼らない(実行中・拒否の後は実行しない)。
   if (isPending.value || isRefused.value) return
   void dialog.run(sourceId.value)
-}
-
-function onUpdate(open: boolean): void {
-  if (!open) dialog.close()
 }
 
 defineExpose({ open })
@@ -68,7 +64,7 @@ defineExpose({ open })
     :pending="isPending"
     :hide-execute="isRefused"
     testid="dlg-source-delete-rerun"
-    @update:model-value="onUpdate"
+    @update:model-value="dialog.onUpdateOpen"
     @execute="execute"
   >
     <OperationFailureAlert

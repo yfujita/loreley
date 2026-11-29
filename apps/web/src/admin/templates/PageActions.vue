@@ -8,8 +8,9 @@
 // 操作の実行は `action` イベントで id を渡す(ダイアログを開くのは画面)。
 // メニューの項目から開くダイアログが、閉じたときに `⋮` のボタンへフォーカスを戻せるよう、項目を選んだらメニューを閉じて
 // `⋮` にフォーカスを置いてから `action` を出す(閉じるメニューの項目へは戻れない。FMOD-U-5)。
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed, useId } from 'vue'
 
+import { useActionMenu } from '@/admin/composables/useActionMenu'
 import type { ActionSpec } from '@/admin/lib/actions'
 import { mdiDotsVertical } from '@/shared/theme/icons'
 
@@ -32,18 +33,9 @@ const menuActions = computed(() =>
   visibleActions.value.filter((action) => action.level === 'confirm-typed'),
 )
 
-const menuOpen = ref(false)
-const menuButton = ref<{ $el: HTMLElement } | null>(null)
-
-async function onMenuAction(id: string): Promise<void> {
-  // 無効の項目は実行しない(スタイルの pointer-events に頼らない)。
-  if (menuActions.value.find((action) => action.id === id)?.disabledReason != null) return
-  menuOpen.value = false
-  // メニューを閉じてから(開いている間は、メニューの外へのフォーカスがメニューに引き戻される)。
-  await nextTick()
-  menuButton.value?.$el.focus({ preventScroll: true })
-  emit('action', id)
-}
+const { menuOpen, menuButton, onMenuAction } = useActionMenu(menuActions, (id) =>
+  emit('action', id),
+)
 
 function reasonId(action: ActionSpec): string {
   return `${idBase}-${action.id}-reason`

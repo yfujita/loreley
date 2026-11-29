@@ -10,7 +10,7 @@ import ConfirmCheck from '@/admin/components/confirm-dialog/ConfirmCheck.vue'
 import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
 import ConsequenceBox from '@/admin/components/confirm-dialog/ConsequenceBox.vue'
 import OperationFailureAlert from '@/admin/dialogs/OperationFailureAlert.vue'
-import { executeLabelFor } from '@/admin/dialogs/operationFailure'
+import { executeLabelFor, isRefusedFailure } from '@/admin/dialogs/operationFailure'
 import { useOperationDialog } from '@/admin/dialogs/useOperationDialog'
 import { formatLeaseExpiry } from '@/admin/lib/leaseExpiry'
 import { useReleaseLockMutation } from '@/admin/queries/mutations/releaseLock'
@@ -46,7 +46,7 @@ const failure = computed(() => {
   return heldResult.value === null ? null : nothingToReleaseNotice(target.value.sourceId)
 })
 // 拒否・解放するものがなかったときは、実行ボタンを「閉じる」に置き換える(状況が変わってから開き直す)。
-const isRefused = computed(() => failure.value !== null && !failure.value.canRetry)
+const isRefused = computed(() => isRefusedFailure(failure.value))
 
 // リース期限が日時として読めない(番兵・null)ときは、日時を書かず「リース期限を過ぎて」とだけ書く(`formatLeaseExpiry`)。
 const staleSentence = computed(() => {
@@ -82,10 +82,6 @@ function execute(): void {
   void dialog.run(target.value.sourceId)
 }
 
-function onUpdate(open: boolean): void {
-  if (!open) dialog.close()
-}
-
 defineExpose({ open })
 </script>
 
@@ -101,7 +97,7 @@ defineExpose({ open })
     :pending="isPending"
     :hide-execute="isRefused"
     testid="dlg-lock-release"
-    @update:model-value="onUpdate"
+    @update:model-value="dialog.onUpdateOpen"
     @execute="execute"
   >
     <OperationFailureAlert

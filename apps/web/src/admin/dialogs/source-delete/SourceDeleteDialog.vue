@@ -10,7 +10,7 @@ import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
 import ConsequenceBox from '@/admin/components/confirm-dialog/ConsequenceBox.vue'
 import TypeToConfirm from '@/admin/components/confirm-dialog/TypeToConfirm.vue'
 import OperationFailureAlert from '@/admin/dialogs/OperationFailureAlert.vue'
-import { executeLabelFor } from '@/admin/dialogs/operationFailure'
+import { executeLabelFor, isRefusedFailure } from '@/admin/dialogs/operationFailure'
 import { useOperationDialog } from '@/admin/dialogs/useOperationDialog'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 import { useDeleteSourceMutation } from '@/admin/queries/mutations/deleteSource'
@@ -46,7 +46,7 @@ const { isOpen, isPending, error } = dialog
 const failure = computed(() =>
   error.value === null ? null : sourceDeleteFailure(error.value, { sourceId: sourceId.value }),
 )
-const isRefused = computed(() => failure.value !== null && !failure.value.canRetry)
+const isRefused = computed(() => isRefusedFailure(failure.value))
 const consequences = computed(() => [
   documentCount.value === null
     ? '索引済みの文書が検索から消えます。'
@@ -69,10 +69,6 @@ function execute(): void {
   void dialog.run(sourceId.value)
 }
 
-function onUpdate(open: boolean): void {
-  if (!open) dialog.close()
-}
-
 defineExpose({ open })
 </script>
 
@@ -87,7 +83,7 @@ defineExpose({ open })
     :pending="isPending"
     :hide-execute="isRefused"
     testid="dlg-source-delete"
-    @update:model-value="onUpdate"
+    @update:model-value="dialog.onUpdateOpen"
     @execute="execute"
   >
     <OperationFailureAlert
