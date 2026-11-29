@@ -455,6 +455,24 @@ describe('取消の 409 job_already_finished(成功扱い)でも invalidate す�
     expect(prefixes).toEqual(['jobs', 'sources'])
   })
 
+  it.each([
+    ['409 job_not_cancellable', apiErrorResponse(409, 'job_not_cancellable')],
+    ['404 job_not_found', apiErrorResponse(404, 'job_not_found')],
+  ])(
+    '%s(画面の状態が実態と食い違っていた)も jobs・sources を invalidate する',
+    async (_name, response) => {
+      const { prefixes } = await cancelWith(response)
+
+      expect(prefixes).toEqual(['jobs', 'sources'])
+    },
+  )
+
+  it('400 invalid_request は状態が変わったとは言えないので invalidate しない', async () => {
+    const { prefixes } = await cancelWith(apiErrorResponse(400, 'invalid_request'))
+
+    expect(prefixes).toEqual([])
+  })
+
   it('終端済みのジョブが J2 で running のまま残らない(409 の後、表示中の詳細が取り直される)', async () => {
     let calls = 0
     stub.routes({
@@ -476,8 +494,6 @@ describe('取消の 409 job_already_finished(成功扱い)でも invalidate す�
   })
 
   it.each([
-    ['409 job_not_cancellable(想定外)', apiErrorResponse(409, 'job_not_cancellable')],
-    ['404 job_not_found', apiErrorResponse(404, 'job_not_found')],
     ['503 crawler_unreachable', apiErrorResponse(503, 'crawler_unreachable', { retryable: true })],
   ])('他のエラーでは invalidate しない: %s', async (_name, mock) => {
     const { prefixes } = await cancelWith(mock)

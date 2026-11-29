@@ -49,4 +49,25 @@ describe('WarningList(DS 4.11)', () => {
 
     expect(wrapper.findAll('li').map((li) => li.text())).toEqual(['A', 'B'])
   })
+
+  it('関連する画面へのリンク(前回のジョブなど)があれば、詳細の下に出す', async () => {
+    const { wrapper } = await mountInLayout(WarningList, {
+      props: {
+        items: [
+          {
+            key: 'a',
+            title: '列挙が 0 件でした',
+            link: { label: '前回のジョブ job-prev', to: { name: 'jobs' } },
+          },
+          { key: 'b', title: '警告' },
+        ],
+      },
+      routes: [{ path: '/jobs', name: 'jobs', component: { render: () => null } }],
+    })
+
+    const link = wrapper.findAll('li')[0]?.find('a')
+    expect(link?.text()).toBe('前回のジョブ job-prev')
+    expect(link?.attributes('href')).toBe('/jobs')
+    expect(wrapper.findAll('li')[1]?.find('a').exists()).toBe(false)
+  })
 })

@@ -1,6 +1,6 @@
 // シェル・ルーティングの E2E(API はモック。E 10.2・F 7.2「router・shell」): ナビ、840px の境のサイドバー、
 // SPA 内の 404、遷移後の h1 へのフォーカスとタイトル、スキップリンク、外部リンク領域の表示・非表示。
-// 各画面の中身は後続のフェーズ(いまはスタブページ)。
+// 各画面の中身は、画面ごとの E2E(dashboard・sources・jobs・opensearch ほか)が確かめる。
 import type { Page } from '@playwright/test'
 
 import type { MetaResponse } from '@/admin/api'
@@ -10,6 +10,7 @@ import { expect, test } from '../support/e2eTest'
 import { E2E_BASE_URL, E2E_HOST } from '../support/e2eServer'
 import { dashboard } from '../support/fixtures/dashboard'
 import { meta } from '../support/fixtures/meta'
+import { jobDetails, jobList } from '../support/fixtures/jobs'
 import { opensearch } from '../support/fixtures/opensearch'
 import { sourceDetail, sourceDetails, sourceList } from '../support/fixtures/sources'
 import { mockApi } from '../support/mockApi'
@@ -28,6 +29,8 @@ async function mockMeta(page: Page, body: MetaResponse | null = null) {
 const SCREEN_RESPONSES = {
   'GET /dashboard': jsonResponse(dashboard.allNormal()),
   'GET /opensearch/cluster': jsonResponse(opensearch.green()),
+  'GET /jobs': jsonResponse(jobList.normal()),
+  'GET /jobs/job-0001': jsonResponse({ ...jobDetails.succeeded(), job_id: 'job-0001' }),
   'GET /sources': jsonResponse(sourceList.normal()),
   'GET /sources/demo-handbook': jsonResponse(sourceDetails.normal()),
   // 識別子に特別な文字を含む URL(`sources/a%2Fb%3F%20c`)。パスの値は encodeURIComponent のまま届く
@@ -438,10 +441,10 @@ test.describe('遷移後の h1 へのフォーカスとタイトル(E 4.5・DS 8
 
     // ブラウザの履歴を直接動かして、クエリだけを変える(ページ側の URL 同期と同じ遷移)。
     await page.evaluate(() => {
-      history.pushState({}, '', `${location.pathname}?page=2&sort=-queued_at`)
+      history.pushState({}, '', `${location.pathname}?page=2&size=50`)
       window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
     })
-    await expect(page).toHaveURL(/\?page=2&sort=-queued_at$/)
+    await expect(page).toHaveURL(/\?page=2&size=50$/)
 
     await expect(link).toBeFocused()
     expect(await page.evaluate(() => window.scrollY)).toBe(300)

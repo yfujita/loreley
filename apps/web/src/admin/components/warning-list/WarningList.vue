@@ -13,6 +13,8 @@ export type WarningItem = {
   detail?: string
   /** 警告コード(補足) */
   code?: string
+  /** 関連する画面へのリンク(前回のジョブなど。`router-link` の `to`) */
+  link?: { label: string; to: { name: string; params?: Record<string, string> } }
 }
 
 defineProps<{ items: readonly WarningItem[] }>()
@@ -25,6 +27,9 @@ defineProps<{ items: readonly WarningItem[] }>()
       <div>
         <p class="text-body-strong">{{ item.title }}</p>
         <p v-if="item.detail" class="text-body">{{ item.detail }}</p>
+        <p v-if="item.link" class="text-body">
+          <router-link :to="item.link.to">{{ item.link.label }}</router-link>
+        </p>
         <p v-if="item.code" class="text-id text-on-surface-variant warning-list__code">
           {{ item.code }}
         </p>

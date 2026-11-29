@@ -1,0 +1,166 @@
+// J2 の見出しの操作の出し分けの表(DS 4.13・jobs 2.3・E 6.7・F 3.9)。状態 → 操作を 1 つの関数にまとめ、画面に分岐を散らさない。
+//
+// 判断は API が返す導出値(`cancellable`・`rerunnable`・`rerun_blocked_reason`・`stalled`・`latest_for_source`)に従い、画面で再計算しない。
+// - `status=null`・種別が読めないジョブには、操作そのものを出さない
+// - `stalled`・`rerunnable`・`latest_for_source` が `null`(取得失敗)のときは、取消・再実行を出さず、理由を補足(`notes`)に出す
+// - クロールの再実行は `rerun_blocked_reason` で分ける: `superseded`・`stalled` は無効+理由、`not_failed`・`not_crawl` は出さない、
+//   `source_deleting`・`source_missing`(設定がない=削除済み。AAPI-P-41)は出さず補足だけ(「削除中」とは表示しない)
+// - ロック解放は `stalled=true`(保存上は実行中のままリース切れ)のとき。ソース削除ジョブは失敗のときだけ「削除を再実行」
+import type { JobDetailResponse } from '@/admin/api'
+import type { ActionSpec } from '@/admin/lib/actions'
+
+export const JOB_ACTION_ID = {
+  refresh: 'refresh',
+  cancel: 'cancel',
+  rerun: 'rerun',
+  releaseLock: 'release-lock',
+  deleteRerun: 'delete-rerun',
+} as const
+
+export type JobActionId = (typeof JOB_ACTION_ID)[keyof typeof JOB_ACTION_ID]
+
+/** 操作の出し分けに使う、EP-10 の項目。 */
+export type JobActionState = Pick<
+  JobDetailResponse,
+  | 'status'
+  | 'job_type'
+  | 'stalled'
+  | 'cancellable'
+  | 'rerunnable'
+  | 'rerun_blocked_reason'
+  | 'latest_for_source'
+>
+
+export type JobActionsView = {
+  actions: ActionSpec[]
+  /** 操作を出さない・無効にする理由など、見出しの下に出す補足 */
+  notes: string[]
+  /** 主操作(画面の主操作は 1 つ。なければ null) */
+  primaryActionId: JobActionId | null
+}
+
+export const RERUN_SUPERSEDED_REASON =
+  '新しいジョブがあるため再実行できません。データソースからクロールを起動してください。'
+export const RERUN_STALLED_REASON = 'ロックを解放すると再実行できます。'
+const SOURCE_DELETE_NOTE = 'ソース削除ジョブは取消できません。完了を待ってください。'
+
+function action(
+  id: JobActionId,
+  label: string,
+  level: ActionSpec['level'],
+  options: { visible: boolean; disabledReason?: string },
+): ActionSpec {
+  return {
+    id,
+    label,
+    level,
+    visible: options.visible,
+    disabledReason: options.disabledReason ?? null,
+  }
+}
+
+/** 実行待ち・実行中でリース期限内(自動更新の対象。手動の「更新」を出す)。 */
+export function isLiveJob(state: Pick<JobActionState, 'status' | 'stalled'>): boolean {
+  return (state.status === 'queued' || state.status === 'running') && state.stalled !== true
+}
+
+/** 取得できなかった(`null`)導出値の補足。取消・再実行を出さない理由。 */
+function unavailableNotes(state: JobActionState): string[] {
+  const notes: string[] = []
+  const mayChange = state.status === 'queued' || state.status === 'running'
+  if (state.stalled === null && (mayChange || state.status === 'failed')) {
+    notes.push('リース切れかどうかを確認できないため、取消・再実行を表示しません。')
+  }
+  if (state.status === 'failed') {
+    if (state.latest_for_source === null) {
+      notes.push('データソースの最新のジョブかどうかを確認できないため、再実行を表示しません。')
+    } else if (state.rerunnable === null && state.stalled !== null) {
+      notes.push('再実行できるかどうかを確認できないため、再実行を表示しません。')
+    }
+  }
+  return notes
+}
+
+function rerunNote(state: JobActionState): string | null {
+  switch (state.rerun_blocked_reason) {
+    case 'source_deleting':
+      return 'データソースは削除中のため、再実行できません。'
+    case 'source_missing':
+      return 'データソースが登録されていないため、再実行できません。'
+    default:
+      return null
+  }
+}
+
+function crawlActions(state: JobActionState): JobActionsView {
+  // 取得できなかった導出値(`null`)があるときは、取消・再実行を出さない(補足に理由を出す)。
+  const flagsKnown = state.stalled !== null && state.latest_for_source !== null
+  const canCancel = state.stalled !== null && state.cancellable
+  const rerunnable = flagsKnown && state.rerunnable === true
+  const canReleaseLock = state.stalled === true && state.status === 'running'
+
+  // 無効にして理由を出すのは、状況が変われば実行できる場合だけ(新しいジョブがある・ロックが残っている)。
+  let rerunDisabledReason: string | undefined
+  if (!rerunnable && flagsKnown && state.rerun_blocked_reason === 'superseded') {
+    rerunDisabledReason = RERUN_SUPERSEDED_REASON
+  } else if (!rerunnable && flagsKnown && state.rerun_blocked_reason === 'stalled') {
+    rerunDisabledReason = RERUN_STALLED_REASON
+  }
+
+  const notes = unavailableNotes(state)
+  const note = state.status === 'failed' ? rerunNote(state) : null
+  if (note !== null) notes.push(note)
+
+  return {
+    actions: [
+      action(JOB_ACTION_ID.refresh, '更新', 'normal', { visible: isLiveJob(state) }),
+      action(JOB_ACTION_ID.cancel, '取消', 'confirm', { visible: canCancel }),
+      action(JOB_ACTION_ID.rerun, '再実行', 'confirm', {
+        visible: rerunnable || rerunDisabledReason !== undefined,
+        ...(rerunDisabledReason !== undefined && { disabledReason: rerunDisabledReason }),
+      }),
+      action(JOB_ACTION_ID.releaseLock, 'ロックを解放…', 'confirm-warning', {
+        visible: canReleaseLock,
+      }),
+    ],
+    notes,
+    primaryActionId: canReleaseLock
+      ? JOB_ACTION_ID.releaseLock
+      : rerunnable
+        ? JOB_ACTION_ID.rerun
+        : null,
+  }
+}
+
+function sourceDeleteActions(state: JobActionState): JobActionsView {
+  const failed = state.status === 'failed'
+  const canReleaseLock = state.stalled === true && state.status === 'running'
+  const live = state.status === 'queued' || state.status === 'running'
+  return {
+    actions: [
+      action(JOB_ACTION_ID.refresh, '更新', 'normal', { visible: isLiveJob(state) }),
+      action(JOB_ACTION_ID.releaseLock, 'ロックを解放…', 'confirm-warning', {
+        visible: canReleaseLock,
+      }),
+      action(JOB_ACTION_ID.deleteRerun, '削除を再実行', 'confirm', { visible: failed }),
+    ],
+    notes: live && !canReleaseLock ? [SOURCE_DELETE_NOTE] : [],
+    primaryActionId: canReleaseLock
+      ? JOB_ACTION_ID.releaseLock
+      : failed
+        ? JOB_ACTION_ID.deleteRerun
+        : null,
+  }
+}
+
+export function jobActions(state: JobActionState): JobActionsView {
+  // 状態・種別が読めないジョブには、操作そのものを出さない(出し分けの根拠がない。E 5.9)。
+  if (state.status === null || state.job_type === null) {
+    return {
+      actions: [],
+      notes: ['ジョブの状態または種別を読み取れないため、操作を表示しません。'],
+      primaryActionId: null,
+    }
+  }
+  return state.job_type === 'crawl' ? crawlActions(state) : sourceDeleteActions(state)
+}

@@ -132,7 +132,8 @@ export const jobList = {
     ]),
 }
 
-function registration(overrides: Partial<Registration> = {}): Registration {
+/** EP-10 の `registration`(E2E が詳細の一部を組み合わせるとき)。 */
+export function registration(overrides: Partial<Registration> = {}): Registration {
   return {
     enumerated_count: 120,
     created_count: 2,
@@ -148,7 +149,8 @@ function registration(overrides: Partial<Registration> = {}): Registration {
   } satisfies Registration
 }
 
-function deletion(overrides: Partial<Deletion> = {}): Deletion {
+/** EP-10 の `deletion`(クロールのジョブ。E2E が詳細の一部を組み合わせるとき)。 */
+export function deletion(overrides: Partial<Deletion> = {}): Deletion {
   return {
     current_state: 'available',
     fetched_at: '2026-11-22T01:06:00.000Z',

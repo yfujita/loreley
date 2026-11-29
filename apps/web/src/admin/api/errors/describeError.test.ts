@@ -461,6 +461,18 @@ describe('書き込み: 項目別エラー(S3・S4。E 6.3・6.4)', () => {
     expect(status('source_deleting', { status: 'deleting' })).toBeNull()
   })
 
+  it('job_already_finished の details.status(すでに終端だったジョブの状態)を読む。他の code では読まない。string でなければ null', () => {
+    const status = (code: string, details: Record<string, unknown>) =>
+      describeError(apiError(code, { status: 409, details }), {
+        operation: 'cancelJob',
+      }).finishedJobStatus
+
+    expect(status('job_already_finished', { status: 'succeeded' })).toBe('succeeded')
+    expect(status('job_already_finished', { status: 3 })).toBeNull()
+    expect(status('job_already_finished', {})).toBeNull()
+    expect(status('job_not_cancellable', { status: 'succeeded' })).toBeNull()
+  })
+
   it('details.errors の不正な要素は捨てる(field・reason が string でないもの)', () => {
     const description = describeError(
       apiError('invalid_request', {

@@ -11,7 +11,7 @@ import {
   nginxHtmlResponse,
 } from '../support/apiErrors'
 import { expect, test } from '../support/e2eTest'
-import { jobAccepted, releaseLockResponses } from '../support/fixtures/jobs'
+import { existingJob, jobAccepted, jobDetail, releaseLockResponses } from '../support/fixtures/jobs'
 import { meta } from '../support/fixtures/meta'
 import { sourceDetails, sourceList, sourceListOf } from '../support/fixtures/sources'
 import { mockApi, type ApiRouteKey, type MockApiTable } from '../support/mockApi'
@@ -197,7 +197,13 @@ test.describe('DLG-1 クロール起動', () => {
   test('受付(202): 両方 false を明示して送り、閉じて、スナックバー(ジョブ ID・ジョブを表示)。一覧を再取得する', async ({
     page,
   }) => {
-    const api = await openSources(page, { [CRAWL_JOBS]: jsonResponse(jobAccepted.crawl(), 202) })
+    const api = await openSources(page, {
+      [CRAWL_JOBS]: jsonResponse(jobAccepted.crawl(), 202),
+      // 「ジョブを表示」で移る先(J2)
+      [`GET /jobs/${jobAccepted.crawl().job_id}`]: jsonResponse(
+        jobDetail({ job_id: jobAccepted.crawl().job_id, status: 'queued', registration: null }),
+      ),
+    })
 
     await crawlButton(page).click()
     const dlg = dialog(page, 'dlg-crawl-start')
@@ -252,7 +258,13 @@ test.describe('DLG-1 クロール起動', () => {
   test('409 lock_held: 開いたまま、error のアラート(フォーカスが移る)。指定が反映されていない旨・既存ジョブ・「閉じる」', async ({
     page,
   }) => {
-    await openSources(page, { [CRAWL_JOBS]: lockRefusals.heldCrawl() })
+    await openSources(page, {
+      [CRAWL_JOBS]: lockRefusals.heldCrawl(),
+      // 「ジョブを表示」で移る先(J2)
+      [`GET /jobs/${existingJob().job_id}`]: jsonResponse(
+        jobDetail({ job_id: existingJob().job_id, status: 'running' }),
+      ),
+    })
     await crawlButton(page).click()
     const dlg = dialog(page, 'dlg-crawl-start')
     await chooseForceDelete(page)

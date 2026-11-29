@@ -48,6 +48,36 @@ function executeLabel({ forceDelete, rewriteMode }: CrawlStartOptions): string {
   return 'クロールを起動'
 }
 
+/**
+ * 起動オプションの表示文言(DLG-1 と DLG-4 が共有。DLG-4 は「S1 の DLG-1 と同じ文言」で指定とその影響を示す。jobs 2.10)。
+ * `tone` は影響の警告枠の色(強制削除=赤、再書き込み=琥珀)。
+ */
+export const CRAWL_OPTION_TEXTS = {
+  forceDelete: {
+    title: '強制削除モード',
+    description: '削除の割合ルール・最小件数ルールを無視して削除します。',
+    tone: 'error',
+    consequenceTitle: '次のようになります',
+    consequences: [
+      '削除対象が割合のしきい値を超えていても削除されます。',
+      'TTL が経過した文書だけが対象です。経過していない文書は消えません。',
+      '削除された文書は検索から消え、元に戻せません。',
+    ],
+    confirmLabel: '割合ルールを無視して削除されることを理解しました',
+  },
+  rewriteMode: {
+    title: '再書き込みモード',
+    description: '差分チェックをせず、全文書を再書き込みします。',
+    tone: 'warning',
+    consequenceTitle: '実行前に確認してください',
+    consequences: [
+      '全文書を書き直すため、時間がかかります。削除の判断には影響しません。',
+      '要約を有効にしている場合は、全文書が「要約未生成」に戻ります。実行前に Indexer の要約生成を止め、終えておく必要があります(手順は Indexer の運用手順)。',
+    ],
+    confirmLabel: '上記を確認しました',
+  },
+} as const
+
 /** 反映されなかった指定の名前(拒否の注記に使う。admin-view 7.7)。 */
 export function optionNames(options: CrawlStartOptions): string[] {
   return [
