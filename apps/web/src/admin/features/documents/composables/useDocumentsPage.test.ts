@@ -19,10 +19,14 @@ import {
   sourceListOf,
 } from '../../../../../tests/support/fixtures/sources'
 import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { keys } from '@/admin/queries/keys'
+
 import { useDocumentsPage } from './useDocumentsPage'
 
 const stub = useFetchStub()
 const DOCS = 'GET /sources/demo-handbook/documents'
+const SKIPPED = { tab: 'skipped', page: 1, itemsPerPage: 25, sort: null } as const
+const EXTRACT_FAILED = { tab: 'extract_failed', page: 1, itemsPerPage: 25, sort: null } as const
 
 type Table = Parameters<typeof stub.routes>[0]
 
@@ -291,6 +295,40 @@ describe('useDocumentsPage: 再取得が 404 のとき、タブ・件数・行�
     expect(page.windowExceeded.value).toBe(false)
     expect(page.counts.value.documentCount).toEqual({ kind: 'loading' })
     expect(Object.values(countsOf(page))).toEqual(Array(4).fill({ kind: 'loading' }))
+  })
+
+  it('ready → notfound になったら、そのデータソースの別タブ・別ページのキャッシュを破棄する(表示中のタブと他のデータソースは残す)', async () => {
+    const { page, queryClient } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.skipped()),
+    })
+    // 別のデータソースのキャッシュ(触れない)
+    queryClient.setQueryData(keys.documents.list('other', SKIPPED), 'other-source')
+    // 別のタブ(A=スキップ)を残したまま、抽出失敗(B)を表示する
+    stub.routes({
+      'GET /sources': jsonResponse(sourceList.normal()),
+      [DOCS]: jsonResponse(documents.extractFailed()),
+    })
+    await page.selectTab('extract-failed')
+    await flushPromises()
+    expect(queryClient.getQueryData(keys.documents.list('demo-handbook', SKIPPED))).toBeDefined()
+    stub.routes({
+      'GET /sources': jsonResponse(sourceList.normal()),
+      [DOCS]: apiErrorResponse(404, 'source_config_not_found'),
+    })
+
+    await page.refresh()
+    await flushPromises()
+
+    expect(page.viewState.value.kind).toBe('notfound')
+    // A のキャッシュは破棄された。表示中の B(notfound を出している側)は残る(再取得を繰り返さない)
+    expect(queryClient.getQueryData(keys.documents.list('demo-handbook', SKIPPED))).toBeUndefined()
+    expect(
+      queryClient.getQueryState(keys.documents.list('demo-handbook', EXTRACT_FAILED)),
+    ).toBeDefined()
+    expect(queryClient.getQueryData(keys.documents.list('other', SKIPPED))).toBe('other-source')
+    const requestsBefore = stub.requests.length
+    await flushPromises()
+    expect(stub.requests).toHaveLength(requestsBefore)
   })
 
   it('notfound の後に同じデータソースが見つかるようになるまで、前回の件数を引き継がない(再登録された別のデータソース)', async () => {

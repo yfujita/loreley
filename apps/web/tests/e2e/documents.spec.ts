@@ -150,6 +150,19 @@ test.describe('X1 文書の確認: スキップ(AF-11)・登録文書数(AF-15)'
     }
   })
 
+  test('文書 ID が読めない行(document_id=null): 表に出し、既存・新規は「確認できません」。画面を壊さない', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await openDocuments(page, { [DOCS]: jsonResponse(documents.skippedUnreadableDocumentId()) })
+
+    const rows = page.getByTestId('x1-table-skipped').locator('tbody tr')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('確認できません')
+    await expect(rows.first()).not.toContainText('既存')
+    await expect(rows.first()).not.toContainText('新規')
+  })
+
   test('登録文書数・タブの件数を取得できない: 「—」+視覚的に隠した文言(件数を取得できません)。表は出す', async ({
     page,
   }) => {

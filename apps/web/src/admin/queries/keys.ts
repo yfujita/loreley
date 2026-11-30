@@ -22,6 +22,8 @@ export const keys = {
   },
   documents: {
     all: ['documents'] as const,
+    /** 1 つのデータソースの文書の一覧すべて(別タブ・別ページを含む)の prefix */
+    ofSource: (sourceId: string) => ['documents', sourceId] as const,
     list: (sourceId: string | null, params: DocumentsQuery) =>
       ['documents', sourceId, params] as const,
   },

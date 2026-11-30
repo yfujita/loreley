@@ -11,6 +11,7 @@ import { useViewState } from '@/admin/composables/useViewState'
 import type { ItemsPerPage } from '@/admin/lib/pagination'
 import type { ViewState } from '@/admin/lib/viewState'
 import { useDocumentsQuery } from '@/admin/queries/documents'
+import { useDiscardSourceQueries } from '@/admin/queries/invalidation'
 import { useSourcesListQuery } from '@/admin/queries/sources'
 
 import {
@@ -68,6 +69,7 @@ export function useDocumentsPage() {
   )
 
   // ---- 文書の一覧 ----
+  const discardSourceQueries = useDiscardSourceQueries()
   const query = useDocumentsQuery(sourceId, () => toDocumentsQuery(params.value))
   const queryViewState = useViewState(query, {
     isEmpty: (data) => data.total === 0,
@@ -131,8 +133,11 @@ export function useDocumentsPage() {
     { immediate: true },
   )
   // 見つからなくなったデータソースの件数は、後で見つかるようになったときに引き継がない(再登録された別のデータソース)。
+  // 別タブ・別ページのキャッシュも破棄する(戻る・タブ移動で、古い表・件数が再取得の完了まで見えないように。0019 6 章)。
   watch(isNotFound, (notFound) => {
-    if (notFound) kept.value = null
+    if (!notFound) return
+    kept.value = null
+    if (sourceId.value !== null) discardSourceQueries(sourceId.value)
   })
   const keptCounts = computed(() =>
     kept.value !== null && kept.value.sourceId === sourceId.value ? kept.value.counts : null,

@@ -458,6 +458,48 @@ test.describe('S4 データソース編集', () => {
     expect(body.schedule_cron).toBeNull()
   })
 
+  test('保存されている値を読めない項目(TTL・最小件数): 空欄・必須にして警告を出し、既定値を補わず、直すまで保存できない', async ({
+    page,
+  }) => {
+    const api = await openEdit(page, { [DETAIL]: jsonResponse(sourceDetails.malformedSettings()) })
+
+    await expect(page.getByTestId('source-form-unreadable')).toContainText(
+      '保存されている値を読めない項目があります',
+    )
+    await expect(page.getByTestId('source-form-unreadable')).toContainText('TTL・最小件数')
+    await expect(page.getByLabel('TTL')).toHaveValue('')
+    await expect(page.getByLabel('最小件数')).toHaveValue('')
+    await expect(page.getByLabel('削除の割合しきい値')).toHaveValue('20')
+
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+
+    await expect(page.getByTestId('s4-error-summary')).toContainText('(2 件)')
+    expect(api.callCount(UPDATE)).toBe(0)
+  })
+
+  test('小数第 3 位以下のしきい値: 丸めた値を入れ、元の値と「丸めて保存されます」を注意に出す', async ({
+    page,
+  }) => {
+    await openEdit(page, { [DETAIL]: jsonResponse(sourceDetails.thresholdWithManyDecimals()) })
+
+    await expect(page.getByLabel('削除の割合しきい値')).toHaveValue('12.35')
+    await expect(page.getByTestId('source-form-rounded-notice')).toContainText('12.345 %')
+    await expect(page.getByTestId('source-form-rounded-notice')).toContainText(
+      '12.35 % に丸めて保存されます',
+    )
+  })
+
+  test('TTL が日で割り切れない: 秒のまま編集できる(日に丸めない)。その旨を注意に出す', async ({
+    page,
+  }) => {
+    await openEdit(page, { [DETAIL]: jsonResponse(sourceDetails.ttlNotInWholeDays()) })
+
+    await expect(page.getByTestId('source-form-ttl-seconds-note')).toContainText(
+      '日で割り切れないため、秒で表示しています',
+    )
+    await expect(page.getByLabel('TTL')).toHaveValue('90061')
+  })
+
   test('結果不明のあとに入力を変えると「もう一度保存」は無効になる(画面と違う内容を再送しない)。通常の保存で新しい内容を送る', async ({
     page,
   }) => {
