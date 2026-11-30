@@ -389,4 +389,60 @@ test.describe('X1: 404 の後のキャッシュ(0019 6 章 Suggestion-1)', () =>
     releaseDetail()
     await expect(page.getByTestId('s2-state-notfound')).toBeVisible()
   })
+
+  // 同じタブ内(同じ scope)のページ・並べ替えの移動では、`placeholderData` が前回のクエリのデータを引き継ぐ。
+  // 前回のクエリが 404 になっていた(P2 は表示中なので破棄されず、`state.data` は古い成功データのまま)とき、
+  // 戻った先(新規のクエリ)に、その古いデータが仮表示されてはならない(PR #32 I-1)。
+  for (const [name, move] of [
+    [
+      '同じタブのページ 2 で 404 → 戻るでページ 1',
+      async (page: Page) => {
+        await page.getByRole('button', { name: '次のページ' }).click()
+        await expect(page.getByText('26–50 / 240 件')).toBeVisible()
+      },
+    ],
+    [
+      '同じタブで並べ替えを変えた先で 404 → 戻るで元の並び',
+      async (page: Page) => {
+        const header = page.getByRole('columnheader', { name: /初回 \/ 直近/ })
+        await header.click()
+        await expect(header).toHaveAttribute('aria-sort', 'ascending')
+      },
+    ],
+  ] as const) {
+    test(`${name}: 取得が返るまで、古い表・件数・登録文書数を出さない`, async ({ page }) => {
+      let gone = false
+      let releaseBack: () => void = () => {}
+      const backHeld = new Promise<void>((resolve) => {
+        releaseBack = resolve
+      })
+      const initialQuery = (request: MockedRequest) =>
+        request.searchParams.get('page') === '1' && !request.searchParams.has('sort')
+      const api = await openDocuments(page, {
+        overrides: {
+          [DOCS]: async (request) => {
+            if (!gone) return byTab(request)
+            // 404 になった後は、どれも 404。戻り先(初期の条件)は保留して、再取得の最中を観察する
+            if (initialQuery(request)) await backHeld
+            return apiErrorResponse(404, 'source_config_not_found')
+          },
+        },
+      })
+      await expect(page.getByText('1–25 / 240 件')).toBeVisible()
+
+      await move(page) // 別のページ・並びへ(同じ scope)
+      gone = true
+      await page.getByRole('button', { name: '更新', exact: true }).click()
+      await expect(page.getByTestId('x1-state-notfound')).toBeVisible()
+
+      await page.goBack() // 初期の条件へ戻る(そのキャッシュは、404 のとき破棄済み)
+      await expect.poll(() => documentRequests(api).filter((r) => initialQuery(r)).length).toBe(2)
+
+      await expect(page.getByTestId('x1-table-skipped')).toHaveCount(0)
+      await expect(page.getByRole('tab').filter({ hasText: /\d/ })).toHaveCount(0)
+      await expect(page.getByTestId('x1-card')).not.toContainText('1,284')
+      releaseBack()
+      await expect(page.getByTestId('x1-state-notfound')).toBeVisible()
+    })
+  }
 })

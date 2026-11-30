@@ -1,12 +1,12 @@
 # 0021 フェーズ 9 テスト網羅表
 
 作成日: 2026-11-30 / 工程: 実施(フェーズ 9)。`code-implementer` が作成し、`test-reviewer` が引用 295 件の実在を機械確認(不一致 0)・約 35 行の内容を確認。本文は 0020 から参照する。
-
+**更新(2026-11-30。PR #32 レビュー対応。0023)**: N-1 の文言(H 章)・G 章の追記・行番号の更新を反映した(表はこの 1 回だけ上書き)。
 
 作成: 2026-11-30。基準コミット `e80006f`(main)+フェーズ 9 の変更(作業ツリー)。パスは `apps/web/` からの相対。行番号はフェーズ 9 終了時点。
 各行の「所在」は、ファイルの実在と、テスト名(または `describe` 名)の文字列が**そのファイルに実在すること**を、スクリプトで機械的に確認した(推測で書いていない)。
 
-凡例: **追加(フェーズ 9)** = この表の点検で不足を見つけ、フェーズ 9 で足したテスト。**フェーズ 10** = 自動テストでは確かめられず、実機(compose の `web`・実 API・Firefox/WebKit・スクリーンリーダー)で確認する項目。
+凡例: **追加(フェーズ 9)** = この表の点検で不足を見つけ、フェーズ 9 で足したテスト。**フェーズ 10** = フェーズ 9 のモックベースの自動テストでは確認対象としない項目。実機・結合テスト(compose の `web`・実 API・Firefox/WebKit・スクリーンリーダー)で確認する。
 
 項目の出典: E = `ui-admin-frontend-architecture-v0.2.md`(10.1・10.2)、F = `ui-admin-frontend-module-structure-v0.2.md`(6・7.2・7.3)、AF = `ui-admin-functions-v0.1.md`。
 
@@ -34,7 +34,7 @@
 | E101-18 | 契約テスト: パス値(実際に送られる URL) | `src/admin/api/pathParams.contract.test.ts` › 実際に送られる URL(エンコード) (L35)<br>`src/admin/api/pathParams.contract.test.ts` › a.b (L51) |  |
 | E101-19 | PR #21 対応 (a): S4 の `sourceId` 切替でフォーム・エラー・送信状態を作り直す | `src/admin/features/sources/pages/SourceEditPage.test.ts` › S4 編集: ID が変わったら作り直す(E 5.8。別の ID の設定を、前の ID の入力で全置換して送らない) (L630) |  |
 | E101-20 | PR #21 対応 (b): 本文の受信が止まったとき `timeout` | `src/admin/api/client.test.ts` › ヘッダー受信後に本文の受信が止まったときも、時間切れになる (L469)<br>`src/admin/api/client.test.ts` › ヘッダー受信後、本文が一部だけ届いて止まったときも時間切れになる (L490) |  |
-| E101-21 | PR #21 対応 (c): `isPlaceholderData` の間 J1 の行の取消が無効 | `src/admin/features/jobs/pages/JobsListPage.test.ts` › 次のページを取得している間(前回の行を表示中)は取消が無効 (L87)<br>`src/admin/queries/placeholder.test.ts` › isPlaceholderData が true の間は無効、取得が終われば有効 (L110) |  |
+| E101-21 | PR #21 対応 (c): `isPlaceholderData` の間 J1 の行の取消が無効 | `src/admin/features/jobs/pages/JobsListPage.test.ts` › 次のページを取得している間(前回の行を表示中)は取消が無効 (L87)<br>`src/admin/queries/placeholder.test.ts` › isPlaceholderData が true の間は無効、取得が終われば有効 (L137) |  |
 | E101-22 | `configureApiClient()` の冪等 | `src/admin/api/client.test.ts` › 2 回呼んでも interceptor が二重に登録されない (L70) |  |
 | E101-23 | `baseUrl` が `/api/admin/v1`・EP-12・13・14 のリクエスト URL に query が付かない | `src/admin/api/client.test.ts` › EP-12・13・14 は query を付けない (L100)<br>`src/admin/queries/meta.test.ts` › クエリを付けずに /meta を取得 (L15)<br>`src/admin/queries/dashboard.test.ts` › クエリを付けずに取得する (L27)<br>`src/admin/queries/opensearch.test.ts` › クエリを付けずに取得し (L15) |  |
 | E101-24 | 数値の丸め・桁判定(`12.35`・`99.99`・`12` が偽、`12.345`・`1e-7`・`0.12345` が真・`2.675`・`1.005`) | `src/admin/lib/units.test.ts` › hasMoreThanTwoDecimals(しきい値の小数第 3 位以下の判定。E 7.7) (L24)<br>`src/admin/lib/units.test.ts` › roundToTwoDecimals(十進での四捨五入。toFixed(2) をそのまま使わない) (L42) |  |
@@ -46,7 +46,7 @@
 | E102-1 | 主たる方法: `page.route` の API モック(compose の `web`・`api` を要しない) | `tests/support/mockApi.ts` › page.route (L74)<br>`tests/e2e/mockApi.spec.ts` › 固定の応答を返し、生成型で型付けしたフィクスチャの JSON が届く (L55) |  |
 | E102-2 | モック応答: 生成した型で `satisfies`・エラー応答は A 5.2 の型・Nginx 由来の失敗(HTML 502/503/504/413・通信断)を作れる | `tests/support/fixtures/dashboard.ts` › satisfies (L18)<br>`tests/support/apiErrors.ts` › nginxHtmlResponse (L61)<br>`tests/e2e/mockApi.spec.ts` › JSON のエラー・Nginx の HTML・通信断を作れる (L128)<br>`tests/support/fixtures/fixtures.test.ts` › dashboard (L21) | 413 は fetch 層の単体(queryClient.test.ts・toApiError.test.ts)で検証。E2E の画面では未使用(Nginx の 413 は書き込み本文が大きいときだけで、MVP の画面に大きな本文はない) |
 | E102-3 | 未モックの `/api/` 要求はテストを失敗させる | `tests/e2e/smoke.spec.ts` › 未モックの /api/ の検出 (L37)<br>`tests/e2e/mockApi.spec.ts` › 未モックの /api/ の扱い (L156)<br>`tests/support/unmockedApi.test.ts` › isApiRequestUrl (L5) |  |
-| E102-4 | `baseURL`(末尾スラッシュ)・相対パスの goto・`request` フィクスチャ(FARC-U-8) | `tests/e2e/shell.spec.ts` › FARC-U-8: 先頭にスラッシュのない相対パスの goto は、baseURL(/admin/)の下に解決される (L613)<br>`tests/e2e/shell.spec.ts` › FARC-U-8: スラッシュで始まるパスは、/admin を落として origin 直下に解決される (L623)<br>`tests/e2e/shell.spec.ts` › FARC-U-8: request フィクスチャの相対パスも (L635) |  |
+| E102-4 | `baseURL`(末尾スラッシュ)・相対パスの goto・`request` フィクスチャ(FARC-U-8) | `tests/e2e/shell.spec.ts` › FARC-U-8: 先頭にスラッシュのない相対パスの goto は、baseURL(/admin/)の下に解決される (L614)<br>`tests/e2e/shell.spec.ts` › FARC-U-8: スラッシュで始まるパスは、/admin を落として origin 直下に解決される (L624)<br>`tests/e2e/shell.spec.ts` › FARC-U-8: request フィクスチャの相対パスも (L636) |  |
 | E102-5 | サーバー: dev サーバーを起動し `/admin/` が返る | `playwright.config.ts` › webServer (L22)<br>`tests/e2e/smoke.spec.ts` › dev サーバーが /admin/ を配信し (L13) | 設計 E 10.2 は 5173・`reuseExistingServer: !CI`。実装は専用ポート 15173・再利用なし(転送先 `127.0.0.1:1` で漏れを実 API に届かせない多重防御。0004 の判断)。`vite preview`(CI 案)は未導入 |
 | E102-6 | ロケーター: ロール・ラベル第一、`data-testid` は DS 9 章の命名 | (なし) | 規約(個別テストではない)。コードレビュー(test-reviewer)で確認 |
 | E102-7 | `timezoneId: Asia/Tokyo` 固定 | `playwright.config.ts` › timezoneId: 'Asia/Tokyo' (L18)<br>`tests/e2e/smoke.spec.ts` › ブラウザのタイムゾーンは Asia/Tokyo (L29) |  |
@@ -80,7 +80,7 @@
 | F72-2 | `errorTable` ↔ OpenAPI の `description`(契約) | `src/admin/api/errors/errorTable.contract.test.ts` › (2) errorTable の Admin 固有 14 種は、OpenAPI のどれかの説明文に出る (L67)<br>`src/admin/api/errors/errorTable.contract.test.ts` › OpenAPI の説明文に出る code は、Admin 固有 14 種 + invalid_request・unavailable の計 16 種 (L52) |  |
 | F72-3 | `toApiError`(`interceptor` が受け取る値の表の全行・`isApiError` でないものは `invalid_response`) | `src/admin/api/errors/toApiError.test.ts` › toApiError(E 5.3 の表の各行) (L24)<br>`src/admin/api/errors/toApiError.test.ts` › 生成 SDK を通した実際の失敗(error interceptor 経由で ApiError として投げられる) (L196) |  |
 | F72-4 | `admin/api/pathParams`・`client`(契約): 送信 URL・拒否・`baseUrl`・タイムアウト 45/90 秒・`AbortError` との区別・`ApiError` 正規化・冪等 | `src/admin/api/pathParams.contract.test.ts` › 実際に送られる URL(エンコード) (L35)<br>`src/admin/api/pathParams.test.ts` › describe('isValidPathId' (L5)<br>`src/admin/api/client.test.ts` › configureApiClient: baseUrl と冪等性 (L42)<br>`src/admin/api/client.test.ts` › タイムアウトの値(設計 E 5.3 (L413)<br>`src/admin/api/client.test.ts` › 利用者側の中断(AbortError)とタイムアウトの区別 (L529) |  |
-| F72-5 | `admin/queries/*`: key factory・`polling`・`placeholder`・`invalidation` の表・`enabled:false`・EP-12〜14 の query なし | `src/admin/queries/keys.test.ts` › key factory(E 5.4 の表) (L6)<br>`src/admin/queries/polling.test.ts` › dashboardRefetchInterval (L16)<br>`src/admin/queries/placeholder.test.ts` › keepPreviousWithinScope(J1。実際の scopeOf) (L50)<br>`src/admin/queries/invalidation.test.ts` › invalidate の表(E 5.8) (L32)<br>`src/admin/queries/sources.test.ts` › enabled: false なら、有効な ID でも取得しない (L65)<br>`src/admin/queries/meta.test.ts` › クエリを付けずに /meta を取得 (L15) |  |
+| F72-5 | `admin/queries/*`: key factory・`polling`・`placeholder`・`invalidation` の表・`enabled:false`・EP-12〜14 の query なし | `src/admin/queries/keys.test.ts` › key factory(E 5.4 の表) (L6)<br>`src/admin/queries/polling.test.ts` › dashboardRefetchInterval (L16)<br>`src/admin/queries/placeholder.test.ts` › keepPreviousWithinScope(J1。実際の scopeOf) (L50)<br>`src/admin/queries/invalidation.test.ts` › invalidate の表(E 5.8) (L34)<br>`src/admin/queries/sources.test.ts` › enabled: false なら、有効な ID でも取得しない (L65)<br>`src/admin/queries/meta.test.ts` › クエリを付けずに /meta を取得 (L15) |  |
 | F72-6 | `admin/lib/*`(純粋): `unavailable`・`expectedFields`・`leaseExpiry`・`existingJob`・`clusterValues`・`lockStateView`・`viewState`・`units`・`validation` | `src/admin/lib/unavailable.test.ts` › cellState(E 5.9 の 4 状態) (L20)<br>`src/admin/lib/unavailable.test.ts` › source-a (L85)<br>`src/admin/lib/expectedFields.test.ts` › EP-11 の行型(B 6.1 の項目表から導く) (L61)<br>`src/admin/lib/leaseExpiry.test.ts` › 番兵(0001-01-01T00:00:00.000Z)は日時として整形せず「期限切れ」 (L15)<br>`src/admin/lib/existingJob.test.ts` › canLinkToJob (L6)<br>`src/admin/lib/clusterValues.test.ts` › 未知の値・null は null(中立表示) (L29)<br>`src/admin/lib/lockStateView.test.ts` › 7 値すべてに、解放を出す状態は lease_expired と orphan だけ (L143)<br>`src/admin/lib/viewState.test.ts` › resolveViewState(E 6.2 の写像) (L38)<br>`src/admin/lib/units.test.ts` › describe('日 ↔ 秒' (L5)<br>`src/admin/lib/validation/rules.test.ts` › parseSourceId(S3 の識別子) (L13) |  |
 | F72-7 | `useListParams`・`useBreadcrumbs`・`useViewState` | `src/admin/composables/useListParams.test.ts` › 不正値の正規化(既定値にして replace) (L99)<br>`src/admin/composables/useBreadcrumbs.test.ts` › 編集(S4): 親の S2 に、現在の params(sourceId)を引き継いだ URL を作る (L44)<br>`src/admin/composables/useViewState.test.ts` › 404 は前回データがあっても、stale ではなく notfound (L121) |  |
 | F72-8 | `features/*/models`・`*Actions`・`*Params` | `src/admin/features/dashboard/models/dashboardViewModel.test.ts` › dashboardViewModel: 通常(取得できている) (L30)<br>`src/admin/features/opensearch/models/indexFilter.test.ts` › toCondition(正規化) (L25)<br>`src/admin/features/opensearch/models/matrixModel.test.ts` › 列は、渡したインデックスの順(API の並びのまま。並べ替え・補完しない) (L15)<br>`src/admin/features/jobs/jobActions.test.ts` › jobActions: クロール (L47)<br>`src/admin/features/sources/sourceActions.test.ts` › sourceActions(状態 → 操作。DS 4.13・sources 1.8) (L18)<br>`src/admin/features/documents/documentTabs.test.ts` › URL の id(kebab-case)↔ API の tab(snake_case) (L28)<br>`src/admin/features/documents/documentTabs.test.ts` › アダプタ(応答の items を、そのタブの行型にする) (L104)<br>`src/admin/features/sources/models/sourceRow.test.ts` › 登録文書数が取得できない行は unavailable。他の行には影響しない (L24)<br>`src/admin/features/sources/form/fromSettings.test.ts` › fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7) (L15) |  |
@@ -180,24 +180,27 @@
 | 同上 | 全 9 画面+404 へのアプリ内遷移・履歴の戻るで、そのたびに h1 へフォーカス+タイトルが追従(外部要求 0 件を兼ねる) | E 9.1「画面遷移」。既存は D1 → J1 と 404 → D1 だけ |
 | `tests/support/layout.ts`・`documentsByTab.ts`(新規) | 横スクロール判定・X1 のタブ別モック応答の共有(レビュー対応) | 重複の整理 |
 | `src/admin/queries/documents.test.ts` | 自動更新しない(10 分進めても取得は最初の 1 回だけ) | X1 は手動のみ(documents 9 章)。`refetchInterval` を足す変異で失敗 |
+| `src/admin/queries/placeholder.test.ts`・`invalidation.test.ts`・`useDocumentsPage.test.ts` | 前回の取得が error のときは仮表示に引き継がない・`discardSourceQueries` の単体・notfound で別タブのキャッシュ破棄 | 0019 Suggestion-1 と PR #32 I-1 の修正の単体 |
+| `tests/support/layout.ts`(レビュー対応) | 横スクロールの判定を、10 フレーム後に測り直して安定を確かめる形に | PR #32 S-2。一度だけ 0 以下の測定で通らないように |
+| `tests/support/e2eServer.ts`(`E2E_ORIGIN`) | 外部要求の判定を host でなく origin で比較(shell.spec.ts・crossCutting.spec.ts) | PR #32 S-1。別スキーム(`https://`)の要求も検出 |
 | `tests/support/screenCases.ts`(新規) | 全画面 × 状態の一覧(`ready` 要素つき) | 横断テストが画面を増やしても漏れないようにするため |
 | `tests/e2e/documentsFetching.spec.ts`(新規) | S-2: 初期表示・URL 条件つきの初期表示・ソート・ページ・件数・タブ切替・戻る・データソース変更で取得が 1 回ずつ(8) | 0018 6 章 テスト S-2(FARC-U-2) |
 | 同上 | S-3: `page.clock` で 31 秒・2 分・10 分進め、focus/online/visibilitychange を送っても再取得しない。「更新」だけが再取得 | 0018 6 章 テスト S-3 |
 | 同上 | N-3: 768px で 4 つのタブが同じ行(通常の件数・各 25,000 件)(2) | 0018 6 章 N-3 |
-| 同上 | 0019 Suggestion-1: 404 後に戻ったとき、古い表・件数が出る(**`test.fail()`**。再現済み。修正されると unexpectedly passed で気づける) | 0019 6 章 |
+| 同上 | 0019 Suggestion-1(404 後に戻ったとき古い表・件数が出る)・S2 の古い詳細・PR #32 I-1(同じタブ内のページ・並べ替えの移動後の古い仮表示)の 4 本。いずれも**修正済み**で通常のテスト | 0019 6 章 |
 | `tests/e2e/sources.spec.ts` | S1 の最終クロール完了日時(AF-8)・DLG-1 再書き込みモード単独(AF-3)・`source_deleting`(AF-6)・`lock_held` の 6 組み合わせ・DLG-2 の `lock_held`(held_delete)・DLG-5 の `lock_in_use` 3 種・S1 の登録文書数の全行失敗/1 行だけの失敗・S1 のリース切れ行・S2 の未実行・S2 の部分失敗・S2 のリース期限が読めない(null) | AF-3・AF-6、F 7.3(部分失敗・番兵・`existing_job` の status 未知)の E2E 不足 |
 | `tests/e2e/sourceForm.spec.ts` | S4 の読めない設定項目・小数第 3 位以下のしきい値・日で割り切れない TTL(3) | F 7.3「読めない設定項目」「保存値のしきい値が小数第 3 位以下」の E2E 不足(単体のみだった) |
 | `tests/e2e/jobs.spec.ts` | J1 の起動時の指定が null の行・件数が窓を超える | F 7.3「null のフラグ」「窓」の E2E 不足 |
 | `tests/e2e/documents.spec.ts` | X1 の `document_id=null` の行 | F 7.3「EP-11 の行型」の `document_id` が読めない行の E2E 不足 |
 
-### H. 空き・実機のみの項目(フェーズ 10 に回すものを区別)
+### H. 空き・実機確認の項目(フェーズ 10 に回すものを区別)
 
-**フェーズ 10(実機・compose・実ブラウザ)で確認する(自動テストでは確かめられない)**
+**フェーズ 10(実機・compose・実ブラウザ・結合テスト)で確認する(フェーズ 9 のモックベースの自動テストでは確認対象としない)**
 
 | 項目 | 内容 | ID |
 | --- | --- | --- |
 | 実 API の接続確認(`web` 経由。読み取りのみ) | `tests/integration/web/` は未作成。D1・S1・O1 が開く・SPA フォールバック・`assets/` の 404・`/api/admin/v1/…` の未知パス・`%2F`/`%2E` の素通し | E 10.2・F 7.2・FARC-U-21 |
-| Nginx の挙動 | フォールバック・301/302・`assets/` の 404・413・タイムアウト・ヘルスチェック・CSP。dev サーバーと `vite preview` では確かめられない | FARC-U-6 |
+| Nginx の挙動 | フォールバック・301/302・`assets/` の 404・413・タイムアウト・ヘルスチェック・CSP。dev サーバーと `vite preview` は Nginx と別の実装のため、確認対象にならない(compose の `web` で確認する) | FARC-U-6 |
 | タイムアウトの実測 | クライアント仮値(読 45 秒・書 90 秒)と Nginx `proxy_read_timeout` | FARC-U-16 |
 | Firefox 128・Safari 16.4(WebKit) | 自動 E2E は Chromium のみ | FARC-U-15 |
 | 実データの EP-11 / EP-01 の反映遅れ | `existence`・`tab_counts` の実形、要約未生成タブ(モックのみ)、`window_limit` 超過 | AF-14・FARC-U-23・24 |
@@ -205,7 +208,7 @@
 | スクリーンリーダー | O1 の列見出しの読み上げなど | E 10.3 |
 | `VDialog` のフォーカス・Vuetify 4.3.4 の見た目 | 閉じ込め・復帰は Chromium の E2E で確認済み。DS が「実機で要確認」とする見た目・高さ・`hover`・`aria-disabled` は `web-ui-reviewer` | FARC-U-14 |
 
-**自動では実装しない(理由つき)**
+**モックベースの自動テストを書かない(理由つき)**
 
 | 項目 | 理由 |
 | --- | --- |
@@ -222,6 +225,6 @@
 | 遅延読み込みの試算(`routes.ts` を一時的に `() => import()` にして別ディレクトリへビルド。復元済み) | 初回(D1)の読み込みは JS 約 491 kB(gzip 約 173 kB)・CSS 約 290 kB(gzip 約 43 kB)。単一チャンクより JS で約 40% 減。全チャンクの合計は JS 853.5 kB(+3%)に増える |
 | FARC-U-20 `vite-plugin-vuetify` × Vite 8 | `vite@8.3.8`・`vite-plugin-vuetify@2.1.3`・`vuetify@4.3.4`・`@vitejs/plugin-vue@6.0.11`・`sass@1.108.2`(`npm ls`)。`build` は警告なしで成功(出るのはチャンクサイズの警告と plugin のタイミング表示のみ)。dev サーバーは起動し `/admin/` が 200(`text/html`)、`styles.configFile` の `settings.scss` も 200。`styles.configFile` の反映は E2E(shell.spec.ts「スタイル」・`tokens.test.ts`)が実描画で確認。`/admin`(スラッシュなし)は dev サーバーでは 404(設計どおり) |
 | N-3 768px のタブ | 4 つのタブは同じ行(上端が同じ)。タブの列は `scrollWidth = clientWidth`(734px)で、4 つの右端は約 553px。各 25,000 件の長い件数でも 1 行。**収まる**(テスト化済み) |
-| 0019 Suggestion-1 | **再現した**(`documentsFetching.spec.ts` の `test.fail()`。本体を毎回実行し、修正されると unexpectedly passed)。詳細は報告 |
+| 0019 Suggestion-1・PR #32 I-1 | 再現し、**修正済み**(`discardSourceQueries`・`keepPreviousWithinScope` が失敗したクエリを引き継がない)。再現 E2E は通常のテスト |
 | 依存ルールの違反サンプル | 18 サンプル(R1・R2・R3×3・R4・R5・R6・R7・R8・R12×2・R13・R14・R15・R17・テストの R2 と R3)を一時ファイルで書き、すべて ESLint が失敗した(R6 とテストの R2 は 2 件)。全削除済み |
 | 変異テスト | 二重取得(取得関数を 2 回呼ぶ)→ S-2 の 8 件がすべて失敗 / `refetchInterval: 30_000` を足す → S-3 が失敗 / ダイアログの復帰処理を無効化 → 5 ダイアログすべて失敗 / `retain-focus=false` → 5 ダイアログすべて失敗 / h1 のフォーカスを無効化 → 遷移テストが失敗 / 外部 `<link>` を `index.html` に足す → 同一オリジン 0 件が失敗 / `.form-page__body--sectioned` に `min-width: 1300px` → S3・S4 の幅が失敗 / `mobileBreakpoint: 'lg'` → サイドバーの出し分けが失敗。すべて復元済み(`git diff --stat src` が空) |

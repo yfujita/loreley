@@ -9,7 +9,7 @@ import type { Locator, Page } from '@playwright/test'
 
 import { jsonResponse } from '../support/apiErrors'
 import { documentsByTab } from '../support/documentsByTab'
-import { E2E_BASE_URL, E2E_HOST } from '../support/e2eServer'
+import { E2E_BASE_URL, E2E_ORIGIN } from '../support/e2eServer'
 import { expect, test } from '../support/e2eTest'
 import { dashboard } from '../support/fixtures/dashboard'
 import { jobDetail, jobDetails, jobList } from '../support/fixtures/jobs'
@@ -55,7 +55,7 @@ test.describe('同一オリジン以外への要求は 0 件(DS 3.1・E 9.1)。�
       page.on('request', (request) => {
         const url = new URL(request.url())
         if (!url.protocol.startsWith('http')) return
-        if (url.host === E2E_HOST) sameOriginCount += 1
+        if (url.origin === E2E_ORIGIN) sameOriginCount += 1
         else external.push(request.url())
       })
       await mockApi(page, apiFor(screenCase))
@@ -202,7 +202,7 @@ test.describe('遷移後の h1 へのフォーカスとタイトル(E 4.5・9.1�
     const external: string[] = []
     page.on('request', (request) => {
       const url = new URL(request.url())
-      if (url.protocol.startsWith('http') && url.host !== E2E_HOST) external.push(request.url())
+      if (url.protocol.startsWith('http') && url.origin !== E2E_ORIGIN) external.push(request.url())
     })
     await mockApi(page, {
       'GET /meta': jsonResponse(meta.normal()),

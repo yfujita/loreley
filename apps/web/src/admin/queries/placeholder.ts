@@ -2,11 +2,13 @@
 //
 // **同じスコープ**(同じ絞り込み・同じデータソース・同じタブ)の、ページ・並べ替えの変更だけ前回データを見せる。
 // 絞り込み・タブ・データソース・件数が変わったときは、別の条件の行を「古いデータ」として見せないよう、スケルトンにする。
+// 前回の取得が失敗していた(`state.status === 'error'`。例: 404 で「見つかりません」になった)ときも、そのクエリが
+// 保っている古い成功データを、次のページ・並びの仮表示に引き継がない(失敗後に移動しても、古い行・件数を出さない)。
 import type { QueryKey } from '@tanstack/vue-query'
 
 /**
  * `placeholderData` の関数を作る。`scopeOf` は key から「ページ・並べ替え以外」の部分を取り出す。
- * 前回の key と次の key の scope が同じときだけ、前回のデータを返す。
+ * 前回の key と次の key の scope が同じで、前回の取得が失敗していないときだけ、前回のデータを返す。
  */
 export function keepPreviousWithinScope<TData, TKey extends QueryKey>(
   nextKey: TKey,
@@ -15,9 +17,11 @@ export function keepPreviousWithinScope<TData, TKey extends QueryKey>(
   const nextScope = JSON.stringify(scopeOf(nextKey))
   return (
     previousData: TData | undefined,
-    previousQuery: { queryKey: TKey } | undefined,
+    previousQuery: { queryKey: TKey; state?: { status: string } } | undefined,
   ): TData | undefined => {
     if (previousQuery === undefined) return undefined
+    // 失敗したクエリは、再取得の失敗でも前回の成功データを `state.data` に残す。それを仮表示にしない。
+    if (previousQuery.state?.status === 'error') return undefined
     return JSON.stringify(scopeOf(previousQuery.queryKey)) === nextScope ? previousData : undefined
   }
 }

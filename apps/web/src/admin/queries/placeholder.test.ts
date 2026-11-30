@@ -106,6 +106,33 @@ describe('keepPreviousWithinScope(X1。実際の scopeOf)', () => {
   })
 })
 
+describe('keepPreviousWithinScope: 前回の取得が失敗していたとき(PR #32 I-1)', () => {
+  const nextKey = keys.documents.list('demo', documentsQuery({ page: 1 }))
+  const previousKey = keys.documents.list('demo', documentsQuery({ page: 2 }))
+  const fn = keepPreviousWithinScope<string[], typeof nextKey>(nextKey, documentsScopeOf)
+
+  it('前回のクエリが error(再取得の失敗で、古い成功データを保っている)なら、同じスコープでも引き継がない', () => {
+    expect(fn(PREVIOUS, { queryKey: previousKey, state: { status: 'error' } })).toBeUndefined()
+  })
+
+  it('前回のクエリが success なら、従来どおり同じスコープの間は保つ', () => {
+    expect(fn(PREVIOUS, { queryKey: previousKey, state: { status: 'success' } })).toEqual(PREVIOUS)
+  })
+
+  it('取得中(pending)の前回のクエリも、従来どおり(同じスコープなら保つ)', () => {
+    expect(fn(PREVIOUS, { queryKey: previousKey, state: { status: 'pending' } })).toEqual(PREVIOUS)
+  })
+
+  it('J1 の関数でも同じ(同じ関数を使う)', () => {
+    const jobsNext = keys.jobs.list(jobsQuery({ page: 1 }))
+    const jobsFn = keepPreviousWithinScope<string[], typeof jobsNext>(jobsNext, jobsScopeOf)
+    const queryKey = keys.jobs.list(jobsQuery({ page: 2 }))
+
+    expect(jobsFn(PREVIOUS, { queryKey, state: { status: 'error' } })).toBeUndefined()
+    expect(jobsFn(PREVIOUS, { queryKey, state: { status: 'success' } })).toEqual(PREVIOUS)
+  })
+})
+
 describe('rowActionsDisabled(J1 の取消など。前回データを表示している間は行の操作を無効にする)', () => {
   it('isPlaceholderData が true の間は無効、取得が終われば有効', () => {
     expect(rowActionsDisabled(true)).toBe(true)
