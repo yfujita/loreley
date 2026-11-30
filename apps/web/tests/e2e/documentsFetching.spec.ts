@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test'
 
 import { apiErrorResponse, jsonResponse } from '../support/apiErrors'
 import { documentsByTab } from '../support/documentsByTab'
+import { E2E_BASE_URL } from '../support/e2eServer'
 import { expect, test } from '../support/e2eTest'
 import { manyDocuments } from '../support/fixtures/documents'
 import { meta } from '../support/fixtures/meta'
@@ -445,4 +446,59 @@ test.describe('X1: 404 の後のキャッシュ(0019 6 章 Suggestion-1)', () =>
       await expect(page.getByTestId('x1-state-notfound')).toBeVisible()
     })
   }
+
+  // 404 になったページ(P2。表示中なので破棄されず、古い成功データを持った error のまま残る)のキャッシュが残ったまま、
+  // 別の画面を経由して X1 のそのページへ戻ると(再マウント)、最初から「見つかりません」になる。その状態で
+  // ページ 1(未取得)へ移ると、取得が終わるまでの間に、古い件数(タブ・登録文書数)を出してはならない(PR #32 I-2)。
+  test('404 のページへ別画面を経由して戻る(再マウント)→ ページ 1 へ移る: 取得が返るまで、古い件数・登録文書数を出さない', async ({
+    page,
+  }) => {
+    let gone = false
+    let releasePage1: () => void = () => {}
+    const page1Held = new Promise<void>((resolve) => {
+      releasePage1 = resolve
+    })
+    const api = await openDocuments(page, {
+      overrides: {
+        [DOCS]: async (request) => {
+          if (!gone) return byTab(request)
+          // 404 になった後は、どれも 404。ページ 1(最後に移る先)は保留して、取得の最中を観察する
+          if (request.searchParams.get('page') === '1') await page1Held
+          return apiErrorResponse(404, 'source_config_not_found')
+        },
+      },
+    })
+    await page.getByRole('button', { name: '次のページ' }).click()
+    await expect(page.getByText('26–50 / 240 件')).toBeVisible()
+
+    gone = true
+    await page.getByRole('button', { name: '更新', exact: true }).click() // ページ 2 が 404
+    await expect(page.getByTestId('x1-state-notfound')).toBeVisible()
+
+    // 別の画面(S1)を経由して、X1 のページ 2 へ戻る(再マウント。キャッシュの error が残る)
+    await page
+      .getByRole('navigation', { name: 'メインメニュー' })
+      .getByRole('link', { name: 'データソース', exact: true })
+      .click()
+    await expect(page.getByTestId('s1-sources-table')).toBeVisible()
+    await page.goBack()
+    await expect(page.getByTestId('x1-state-notfound')).toBeVisible()
+
+    // ページ 1 へ(アプリを再読み込みせずに URL だけ移す)。ページ 1 の応答は保留
+    const page1Path = new URL('documents?source=demo-handbook', E2E_BASE_URL).pathname
+    const before = documentRequests(api).filter((r) => r.searchParams.get('page') === '1').length
+    await page.evaluate((path) => {
+      history.pushState({}, '', `${path}?source=demo-handbook`)
+      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+    }, page1Path)
+    await expect
+      .poll(() => documentRequests(api).filter((r) => r.searchParams.get('page') === '1').length)
+      .toBeGreaterThan(before)
+
+    await expect(page.getByTestId('x1-table-skipped')).toHaveCount(0)
+    await expect(page.getByRole('tab').filter({ hasText: /\d/ })).toHaveCount(0)
+    await expect(page.getByTestId('x1-card')).not.toContainText('1,284')
+    releasePage1()
+    await expect(page.getByTestId('x1-state-notfound')).toBeVisible()
+  })
 })

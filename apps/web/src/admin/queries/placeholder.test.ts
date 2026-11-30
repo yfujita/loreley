@@ -5,6 +5,7 @@ import { documentsScopeOf, jobsScopeOf, type DocumentsQuery, type JobsQuery } fr
 import { keepPreviousWithinScope, rowActionsDisabled } from './placeholder'
 
 const PREVIOUS = ['row-1']
+const SUCCESS = { status: 'success' } as const
 
 const jobsQuery = (overrides: Partial<JobsQuery> = {}): JobsQuery => ({
   page: 1,
@@ -29,7 +30,9 @@ function jobsPlaceholder(next: Partial<JobsQuery>, previous: Partial<JobsQuery> 
   const fn = keepPreviousWithinScope<string[], typeof nextKey>(nextKey, jobsScopeOf)
   return fn(
     PREVIOUS,
-    previous === undefined ? undefined : { queryKey: keys.jobs.list(jobsQuery(previous)) },
+    previous === undefined
+      ? undefined
+      : { queryKey: keys.jobs.list(jobsQuery(previous)), state: SUCCESS },
   )
 }
 
@@ -43,7 +46,10 @@ function documentsPlaceholder(
     PREVIOUS,
     previous === undefined
       ? undefined
-      : { queryKey: keys.documents.list(previous.source, documentsQuery(previous.query)) },
+      : {
+          queryKey: keys.documents.list(previous.source, documentsQuery(previous.query)),
+          state: SUCCESS,
+        },
   )
 }
 
