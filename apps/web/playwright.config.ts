@@ -10,6 +10,9 @@ export default defineConfig({
   // dev サーバーを、テストの前に温める(冷えた状態で複数のワーカーが同時に読み込むと、最初のテストが時間切れになることがある)。
   // webServer の起動後に実行される。
   globalSetup: './tests/e2e/globalSetup.ts',
+  // dev サーバーは、画面ごとに多数のモジュールを読み込む。マシンの負荷が高いと 30 秒(既定)の近くまでかかるテストがある
+  // (`page.goto` の時間切れ)。待ち時間だけを伸ばし、`expect` の時間切れ(5 秒)は変えない。
+  timeout: 60_000,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   use: {

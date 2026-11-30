@@ -61,6 +61,24 @@ describe('useDocumentsQuery(EP-11。X1)', () => {
     expect(queryClient.getQueryState(keys.documents.list('demo', SKIPPED))?.status).toBe('success')
   })
 
+  it('自動更新しない(X1 は手動の更新のみ。documents 9 章): 時間が経っても、取得は最初の 1 回だけ', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      stub.respondWith(jsonResponse(documents.skipped()))
+      await runComposable(() => useDocumentsQuery('demo', SKIPPED))
+      await flushPromises()
+      expect(stub.requests).toHaveLength(1)
+
+      // D1(30 秒)・J2(10 秒)のポーリング間隔を十分に超えて進める
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+      await flushPromises()
+
+      expect(stub.requests).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('FARC-U-26 (4): source が未選択(null)のとき取得せず、isPending は true のまま・isLoading は false(スケルトンは isLoading で出す)', async () => {
     stub.respondWith(jsonResponse(documents.skipped()))
 

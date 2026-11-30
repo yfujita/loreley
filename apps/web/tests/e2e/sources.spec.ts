@@ -14,6 +14,7 @@ import { expect, test } from '../support/e2eTest'
 import { existingJob, jobAccepted, jobDetail, releaseLockResponses } from '../support/fixtures/jobs'
 import { meta } from '../support/fixtures/meta'
 import { sourceDetails, sourceList, sourceListOf } from '../support/fixtures/sources'
+import { expectNoHorizontalOverflow } from '../support/layout'
 import { mockApi, type ApiRouteKey, type MockApiTable } from '../support/mockApi'
 
 const CRAWL_JOBS: ApiRouteKey = 'POST /sources/demo-handbook/crawl-jobs'
@@ -92,6 +93,8 @@ test.describe('S1 データソース一覧', () => {
     await expect(first).toContainText('0 3 * * *')
     await expect(first).toContainText('1,284')
     await expect(first).toContainText('成功')
+    // 最終クロールの完了日時(AF-8)。フィクスチャの終了日時 2026-11-22T01:05:00Z を、ブラウザのローカル時刻(JST)で
+    await expect(first).toContainText('2026-11-22 10:05')
     await expect(page.getByTestId('s1-row-demo-wiki')).toContainText('手動のみ')
     await first.getByRole('link', { name: 'demo-handbook' }).click()
     await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
@@ -148,6 +151,46 @@ test.describe('S1 データソース一覧', () => {
     const unreadable = page.getByTestId('s1-row-source-unreadable')
     await expect(unreadable.getByRole('button')).toHaveCount(0)
     await expect(unreadable.getByRole('link', { name: 'source-unreadable' })).toBeVisible()
+  })
+
+  test('直近のクロールがリース切れ(stalled=true): 「失敗(リース切れ)」+「ロック未解放」。stalled を取得できない行は、リース切れと断定しない', async ({
+    page,
+  }) => {
+    await openSources(page, {
+      'GET /sources': jsonResponse(
+        sourceListOf([
+          ...sourceList.lastCrawlStalled().items,
+          ...sourceList
+            .lastCrawlStalledUnavailable()
+            .items.map((item) => ({ ...item, source_id: 'source-stalled-unknown' })),
+        ]),
+      ),
+    })
+
+    const stalled = page.getByTestId('s1-row-demo-handbook')
+    await expect(stalled).toContainText('失敗(リース切れ)')
+    await expect(stalled).toContainText('ロック未解放')
+    const unknown = page.getByTestId('s1-row-source-stalled-unknown')
+    await expect(unknown).not.toContainText('リース切れ')
+    await expect(unknown).not.toContainText('ロック未解放')
+  })
+
+  test('登録文書数の取得失敗: 全行が失敗(一括の読み取りの失敗)なら全行が「—」+取得できません。1 行だけの失敗は、他の行に影響しない', async ({
+    page,
+  }) => {
+    const api = await openSources(page, {
+      'GET /sources': jsonResponse(sourceList.allRowsUnavailable()),
+    })
+    for (const id of ['source-a', 'source-b']) {
+      await expect(page.getByTestId(`s1-row-${id}`)).toContainText('取得できません')
+    }
+
+    api.respond('GET /sources', jsonResponse(sourceList.oneRowUnavailable()))
+    await page.getByRole('button', { name: '更新', exact: true }).click()
+
+    await expect(page.getByTestId('s1-row-source-b')).toContainText('取得できません')
+    await expect(page.getByTestId('s1-row-source-a')).not.toContainText('取得できません')
+    await expect(page.getByTestId('s1-row-source-a')).toContainText('1,284')
   })
 
   test('空: 空状態のブロックと、tonal の「データソースを登録」。見出しの主操作も残る', async ({
@@ -255,6 +298,30 @@ test.describe('DLG-1 クロール起動', () => {
     })
   })
 
+  test('再書き込みモード(AF-3): 確認するまで実行できない(理由を出す)。送る本文は rewrite_mode=true だけ(強制削除は false のまま)', async ({
+    page,
+  }) => {
+    const api = await openSources(page, {
+      [CRAWL_JOBS]: jsonResponse(jobAccepted.crawl({ rewrite_mode: true }), 202),
+    })
+    await crawlButton(page).click()
+    const dlg = dialog(page, 'dlg-crawl-start')
+
+    await dlg.getByRole('checkbox', { name: /再書き込みモード/ }).check()
+    const execute = dlg.getByRole('button', { name: '再書き込みモードで起動' })
+    await expect(execute).toBeDisabled()
+    await expect(execute).toHaveAccessibleDescription('確認にチェックすると起動できます。')
+
+    await dlg.getByRole('checkbox', { name: '上記を確認しました' }).check()
+    await execute.click()
+
+    await expect(dlg).toBeHidden()
+    expect(api.requests.find((r) => r.path.endsWith('/crawl-jobs'))?.bodyJson).toEqual({
+      force_delete: false,
+      rewrite_mode: true,
+    })
+  })
+
   test('409 lock_held: 開いたまま、error のアラート(フォーカスが移る)。指定が反映されていない旨・既存ジョブ・「閉じる」', async ({
     page,
   }) => {
@@ -308,6 +375,85 @@ test.describe('DLG-1 クロール起動', () => {
 
     await expect(dlg.getByRole('alert')).toContainText('起動できませんでした: メンテナンス中です')
     await expect(dlg.getByRole('alert').getByRole('link')).toHaveCount(0)
+    await dlg.getByRole('button', { name: '閉じる' }).click()
+    await expect(dlg).toBeHidden()
+  })
+
+  // `lock_state` と `existing_job` の組み合わせごとの拒否(AF-6。fixtures の lockRefusals)。理由を断定せず、次の行動へ導く
+  for (const [name, response, title, linkName, extra] of [
+    [
+      'held_crawl・実行待ち',
+      lockRefusals.heldCrawlQueued(),
+      '別のジョブが実行中です',
+      'ジョブを表示',
+      '期限なし(実行待ち)',
+    ],
+    [
+      'lease_expired・リース期限が読めない(番兵)',
+      lockRefusals.leaseExpiredSentinel(),
+      '止まったジョブのロックが残っています',
+      'ジョブ詳細でロックを解放',
+      '期限切れ',
+    ],
+    [
+      'just_acquired(取得直後)',
+      lockRefusals.justAcquired(),
+      'ロックを取得した直後です',
+      'データソースの詳細を確認',
+      null,
+    ],
+    [
+      'unknown(状態を読めない)',
+      lockRefusals.unknown(),
+      'ロックの状態を確認できません',
+      'ロック状態を確認',
+      null,
+    ],
+    [
+      'orphan(孤児ロック)',
+      lockRefusals.orphan(),
+      '動いているジョブのないロックが残っています',
+      'ロック状態を確認',
+      null,
+    ],
+    [
+      'existing_job の status が未知の値',
+      lockRefusals.existingJobUnknownStatus(),
+      '別のジョブが実行中です',
+      'ロック状態を確認',
+      '状態を確認できません',
+    ],
+  ] as const) {
+    test(`409 lock_held(${name}): 開いたまま、理由に合う次の行動(${linkName})だけを出す。送るのは 1 回`, async ({
+      page,
+    }) => {
+      const api = await openSources(page, { [CRAWL_JOBS]: response })
+      await crawlButton(page).click()
+      const dlg = dialog(page, 'dlg-crawl-start')
+
+      await dlg.getByRole('button', { name: 'クロールを起動' }).click()
+
+      const alert = dlg.getByRole('alert')
+      await expect(alert).toContainText(`起動できませんでした: ${title}`)
+      if (extra !== null) await expect(alert).toContainText(extra)
+      await expect(alert.getByRole('link')).toHaveText([linkName])
+      await expect(dlg).toBeVisible()
+      expect(api.callCount(CRAWL_JOBS)).toBe(1)
+    })
+  }
+
+  test('削除中(409 source_deleting。AF-6 の 3 つ目の拒否理由): error。次の行動なし。「閉じる」で戻る', async ({
+    page,
+  }) => {
+    const api = await openSources(page, { [CRAWL_JOBS]: apiErrorResponse(409, 'source_deleting') })
+    await crawlButton(page).click()
+    const dlg = dialog(page, 'dlg-crawl-start')
+
+    await dlg.getByRole('button', { name: 'クロールを起動' }).click()
+
+    await expect(dlg.getByRole('alert')).toContainText('このデータソースは削除中です')
+    await expect(dlg.getByRole('alert').getByRole('link')).toHaveCount(0)
+    expect(api.callCount(CRAWL_JOBS)).toBe(1)
     await dlg.getByRole('button', { name: '閉じる' }).click()
     await expect(dlg).toBeHidden()
   })
@@ -519,6 +665,25 @@ test.describe('DLG-2 データソースの削除と削除の再実行', () => {
     await expect(menuButton).toBeFocused()
   })
 
+  test('409 lock_held(別のジョブ=削除ジョブが保持): 開いたまま、既存ジョブを案内する。送るのは 1 回', async ({
+    page,
+  }) => {
+    const api = await openSources(page, { [DELETE_JOBS]: lockRefusals.heldDelete() })
+    await rowMenuButton(page).click()
+    await page.getByText('削除…').click()
+    const dlg = dialog(page, 'dlg-source-delete')
+    await dlg.getByRole('textbox').fill('demo-handbook')
+
+    await dlg.getByRole('button', { name: 'データソースを削除' }).click()
+
+    await expect(dlg.getByRole('alert')).toContainText(
+      '削除を受け付けられませんでした: 別のジョブが実行中です',
+    )
+    await expect(dlg.getByRole('alert').getByRole('link', { name: 'ジョブを表示' })).toBeVisible()
+    await expect(dlg).toBeVisible()
+    expect(api.callCount(DELETE_JOBS)).toBe(1)
+  })
+
   test('Enter では、識別子が一致するまで削除しない', async ({ page }) => {
     const api = await openSources(page, {
       [DELETE_JOBS]: jsonResponse(jobAccepted.sourceDelete(), 202),
@@ -645,6 +810,37 @@ test.describe('S2 データソース詳細', () => {
     await expect.poll(() => api.callCount(DETAIL)).toBe(2)
   })
 
+  test('未実行(直近のジョブなし): 直近のジョブカードは「まだクロールしていません」。ロック状態は通常どおり', async ({
+    page,
+  }) => {
+    await openDetail(page, { [DETAIL]: jsonResponse(sourceDetails.neverCrawled()) })
+
+    await expect(page.getByTestId('s2-last-job-card')).toContainText('まだクロールしていません')
+    await expect(page.getByTestId('s2-lock-card')).toBeVisible()
+  })
+
+  test('ロック状態を取得できない(部分失敗): 「ロック状態を取得できません」で解放を出さず(再読み込みだけ)、他のカードは通常どおり', async ({
+    page,
+  }) => {
+    await openDetail(page, { [DETAIL]: jsonResponse(sourceDetails.lockUnavailable()) })
+    const lockCard = page.getByTestId('s2-lock-card')
+
+    await expect(lockCard).toContainText('ロック状態を取得できません')
+    await expect(lockCard.getByRole('button', { name: 'ロックを解放…' })).toHaveCount(0)
+    await expect(lockCard.getByRole('button', { name: '再読み込み' })).toBeVisible()
+    await expect(page.getByTestId('s2-settings-card')).toContainText('/data/handbook')
+    await expect(page.getByTestId('s2-index-card')).toContainText('1,284')
+  })
+
+  test('登録文書数を取得できない(部分失敗): インデックスのカードは「取得できません」。ロック状態など他のカードは通常どおり', async ({
+    page,
+  }) => {
+    await openDetail(page, { [DETAIL]: jsonResponse(sourceDetails.documentCountUnavailable()) })
+
+    await expect(page.getByTestId('s2-index-card')).toContainText('取得できません')
+    await expect(page.getByTestId('s2-lock-card')).toContainText('ロックはありません')
+  })
+
   test('見つかりません(404): 一覧へ戻る導線', async ({ page }) => {
     await openDetail(page, { [DETAIL]: apiErrorResponse(404, 'source_config_not_found') })
     await expect(page.getByTestId('s2-state-notfound')).toContainText(
@@ -758,6 +954,17 @@ test.describe('S2 ロック状態と DLG-5 ロック解放', () => {
     await expect(dlg).toContainText('リース期限(2026-11-22 10:03)を過ぎて止まっています')
   })
 
+  test('リース切れで、ジョブの期限が読めない(lease_expires_at=null): 「期限を確認できません(期限切れ)」。日時を書かず、解放はできる', async ({
+    page,
+  }) => {
+    await openDetail(page, { [DETAIL]: jsonResponse(sourceDetails.leaseExpiredWithoutExpiry()) })
+    const card = page.getByTestId('s2-lock-card')
+
+    await expect(card).toContainText('止まったジョブのロックが残っています')
+    await expect(card).toContainText('リース期限: 期限を確認できません(期限切れ)')
+    await expect(card.getByRole('button', { name: 'ロックを解放…' })).toBeEnabled()
+  })
+
   test('released=false: 成功の文言にしない。閉じずに info のアラート。スナックバーなし。状態を再取得する', async ({
     page,
   }) => {
@@ -795,6 +1002,44 @@ test.describe('S2 ロック状態と DLG-5 ロック解放', () => {
     await expect(dlg.getByRole('alert')).toBeFocused()
     await expect(snackbar(page)).toHaveCount(0)
   })
+
+  for (const [name, response, title, link] of [
+    [
+      'held_delete(リース期限内の削除ジョブ)',
+      lockRefusals.releaseInUseDelete(),
+      '削除ジョブが実行中です',
+      'ジョブを表示',
+    ],
+    [
+      'just_acquired(取得直後)',
+      lockRefusals.releaseInUseJustAcquired(),
+      'ロックを取得した直後です',
+      null,
+    ],
+    [
+      'unknown(状態を読めない)',
+      lockRefusals.releaseInUseUnknown(),
+      'ロックの状態を確認できません',
+      null,
+    ],
+  ] as const) {
+    test(`409 lock_in_use(${name}): 開いたまま、理由を断定しすぎず、解放はされない`, async ({
+      page,
+    }) => {
+      const api = await openWithLock(page, 'lease_expired', { [RELEASE_LOCK]: response })
+      await page.getByTestId('s2-lock-card').getByRole('button', { name: 'ロックを解放…' }).click()
+      const dlg = dialog(page, 'dlg-lock-release')
+      await dlg.getByRole('checkbox', { name: 'ジョブが動いていないことを確認しました' }).check()
+
+      await dlg.getByRole('button', { name: 'ロックを解放' }).click()
+
+      await expect(dlg.getByRole('alert')).toContainText(`解放できませんでした: ${title}`)
+      await expect(dlg.getByRole('alert').getByRole('link')).toHaveText(link === null ? [] : [link])
+      await expect(dlg).toBeVisible()
+      await expect(snackbar(page)).toHaveCount(0)
+      expect(api.callCount(RELEASE_LOCK)).toBe(1)
+    })
+  }
 
   test('結果不明(通信断): 解放の再送を出さない', async ({ page }) => {
     const api = await openWithLock(page, 'orphan', { [RELEASE_LOCK]: networkErrorResponse() })
@@ -904,21 +1149,9 @@ test.describe('stale・レスポンシブ(実ブラウザ)', () => {
         [DETAIL]: jsonResponse(sourceDetails.withPatterns()),
         [CRAWL_JOBS]: lockRefusals.heldCrawl(),
       })
-      // レイアウトが落ち着くまで待つ(はみ出しが残り続けるときだけ失敗する)
-      const expectNoOverflow = (name: string) =>
-        expect
-          .poll(
-            () =>
-              page.evaluate(
-                () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-              ),
-            { message: name },
-          )
-          .toBeLessThanOrEqual(0)
-
       await page.goto('sources')
       await expect(page.getByTestId('s1-sources-table')).toBeVisible()
-      await expectNoOverflow('S1')
+      await expectNoHorizontalOverflow(page, 'S1')
 
       if (width === 375 || width === 1280) {
         await crawlButton(page).first().click()
@@ -931,7 +1164,7 @@ test.describe('stale・レスポンシブ(実ブラウザ)', () => {
         await dlg.getByRole('checkbox', { name: '上記を確認しました' }).check()
         await dlg.getByRole('button', { name: '強制削除・再書き込みモードで起動' }).click()
         await expect(dlg.getByRole('alert')).toBeVisible()
-        await expectNoOverflow('S1 のダイアログ')
+        await expectNoHorizontalOverflow(page, 'S1 のダイアログ')
         const box = await dlg.locator('.confirm-dialog').boundingBox()
         expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= width).toBe(true)
         await dlg.getByRole('button', { name: '閉じる' }).click()
@@ -939,7 +1172,7 @@ test.describe('stale・レスポンシブ(実ブラウザ)', () => {
 
       await page.goto('sources/demo-handbook')
       await expect(page.getByTestId('s2-lock-card')).toBeVisible()
-      await expectNoOverflow('S2')
+      await expectNoHorizontalOverflow(page, 'S2')
     })
   }
 })

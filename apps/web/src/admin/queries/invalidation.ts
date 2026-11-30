@@ -2,6 +2,7 @@
 import {
   useMutation,
   useQueryClient,
+  type Query,
   type QueryClient,
   type QueryKey,
   type UseMutationOptions,
@@ -50,6 +51,35 @@ export function invalidateAfter(
       }),
     })
   }
+}
+
+/**
+ * データソースが見つからなくなった(404 `source_config_not_found`)とき、そのデータソース ID の、**いま表示していない**
+ * キャッシュを破棄する(0019 6 章 Suggestion-1)。対象は X1 の文書の一覧(別タブ・別ページ。`['documents', id, …]`)と、
+ * S2 の詳細(`['sources','detail', id]`)。S4 の編集用(`['sources','edit', id]`)は `gcTime: 0` で画面を離れれば
+ * 残らないので通常は該当しないが、念のため(防御として)含める。
+ *
+ * 破棄しないと、履歴を戻る・別のタブへ移るなどで、消えたデータソースの古い表・件数・詳細が、再取得が終わるまで見える
+ * (stale-while-revalidate)。
+ *
+ * 表示中(active。`notfound` を出している側を含む)は破棄しない: 破棄すると、表示中のクエリが再取得を繰り返す・
+ * 「見つかりません」の表示が崩れるおそれがある。他のデータソース・ジョブ・一覧(`sources.list`)には触れない。
+ */
+export function discardSourceQueries(queryClient: QueryClient, sourceId: string): void {
+  const inactive = (query: Query) => !query.isActive()
+  for (const queryKey of [
+    keys.documents.ofSource(sourceId),
+    keys.sources.detail(sourceId),
+    keys.sources.edit(sourceId),
+  ]) {
+    queryClient.removeQueries({ queryKey, predicate: inactive })
+  }
+}
+
+/** `discardSourceQueries` を、画面(composable)から呼べる形にする(vue-query を使えるのは `queries/` だけ。R4)。 */
+export function useDiscardSourceQueries(): (sourceId: string) => void {
+  const queryClient = useQueryClient()
+  return (sourceId) => discardSourceQueries(queryClient, sourceId)
 }
 
 /** 拒否のうち、画面の表示と実態の食い違いを示すもの(ロック・削除中・データソースの消失・取消できないジョブ・ジョブの消失)。 */

@@ -27,6 +27,7 @@ import { dashboard } from '../support/fixtures/dashboard'
 import { meta } from '../support/fixtures/meta'
 import { sourceDetails, sourceList } from '../support/fixtures/sources'
 import type { JobDetailResponse } from '@/admin/api'
+import { expectNoHorizontalOverflow } from '../support/layout'
 import { mockApi, type ApiRouteKey, type MockApiTable } from '../support/mockApi'
 
 const LIST: ApiRouteKey = 'GET /jobs'
@@ -368,6 +369,28 @@ test.describe('J1 ジョブ一覧', () => {
     await expect(row).toContainText('強制削除モードあり')
     await expect(row).toContainText('再書き込みモードあり')
     await expect(page.getByTestId('j1-row-job-plain')).not.toContainText('強制削除')
+  })
+
+  test('起動時の指定が null(記録にない)の行: 「あり」とも「なし」とも推測せず、タグを出さない。行は壊れず、状態は出る', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await openJobs(page, { [LIST]: jsonResponse(jobList.nullFlags()) })
+
+    const row = page.getByTestId('j1-row-job-null-flags')
+    await expect(row).toBeVisible()
+    await expect(row).toContainText('失敗')
+    await expect(row).not.toContainText('強制削除')
+    await expect(row).not.toContainText('再書き込み')
+  })
+
+  test('件数が窓(10,000)を超える: 件数は実件数(12,345)のまま、「表示できるのは先頭 10,000 件までです」を出す', async ({
+    page,
+  }) => {
+    await openJobs(page, { [LIST]: jsonResponse(jobList.overWindow()) })
+
+    await expect(page.getByText('表示できるのは先頭 10,000 件までです')).toBeVisible()
+    await expect(page.getByText('12,345 件')).toBeVisible()
   })
 
   test('ソース削除ジョブ(実行中)は取消を出さない(取消できない旨を読み上げる)', async ({ page }) => {
@@ -2344,34 +2367,22 @@ test.describe('J2・ダイアログのレスポンシブ(実ブラウザ)', () =
         'POST /sources/demo-handbook/crawl-jobs': lockRefusals.heldCrawl(),
         [CANCEL_JOB_3]: apiErrorResponse(409, 'job_not_cancellable'),
       })
-      // レイアウトが落ち着くまで待つ(はみ出しが残り続けるときだけ失敗する)
-      const expectNoOverflow = (name: string) =>
-        expect
-          .poll(
-            () =>
-              page.evaluate(
-                () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-              ),
-            { message: name },
-          )
-          .toBeLessThanOrEqual(0)
-
       await page.goto('jobs')
       await expect(page.getByTestId('j1-jobs-table')).toBeVisible()
-      await expectNoOverflow('J1')
+      await expectNoHorizontalOverflow(page, 'J1')
 
       if (width === 375 || width === 1280) {
         await cancelButton(page, 'job-3').click()
         const cancelDlg = dialog(page, 'dlg-job-cancel')
         await cancelDlg.getByRole('button', { name: '取消を要求' }).click()
         await expect(cancelDlg.getByRole('alert')).toBeVisible()
-        await expectNoOverflow('DLG-3')
+        await expectNoHorizontalOverflow(page, 'DLG-3')
         await cancelDlg.getByRole('button', { name: '閉じる' }).click()
       }
 
       await page.goto('jobs/job-wide')
       await expect(page.getByTestId('j2-summary')).toBeVisible()
-      await expectNoOverflow('J2')
+      await expectNoHorizontalOverflow(page, 'J2')
 
       if (width === 375 || width === 1280) {
         await headerAction(page, '再実行').click()
@@ -2381,7 +2392,7 @@ test.describe('J2・ダイアログのレスポンシブ(実ブラウザ)', () =
           .check()
         await dlg.getByRole('button', { name: '同じ指定で再実行' }).click()
         await expect(dlg.getByRole('alert')).toBeVisible()
-        await expectNoOverflow('DLG-4')
+        await expectNoHorizontalOverflow(page, 'DLG-4')
         const box = await dlg.locator('.confirm-dialog').boundingBox()
         expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= width).toBe(true)
         await expect(dlg.getByRole('button', { name: '閉じる' })).toBeInViewport()

@@ -15,7 +15,9 @@ import { useFetchStub } from '../../../tests/support/fetchStub'
 import { jobAccepted, jobDetails, releaseLockResponses } from '../../../tests/support/fixtures/jobs'
 import { savedSettings, sourceDetails, sourceList } from '../../../tests/support/fixtures/sources'
 import { createTestQueryClient } from '../../../tests/support/queryTesting'
-import { INVALIDATION_TABLE, invalidateAfter } from './invalidation'
+import { QueryObserver } from '@tanstack/vue-query'
+
+import { discardSourceQueries, INVALIDATION_TABLE, invalidateAfter } from './invalidation'
 import { keys } from './keys'
 import { useCancelJobMutation } from './mutations/cancelJob'
 import { useCreateSourceMutation } from './mutations/createSource'
@@ -565,5 +567,67 @@ describe('sources 一覧の取り直し', () => {
       'POST /api/admin/v1/sources',
       'GET /api/admin/v1/sources',
     ])
+  })
+})
+
+describe('discardSourceQueries(404 のデータソースの、いま表示していないキャッシュの破棄。0019 6 章)', () => {
+  const SKIPPED = { tab: 'skipped', page: 1, itemsPerPage: 25, sort: null } as const
+  const OVERSIZE_P2 = { tab: 'oversize', page: 2, itemsPerPage: 25, sort: null } as const
+
+  /** 表示中(observer がいる)にする。 */
+  function activate(
+    queryClient: ReturnType<typeof createTestQueryClient>,
+    queryKey: readonly unknown[],
+  ) {
+    const observer = new QueryObserver(queryClient, { queryKey, queryFn: () => 'data' })
+    return observer.subscribe(() => {})
+  }
+
+  it('そのデータソースの、表示していない documents(別タブ・別ページ)・S2 の詳細・S4 の編集用だけを破棄する', () => {
+    const queryClient = createTestQueryClient()
+    for (const queryKey of [
+      keys.documents.list('demo', SKIPPED),
+      keys.documents.list('demo', OVERSIZE_P2),
+      keys.sources.detail('demo'),
+      keys.sources.edit('demo'),
+    ]) {
+      queryClient.setQueryData(queryKey, 'old')
+    }
+
+    discardSourceQueries(queryClient, 'demo')
+
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+  })
+
+  it('表示中(active)のクエリは破棄しない(notfound を出している側。再取得の繰り返し・表示崩れを避ける)', () => {
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(keys.documents.list('demo', SKIPPED), 'old')
+    queryClient.setQueryData(keys.documents.list('demo', OVERSIZE_P2), 'old')
+    const unsubscribe = activate(queryClient, keys.documents.list('demo', OVERSIZE_P2))
+
+    discardSourceQueries(queryClient, 'demo')
+
+    expect(queryClient.getQueryData(keys.documents.list('demo', OVERSIZE_P2))).toBe('old')
+    expect(queryClient.getQueryData(keys.documents.list('demo', SKIPPED))).toBeUndefined()
+    unsubscribe()
+  })
+
+  it('他のデータソース・他のドメイン(jobs・sources の一覧・メタ)・同じ ID の別の文字列は残す', () => {
+    const queryClient = createTestQueryClient()
+    const kept = [
+      keys.documents.list('other', SKIPPED),
+      keys.documents.list('demo-2', SKIPPED), // 前方一致で巻き込まない
+      keys.sources.detail('other'),
+      keys.sources.edit('other'),
+      keys.sources.list(),
+      keys.jobs.list({ page: 1, itemsPerPage: 25, sort: null, status: null, sourceId: 'demo' }),
+      keys.jobs.detail('demo'),
+      keys.meta(),
+    ]
+    for (const queryKey of kept) queryClient.setQueryData(queryKey, 'kept')
+
+    discardSourceQueries(queryClient, 'demo')
+
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(kept.length)
   })
 })

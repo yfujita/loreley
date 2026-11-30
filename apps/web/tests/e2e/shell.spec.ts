@@ -7,7 +7,7 @@ import type { MetaResponse } from '@/admin/api'
 
 import { apiErrorResponse, jsonResponse } from '../support/apiErrors'
 import { expect, test } from '../support/e2eTest'
-import { E2E_BASE_URL, E2E_HOST } from '../support/e2eServer'
+import { E2E_BASE_URL, E2E_HOST, E2E_ORIGIN } from '../support/e2eServer'
 import { dashboard } from '../support/fixtures/dashboard'
 import { meta } from '../support/fixtures/meta'
 import { jobDetails, jobList } from '../support/fixtures/jobs'
@@ -599,7 +599,8 @@ test.describe('外部通信と相対パス', () => {
       const external: string[] = []
       page.on('request', (request) => {
         const url = new URL(request.url())
-        if (url.host !== E2E_HOST && url.protocol.startsWith('http')) external.push(request.url())
+        if (url.origin !== E2E_ORIGIN && url.protocol.startsWith('http'))
+          external.push(request.url())
       })
       await mockMeta(page, meta.normal())
 

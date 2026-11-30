@@ -1,4 +1,5 @@
 // X1 のページの状態: 件数の保持(データソースが同じ間だけ)・404 でタブと件数を残さない(0013 4 章)・想定外の応答・自動選択・URL の更新。
+import type { QueryClient } from '@tanstack/vue-query'
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
@@ -18,15 +19,24 @@ import {
   sourceListItem,
   sourceListOf,
 } from '../../../../../tests/support/fixtures/sources'
+import { createTestQueryClient } from '../../../../../tests/support/queryTesting'
 import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { keys } from '@/admin/queries/keys'
+
 import { useDocumentsPage } from './useDocumentsPage'
 
 const stub = useFetchStub()
 const DOCS = 'GET /sources/demo-handbook/documents'
+const SKIPPED = { tab: 'skipped', page: 1, itemsPerPage: 25, sort: null } as const
+const EXTRACT_FAILED = { tab: 'extract_failed', page: 1, itemsPerPage: 25, sort: null } as const
 
 type Table = Parameters<typeof stub.routes>[0]
 
-async function mountPage(path: string, table: Table, options: { previousPath?: string } = {}) {
+async function mountPage(
+  path: string,
+  table: Table,
+  options: { previousPath?: string; queryClient?: QueryClient } = {},
+) {
   stub.routes({ 'GET /sources': jsonResponse(sourceList.normal()), ...table })
   const mounted = await runComposable(() => useDocumentsPage(), {
     routes: ROUTE_STUBS,
@@ -291,6 +301,77 @@ describe('useDocumentsPage: 再取得が 404 のとき、タブ・件数・行�
     expect(page.windowExceeded.value).toBe(false)
     expect(page.counts.value.documentCount).toEqual({ kind: 'loading' })
     expect(Object.values(countsOf(page))).toEqual(Array(4).fill({ kind: 'loading' }))
+  })
+
+  it('ready → notfound になったら、そのデータソースの別タブ・別ページのキャッシュを破棄する(表示中のタブと他のデータソースは残す)', async () => {
+    const { page, queryClient } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: jsonResponse(documents.skipped()),
+    })
+    // 別のデータソースのキャッシュ(触れない)
+    queryClient.setQueryData(keys.documents.list('other', SKIPPED), 'other-source')
+    // 別のタブ(A=スキップ)を残したまま、抽出失敗(B)を表示する
+    stub.routes({
+      'GET /sources': jsonResponse(sourceList.normal()),
+      [DOCS]: jsonResponse(documents.extractFailed()),
+    })
+    await page.selectTab('extract-failed')
+    await flushPromises()
+    expect(queryClient.getQueryData(keys.documents.list('demo-handbook', SKIPPED))).toBeDefined()
+    stub.routes({
+      'GET /sources': jsonResponse(sourceList.normal()),
+      [DOCS]: apiErrorResponse(404, 'source_config_not_found'),
+    })
+
+    await page.refresh()
+    await flushPromises()
+
+    expect(page.viewState.value.kind).toBe('notfound')
+    // A のキャッシュは破棄された。表示中の B(notfound を出している側)は残る(再取得を繰り返さない)
+    expect(queryClient.getQueryData(keys.documents.list('demo-handbook', SKIPPED))).toBeUndefined()
+    expect(
+      queryClient.getQueryState(keys.documents.list('demo-handbook', EXTRACT_FAILED)),
+    ).toBeDefined()
+    expect(queryClient.getQueryData(keys.documents.list('other', SKIPPED))).toBe('other-source')
+    const requestsBefore = stub.requests.length
+    await flushPromises()
+    expect(stub.requests).toHaveLength(requestsBefore)
+  })
+
+  it('404(notfound)のキャッシュが残ったまま再マウントしても、前回の件数を引き継がない。別のページへ移っても、取得が終わるまで古い件数を出さない(PR #32 I-2)', async () => {
+    const queryClient = createTestQueryClient()
+    const first = await mountPage(
+      '/documents?source=demo-handbook&page=2',
+      { [DOCS]: jsonResponse(documents.skipped()) },
+      { queryClient },
+    )
+    // ページ 2 の再取得が 404(P2 は表示中なので破棄されず、古い成功データを保ったまま error になる)
+    stub.routes({
+      'GET /sources': jsonResponse(sourceList.normal()),
+      [DOCS]: apiErrorResponse(404, 'source_config_not_found'),
+    })
+    await first.page.refresh()
+    await flushPromises()
+    expect(first.page.viewState.value.kind).toBe('notfound')
+    first.wrapper.unmount()
+
+    // 別の画面へ移って、X1 のページ 2 へ戻る(再マウント)。キャッシュの error が残り、最初から notfound になる
+    const second = await mountPage(
+      '/documents?source=demo-handbook&page=2',
+      { [DOCS]: apiErrorResponse(404, 'source_config_not_found') },
+      { queryClient },
+    )
+    expect(second.page.viewState.value.kind).toBe('notfound')
+
+    // ページ 1 へ移る(未取得。応答は保留)。取得が終わるまで、古い件数(タブ・登録文書数)を出さない
+    stub.routes({
+      'GET /sources': jsonResponse(sourceList.normal()),
+      [DOCS]: { kind: 'hang' },
+    })
+    await second.page.setPage(1)
+    await flushPromises()
+
+    expect(second.page.counts.value.documentCount).toEqual({ kind: 'loading' })
+    expect(Object.values(countsOf(second.page))).toEqual(Array(4).fill({ kind: 'loading' }))
   })
 
   it('notfound の後に同じデータソースが見つかるようになるまで、前回の件数を引き継がない(再登録された別のデータソース)', async () => {
