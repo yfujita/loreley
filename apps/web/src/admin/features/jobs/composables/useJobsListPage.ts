@@ -66,8 +66,14 @@ export function useJobsListPage() {
 
   // 件数が減って範囲外になった `page`(ブックマーク・共有 URL)は、取得結果が確定したら最終ページへ置き換える。
   useLastPageRedirect({
+    // 最新の取得が成功して完了したときだけ。キャッシュの表示中(再取得中)・取得失敗(前回のデータを残している)・仮表示の件数では直さない。
     settledItemsLength: computed(() =>
-      query.isPlaceholderData.value || query.data.value === undefined ? null : itemsLength.value,
+      !query.isSuccess.value ||
+      query.isFetching.value ||
+      query.isPlaceholderData.value ||
+      query.data.value === undefined
+        ? null
+        : itemsLength.value,
     ),
     page: computed(() => params.value.page),
     itemsPerPage: computed(() => params.value.itemsPerPage),

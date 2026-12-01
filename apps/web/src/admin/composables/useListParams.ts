@@ -86,6 +86,8 @@ export function useListParams<TParams extends object>(
   // 2 回目が `route.query`(1 回目の反映前)を土台にして、1 回目の変更を消してしまう。
   // 反映前の条件に積み上げ、後の遷移が前の遷移を置き換える(vue-router は進行中の遷移を取り消す)ようにする。
   let pending: TParams | null = null
+  // `pending` を発行した遷移が、履歴を積まない `replace` かどうか。
+  let pendingIsReplace = false
   let latestUpdateId = 0
 
   async function update(
@@ -111,11 +113,21 @@ export function useListParams<TParams extends object>(
     const query = definition.serialize(next)
     // 反映待ちの条件があるときは、今の URL と同じでも発行する(進行中の遷移を、最新の条件で置き換えるため)。
     if (pending === null && isSameQuery(route.query, query)) return
+    // 反映待ちの `replace` と同じ条件への `push` は、何もしない。後から来た `push` が `replace` を置き換えて、
+    // 履歴を積んでしまうため(範囲外の `page` の補正に、Vuetify が同じ `page` の通知を重ねるとき。`useLastPageRedirect`)。
+    const push = definition.navigation === 'push' && options.replace !== true
+    if (
+      push &&
+      pending !== null &&
+      pendingIsReplace &&
+      isSameQuery(definition.serialize(pending), query)
+    )
+      return
 
     pending = next
+    pendingIsReplace = !push
     const updateId = ++latestUpdateId
     try {
-      const push = definition.navigation === 'push' && options.replace !== true
       await (push ? router.push({ query }) : router.replace({ query }))
     } finally {
       if (updateId === latestUpdateId) pending = null

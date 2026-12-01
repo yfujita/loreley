@@ -110,4 +110,44 @@ describe('useJobsListPage: 範囲外の page(ジョブが減ったあとのブ�
 
     expect(router.currentRoute.value.query).toEqual({ page: '9' })
   })
+
+  // 以前に page=9 を 60 件で取得した(範囲外 → 3 ページ目へ置き換えた)あと、件数が 250 件に増えた。
+  // page=9 を開き直すと、キャッシュ(60 件)を出したまま再取得する。そのキャッシュの件数では直さない。
+  describe('キャッシュの件数(以前の取得結果)', () => {
+    async function visitedBefore(
+      second: () => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>,
+    ) {
+      let calls = 0
+      const mounted = await mountPage('/jobs?page=9', {
+        'GET /jobs': () => (++calls === 1 ? jobsOf(60) : second()),
+      })
+      expect(mounted.router.currentRoute.value.query).toEqual({ page: '3' })
+      return mounted
+    }
+
+    it('再取得の完了前は、page を直さない。最新の件数で範囲内なら、そのまま', async () => {
+      let release: (() => void) | undefined
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      const { router } = await visitedBefore(async () => {
+        await gate
+        return jobsOf(250)
+      })
+
+      await router.push('/jobs?page=9')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ page: '9' })
+
+      release?.()
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ page: '9' })
+    })
+
+    it('再取得に失敗したときは、キャッシュの件数で直さない', async () => {
+      const { router } = await visitedBefore(() => apiErrorResponse(500, 'internal_error'))
+
+      await router.push('/jobs?page=9')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ page: '9' })
+    })
+  })
 })

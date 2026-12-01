@@ -443,6 +443,32 @@ test.describe('X1: タブ・条件と URL の同期(documents 5・9 章・E 5.6)
     expect(page.url()).not.toContain('page=9')
   })
 
+  test('表示済みの 3 ページ目で「更新」して件数が 40 件に減ると、履歴を積まず 2 ページ目へ置き換わる(戻っても page=3 に戻らない)', async ({
+    page,
+  }) => {
+    const api = await openDocuments(
+      page,
+      { [DOCS]: pagedExtractFailed(60) },
+      {
+        path: 'documents?source=demo-handbook&tab=extract-failed&page=3',
+        waitForPanel: false,
+      },
+    )
+    await expect(page.getByText('51–60 / 60 件')).toBeVisible()
+
+    api.respond(DOCS, pagedExtractFailed(40))
+    await page.getByRole('button', { name: '更新' }).click()
+
+    await expect
+      .poll(() => queryOf(page))
+      .toEqual({ source: 'demo-handbook', tab: 'extract-failed', page: '2' })
+    await expect(page.getByText('26–40 / 40 件')).toBeVisible()
+    await expect(page.getByTestId('x1-table-extract-failed').locator('tbody tr')).toHaveCount(15)
+    await page.goBack()
+    expect(page.url()).not.toContain('page=')
+    expect(page.url()).not.toContain('/documents')
+  })
+
   test('総数がちょうどページ境界(50 件・25 件ずつ)のとき、page=3 は 2 ページ目(26–50)へ。page=2 はそのまま', async ({
     page,
   }) => {

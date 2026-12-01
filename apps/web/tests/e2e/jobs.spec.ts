@@ -271,6 +271,27 @@ test.describe('J1 ジョブ一覧', () => {
     expect(page.url()).not.toContain('page=9')
   })
 
+  test('表示済みの 3 ページ目で「更新」して件数が 40 件に減ると、履歴を積まず 2 ページ目へ置き換わる(戻っても page=3 に戻らない)', async ({
+    page,
+  }) => {
+    const api = await openJobs(
+      page,
+      { [LIST]: pagedJobs(60) },
+      { path: 'jobs?page=3', waitForTable: false },
+    )
+    await expect(page.getByText('51–60 / 60 件')).toBeVisible()
+
+    api.respond(LIST, pagedJobs(40))
+    await page.getByRole('button', { name: '更新', exact: true }).click()
+
+    await expect.poll(() => queryOf(page)).toEqual({ page: '2' })
+    await expect(page.getByText('26–40 / 40 件')).toBeVisible()
+    await expect(page.getByTestId('j1-jobs-table').locator('tbody tr')).toHaveCount(15)
+    await page.goBack()
+    expect(page.url()).not.toContain('page=')
+    expect(page.url()).not.toContain('/jobs')
+  })
+
   test('総数 20 件の page=99 は 1 ページ目(page を外す)。1–20 / 20 件', async ({ page }) => {
     await openJobs(page, { [LIST]: pagedJobs(20) }, { path: 'jobs?page=99', waitForTable: false })
 

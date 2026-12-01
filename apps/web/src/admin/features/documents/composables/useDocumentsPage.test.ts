@@ -673,4 +673,46 @@ describe('useDocumentsPage: データソースの選択', () => {
       ['source-deleting-failed', true],
     ])
   })
+
+  // 以前に page=9 を 60 件で取得した(範囲外 → 3 ページ目へ置き換えた)あと、件数が増えた。
+  // page=9 を開き直すと、キャッシュ(60 件)を出したまま再取得する。そのキャッシュの件数では直さない。
+  describe('キャッシュの件数(以前の取得結果)', () => {
+    const PATH = '/documents?source=demo-handbook&tab=extract-failed&page=9'
+    async function visitedBefore(second: () => Promise<unknown> | unknown) {
+      let calls = 0
+      const mounted = await mountPage(PATH, {
+        [DOCS]: () =>
+          ++calls === 1
+            ? jsonResponse(manyDocuments('extract_failed', 10, 60))
+            : (second() as ReturnType<typeof jsonResponse>),
+      })
+      expect(mounted.router.currentRoute.value.query.page).toBe('3')
+      return mounted
+    }
+
+    it('再取得の完了前は、page を直さない。最新の件数で範囲内なら、そのまま', async () => {
+      let release: (() => void) | undefined
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      const { router } = await visitedBefore(async () => {
+        await gate
+        return jsonResponse(manyDocuments('extract_failed', 25, 250))
+      })
+
+      await router.push(PATH)
+      await flushPromises()
+      expect(router.currentRoute.value.query.page).toBe('9')
+
+      release?.()
+      await flushPromises()
+      expect(router.currentRoute.value.query.page).toBe('9')
+    })
+
+    it('再取得に失敗したときは、キャッシュの件数で直さない', async () => {
+      const { router } = await visitedBefore(() => apiErrorResponse(500, 'internal_error'))
+
+      await router.push(PATH)
+      await flushPromises()
+      expect(router.currentRoute.value.query.page).toBe('9')
+    })
+  })
 })

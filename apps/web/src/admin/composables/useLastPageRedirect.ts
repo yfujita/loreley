@@ -4,9 +4,10 @@
 // 置換後の `page` は範囲内なので、再び置換しない(ループしない)。
 //
 // 注意: `VDataTableServer`(Vuetify)も、`page` が `pageCount` を超えると自分で `update:page`(`pageCount` へ)を発火する。
-// 履歴を積まない `replace` になるのは、この composable の `watch` が先に走り、`update()` の `pending` 経由で
-// 後続(Vuetify の `update:page`)が置き換わる、という順序に依存している。
-// この順序は E2E(範囲外の `page` で `goBack` しても `page=9` に戻らない)で担保している。
+// 表示済みの表で件数が減ったとき(更新ボタン)は、この通知が補正の `replace` と重なる。`useListParams.update` は、
+// 反映待ちの `replace` と同じ条件への `push` を無視し、順序によらず履歴を積まない(単体テスト・E2E で担保)。
+//
+// 補正するのは、最新の取得が成功して完了した件数だけ(`settledItemsLength`)。キャッシュの表示中の件数では直さない。
 import { computed, watch, type Ref } from 'vue'
 
 /** 最終ページ。件数が 0 のときは 1 ページ目。 */
@@ -16,7 +17,7 @@ export function lastPageOf(itemsLength: number, itemsPerPage: number): number {
 
 export function useLastPageRedirect(options: {
   /**
-   * ページングが数える件数。確定した取得結果がないとき(取得中・仮表示・失敗・404)は `null`
+   * ページングが数える件数。最新の取得が成功して完了していないとき(取得中・キャッシュの再取得中・仮表示・失敗・404)は `null`
    * (前回の別条件の件数で、現在の `page` を誤って直さない)。
    */
   settledItemsLength: Readonly<Ref<number | null>>
