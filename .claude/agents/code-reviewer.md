@@ -2,7 +2,7 @@
 name: code-reviewer
 description: "実装済みコード(直近の変更差分)をレビューするエージェント。正確性・可読性・設計・セキュリティ・パフォーマンスの観点で指摘する。プランの実装フェーズ完了後のレビューフェーズで使う。テストコードのレビューは test-reviewer が担当するため対象外。コードは修正しない。\n\n<example>\nContext: 実装フェーズが終わった。\nuser: \"login-api の実装が終わったのでレビューして\"\nassistant: \"code-reviewerエージェントで変更差分をレビューします\"\n</example>"
 tools: Glob, Grep, Read, Bash, WebFetch, WebSearch, Skill
-model: sonnet
+model: opus
 color: orange
 ---
 
