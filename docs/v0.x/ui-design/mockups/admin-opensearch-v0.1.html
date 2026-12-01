@@ -141,6 +141,7 @@ button,input,select{font:inherit;color:inherit}
 .navi{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 12px;border-radius:var(--radius-md);color:rgb(var(--v-theme-on-surface));text-decoration:none}
 .navi:hover{background:rgba(var(--v-theme-primary),.08)}
 .navi .ic{color:rgb(var(--v-theme-on-surface-variant))}
+.navi .ext{margin-left:auto;width:16px;height:16px}
 .navi[aria-current="page"]{background:rgb(var(--v-theme-surface));font-weight:600;box-shadow:inset 3px 0 0 rgb(var(--v-theme-primary))}
 .navi[aria-current="page"] .ic{color:rgb(var(--v-theme-primary))}
 .sidebar .grow{flex:1}
@@ -324,7 +325,7 @@ button,input,select{font:inherit;color:inherit}
     <a class="navi" href="admin-documents-v0.1.html" data-key="documents"><svg class="ic" aria-hidden="true"><use href="#i-docs"/></svg>文書の確認</a>
     <a class="navi" href="admin-opensearch-v0.1.html" data-key="opensearch"><svg class="ic" aria-hidden="true"><use href="#i-cluster"/></svg>OpenSearch</a>
     <div class="grow"></div>
-    <a class="navi" href="#" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-ext"/></svg>OpenSearch Dashboards<span class="sr-only">(別タブで開く。設定されている場合のみ表示)</span></a>
+    <a class="navi" href="#" target="_blank" rel="noopener">OpenSearch Dashboards<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr-only">(別タブで開く。設定されている場合のみ表示)</span></a>
   </nav>
 </template>
 <noscript><p style="padding:8px 16px;background:#FFF1D6;color:#6B4200">このモックは、画面枠(サイドバー・上部バー)の表示に JavaScript を使います。JavaScript を有効にしてください。</p></noscript>
