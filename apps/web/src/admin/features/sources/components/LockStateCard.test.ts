@@ -48,3 +48,26 @@ describe('LockStateCard のリース期限の文', () => {
     expect(text).toMatch(/リース期限: 2026-11-22 \d\d:\d\d/)
   })
 })
+
+describe('LockStateCard のロックなしの案内', () => {
+  async function noneText(deleting: boolean | undefined) {
+    const none = lock('none')
+    const { wrapper } = await mountInLayout(LockStateCard, {
+      props: { view: lockStateView(none, false), lock: none, canRelease: false, deleting },
+      routes: ROUTE_STUBS,
+    })
+    return wrapper.text()
+  }
+
+  it('通常: 「クロールを起動できます。」', async () => {
+    expect(await noneText(undefined)).toContain('クロールを起動できます。')
+  })
+
+  it('削除中(削除ジョブが失敗してロックがない): クロールを起動できるとは案内しない', async () => {
+    const text = await noneText(true)
+
+    expect(text).toContain('ロックはありません')
+    expect(text).toContain('削除が終わるまで、クロールは起動できません。')
+    expect(text).not.toContain('クロールを起動できます。')
+  })
+})

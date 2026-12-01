@@ -410,6 +410,73 @@ test.describe('X1: タブ・条件と URL の同期(documents 5・9 章・E 5.6)
     expect(lastQuery(api)).toEqual({ tab: 'skipped', page: '1', items_per_page: '25' })
   })
 
+  /** 総数 `total` の抽出失敗タブ。要求された `page`・`items_per_page` の範囲の行だけを返す(範囲外は 0 行)。 */
+  const pagedExtractFailed = (total: number) => (request: { searchParams: URLSearchParams }) => {
+    const pageNumber = Number(request.searchParams.get('page'))
+    const size = Number(request.searchParams.get('items_per_page'))
+    const rest = Math.max(0, total - (pageNumber - 1) * size)
+    return jsonResponse(manyDocuments('extract_failed', Math.min(size, rest), total))
+  }
+
+  test('範囲外の page(60 件・25 件ずつで page=9)は、履歴を積まず最終ページ(3)へ置き換わり、表と範囲表示が合う', async ({
+    page,
+  }) => {
+    const api = await openDocuments(
+      page,
+      { [DOCS]: pagedExtractFailed(60) },
+      {
+        path: 'documents?source=demo-handbook&tab=extract-failed&page=9',
+        waitForPanel: false,
+      },
+    )
+
+    await expect
+      .poll(() => queryOf(page))
+      .toEqual({ source: 'demo-handbook', tab: 'extract-failed', page: '3' })
+    const table = page.getByTestId('x1-table-extract-failed')
+    await expect(table.locator('tbody tr')).toHaveCount(10)
+    await expect(page.getByText('51–60 / 60 件')).toBeVisible()
+    await expect(page.getByText('201–60')).toHaveCount(0)
+    expect(lastQuery(api)).toMatchObject({ tab: 'extract_failed', page: '3' })
+    // 置き換えなので、履歴は 1 件だけ増えた(about:blank → この画面)。戻っても範囲外の URL には戻らない
+    await page.goBack()
+    expect(page.url()).not.toContain('page=9')
+  })
+
+  test('総数がちょうどページ境界(50 件・25 件ずつ)のとき、page=3 は 2 ページ目(26–50)へ。page=2 はそのまま', async ({
+    page,
+  }) => {
+    const api = await openDocuments(
+      page,
+      { [DOCS]: pagedExtractFailed(50) },
+      { path: 'documents?source=demo-handbook&tab=extract-failed&page=3', waitForPanel: false },
+    )
+
+    await expect
+      .poll(() => queryOf(page))
+      .toEqual({ source: 'demo-handbook', tab: 'extract-failed', page: '2' })
+    await expect(page.getByText('26–50 / 50 件')).toBeVisible()
+    await expect(page.getByTestId('x1-table-extract-failed').locator('tbody tr')).toHaveCount(25)
+
+    const requestsBefore = documentRequests(api).length
+    await page.reload()
+    await expect(page.getByText('26–50 / 50 件')).toBeVisible()
+    expect(queryOf(page)).toEqual({ source: 'demo-handbook', tab: 'extract-failed', page: '2' })
+    // page=2 は範囲内: 置き換えず、取得は 1 回だけ
+    expect(documentRequests(api).length - requestsBefore).toBe(1)
+  })
+
+  test('総数 0 の page=4 は、1 ページ目(page を外す)に直し、空の状態を出す', async ({ page }) => {
+    await openDocuments(
+      page,
+      { [DOCS]: jsonResponse(documents.empty()) },
+      { path: 'documents?source=demo-handbook&page=4', waitForPanel: false },
+    )
+
+    await expect.poll(() => queryOf(page)).toEqual({ source: 'demo-handbook' })
+    await expect(page.getByTestId('x1-state-empty')).toBeVisible()
+  })
+
   test('キーボード: 矢印キーで隣のタブへ移ると同時に選択される(Home・End で端へ)。Tab キーでタブリストからパネルへ移る', async ({
     page,
   }) => {

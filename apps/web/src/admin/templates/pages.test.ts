@@ -210,6 +210,33 @@ describe('DetailPage(DS 6.2)', () => {
     expect(wrapper.find('.detail-page__stack #body').exists()).toBe(true)
   })
 
+  it('actions-lead スロットは、操作ボタン群の先頭に置く(操作が 0 件でも群を出す)。スロットがなければ群を出さない', async () => {
+    const withLead = await mountPage(
+      DetailPage,
+      viewStates.ready(),
+      { 'actions-lead': () => h('span', { id: 'lead' }, '最終更新') },
+      {
+        actions: [
+          { id: 'edit', label: '編集', visible: true, disabledReason: null, level: 'normal' },
+        ],
+      },
+    )
+    const onlyLead = await mountPage(
+      DetailPage,
+      viewStates.loading(),
+      { 'actions-lead': () => h('span', { id: 'lead' }, '最終更新') },
+      { actions: [] },
+    )
+    const without = await mountPage(DetailPage, viewStates.loading(), {}, { actions: [] })
+
+    // DOM の順 = 見た目の順 = Tab 順: 先頭(lead)→ 操作
+    const group = withLead.wrapper.find('.page-header__row .page-actions')
+    expect(group.element.firstElementChild?.id).toBe('lead')
+    expect(group.findAll('button').map((b) => b.text())).toEqual(['編集'])
+    expect(onlyLead.wrapper.find('.page-actions #lead').exists()).toBe(true)
+    expect(without.wrapper.find('.page-actions').exists()).toBe(false)
+  })
+
   it('notfound: 「見つかりません」ブロックに、一覧へ戻る導線(notfound-actions)', async () => {
     const { wrapper } = await mountPage(DetailPage, viewStates.notfound(), {
       'notfound-actions': () => h('a', { id: 'back' }, '一覧へ戻る'),

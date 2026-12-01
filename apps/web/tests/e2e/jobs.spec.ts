@@ -234,6 +234,65 @@ test.describe('J1 ジョブ一覧', () => {
     expect(lastListQuery(api)).toMatchObject({ page: '1', items_per_page: '25' })
   })
 
+  /** 総数 `total` のジョブ一覧。要求された `page`・`items_per_page` の範囲の行だけを返す(範囲外は 0 行)。 */
+  const pagedJobs = (total: number) => (request: { searchParams: URLSearchParams }) => {
+    const pageNumber = Number(request.searchParams.get('page'))
+    const size = Number(request.searchParams.get('items_per_page'))
+    const first = (pageNumber - 1) * size
+    const count = Math.max(0, Math.min(size, total - first))
+    const items = Array.from({ length: count }, (_, index) =>
+      jobListItem({ job_id: `job-${first + index + 1}` }),
+    )
+    return jsonResponse({
+      ...jobList.empty(),
+      items,
+      total,
+      page: pageNumber,
+      items_per_page: size,
+    })
+  }
+
+  test('範囲外の page(60 件・25 件ずつで page=9)は、履歴を積まず最終ページ(3)へ置き換わり、表と範囲表示が合う', async ({
+    page,
+  }) => {
+    const api = await openJobs(
+      page,
+      { [LIST]: pagedJobs(60) },
+      { path: 'jobs?page=9', waitForTable: false },
+    )
+
+    await expect.poll(() => queryOf(page)).toEqual({ page: '3' })
+    await expect(page.getByText('51–60 / 60 件')).toBeVisible()
+    await expect(page.getByTestId('j1-jobs-table').locator('tbody tr')).toHaveCount(10)
+    await expect(page.getByText('201–60')).toHaveCount(0)
+    await expect.poll(() => lastListQuery(api)).toMatchObject({ page: '3' })
+    // 置き換えなので、戻っても範囲外の URL には戻らない
+    await page.goBack()
+    expect(page.url()).not.toContain('page=9')
+  })
+
+  test('総数 20 件の page=99 は 1 ページ目(page を外す)。1–20 / 20 件', async ({ page }) => {
+    await openJobs(page, { [LIST]: pagedJobs(20) }, { path: 'jobs?page=99', waitForTable: false })
+
+    await expect.poll(() => queryOf(page)).toEqual({})
+    await expect(page.getByText('1–20 / 20 件')).toBeVisible()
+    await expect(page.getByText('2451–20')).toHaveCount(0)
+  })
+
+  test('総数がちょうどページ境界(50 件・25 件ずつ)のとき、page=3 は 2 ページ目(26–50)へ。状態の絞り込み(status=failed)は URL にも要求にも保つ', async ({
+    page,
+  }) => {
+    const api = await openJobs(
+      page,
+      { [LIST]: pagedJobs(50) },
+      { path: 'jobs?status=failed&page=3', waitForTable: false },
+    )
+
+    await expect.poll(() => queryOf(page)).toEqual({ status: 'failed', page: '2' })
+    await expect(page.getByText('26–50 / 50 件')).toBeVisible()
+    expect(lastListQuery(api)).toMatchObject({ status: 'failed', page: '2' })
+  })
+
   test('絞り込みの結果が 0 件: 条件を残したまま「条件に合うジョブがありません」。条件を解除すると戻る', async ({
     page,
   }) => {

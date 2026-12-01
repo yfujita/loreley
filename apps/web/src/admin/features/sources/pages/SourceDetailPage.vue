@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // S2 データソース詳細(AF-2・AF-15・AF-8・AF-7 の入口・AF-3 の入口・AF-16 の入口。sources 1 章)。
 // 設定値・ロック状態・直近のジョブ・インデックスの 4 つのカード。操作は `sourceActions` の表(削除は `⋮` のメニュー)。
+// 見出しの右の先頭に「最終更新 日時+更新」(手動の再取得。#33)。
 // ダイアログ(DLG-1・DLG-2・削除の再実行・DLG-5)は同じ画面に 1 つずつ置く。操作の後は invalidate でカードが再取得される。
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -21,6 +22,7 @@ import StatusTag from '@/shared/ui/StatusTag.vue'
 import IndexCard from '@/admin/features/sources/components/IndexCard.vue'
 import LastJobCard from '@/admin/features/sources/components/LastJobCard.vue'
 import LockStateCard from '@/admin/features/sources/components/LockStateCard.vue'
+import SourceRefreshControl from '@/admin/features/sources/components/SourceRefreshControl.vue'
 import SourceSettingsCard from '@/admin/features/sources/components/SourceSettingsCard.vue'
 import { useSourceDetailPage } from '@/admin/features/sources/composables/useSourceDetailPage'
 import { lastCrawlView } from '@/admin/features/sources/models/lastCrawl'
@@ -42,7 +44,10 @@ const {
   lockView,
   timezone,
   timezoneLoading,
+  refreshView,
+  refreshAnnouncement,
   reload,
+  refresh,
 } = useSourceDetailPage()
 
 const crawlDialog = ref<InstanceType<typeof CrawlStartDialog> | null>(null)
@@ -151,6 +156,15 @@ function openReleaseDialog(): void {
     @action="onAction"
     @retry="reload"
   >
+    <template v-if="refreshView !== null" #actions-lead>
+      <SourceRefreshControl
+        :updated-at="refreshView.updatedAt"
+        :is-stale="refreshView.isStale"
+        :announcement="refreshAnnouncement"
+        @refresh="refresh"
+      />
+    </template>
+
     <template #tag>
       <StatusTag v-if="isDeleting" kind="source" value="deleting" />
       <StatusTag
@@ -199,6 +213,7 @@ function openReleaseDialog(): void {
             :view="lockView"
             :lock="detail.lock"
             :can-release="canRelease"
+            :deleting="isDeleting"
             @release="openReleaseDialog"
             @reload="reload"
           />

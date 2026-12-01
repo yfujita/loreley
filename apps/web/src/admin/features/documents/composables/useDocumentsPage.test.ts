@@ -47,6 +47,12 @@ async function mountPage(
   return { ...mounted, page: mounted.result }
 }
 
+/** 文書の一覧(EP-11)の要求に付いた `page` を、要求順に返す */
+const pageRequests = () =>
+  stub.requests
+    .filter((request) => request.pathname.endsWith('/documents'))
+    .map((request) => new URLSearchParams(request.search).get('page'))
+
 const countsOf = (page: Awaited<ReturnType<typeof mountPage>>['page']) =>
   Object.fromEntries(page.tabItems.value.map((item) => [item.id, item.count]))
 
@@ -483,6 +489,137 @@ describe('useDocumentsPage: 条件の更新(URL が唯一の正)', () => {
     expect(router.currentRoute.value.query).toEqual({ source: 'demo-handbook', page: '3' })
     await page.setItemsPerPage(100)
     expect(router.currentRoute.value.query).toEqual({ source: 'demo-handbook', size: '100' })
+  })
+})
+
+describe('useDocumentsPage: 範囲外の page(件数が減ったあとのブックマーク)', () => {
+  it('総数に届かない page は、最終ページへ置き換えて取り直す(履歴を積まない)', async () => {
+    const { page, router } = await mountPage(
+      '/documents?source=demo-handbook&tab=extract-failed&page=9',
+      { [DOCS]: jsonResponse(manyDocuments('extract_failed', 10, 60)) },
+      { previousPath: '/' },
+    )
+
+    expect(router.currentRoute.value.query).toEqual({
+      source: 'demo-handbook',
+      tab: 'extract-failed',
+      page: '3',
+    })
+    expect(new URLSearchParams(stub.requests.at(-1)?.search).get('page')).toBe('3')
+    expect(page.params.value.page).toBe(3)
+    // 置き換えは 1 回だけ(初回 page=9 と、置換後 page=3)。範囲内の page は再び置き換えない(ループしない)
+    expect(pageRequests()).toEqual(['9', '3'])
+    // replace なので、戻ると 1 つ前の画面に戻る
+    router.go(-1)
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  it('総数がちょうどページ境界(50 件・25 件ずつ)のとき、3 ページ目は 2 ページ目へ。2 ページ目はそのまま', async () => {
+    const outOfRange = await mountPage('/documents?source=demo-handbook&page=3', {
+      [DOCS]: jsonResponse(manyDocuments('skipped', 25, 50)),
+    })
+    expect(outOfRange.router.currentRoute.value.query).toEqual({
+      source: 'demo-handbook',
+      page: '2',
+    })
+
+    const requestCount = stub.requests.length
+    const inRange = await mountPage('/documents?source=demo-handbook&page=2', {
+      [DOCS]: jsonResponse(manyDocuments('skipped', 25, 50)),
+    })
+    expect(inRange.router.currentRoute.value.query).toEqual({
+      source: 'demo-handbook',
+      page: '2',
+    })
+    // 置き換えなし: 取得は 1 回(+データソース一覧)だけ
+    expect(stub.requests.length - requestCount).toBe(2)
+  })
+
+  it('総数 0 のときは 1 ページ目(page を外す)', async () => {
+    const { router } = await mountPage('/documents?source=demo-handbook&page=5', {
+      [DOCS]: jsonResponse(documents.empty()),
+    })
+
+    expect(router.currentRoute.value.query).toEqual({ source: 'demo-handbook' })
+  })
+
+  it('件数(size)も考慮する: 60 件・50 件ずつなら、3 ページ目は 2 ページ目へ', async () => {
+    const { router } = await mountPage('/documents?source=demo-handbook&page=3&size=50', {
+      [DOCS]: jsonResponse(manyDocuments('skipped', 50, 60)),
+    })
+
+    expect(router.currentRoute.value.query).toEqual({
+      source: 'demo-handbook',
+      size: '50',
+      page: '2',
+    })
+  })
+
+  it('取得できない(404)ときは、page を直さない', async () => {
+    const { router } = await mountPage('/documents?source=demo-handbook&page=9', {
+      [DOCS]: apiErrorResponse(404, 'source_config_not_found'),
+    })
+
+    expect(router.currentRoute.value.query).toEqual({ source: 'demo-handbook', page: '9' })
+  })
+
+  it('取得中の仮表示(前回の総数)では、page を直さない。取得が終わって範囲内なら、そのまま', async () => {
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const { page, router } = await mountPage('/documents?source=demo-handbook', {
+      [DOCS]: async (request) => {
+        if (new URLSearchParams(request.search).get('page') !== '3') {
+          return jsonResponse(manyDocuments('skipped', 20, 20))
+        }
+        await gate
+        return jsonResponse(manyDocuments('skipped', 25, 60))
+      },
+    })
+
+    // 1 ページ目(20 件)の総数のまま 3 ページ目を取得している間は、3 > 1 でも直さない
+    await page.setPage(3)
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ source: 'demo-handbook', page: '3' })
+
+    release?.()
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ source: 'demo-handbook', page: '3' })
+    expect(pageRequests()).toEqual(['1', '3'])
+  })
+
+  it('notfound のときは、キャッシュに前回のデータが残っていても、その件数で page を直さない', async () => {
+    const queryClient = createTestQueryClient()
+    // 1 回目: page=9 の取得で総数 60(最終ページ 3)が分かり、page=3 へ置き換わる。page=9 のキャッシュには 60 件が残る
+    const first = await mountPage(
+      '/documents?source=demo-handbook&page=9',
+      { [DOCS]: jsonResponse(manyDocuments('skipped', 25, 60)) },
+      { queryClient },
+    )
+    expect(first.router.currentRoute.value.query.page).toBe('3')
+    first.wrapper.unmount()
+    // page=9 のキャッシュを 404 で失敗させる(`query.data` は 60 件のまま、error になる)
+    stub.routes({
+      'GET /sources': jsonResponse(sourceList.normal()),
+      [DOCS]: apiErrorResponse(404, 'source_config_not_found'),
+    })
+    await queryClient.refetchQueries({
+      queryKey: keys.documents.list('demo-handbook', { ...SKIPPED, page: 9 }),
+      type: 'all',
+    })
+
+    // 2 回目: キャッシュの error が残り、最初から notfound。前回の 60 件で page=9 を 3 へ直さない
+    const second = await mountPage(
+      '/documents?source=demo-handbook&page=9',
+      { [DOCS]: apiErrorResponse(404, 'source_config_not_found') },
+      { queryClient },
+    )
+
+    expect(second.page.viewState.value.kind).toBe('notfound')
+    expect(second.router.currentRoute.value.query).toEqual({
+      source: 'demo-handbook',
+      page: '9',
+    })
   })
 })
 

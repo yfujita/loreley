@@ -24,6 +24,8 @@ const props = defineProps<{
   lock: Pick<Lock, 'job'> | null
   /** 「ロックを解放…」を出せるか(ロック状態で決まる。データソースの `status` には依存しない) */
   canRelease: boolean
+  /** データソースが削除中か。ロックがなくても、削除が終わるまでクロールは起動できない(案内を変える) */
+  deleting?: boolean
 }>()
 
 const emit = defineEmits<{ release: []; reload: [] }>()
@@ -54,7 +56,11 @@ const showReload = computed(() => props.view.actions.includes('reload'))
         <p class="lock-card__headline">
           <v-icon :icon="mdiCheckCircleOutline" color="success" size="20" />ロックはありません
         </p>
-        <p class="lock-card__guide">クロールを起動できます。</p>
+        <p class="lock-card__guide">
+          {{
+            deleting ? '削除が終わるまで、クロールは起動できません。' : 'クロールを起動できます。'
+          }}
+        </p>
       </template>
 
       <!-- 実行中・実行待ちのジョブが保持(リース期限内) -->
