@@ -24,7 +24,6 @@ const links = computed(() => {
   <ul v-if="links.length > 0" class="external-links" aria-label="外部リンク">
     <li v-for="link in links" :key="link.id">
       <a class="external-links__item" :href="link.href" target="_blank" rel="noopener">
-        <v-icon :icon="link.icon" size="20" />
         <span>{{ link.label }}</span>
         <v-icon :icon="mdiOpenInNew" size="16" class="external-links__external" />
         <span class="sr-only">(別タブで開く)</span>

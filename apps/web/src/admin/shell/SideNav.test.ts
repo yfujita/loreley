@@ -146,6 +146,15 @@ describe('SideNav(DS 5.1・5.3)', () => {
       expect(link.find('.sr-only').text()).toBe('(別タブで開く)')
     })
 
+    it('アイコンは、ラベルの右の「別タブで開く」の 1 つだけ(DS 5.1。左にアイコンを置かない)', async () => {
+      stub.respondWith(jsonResponse(meta.normal()))
+      const { wrapper } = await mountNav('/')
+
+      const link = wrapper.find('a[href="http://localhost:5601"]')
+      expect(link.findAll('.v-icon')).toHaveLength(1)
+      expect(link.element.firstElementChild?.tagName).toBe('SPAN')
+    })
+
     it('未設定(null)なら、領域ごと出さない', async () => {
       stub.respondWith(jsonResponse(meta.noDashboards()))
       const { wrapper } = await mountNav('/')
