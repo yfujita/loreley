@@ -6,6 +6,7 @@ import { computed, ref, watch } from 'vue'
 import { isValidPathId } from '@/admin/api'
 import type { CountTabItem } from '@/admin/components/count-tabs/countTabs'
 import type { AdminSort } from '@/admin/components/data-table/tableModel'
+import { useLastPageRedirect } from '@/admin/composables/useLastPageRedirect'
 import { useListParams } from '@/admin/composables/useListParams'
 import { useViewState } from '@/admin/composables/useViewState'
 import type { ItemsPerPage } from '@/admin/lib/pagination'
@@ -118,6 +119,24 @@ export function useDocumentsPage() {
   const windowExceeded = computed(
     () => windowLimit.value !== null && total.value > windowLimit.value,
   )
+
+  // 件数が減って範囲外になった `page`(ブックマーク・共有 URL)は、取得結果が確定したら最終ページへ置き換える。
+  useLastPageRedirect({
+    // 最新の取得が成功して完了したときだけ。キャッシュの表示中(再取得中)・取得失敗(前回のデータを残している)・仮表示・
+    // 見つからない(404)・想定外の応答の件数では直さない。
+    settledItemsLength: computed(() =>
+      !query.isSuccess.value ||
+      query.isFetching.value ||
+      query.isPlaceholderData.value ||
+      shownData.value === undefined ||
+      adaptedRows.value === null
+        ? null
+        : itemsLength.value,
+    ),
+    page: computed(() => params.value.page),
+    itemsPerPage: computed(() => params.value.itemsPerPage),
+    replacePage: (page) => update({ page }, { replace: true }),
+  })
 
   // ---- 件数(タブ名・登録文書数) ----
   // 応答の `tab_counts`・`document_count` を使う。タブの切替で次のタブを取得している間は、データソースが同じ間だけ、

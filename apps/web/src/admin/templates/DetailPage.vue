@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 詳細テンプレート(DS 6.2): ページ見出し領域(識別子・状態タグ・操作)+カードの縦並び。
+// 見出しの操作ボタン群の先頭に置くもの(S2 の「最終更新+更新」)は `actions-lead` スロット。
 // 読み込み中・見つかりません・エラーはカードで出し、本文(カード群)は `viewState` が ready・stale のときだけ描く。
 import PageHeader from './PageHeader.vue'
 import TopProgress from '@/shared/ui/TopProgress.vue'
@@ -23,6 +24,7 @@ const emit = defineEmits<{ action: [id: string]; retry: [] }>()
   >
     <template #tag><slot name="tag" /></template>
     <template #description><slot name="description" /></template>
+    <template v-if="$slots['actions-lead']" #actions-lead><slot name="actions-lead" /></template>
   </PageHeader>
   <div class="detail-page__body">
     <TopProgress :active="viewState.isRefreshing" />

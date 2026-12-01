@@ -281,6 +281,37 @@ describe('条件の変更(update)', () => {
       expect(router.currentRoute.value.fullPath).toBe('/jobs?page=3')
     })
 
+    it('反映待ちの replace と同じ条件への push は、何もしない(replace のまま。Vuetify の page 通知が補正に重なるとき)', async () => {
+      const { result, router } = await mountAt('/jobs?page=3')
+
+      await Promise.all([result.update({ page: 2 }, { replace: true }), result.update({ page: 2 })])
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/jobs?page=2')
+      expect(await goBack(router)).toBe('/')
+    })
+
+    it('push が先でも、後から同じ条件への replace が来れば、履歴に積まない', async () => {
+      const { result, router } = await mountAt('/jobs?page=3')
+
+      await Promise.all([result.update({ page: 2 }), result.update({ page: 2 }, { replace: true })])
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/jobs?page=2')
+      expect(await goBack(router)).toBe('/')
+    })
+
+    it('反映待ちの replace と違う条件への push は、積む(利用者の操作を落とさない)', async () => {
+      const { result, router } = await mountAt('/jobs?page=3')
+
+      await Promise.all([result.update({ page: 2 }, { replace: true }), result.update({ page: 1 })])
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/jobs')
+      // 積まれた(戻ると、元の page=3)
+      expect(await goBack(router)).toBe('/jobs?page=3')
+    })
+
     it('遷移が終われば、次の update は新しい URL を土台にする(積み上げが残らない)', async () => {
       const { result, router } = await mountAt('/jobs?page=3')
       await result.update({ sort: 'queued_at' })

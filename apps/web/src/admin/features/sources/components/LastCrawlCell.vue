@@ -35,8 +35,9 @@ defineProps<{ row: SourceRow }>()
       <template v-if="row.lastCrawl.note !== null">{{ row.lastCrawl.note }}</template>
       <template v-if="row.lastCrawl.note !== null && row.lastCrawl.time !== null"> · </template>
       <template v-if="row.lastCrawl.time !== null"
-        ><template v-if="row.lastCrawl.time.prefix !== null"
-          >{{ row.lastCrawl.time.prefix }} </template
+        ><!-- 「開始」と日時の間の空白は、テンプレートの末尾の空白として捨てられるので、式で置く -->
+        <template v-if="row.lastCrawl.time.prefix !== null"
+          >{{ row.lastCrawl.time.prefix }}{{ ' ' }}</template
         ><TimeText :value="row.lastCrawl.time.iso"
       /></template>
     </span>

@@ -11,6 +11,7 @@
   - トークンは design-system-v0.1.html と同じ値。S1 一覧と起動・削除ダイアログは admin-sources-v0.1.html を参照。
   - JavaScript は 3 つだけ: (1) 画面枠(サイドバー・上部バー)の複製(同じ枠を状態ごとに繰り返すための表示用。実装では route meta 駆動のナビが担う)、(2) 狭い画面のナビ開閉(スクリム・Esc でも閉じる)、(3) 取得設定(file_system の connector_config 5 項目。ユーザー指示 2026-11-22・#38)の表示用の組み立てと、パターン一覧の追加・削除・検証、スイッチ、エラー要約からの移動(ダミーデータ。検索・API の処理ではない)。
   - 承認区分(#38): ユーザー指示による承認済みは「connector_config の全項目を設定できる状態にすること」(S3・S4 のフォーム。「全ての項目」は FS 設計書の 5 項目と解釈=設計書による導出)だけ。S2 での全項目の表示は、設定画面で全項目を確認する流れからの導出(案。ユーザー確認事項)で、明示の指示ではない。部品・文言・折りたたみなどの具体値はすべて案。
+  - 2026-12-01 更新(#33): S2 のページ見出しの右に「最終更新+更新ボタン」を追加(ユーザー決定 2026-11-29。置き場所・文言・状態の具体値は案)。状態 `#s2-refreshing` を追加し、`#s2-stale` の「最終更新(成功)」を見出しの右へ移した。S1 のツールバーと J2 の見出しの並びに倣う。
   - ダイアログは「開いた状態」を並べた見本(aria-modal は付けない。実装は VDialog が担う)。
 -->
 <style>
@@ -165,7 +166,10 @@ button,input,select{font:inherit;color:inherit}
 .pagehead{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
 .pagehead h1{font-size:1.25rem;line-height:1.4;font-weight:600;display:flex;align-items:center;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}
 .pagehead .desc{margin-top:2px;max-width:70ch}
-.pagehead .acts{display:flex;gap:8px;flex-wrap:wrap}
+.pagehead .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* S2: 最終更新+更新ボタン(#33。2026-11-29 のユーザー決定)。操作ボタン群の左に置き、狭い幅では折り返す */
+.fresh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fresh .stamp{white-space:nowrap;font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant));font-variant-numeric:tabular-nums}
 .stack{display:grid;gap:16px;min-width:0}
 .cols2{display:grid;gap:16px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
 
@@ -345,6 +349,7 @@ button,input,select{font:inherit;color:inherit}
         <li><a href="#s2-notfound">エラー(見つからない)</a></li>
         <li><a href="#s2-error">エラー(取得失敗)</a></li>
         <li><a href="#s2-stale">エラー(前回データ表示)</a></li>
+        <li><a href="#s2-refreshing">再取得中(更新ボタン押下後)</a></li>
         <li><a href="#dlg-unlock-orphan">ダイアログ: 孤児ロックの解放</a></li>
       </ul></div>
     <div><b>S3 データソース登録</b>
@@ -378,13 +383,14 @@ button,input,select{font:inherit;color:inherit}
 
 <div class="state" id="s2-normal">
 <h3>通常</h3>
-<p class="cap t2">左に設定値、右にロック状態・直近のジョブ・インデックス(幅 1145px 以上で 2 列。それ未満は 1 列)。主操作は「クロール起動」。</p>
+<p class="cap t2">左に設定値、右にロック状態・直近のジョブ・インデックス(幅 1145px 以上で 2 列。それ未満は 1 列)。主操作は「クロール起動」。ページ見出しの右の先頭に「最終更新 日時」と手動の「更新」(outlined)を置く(#33。ユーザー決定 2026-11-29。J2 と同じ並び)。自動更新・フォーカス時の再取得はしない。</p>
 <div class="app" data-shell="sources">
   <div class="main">
     <nav class="crumbs" aria-label="パンくず"><a href="#s2-normal">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">demo-handbook</span></nav>
     <div class="pagehead">
       <div><h1><span class="mono" style="font-size:1.25rem">demo-handbook</span><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>成功</span></h1><p class="desc t2">最終クロール 2026-11-21 03:02</p></div>
       <div class="acts">
+        <div class="fresh"><span class="stamp">最終更新 2026-11-21 10:44:30</span><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div>
         <button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>編集</button>
         <button class="btn btn--primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>クロール起動</button>
         <button class="btn btn--outlined btn--icon" type="button" aria-label="demo-handbook のその他の操作" aria-haspopup="menu"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg></button>
@@ -512,7 +518,7 @@ button,input,select{font:inherit;color:inherit}
     <nav class="crumbs" aria-label="パンくず"><a href="#s2-deleting">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">demo-old-share</span></nav>
     <div class="pagehead">
       <div><h1><span class="mono" style="font-size:1.25rem">demo-old-share</span><span class="tag tag--warning"><svg class="ic" aria-hidden="true"><use href="#i-hourglass"/></svg>削除中</span></h1></div>
-      <div class="acts"><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>削除を再実行</button></div>
+      <div class="acts"><div class="fresh"><span class="stamp">最終更新 2026-11-21 10:44:30</span><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>削除を再実行</button></div>
     </div>
     <div class="stack">
       <div class="alert alert--warning" role="status"><svg class="ic" aria-hidden="true"><use href="#i-hourglass"/></svg><div class="body"><p class="ttl">このデータソースは削除中です</p><p>削除ジョブ <a class="mono" href="admin-jobs-v0.1.html#j2-source-delete">job-0007-demo</a> が失敗しました。削除が終わるまで、クロールの起動と設定の更新はできません。「削除を再実行」で再開してください。</p></div></div>
@@ -525,11 +531,11 @@ button,input,select{font:inherit;color:inherit}
 
 <div class="state" id="s2-loading">
 <h3>読み込み中</h3>
-<p class="cap t2">パンくず・見出し領域は先に出し、カードの中をスケルトンにする(見出しの識別子は URL から分かる)。</p>
+<p class="cap t2">パンくず・見出し領域は先に出し、カードの中をスケルトンにする(見出しの識別子は URL から分かる)。「更新」は出す(押せる。進行中の取得があるときは何もしない)。最終更新の日時は、まだ取得していないため出さない。</p>
 <div class="app" data-shell="sources">
   <div class="main" aria-busy="true"><p class="sr-only" role="status">データソース詳細を読み込み中</p>
     <nav class="crumbs" aria-label="パンくず"><a href="#s2-loading">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">demo-handbook</span></nav>
-    <div class="pagehead"><h1><span class="mono" style="font-size:1.25rem">demo-handbook</span></h1></div>
+    <div class="pagehead"><h1><span class="mono" style="font-size:1.25rem">demo-handbook</span></h1><div class="acts"><div class="fresh"><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div></div></div>
     <div class="cols2">
       <section class="card" aria-hidden="true"><h2>設定値</h2><div class="pad" style="display:grid;gap:16px"><span class="skel" style="width:60%"></span><span class="skel"></span><span class="skel" style="width:80%"></span><span class="skel" style="width:50%"></span><span class="skel"></span><span class="skel" style="width:70%"></span></div></section>
       <div class="stack"><section class="card" aria-hidden="true"><h2>直近のジョブ</h2><div class="pad" style="display:grid;gap:16px"><span class="skel"></span><span class="skel" style="width:70%"></span><span class="skel" style="width:85%"></span></div></section></div>
@@ -551,10 +557,11 @@ button,input,select{font:inherit;color:inherit}
 
 <div class="state" id="s2-error">
 <h3>エラー(取得失敗・表示できるデータがない)</h3>
+<p class="cap t2">見出しの右に「更新」を出す(最終更新の日時は、一度も取得できていないため出さない)。カード内の「再試行」と同じ再取得を行う。</p>
 <div class="app" data-shell="sources">
   <div class="main">
     <nav class="crumbs" aria-label="パンくず"><a href="#s2-error">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">demo-handbook</span></nav>
-    <div class="pagehead"><h1><span class="mono" style="font-size:1.25rem">demo-handbook</span></h1></div>
+    <div class="pagehead"><h1><span class="mono" style="font-size:1.25rem">demo-handbook</span></h1><div class="acts"><div class="fresh"><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div></div></div>
     <section class="card"><div class="stateblock stateblock--error" role="alert"><div class="ill"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg></div><h3>データソースの詳細を取得できません</h3><p class="t2">Admin API に接続できませんでした。しばらくしてから再試行してください。解消しない場合は api コンテナの状態を確認してください。</p><p class="cap t2">試行時刻 2026-11-21 10:43:20 · 通信エラー(ダミー)</p><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再試行</button></div></section>
   </div>
 </div>
@@ -562,14 +569,40 @@ button,input,select{font:inherit;color:inherit}
 
 <div class="state" id="s2-stale">
 <h3>エラー(取得失敗・前回のデータを表示)</h3>
+<p class="cap t2">見出しの右の日時は「最終更新(成功)」にし、最後に取得できた時刻を示す(カード内には置かない)。「更新」は押せる。操作(編集・クロール起動など)は無効にしない。</p>
 <div class="app" data-shell="sources">
   <div class="main">
     <nav class="crumbs" aria-label="パンくず"><a href="#s2-stale">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">demo-handbook</span></nav>
     <div class="pagehead"><div><h1><span class="mono" style="font-size:1.25rem">demo-handbook</span><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>成功</span></h1></div>
-      <div class="acts"><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>編集</button><button class="btn btn--primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>クロール起動</button></div></div>
+      <div class="acts"><div class="fresh"><span class="stamp">最終更新(成功) 2026-11-21 10:42:07</span><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>編集</button><button class="btn btn--primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>クロール起動</button></div></div>
     <div class="stack">
       <div class="alert alert--warning" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><div class="body"><p class="ttl">最新の状態を取得できませんでした</p><p>前回取得したデータ(2026-11-21 10:42:07 時点)を表示しています。ロック状態などが実際と異なる可能性があります。</p><div class="acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再読み込み</button></div></div></div>
-      <section class="card" aria-labelledby="st-set"><h2 id="st-set">設定値<span class="cap t2" style="font-weight:400">最終更新(成功) 2026-11-21 10:42:07</span></h2><dl class="kv"><dt>識別子</dt><dd class="mono">demo-handbook</dd><dt>実行周期</dt><dd class="mono">0 3 * * *</dd><dt>TTL</dt><dd>30 日</dd></dl></section>
+      <section class="card" aria-labelledby="st-set"><h2 id="st-set">設定値</h2><dl class="kv"><dt>識別子</dt><dd class="mono">demo-handbook</dd><dt>実行周期</dt><dd class="mono">0 3 * * *</dd><dt>TTL</dt><dd>30 日</dd></dl></section>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="state" id="s2-refreshing">
+<h3>再取得中(「更新」を押した後)</h3>
+<p class="cap t2">データは消さず、カード領域の上端に 2px の進行バーだけを出す(DS 4.5)。「更新」は無効にせず、スピナーも出さない(押しても二重に取得しない)。最終更新の日時は、取得が成功した時点で新しくなる。成功したら、視覚的に隠した <span class="mono">role="status"</span> で「更新しました」と伝える(押した操作の結果。自動の再取得は読み上げない)。</p>
+<div class="app" data-shell="sources">
+  <div class="main">
+    <nav class="crumbs" aria-label="パンくず"><a href="#s2-refreshing">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">demo-handbook</span></nav>
+    <div class="pagehead">
+      <div><h1><span class="mono" style="font-size:1.25rem">demo-handbook</span><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>成功</span></h1><p class="desc t2">最終クロール 2026-11-21 03:02</p></div>
+      <div class="acts"><div class="fresh"><span class="stamp">最終更新 2026-11-21 10:44:30</span><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>編集</button><button class="btn btn--primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>クロール起動</button><button class="btn btn--outlined btn--icon" type="button" aria-label="demo-handbook のその他の操作" aria-haspopup="menu"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg></button></div>
+      <p class="sr-only" role="status"></p>
+    </div>
+    <div style="position:relative"><div class="prog" aria-hidden="true" style="position:absolute;left:0;right:0;top:0;z-index:1"></div>
+    <div class="cols2">
+      <section class="card" aria-labelledby="rf-set"><h2 id="rf-set">設定値</h2>
+        <dl class="kv kv--wide"><dt>識別子</dt><dd class="mono">demo-handbook</dd><dt>種別</dt><dd>ローカルディレクトリ / ファイル共有</dd><dt>実行周期</dt><dd><span class="mono">0 3 * * *</span><span class="sub cap t2">Asia/Tokyo(Crawler の設定)で解釈</span></dd><dt>TTL</dt><dd>30 日</dd></dl>
+      </section>
+      <div class="stack">
+        <section class="card" aria-labelledby="rf-lock"><h2 id="rf-lock">ロック状態</h2><div class="pad lock"><div class="row1"><svg class="ic" aria-hidden="true" style="color:rgb(var(--v-theme-success))"><use href="#i-check"/></svg>ロックはありません</div><p class="guide">クロールを起動できます。</p></div></section>
+      </div>
+    </div>
     </div>
   </div>
 </div>

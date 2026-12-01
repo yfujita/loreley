@@ -440,11 +440,12 @@ test.describe('遷移後の h1 へのフォーカスとタイトル(E 4.5・DS 8
     })
 
     // ブラウザの履歴を直接動かして、クエリだけを変える(ページ側の URL 同期と同じ遷移)。
+    // `page` は使わない: モックの件数では範囲外になり、最終ページへ置き換えられて URL が変わるため。
     await page.evaluate(() => {
-      history.pushState({}, '', `${location.pathname}?page=2&size=50`)
+      history.pushState({}, '', `${location.pathname}?status=failed&size=50`)
       window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
     })
-    await expect(page).toHaveURL(/\?page=2&size=50$/)
+    await expect(page).toHaveURL(/\?status=failed&size=50$/)
 
     await expect(link).toBeFocused()
     expect(await page.evaluate(() => window.scrollY)).toBe(300)

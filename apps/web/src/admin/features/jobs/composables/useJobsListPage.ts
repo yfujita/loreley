@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 
 import type { FilterField, FilterOption } from '@/admin/components/filter-bar/FilterBar.vue'
+import { useLastPageRedirect } from '@/admin/composables/useLastPageRedirect'
 import { useListParams } from '@/admin/composables/useListParams'
 import { useViewState } from '@/admin/composables/useViewState'
 import type { ItemsPerPage } from '@/admin/lib/pagination'
@@ -62,6 +63,22 @@ export function useJobsListPage() {
   const windowExceeded = computed(
     () => windowLimit.value !== null && total.value > windowLimit.value,
   )
+
+  // 件数が減って範囲外になった `page`(ブックマーク・共有 URL)は、取得結果が確定したら最終ページへ置き換える。
+  useLastPageRedirect({
+    // 最新の取得が成功して完了したときだけ。キャッシュの表示中(再取得中)・取得失敗(前回のデータを残している)・仮表示の件数では直さない。
+    settledItemsLength: computed(() =>
+      !query.isSuccess.value ||
+      query.isFetching.value ||
+      query.isPlaceholderData.value ||
+      query.data.value === undefined
+        ? null
+        : itemsLength.value,
+    ),
+    page: computed(() => params.value.page),
+    itemsPerPage: computed(() => params.value.itemsPerPage),
+    replacePage: (page) => update({ page }, { replace: true }),
+  })
 
   // 選択肢は EP-01 のデータソース。取得できない間・失敗したときも、URL で指定された値は選べる形で残す。
   const sourceOptions = computed<FilterOption[]>(() => {
