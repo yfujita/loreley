@@ -12,6 +12,7 @@ import {
   type MockResponse,
 } from '../support/apiErrors'
 import { expect, test } from '../support/e2eTest'
+import { E2E_BASE_URL } from '../support/e2eServer'
 import {
   cancelJobResponses,
   deletion as deletionOf,
@@ -290,6 +291,50 @@ test.describe('J1 ジョブ一覧', () => {
     await page.goBack()
     expect(page.url()).not.toContain('page=')
     expect(page.url()).not.toContain('/jobs')
+  })
+
+  test('キャッシュ(60 件)が残る page=9 へ画面内で移ると、最新の取得(250 件)が返るまで page を直さない(Vuetify の補正を URL に出さない)。ページ送りは通常どおり', async ({
+    page,
+  }) => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let grown = false
+    const api = await openJobs(
+      page,
+      {
+        [LIST]: async (request) => {
+          if (!grown) return pagedJobs(60)(request)
+          await gate
+          return pagedJobs(250)(request)
+        },
+      },
+      { path: 'jobs?page=9', waitForTable: false },
+    )
+    // 1 回目: 60 件で page=9 は範囲外 → 3 ページ目へ置き換わる(page=9 のキャッシュは 60 件)
+    await expect.poll(() => queryOf(page)).toEqual({ page: '3' })
+    await expect(page.getByText('51–60 / 60 件')).toBeVisible()
+
+    // 件数が増えたあと、画面を離れずに page=9 へ移る(キャッシュの 60 件を出したまま再取得する)
+    grown = true
+    const before = api.callCount(LIST)
+    const path = new URL('jobs', E2E_BASE_URL).pathname
+    await page.evaluate((target) => {
+      history.pushState({}, '', `${target}?page=9`)
+      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+    }, path)
+    await expect.poll(() => api.callCount(LIST)).toBeGreaterThan(before)
+    await page.waitForTimeout(300)
+    expect(queryOf(page)).toEqual({ page: '9' })
+
+    release()
+    await expect(page.getByText('201–225 / 250 件')).toBeVisible()
+    expect(queryOf(page)).toEqual({ page: '9' })
+
+    // 通常のページ送りは抑止しない(次のページへ)
+    await page.getByRole('button', { name: '次のページ' }).click()
+    await expect.poll(() => queryOf(page)).toEqual({ page: '10' })
   })
 
   test('総数 20 件の page=99 は 1 ページ目(page を外す)。1–20 / 20 件', async ({ page }) => {

@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test'
 
 import { apiErrorResponse, jsonResponse, type MockResponse } from '../support/apiErrors'
 import { expect, test } from '../support/e2eTest'
+import { E2E_BASE_URL } from '../support/e2eServer'
 import {
   documentListOf,
   documents,
@@ -467,6 +468,59 @@ test.describe('X1: タブ・条件と URL の同期(documents 5・9 章・E 5.6)
     await page.goBack()
     expect(page.url()).not.toContain('page=')
     expect(page.url()).not.toContain('/documents')
+  })
+
+  test('キャッシュ(60 件)が残る page=9 へ画面内で移ると、最新の取得(250 件)が返るまで page を直さない(Vuetify の補正を URL に出さない)。ページ送りは通常どおり', async ({
+    page,
+  }) => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let grown = false
+    const api = await openDocuments(
+      page,
+      {
+        [DOCS]: async (request) => {
+          if (!grown) return pagedExtractFailed(60)(request)
+          await gate
+          return pagedExtractFailed(250)(request)
+        },
+      },
+      {
+        path: 'documents?source=demo-handbook&tab=extract-failed&page=9',
+        waitForPanel: false,
+      },
+    )
+    // 1 回目: 60 件で page=9 は範囲外 → 3 ページ目へ置き換わる(page=9 のキャッシュは 60 件)
+    await expect
+      .poll(() => queryOf(page))
+      .toEqual({ source: 'demo-handbook', tab: 'extract-failed', page: '3' })
+    await expect(page.getByText('51–60 / 60 件')).toBeVisible()
+
+    // 件数が増えたあと、画面を離れずに page=9 へ移る(キャッシュの 60 件を出したまま再取得する)
+    grown = true
+    const before = documentRequests(api).length
+    const path = new URL('documents', E2E_BASE_URL).pathname
+    await page.evaluate((target) => {
+      history.pushState({}, '', `${target}?source=demo-handbook&tab=extract-failed&page=9`)
+      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+    }, path)
+    await expect.poll(() => documentRequests(api).length).toBeGreaterThan(before)
+    await page.waitForTimeout(300)
+    expect(queryOf(page)).toEqual({
+      source: 'demo-handbook',
+      tab: 'extract-failed',
+      page: '9',
+    })
+
+    release()
+    await expect(page.getByText('201–225 / 250 件')).toBeVisible()
+    expect(queryOf(page).page).toBe('9')
+
+    // 通常のページ送りは抑止しない(次のページへ)
+    await page.getByRole('button', { name: '次のページ' }).click()
+    await expect.poll(() => queryOf(page).page).toBe('10')
   })
 
   test('総数がちょうどページ境界(50 件・25 件ずつ)のとき、page=3 は 2 ページ目(26–50)へ。page=2 はそのまま', async ({

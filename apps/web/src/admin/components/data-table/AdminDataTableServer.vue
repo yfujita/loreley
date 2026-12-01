@@ -8,6 +8,9 @@
 //   条件の唯一の正は呼び出し側(URL の `params`。E 5.6)に置く(初期表示で二重に取得しない)。
 // - 並べ替えは単一列(`multi-sort` を使わない)。
 // - 取得中は前回のデータを保持する(`placeholderData: keepPreviousData` は Query 側。E 5.6)。
+// - `VDataTableServer` は、`page` が(今の件数での)最終ページを超えると、自分で最終ページへの `update:page` を発火する。
+//   その件数はキャッシュ・仮表示の古い件数のことがあるので、通知しない。範囲外の `page` は、最新の取得が確定してから
+//   呼び出し側(`useLastPageRedirect`)が直す。利用者のページ送りは、範囲内なので通常どおり通知する。
 import { computed } from 'vue'
 
 import SkeletonRows from './SkeletonRows.vue'
@@ -53,6 +56,16 @@ function onSortBy(value: VuetifySortItem[]): void {
   emit('update:sort', fromVuetifySortBy(value))
 }
 
+/** `VDataTableServer` の `pageCount` と同じ数え方(件数 0 は 1 ページ) */
+const pageCount = computed(() =>
+  props.itemsLength === 0 ? 1 : Math.ceil(props.itemsLength / props.itemsPerPage),
+)
+
+function onPage(value: number): void {
+  if (props.page > pageCount.value) return
+  emit('update:page', value)
+}
+
 function onItemsPerPage(value: number): void {
   if (value === 25 || value === 50 || value === 100) emit('update:itemsPerPage', value)
 }
@@ -81,7 +94,7 @@ function rowProps(data: { item: T }): Record<string, string | undefined> {
     :must-sort="mustSort"
     :row-props="rowProps"
     :aria-busy="loading ? 'true' : undefined"
-    @update:page="emit('update:page', $event)"
+    @update:page="onPage"
     @update:items-per-page="onItemsPerPage"
     @update:sort-by="onSortBy"
   >

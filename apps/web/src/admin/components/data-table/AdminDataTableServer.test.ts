@@ -35,12 +35,13 @@ async function mountServerTable(
   const page = ref(options.page ?? 1)
   const itemsPerPage = ref<25 | 50 | 100>(options.itemsPerPage ?? 25)
   const sort = ref<AdminSort>({ key: 'queued_at', order: 'desc' })
+  const total = ref(options.total ?? 120)
   const Host = defineComponent({
     setup: () => () =>
       h(AdminDataTableServer<Row>, {
         columns: COLUMNS,
         items: ITEMS,
-        itemsLength: options.total ?? 120,
+        itemsLength: total.value,
         itemKey: 'job_id',
         caption: 'ジョブ一覧',
         page: page.value,
@@ -64,7 +65,7 @@ async function mountServerTable(
       }),
   })
   const mounted = await mountInLayout(Host)
-  return { ...mounted, events, page, itemsPerPage, sort }
+  return { ...mounted, events, page, itemsPerPage, sort, total }
 }
 
 describe('AdminDataTableServer(FMOD-U-4。DS 4.3)', () => {
@@ -90,6 +91,26 @@ describe('AdminDataTableServer(FMOD-U-4。DS 4.3)', () => {
     await nextTick()
 
     expect(events).toEqual(['page=2'])
+  })
+
+  it('件数が減って page が最終ページを超えても(キャッシュ・古い件数)、Vuetify の補正の update:page を通知しない。補正は呼び出し側(useLastPageRedirect)が最新の件数で行う', async () => {
+    const { events, total } = await mountServerTable({ total: 250, page: 9 })
+
+    total.value = 60
+    await nextTick()
+    await nextTick()
+
+    expect(events).toEqual([])
+  })
+
+  it('件数が 0 になったときも、範囲外の page の補正を通知しない', async () => {
+    const { events, total } = await mountServerTable({ total: 250, page: 4 })
+
+    total.value = 0
+    await nextTick()
+    await nextTick()
+
+    expect(events).toEqual([])
   })
 
   it('最後のページでは「次のページ」が無効、最初のページでは「前のページ」が無効', async () => {

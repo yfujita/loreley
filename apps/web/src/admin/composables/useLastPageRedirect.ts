@@ -4,8 +4,9 @@
 // 置換後の `page` は範囲内なので、再び置換しない(ループしない)。
 //
 // 注意: `VDataTableServer`(Vuetify)も、`page` が `pageCount` を超えると自分で `update:page`(`pageCount` へ)を発火する。
-// 表示済みの表で件数が減ったとき(更新ボタン)は、この通知が補正の `replace` と重なる。`useListParams.update` は、
-// 反映待ちの `replace` と同じ条件への `push` を無視し、順序によらず履歴を積まない(単体テスト・E2E で担保)。
+// その件数はキャッシュ・仮表示の古い件数のことがあるので、`AdminDataTableServer` が、範囲外の `page` のときの通知を止める
+// (この補正だけが URL を直す。単体テスト・E2E で担保)。念のため、`useListParams.update` も、反映待ちの `replace` と
+// 同じ条件への `push` を無視し、順序によらず履歴を積まない。
 //
 // 補正するのは、最新の取得が成功して完了した件数だけ(`settledItemsLength`)。キャッシュの表示中の件数では直さない。
 import { computed, watch, type Ref } from 'vue'
