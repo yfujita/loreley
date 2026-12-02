@@ -122,6 +122,18 @@ describe('findShapeProblem: 形の合わない応答(表駆動)', () => {
     ],
     // 型違い
     [
+      'source の description のキーがない(EP-02)',
+      'GET /sources/{source_id}',
+      { ...sourceDetails.normal(), description: undefined },
+      /description/,
+    ],
+    [
+      'source の description が数値(EP-02)',
+      'GET /sources/{source_id}',
+      { ...sourceDetails.normal(), description: 5 },
+      /description/,
+    ],
+    [
       'cluster の件数が文字列',
       'GET /opensearch/cluster',
       { ...cluster, cluster: { ...cluster.cluster, node_count: '1' } },

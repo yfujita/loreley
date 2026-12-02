@@ -37,7 +37,13 @@ export const RESPONSE_SHAPES: Readonly<Record<string, ResponseShape>> = {
     elements: { items: { source_id: STRING, unavailable: 'object' } },
   },
   'GET /sources/{source_id}': {
-    fields: { source_id: STRING, index: 'object', unavailable: 'object' },
+    // `description` は S2・S4 が `null` と文字列を分けて読む(キーの欠落・型違いで `.trim()` が例外になる)
+    fields: {
+      source_id: STRING,
+      index: 'object',
+      unavailable: 'object',
+      description: 'string|null',
+    },
   },
   // ── EP-03・04(S3・S4 の保存。成功したら `source_id` の S2 へ遷移する)
   'POST /sources': { fields: { source_id: STRING, status: STRING } },
