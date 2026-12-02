@@ -253,6 +253,7 @@ def test_a_contract_violation_is_a_crawler_error(
     [
         ("connector_type", "connector_type"),
         ("connector_config", "connector_config"),
+        ("description", "description"),
         ("ratio_threshold", "ratio_threshold_percent"),
         ("min_delete_count", "min_delete_count"),
         ("schedule_cron", "schedule_cron"),

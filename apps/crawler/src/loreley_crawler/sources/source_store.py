@@ -254,6 +254,7 @@ def _has_same_settings(existing: SourceRecord, settings: SourceSettingsInput) ->
         and existing.ratio_threshold == settings.ratio_threshold
         and existing.min_delete_count == settings.min_delete_count
         and existing.schedule_cron == settings.schedule_cron
+        and existing.description == settings.description
         and _is_same_json_value(existing.connector_config, settings.connector_config)
     )
 

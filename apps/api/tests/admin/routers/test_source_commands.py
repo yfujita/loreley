@@ -70,12 +70,14 @@ def test_a_registration_is_relayed_in_the_crawler_units_and_returns_the_saved_se
             ratio_threshold=0.2,
             min_delete_count=10,
             schedule_cron="0 3 * * *",
+            description=None,
         ),
     }
     # 応答は、Crawler が返した保存内容を、応答の単位(日・%)に戻したもの。
     assert response.json() == {
         "source_id": "docs-share",
         "connector_type": "file_system",
+        "description": None,
         "connector_config": register_body()["connector_config"],
         "ttl_seconds": 2_592_000,
         "ttl_days": 30,
@@ -148,6 +150,89 @@ def test_a_schedule_cron_that_is_omitted_or_null_is_sent_as_null(
     assert [r.arguments["settings"].schedule_cron for r in crawler.requests] == [None, None]
 
 
+def test_a_description_is_normalized_and_sent_to_the_crawler_and_returned_in_the_response(
+    client: TestClient, crawler: FakeCrawlerClient
+) -> None:
+    response = post_register(client, register_body(description="\u3000 共有\n\n文書 \n"))
+
+    assert response.status_code == 201
+    assert crawler.requests[0].arguments["settings"].description == "共有\n\n文書"
+    assert response.json()["description"] == "共有\n\n文書"
+
+
+@pytest.mark.parametrize("description", [..., None, "", " \u3000\n\t "])
+def test_an_absent_null_or_blank_description_is_sent_to_the_crawler_as_null(
+    client: TestClient, crawler: FakeCrawlerClient, description: Any
+) -> None:
+    post_register(client, register_body(description=description))
+    put_update(client, update_body(description=description))
+
+    assert [r.arguments["settings"].description for r in crawler.requests] == [None, None]
+
+
+def test_an_update_response_has_the_description_the_crawler_saved(
+    client: TestClient, crawler: FakeCrawlerClient
+) -> None:
+    response = put_update(client, update_body(description="更新後の説明"))
+
+    assert response.status_code == 200
+    assert crawler.requests[0].arguments["settings"].description == "更新後の説明"
+    assert response.json()["description"] == "更新後の説明"
+
+
+def test_a_description_of_exactly_1000_code_points_is_accepted(
+    client: TestClient, crawler: FakeCrawlerClient
+) -> None:
+    # 前後の空白は数えない。サロゲートペアの文字(UTF-16 では 2 単位)は 1 文字。
+    description = "𠮷" * 500 + "\n" + "𠮷" * 499
+
+    response = post_register(client, register_body(description=f"\u3000{description}\u3000"))
+
+    assert response.status_code == 201
+    assert crawler.requests[0].arguments["settings"].description == description
+
+
+def test_a_lone_surrogate_in_the_description_is_not_rejected_by_the_admin_api_but_by_the_crawler(
+    client: TestClient, crawler: FakeCrawlerClient
+) -> None:
+    """Crawler の 400 `format` を既存の写像のまま返す(Admin 側で孤立サロゲートを弾かない)。"""
+    crawler.behavior.inject(
+        "register_source",
+        CrawlerRejected(
+            400,
+            "invalid_request",
+            {"errors": [{"field": "description", "reason": "format"}]},
+            None,
+        ),
+    )
+    raw = json.dumps(register_body(description="x")).replace('"x"', '"a\\ud800b"')
+
+    response = client.post(SOURCES, content=raw, headers=JSON_HEADERS)
+
+    assert response.status_code == 400
+    assert violations_of(response) == [("description", "format")]
+    # 通常の正規化を通ったうえで、そのまま Crawler に送られている。
+    assert crawler.requests[0].arguments["settings"].description == "a\ud800b"
+
+
+def test_a_description_violation_of_the_crawler_is_returned_for_an_update_too(
+    client: TestClient, crawler: FakeCrawlerClient
+) -> None:
+    crawler.behavior.inject(
+        "update_source",
+        CrawlerRejected(
+            400,
+            "invalid_request",
+            {"errors": [{"field": "description", "reason": "type"}]},
+            None,
+        ),
+    )
+
+    response = put_update(client, update_body(description="説明"))
+
+    assert violations_of(response) == [("description", "type")]
+
+
 def test_the_connector_config_and_connector_type_are_relayed_without_inspection(
     client: TestClient, crawler: FakeCrawlerClient
 ) -> None:
@@ -196,6 +281,9 @@ VALUE_VIOLATIONS: list[tuple[dict[str, Any], list[tuple[str, str]]]] = [
     ({"ratio_threshold_percent": 0.001}, [("ratio_threshold_percent", "format")]),
     ({"min_delete_count": -1}, [("min_delete_count", "range")]),
     ({"min_delete_count": 2**63}, [("min_delete_count", "range")]),
+    # 説明の上限は、前後の空白を除いたあとのコードポイント数(サロゲートペアの文字も 1 文字)。
+    ({"description": "あ" * 1001}, [("description", "range")]),
+    ({"description": "\u3000\n" + "𠮷" * 1001 + " \n"}, [("description", "range")]),
     # すべての違反を返す(B 3.3 の例: しきい値の範囲と TTL の排他)。
     (
         {"ratio_threshold_percent": 100, "ttl_seconds": 1},
@@ -230,6 +318,9 @@ TYPE_VIOLATIONS: list[tuple[dict[str, Any], list[tuple[str, str]]]] = [
     ({"connector_config": None}, [("connector_config", "type")]),
     ({"schedule_cron": 5}, [("schedule_cron", "type")]),
     ({"schedule_cron": ["0 3 * * *"]}, [("schedule_cron", "type")]),
+    ({"description": 5}, [("description", "type")]),
+    ({"description": True}, [("description", "type")]),
+    ({"description": ["説明"]}, [("description", "type")]),
     ({"unexpected": 1}, [("unexpected", "unknown_field")]),
     # 形の違反があれば、値の範囲は見ない(形 → 範囲の順。B 2.12)。
     ({"ttl_days": "30", "min_delete_count": -1}, [("ttl_days", "type")]),
@@ -672,6 +763,7 @@ def test_the_lock_conflict_of_a_delete_job_has_no_options_applied_or_requested(
         crawler_source_body(min_delete_count=None),
         crawler_source_body(connector_config=[]),
         crawler_source_body(connector_type=None),
+        crawler_source_body(description=5),
         crawler_source_body(updated_at="yesterday"),
         crawler_source_body(source_id=""),
     ],

@@ -10,6 +10,7 @@ from loreley_crawler.sources import (
     ValueProblem,
     check_connector_config_is_object,
     check_connector_type,
+    check_description,
     check_integer,
     check_ratio_threshold,
     check_schedule_cron,
@@ -118,6 +119,38 @@ def test_a_non_string_schedule_cron_is_a_type_violation(value: object) -> None:
     assert check_schedule_cron(value) == ValueProblem("schedule_cron", TYPE)
 
 
+# --- description(文字列または null。長さ・空白は見ない) ---
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        "",  # 空・空白だけも、ここでは通す(正規化は Admin API)
+        "   ",
+        "社内規程",
+        "line1\nline2\r\n",
+        "<script>alert(1)</script>",
+        "x" * 100_000,  # 長さの上限は見ない
+        "\U0001f600" * 1_001,  # サロゲートペアで表せる文字(孤立ではない)
+    ],
+)
+def test_a_string_or_null_description_passes_without_a_length_or_blank_check(
+    value: str | None,
+) -> None:
+    assert check_description(value) is None
+
+
+@pytest.mark.parametrize("value", [1, 1.5, True, False, ["text"], {"text": "x"}])
+def test_a_non_string_description_is_a_type_violation(value: object) -> None:
+    assert check_description(value) == ValueProblem("description", TYPE)
+
+
+@pytest.mark.parametrize("value", ["\ud800", "abc\udfff", "\ud800\ud800", "x\udc00y"])
+def test_a_description_with_a_lone_surrogate_is_a_format_violation(value: str) -> None:
+    assert check_description(value) == ValueProblem("description", FORMAT)
+
+
 # --- connector_type(登録済み) ---
 
 
@@ -153,6 +186,7 @@ def test_a_connector_config_that_is_not_an_object_is_a_type_violation(value: obj
 def test_validate_source_values_reports_every_violation_in_a_fixed_order() -> None:
     problems = validate_source_values(
         {
+            "description": 5,
             "schedule_cron": "* * * *",
             "min_delete_count": "10",
             "ratio_threshold": math.nan,
@@ -172,6 +206,7 @@ def test_validate_source_values_reports_every_violation_in_a_fixed_order() -> No
         ValueProblem("ratio_threshold", TYPE),
         ValueProblem("min_delete_count", TYPE),
         ValueProblem("schedule_cron", FORMAT),
+        ValueProblem("description", TYPE),
     ]
 
 
@@ -191,6 +226,7 @@ def test_validate_source_values_accepts_a_valid_registration() -> None:
         "ratio_threshold": 0.3,
         "min_delete_count": 10,
         "schedule_cron": None,
+        "description": "社内文書",
     }
     assert validate_source_values(values, make_registry()) == []
 

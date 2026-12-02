@@ -48,9 +48,9 @@ _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 _BODY = "body"
 
 _CRAWL_OPTION_FIELDS = ("force_delete", "rewrite_mode")
-# `schedule_cron` は省略できる(null = 手動のみ)。
+# `schedule_cron` は省略できる(null = 手動のみ)。`description` も省略できる(null = 未設定)。
 _REQUIRED_SETTING_FIELDS = ("connector_config", "ttl", "ratio_threshold", "min_delete_count")
-_SETTING_FIELDS = (*_REQUIRED_SETTING_FIELDS, "schedule_cron")
+_SETTING_FIELDS = (*_REQUIRED_SETTING_FIELDS, "schedule_cron", "description")
 _NEW_SOURCE_FIELDS = ("source_id", "connector_type", *_SETTING_FIELDS)
 _REQUIRED_NEW_SOURCE_FIELDS = ("source_id", "connector_type", *_REQUIRED_SETTING_FIELDS)
 _SERVER_SET_FIELDS = ("status", "updated_at")
@@ -150,13 +150,14 @@ def check_connector_config(
 
 
 def _to_settings(fields: Mapping[str, Any]) -> SourceSettingsInput:
-    """検証済みの項目から作る。`schedule_cron` の省略は null(手動のみ)。"""
+    """検証済みの項目から作る。`schedule_cron`(手動のみ)・`description`(未設定)の省略は null。"""
     return SourceSettingsInput(
         connector_config=fields["connector_config"],
         ttl=fields["ttl"],
         ratio_threshold=fields["ratio_threshold"],
         min_delete_count=fields["min_delete_count"],
         schedule_cron=fields.get("schedule_cron"),
+        description=fields.get("description"),
     )
 
 

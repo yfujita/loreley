@@ -84,6 +84,17 @@ def test_the_list_has_the_documented_shape_and_headers(
     }
 
 
+def test_a_list_row_has_no_description_even_when_the_source_has_one(
+    readers: InMemoryReaders, client: TestClient
+) -> None:
+    seed_source(readers, "docs", description="共有ドキュメント")
+    readers.refresh_search()
+
+    [row] = client.get(SOURCES).json()["items"]
+
+    assert "description" not in row
+
+
 def test_an_empty_catalog_still_has_the_top_level_fields(client: TestClient) -> None:
     assert client.get(SOURCES).json() == {"items": [], "unavailable": {}}
 
@@ -195,6 +206,7 @@ def test_the_detail_has_every_documented_field_in_order(
     assert response.json() == {
         "source_id": "docs",
         "connector_type": "file_system",
+        "description": None,
         "connector_config": {"root": "/data/documents"},
         "ttl_seconds": 2_592_000,
         "ttl_days": 30,
@@ -210,6 +222,33 @@ def test_the_detail_has_every_documented_field_in_order(
         "index": {"document_count": 0},
         "unavailable": {},
     }
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected", "unavailable"),
+    [
+        ({}, None, {}),
+        ({"description": None}, None, {}),
+        ({"description": "共有\n文書"}, "共有\n文書", {}),
+        ({"description": 5}, None, {"description": "malformed"}),
+    ],
+)
+def test_the_detail_has_the_description_after_the_connector_type(
+    readers: InMemoryReaders,
+    client: TestClient,
+    fields: dict[str, Any],
+    expected: str | None,
+    unavailable: dict[str, str],
+) -> None:
+    seed_source(readers, "docs", **fields)
+    readers.refresh_search()
+
+    body = client.get(f"{SOURCES}/docs").json()
+
+    assert body["description"] == expected
+    assert body["unavailable"] == unavailable
+    keys = list(body)
+    assert keys.index("description") == keys.index("connector_type") + 1
 
 
 def test_a_missing_source_is_a_404_source_config_not_found(client: TestClient) -> None:

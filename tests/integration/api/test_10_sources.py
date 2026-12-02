@@ -41,6 +41,10 @@ from support import (
 # 実際に定期起動されて、実行中のジョブが他のテストの窓を乱さないようにするため。
 RARELY_FIRING_CRON = "0 3 29 2 *"
 
+# 説明の上限(コードポイント数。admin-api 3.3)。絵文字は UTF-16 では 2 単位、UTF-8 では 4 バイトなので、
+# 文字数の数え方(コードポイント)と、実 OpenSearch への保存の両方を確かめられる。
+DESCRIPTION_MAX_CHARS = 1000
+
 # Connector が `connector_config` の違反に返す固定文(connector-file-system v0.3 2 章)。
 RELATIVE_ROOT_DETAIL = "`/` で始まる絶対パスでない"
 UNKNOWN_ITEM_DETAIL = "未知の項目がある"
@@ -233,6 +237,242 @@ def test_register_update_and_read_a_source(
     assert row["document_count"] == 0, f"document_count must be 0 (not null): {row}"
     assert row["unavailable"] == {}, f"the row must have no failure: {row}"
     assert listing["unavailable"] == {}, f"the top-level unavailable must be empty: {listing}"
+
+
+def _update_body(connector_config: dict[str, Any], **overrides: Any) -> dict[str, Any]:
+    """EP-04 の本文(`description` は `overrides` で足す。省略すると未設定になる)。"""
+    return {
+        "connector_config": connector_config,
+        "ttl_seconds": 3600,
+        "ratio_threshold_percent": 20,
+        "min_delete_count": 5,
+        **overrides,
+    }
+
+
+def test_description_is_normalized_stored_and_read_back_by_ep02_to_ep04(
+    api: AdminApi,
+    opensearch: OpenSearchProbe,
+    source_id: str,
+    source_directory: SourceDirectory,
+) -> None:
+    """【何を確認するか】(AIT-10 の説明)
+    説明(`description`)が、EP-03・04 で前後の空白を除いて(空・空白だけなら null にして)Crawler 経由で
+    `loreley-sources` に保存され、EP-03・04・02 の応答に同じ値で現れること。同じ内容の再送は 200、
+    説明だけが違えば 409 になること。EP-01 の行には説明が現れないこと。
+
+    【前提と手順】
+    前提: 一意な `source_id`、`file_system`、空のディレクトリ。
+    手順:
+      1. 前後に空白(全角空白・改行を含む)がある説明(中に改行あり)で EP-03 を呼ぶ。`loreley-sources` と
+         EP-02 を読む。
+      2. 空白の付き方だけが違う同じ説明で再送する。別の説明で再送する。
+      3. EP-04 で、別の説明に更新する。`loreley-sources` と EP-02 を読む。
+      4. EP-04 で、空文字・空白だけ・`description` の省略・`null` の 4 通りで更新する(各回の前に説明を
+         入れ直す)。
+      5. EP-01 を読む。
+
+    【期待する結果とその根拠】
+    - 手順 1: 201。応答の `description` は前後の空白を除いた値(中の改行は残る)。`loreley-sources` の
+      `description` と、EP-02 の `description`・`unavailable={}` も同じ。空白の除去は Admin API が行い
+      (admin-api 3.3)、Crawler には除いた値が渡る。
+    - 手順 2: 除いたあとの内容が同じなので 200 で同じ応答。別の説明は 409 `source_already_exists`
+      (Crawler の比較に説明が入る)。
+    - 手順 3: 200。応答・保存値・EP-02 の `description` が更新後の値。
+    - 手順 4: いずれも 200 で、`description` は null。保存値も null(キーは残り、値が null。更新は全置換)。
+    - 手順 5: EP-01 の行・最上位に `description` のキーがない(一覧は設定の詳細を持たない。3.1)。
+
+    【単体テストでは確認できず実機で確認する点】
+    実 Crawler・実 OpenSearch(`description` を持つ strict マッピング)への保存と、保存値の EP-02 での読み戻し。
+    Admin API が正規化した値を、Crawler が比較・保存に使うこと。
+    """
+    connector_config = _file_system_config(source_directory)
+    padded = "\u3000 \n1 行目\n\n  2 行目 \n\u3000"
+    normalized = "1 行目\n\n  2 行目"
+    request_body = source_settings(
+        source_directory, connector_config=connector_config, description=padded
+    )
+
+    # 1. 登録する
+    created = expect_json(api.register_source(request_body), 201)
+
+    assert created["description"] == normalized, f"description must be trimmed: {created}"
+    stored = opensearch.fetch_source_config(source_id)
+    assert stored is not None, "the settings must be stored in loreley-sources"
+    assert stored["description"] == normalized, f"the stored description must be trimmed: {stored}"
+    detail = expect_json(api.get_source(source_id), 200)
+    assert detail["description"] == normalized, f"EP-02 must return the description: {detail}"
+    assert detail["unavailable"] == {}, f"nothing must be unavailable: {detail['unavailable']}"
+
+    # 2. 空白の付き方だけが違う再送は同じ内容。別の説明は内容違い
+    resent = expect_json(
+        api.register_source({**request_body, "description": f"  {normalized}\n"}), 200
+    )
+    assert resent == created, f"the same description must be accepted as is: {resent}"
+    expect_error(
+        api.register_source({**request_body, "description": "別の説明"}),
+        409,
+        "source_already_exists",
+    )
+
+    # 3. 更新する
+    updated = expect_json(
+        api.update_source(source_id, _update_body(connector_config, description=" 更新後 ")), 200
+    )
+
+    assert updated["description"] == "更新後", f"the update must trim and apply it: {updated}"
+    stored_after_update = opensearch.fetch_source_config(source_id)
+    assert stored_after_update is not None
+    assert stored_after_update["description"] == "更新後", (
+        f"the stored description must follow the update: {stored_after_update}"
+    )
+    detail_after_update = expect_json(api.get_source(source_id), 200)
+    assert detail_after_update["description"] == "更新後", (
+        f"EP-02 must return the updated description: {detail_after_update}"
+    )
+
+    # 4. 空・空白だけ・省略・null は、どれも未設定(null)になる
+    for label, description_fields in {
+        "empty": {"description": ""},
+        "blank": {"description": " \n\u3000 "},
+        "omitted": {},
+        "null": {"description": None},
+    }.items():
+        expect_json(
+            api.update_source(source_id, _update_body(connector_config, description="説明あり")),
+            200,
+        )
+        cleared = expect_json(
+            api.update_source(source_id, _update_body(connector_config, **description_fields)),
+            200,
+        )
+        assert cleared["description"] is None, f"{label}: description must be null: {cleared}"
+        stored_cleared = opensearch.fetch_source_config(source_id)
+        assert stored_cleared is not None
+        assert "description" in stored_cleared and stored_cleared["description"] is None, (
+            f"{label}: the stored description must be null: {stored_cleared}"
+        )
+        assert expect_json(api.get_source(source_id), 200)["description"] is None, (
+            f"{label}: EP-02 must return null"
+        )
+
+    # 5. 一覧(EP-01)に説明は出ない。登録・更新の反映(最大約 1 秒)を待ってから確認する
+    expect_json(
+        api.update_source(
+            source_id,
+            _update_body(
+                connector_config, description="一覧に出ない", schedule_cron=RARELY_FIRING_CRON
+            ),
+        ),
+        200,
+    )
+    listing = wait_for_source_listing(
+        api,
+        lambda body: (
+            (row := find_source_row(body, source_id)) is not None
+            and row["schedule_cron"] == RARELY_FIRING_CRON
+        ),
+        what="EP-01 listing the source after the update",
+    )
+    assert all("description" not in item for item in listing["items"]), (
+        f"EP-01 rows must not have description: {listing['items']}"
+    )
+    assert "description" not in listing, f"EP-01 must not have a top-level description: {listing}"
+
+
+def test_description_over_the_limit_is_rejected_and_the_limit_counts_code_points(
+    api: AdminApi,
+    opensearch: OpenSearchProbe,
+    source_id: str,
+    source_directory: SourceDirectory,
+) -> None:
+    """【何を確認するか】(AIT-10 の説明の上限)
+    説明は、前後の空白を除いたあとで 1,000 文字(コードポイント数)を超えると、EP-03・04 が 400
+    `invalid_request`(`field=description`・`reason=range`)になり、何も保存・更新されないこと。
+    ちょうど 1,000 文字は通り、実 OpenSearch に保存されること。
+
+    【前提と手順】
+    前提: 一意な `source_id`、`file_system`、空のディレクトリ。
+    手順:
+      1. 1,001 文字で EP-03 を呼ぶ。`loreley-sources` を読む。
+      2. 1,000 文字の後ろに空白を足した説明で EP-03 を呼ぶ。
+      3. 1,001 文字で EP-04 を呼ぶ。`loreley-sources` を読む。
+      4. 1,000 文字で EP-04 を呼ぶ。
+    文字は 1 コードポイントが UTF-16 で 2 単位・UTF-8 で 4 バイトになる絵文字(U+1F600)にする。
+
+    【期待する結果とその根拠】
+    - 手順 1・3: 400 `invalid_request`、`details.errors` は `[{field: description, reason: range}]` の 1 件
+      (admin-api 2.5・3.3)。手順 1 は `loreley-sources` に文書が作られず、手順 3 は保存済みの文書が
+      更新前と完全に同じ(`updated_at` を含む)。
+    - 手順 2: 201。空白を除いたあとの長さで数えるので通り、保存値は 1,000 文字(空白なし)。
+    - 手順 4: 200。保存値は 1,000 文字。UTF-16 の単位や UTF-8 のバイトではなく、コードポイントで数える。
+
+    【単体テストでは確認できず実機で確認する点】
+    実 Crawler・実 OpenSearch への、4,000 バイトの多バイト文字の説明の保存と読み戻し。
+    """
+    connector_config = _file_system_config(source_directory)
+    at_limit = "\U0001f600" * DESCRIPTION_MAX_CHARS
+    over_limit = "\U0001f600" * (DESCRIPTION_MAX_CHARS + 1)
+    expected_error = [{"field": "description", "reason": "range"}]
+
+    # 1. 上限を超えた登録は、400 で保存されない
+    error = expect_error(
+        api.register_source(
+            source_settings(
+                source_directory, connector_config=connector_config, description=over_limit
+            )
+        ),
+        400,
+        "invalid_request",
+        expected_retryable=False,
+    )
+    assert error["details"] == {"errors": expected_error}, (
+        f"the violation must be description/range: {error}"
+    )
+    assert opensearch.fetch_source_config(source_id) is None, (
+        "a rejected registration must not be stored"
+    )
+
+    # 2. 前後の空白は数えない
+    created = expect_json(
+        api.register_source(
+            source_settings(
+                source_directory,
+                connector_config=connector_config,
+                description=f" \n{at_limit}\u3000 ",
+            )
+        ),
+        201,
+    )
+    assert created["description"] == at_limit, "the 1,000 characters must be kept as is"
+    saved = opensearch.fetch_source_config(source_id)
+    assert saved is not None and saved["description"] == at_limit, (
+        "the stored description must have 1,000 code points"
+    )
+
+    # 3. 上限を超えた更新は、400 で保存済みの設定が変わらない
+    error = expect_error(
+        api.update_source(source_id, _update_body(connector_config, description=over_limit)),
+        400,
+        "invalid_request",
+        expected_retryable=False,
+    )
+    assert error["details"] == {"errors": expected_error}, (
+        f"the violation must be description/range: {error}"
+    )
+    assert opensearch.fetch_source_config(source_id) == saved, (
+        "a rejected update must not change the saved settings"
+    )
+
+    # 4. ちょうど上限の更新は通る
+    updated = expect_json(
+        api.update_source(source_id, _update_body(connector_config, description=at_limit)), 200
+    )
+    assert updated["description"] == at_limit, "the 1,000 characters must be accepted"
+    stored = opensearch.fetch_source_config(source_id)
+    assert stored is not None and stored["description"] == at_limit, (
+        "the stored description must have 1,000 code points"
+    )
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,7 @@ import {
   sourceDetail,
   sourceDetails,
 } from '../../../../../tests/support/fixtures/sources'
-import { fromSettings, roundedNoticeText } from './fromSettings'
+import { fromSettings, roundedNoticeText, UNREADABLE_FIELD_LABELS } from './fromSettings'
 
 function ok(result: ReturnType<typeof fromSettings>) {
   if (result.kind !== 'ok') throw new Error('フォームを出せる結果ではありません')
@@ -26,6 +26,7 @@ describe('fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7)',
         followSymlinks: false,
         includeHidden: false,
       },
+      description: '',
       scheduleCron: '0 3 * * *',
       ttlMode: 'days',
       ttlValue: '30',
@@ -42,6 +43,49 @@ describe('fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7)',
 
     expect(result.values.scheduleCron).toBe('')
     expect(result.unreadableFields).toEqual([])
+  })
+
+  describe('説明(任意。sources v0.2 2.5)', () => {
+    it('保存されている説明を、改行を含めてそのまま入れる', () => {
+      const result = ok(fromSettings(sourceDetails.withDescription()))
+
+      expect(result.values.description).toBe(
+        '全社員向けの社内規程集。\n\n人事・総務・経理の規程を収録',
+      )
+      expect(result.unreadableFields).toEqual([])
+    })
+
+    it('null(未設定)は空欄。読めないのではないので、警告に出さない', () => {
+      const result = ok(fromSettings(sourceDetail({ description: null })))
+
+      expect(result.values.description).toBe('')
+      expect(result.unreadableFields).toEqual([])
+    })
+
+    it('unavailable.description=malformed は空欄にして、警告の対象に加える', () => {
+      const result = ok(fromSettings(sourceDetails.malformedDescription()))
+
+      expect(result.values.description).toBe('')
+      expect(result.unreadableFields).toEqual(['description'])
+    })
+
+    it('説明と他の項目が同時に読めないときは、両方を警告の対象にする(説明は最後)', () => {
+      const result = ok(
+        fromSettings(
+          sourceDetail({
+            ttl_seconds: null,
+            ttl_days: null,
+            unavailable: { ttl_seconds: 'malformed', description: 'malformed' },
+          }),
+        ),
+      )
+
+      expect(result.unreadableFields).toEqual(['ttl', 'description'])
+    })
+
+    it('「(対象: …)」に並べる項目の表に、説明を含めない(説明は入力しなくても保存できるため)', () => {
+      expect(Object.keys(UNREADABLE_FIELD_LABELS)).not.toContain('description')
+    })
   })
 
   it('パターン・スイッチがあれば、そのまま入れる', () => {

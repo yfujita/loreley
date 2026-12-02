@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // S3・S4 のフォーム上部のアラート(sources 2.4・2.5・2.6・E 6.3・6.5・7.6)。
-// - S4: 反映の注意(情報。次に開始するジョブから使われる)/ 削除中(編集不可)/ 保存値が読めない項目(警告)
+// - S4: 反映の注意(情報。次に開始するジョブから使われる)/ 削除中(編集不可)/ 保存値が読めない項目(警告。説明は別の段落。sources v0.2 2.5)
 // - 保存の失敗: 想定外の応答・Crawler の固定文・接続エラー・結果不明(「確認」と「もう一度保存」)。入力内容は残し、消えない
 // 項目別のエラーはここに出さない(入力欄の下とエラー要約)。丸めの注意はしきい値の欄の下に出す(E 7.7)。
 import { computed, useTemplateRef } from 'vue'
@@ -11,6 +11,7 @@ import PageAlert from '@/shared/ui/PageAlert.vue'
 import type { FormAlert } from '@/admin/features/sources/form/serverErrors'
 import {
   UNREADABLE_FIELD_LABELS,
+  type RequiredUnreadableField,
   type UnreadableField,
 } from '@/admin/features/sources/form/fromSettings'
 import type { SourceFormMode } from '@/admin/features/sources/form/sourceFormModel'
@@ -45,9 +46,15 @@ function focusAlert(): void {
 }
 defineExpose({ focusAlert })
 
+// 説明は「(対象: …)」に入れない: その段落は「入力し直して保存してください」「値を入力するまで変わりません」の対象で、
+// 説明は空のまま保存すると、保存されている値が消えて未設定になる(当てはまらない)ため。
 const unreadableLabels = computed(() =>
-  props.unreadableFields.map((field) => UNREADABLE_FIELD_LABELS[field]).join('・'),
+  props.unreadableFields
+    .filter((field): field is RequiredUnreadableField => field !== 'description')
+    .map((field) => UNREADABLE_FIELD_LABELS[field])
+    .join('・'),
 )
+const isDescriptionUnreadable = computed(() => props.unreadableFields.includes('description'))
 const saveLabel = computed(() => (props.mode === 'create' ? '登録' : '保存'))
 const resendLabel = computed(() => (props.mode === 'create' ? 'もう一度登録' : 'もう一度保存'))
 </script>
@@ -82,9 +89,12 @@ const resendLabel = computed(() => (props.mode === 'create' ? 'もう一度登�
       title="保存されている値を読めない項目があります"
       data-testid="source-form-unreadable"
     >
-      <p>
+      <p v-if="unreadableLabels !== ''">
         入力し直して保存してください(対象:
         {{ unreadableLabels }})。値を入力するまで、保存されている設定は変わりません。
+      </p>
+      <p v-if="isDescriptionUnreadable">
+        説明は、保存されている内容を読めないため、入力欄を空にしています。入力せずに保存すると、保存されている値が消え、説明は未設定になります。
       </p>
     </PageAlert>
 

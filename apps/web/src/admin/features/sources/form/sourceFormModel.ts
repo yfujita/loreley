@@ -16,6 +16,8 @@ export type SourceFormValues = {
   /** MVP は `file_system` だけ(S3 は選択肢が 1 つ。S4 は読み取り専用。リクエストの S4 には含めない) */
   connectorType: typeof FILE_SYSTEM_CONNECTOR_TYPE
   connectorConfig: FileSystemFormConfig
+  /** 入力欄の値のまま(前後の空白・改行を含みうる)。送るときに `normalizeDescription` で整える。空は未設定(`null` として送る) */
+  description: string
   /** 空は手動のみ(`null` として送る) */
   scheduleCron: string
   ttlMode: TtlMode
@@ -31,6 +33,7 @@ export function emptySourceFormValues(): SourceFormValues {
     sourceId: '',
     connectorType: FILE_SYSTEM_CONNECTOR_TYPE,
     connectorConfig: emptyFileSystemConfig(),
+    description: '',
     scheduleCron: '',
     ttlMode: 'days',
     ttlValue: '',
@@ -51,6 +54,7 @@ export type SourceFormErrors = {
   sourceId?: string
   connectorType?: string
   root?: string
+  description?: string
   includePatterns?: PatternListErrors
   excludePatterns?: PatternListErrors
   scheduleCron?: string

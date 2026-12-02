@@ -40,6 +40,13 @@ const items = computed<KeyValueItem[]>(() =>
             >{{ note }}</span
           >
         </template>
+        <!-- 補間(`{{ }}`)だけで描く: HTML として解釈させない。改行・空行は CSS(`pre-wrap`)で保つ -->
+        <span
+          v-else-if="row.value.kind === 'multiline'"
+          class="source-settings__description"
+          data-testid="s2-description"
+          >{{ row.value.text }}</span
+        >
         <template v-else-if="row.value.kind === 'patterns'">
           <span v-if="row.value.count === 0" class="text-on-surface-variant">{{
             row.value.emptyText
@@ -75,6 +82,10 @@ const items = computed<KeyValueItem[]>(() =>
 </template>
 
 <style scoped>
+.source-settings__description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .source-settings__count {
   font-weight: 600;
 }

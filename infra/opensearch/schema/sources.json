@@ -10,6 +10,7 @@
     "properties": {
       "source_id":        { "type": "keyword" },
       "connector_type":   { "type": "keyword" },
+      "description":      { "type": "text", "index": false },
       "status":           { "type": "keyword" },
       "schedule_cron":    { "type": "keyword" },
       "ttl":              { "type": "long" },

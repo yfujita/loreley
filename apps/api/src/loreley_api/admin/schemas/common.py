@@ -74,6 +74,8 @@ class StoredSourceSettings(ResponseModel):
 
     source_id: str
     connector_type: str | None
+    # `null` は説明なし(キーがない旧レコードも `null`)。
+    description: str | None
     # 保存済みの値をそのまま返す(補完・加工しない)。
     connector_config: dict[str, Any] | None
     ttl_seconds: int | None
@@ -90,11 +92,13 @@ class SourceSettings(ResponseModel):
     """登録・更新が返すデータソースの設定(EP-03・04。B 2.11)。
 
     Crawler が返した保存内容を確かめてから作る(読めなければ 502 で、この型にならない)ので、
-    `null` を許すのは `ttl_days`(日で割り切れないとき)と `schedule_cron`(手動のみ)だけ。
+    `null` を許すのは `ttl_days`(日で割り切れないとき)・`schedule_cron`(手動のみ)・
+    `description`(説明なし)だけ。
     """
 
     source_id: str
     connector_type: str
+    description: str | None
     connector_config: dict[str, Any]
     ttl_seconds: int
     ttl_days: int | None

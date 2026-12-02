@@ -43,6 +43,7 @@ def crawler_source_body(source_id: str = "docs-share", **overrides: Any) -> dict
     body: dict[str, Any] = {
         "source_id": source_id,
         "connector_type": "file_system",
+        "description": None,
         "connector_config": {"root": "/data/documents/share"},
         "ttl": 2_592_000,
         "ratio_threshold": 0.2,

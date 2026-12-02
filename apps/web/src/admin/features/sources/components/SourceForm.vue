@@ -9,7 +9,9 @@ import FormDisclosure from '@/admin/components/form-parts/FormDisclosure.vue'
 import PatternListInput from '@/admin/components/form-parts/PatternListInput.vue'
 import SettingSwitch from '@/admin/components/form-parts/SettingSwitch.vue'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
-import { MAX_PATTERNS } from '@/admin/lib/validation/limits'
+import { DESCRIPTION_MAX_CHARS, MAX_PATTERNS } from '@/admin/lib/validation/limits'
+import { countDescriptionChars } from '@/admin/lib/validation/rules'
+import { formatCount } from '@/shared/lib/number'
 import { mdiAlertOutline } from '@/shared/theme/icons'
 import ErrorSummary, { type ErrorSummaryItem } from '@/shared/ui/ErrorSummary.vue'
 import FormField from '@/shared/ui/FormField.vue'
@@ -115,6 +117,18 @@ const ttlHelp = computed(() =>
 const roundedNoticeMessage = computed(() =>
   roundedNoticeText(props.roundedNotice, values.ratioThresholdPercent),
 )
+
+// 説明: 数え方はサーバーと同じ(前後の空白を除いたコードポイント数)。Vuetify の `counter` は UTF-16 の長さで空白も数えるので使わない。
+const descriptionCount = computed(() => countDescriptionChars(values.description))
+const isDescriptionOverLimit = computed(() => descriptionCount.value > DESCRIPTION_MAX_CHARS)
+const descriptionCounterText = computed(
+  () =>
+    `${formatCount(descriptionCount.value)} / ${formatCount(DESCRIPTION_MAX_CHARS)} 文字${isDescriptionOverLimit.value ? '(超過)' : ''}`,
+)
+const isDescriptionUnreadable = props.unreadableFields.includes('description')
+const descriptionHelp = isCreate
+  ? 'どんな文書が入っているか、何に使うかを書けます。空のままでも登録できます。改行できます。'
+  : 'どんな文書が入っているか、何に使うかを書けます。空にして保存すると未設定になります。改行できます。'
 
 const disabled = computed(() => form.isDeleting.value)
 const submitDisabled = computed(() => form.isSubmitting.value || form.isDeleting.value)
@@ -233,6 +247,54 @@ function onResend(): void {
               hide-details
               :aria-describedby="describedBy"
               data-testid="source-form-connector-type"
+            />
+          </template>
+        </FormField>
+
+        <FormField
+          label="説明"
+          :input-id="FORM_FIELD_IDS.description"
+          :error="form.fieldError('description')"
+        >
+          <!-- ヘルプの行にカウンタを並べる(FormField はヘルプを `aria-describedby` に結ぶので、欄にフォーカスしたとき文字数も読み上げられる) -->
+          <template #help>
+            <span
+              v-if="isDescriptionUnreadable"
+              class="source-form__notice source-form__notice--block"
+              data-testid="source-form-description-unreadable"
+              ><v-icon
+                :icon="mdiAlertOutline"
+                size="16"
+              />保存されている説明を読めないため、空にしています。入力せずに保存すると未設定になります。</span
+            >
+            <span class="source-form__help-row">
+              <span>{{ descriptionHelp }}</span>
+              <span
+                class="source-form__counter"
+                :class="{ 'source-form__counter--over': isDescriptionOverLimit }"
+                data-testid="source-form-description-counter"
+                >{{ descriptionCounterText }}</span
+              >
+            </span>
+          </template>
+          <template #default="{ inputId, describedBy, invalid }">
+            <!-- `maxlength` は付けない: 貼り付けた長文を黙って切り捨てず、超過をカウンタとエラーで示す -->
+            <v-textarea
+              :id="inputId"
+              v-model="values.description"
+              class="source-form__description"
+              rows="3"
+              max-rows="10"
+              auto-grow
+              autocomplete="off"
+              placeholder="例: 全社員向けの社内規程集。人事・総務・経理の規程を収録"
+              hide-details
+              :disabled="disabled"
+              :error="invalid"
+              :aria-invalid="invalid ? 'true' : undefined"
+              :aria-describedby="describedBy"
+              :data-testid="FORM_FIELD_IDS.description"
+              @blur="form.touch('description')"
             />
           </template>
         </FormField>
@@ -579,6 +641,29 @@ function onResend(): void {
   font-family: var(--font-mono);
   font-size: 0.8125rem;
 }
+/* 説明は散文なので、等幅にしない(本文のフォント)。3 行分の高さを確保し、縦方向のリサイズを許す */
+.source-form__description :deep(.v-field) {
+  min-height: 88px;
+}
+.source-form__description :deep(textarea) {
+  resize: vertical;
+}
+.source-form__help-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  justify-content: space-between;
+}
+/* 幅が足りないときはヘルプの下の行に回り、右寄せのまま */
+.source-form__counter {
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.source-form__counter--over {
+  font-weight: 600;
+  color: rgb(var(--v-theme-error));
+}
 /* 読み取り専用(登録後に変えられない項目): surface-variant の面+破線の枠(DS 4.6)。フォーカスはできる(値を読み上げるため) */
 .source-form__readonly :deep(.v-field) {
   background: rgb(var(--v-theme-surface-variant));
@@ -654,6 +739,10 @@ function onResend(): void {
   font-weight: 600;
   color: rgb(var(--v-theme-on-warning-container));
 }
+.source-form__notice--block {
+  display: flex;
+  margin-bottom: 4px;
+}
 .source-form__cron-choice {
   margin-top: 8px;
 }
@@ -671,6 +760,9 @@ function onResend(): void {
   /* 幅 600px 未満は、入力欄の高さを 44px にする(DS 4.6)。単位つきの入力は幅いっぱい */
   .source-form :deep(.v-input) {
     --v-input-control-height: 44px;
+  }
+  .source-form__description :deep(.v-field) {
+    min-height: 96px;
   }
   .source-form__affix {
     max-width: none;

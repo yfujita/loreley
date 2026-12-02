@@ -34,6 +34,7 @@ def to_source_settings(body: Mapping[str, Any]) -> SourceSettings | None:
         {
             "source_id": view.source_id,
             "connector_type": view.connector_type,
+            "description": view.description,
             "connector_config": dict(view.connector_config or {}),
             "ttl_seconds": view.ttl_seconds,
             "ttl_days": view.ttl_days,

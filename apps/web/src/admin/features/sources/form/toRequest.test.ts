@@ -28,6 +28,7 @@ describe('toRegisterRequest(S3。EP-03 の本文。E 7.5)', () => {
     expect(toRegisterRequest(valid())).toEqual({
       source_id: 'demo-handbook',
       connector_type: 'file_system',
+      description: null,
       connector_config: {
         root: '/data/handbook',
         include_patterns: [],
@@ -65,6 +66,7 @@ describe('toUpdateRequest(S4。EP-04 の本文)', () => {
     expect(Object.keys(body ?? {})).not.toContain('connector_type')
     expect(Object.keys(body ?? {}).sort()).toEqual([
       'connector_config',
+      'description',
       'min_delete_count',
       'ratio_threshold_percent',
       'schedule_cron',
@@ -186,5 +188,41 @@ describe('数値の境界', () => {
     )
     expect(toUpdateRequest(valid({ minDeleteCount: '1000000000' }))).toBeNull()
     expect(toUpdateRequest(valid({ minDeleteCount: '-1' }))).toBeNull()
+  })
+})
+
+describe('description: 前後の空白を除き、空は null。S3・S4 とも常に明示して送る(省略すると全置換で null になる)', () => {
+  it('入力がなくてもキーを持つ(null)', () => {
+    expect(toRegisterRequest(valid())).toHaveProperty('description', null)
+    expect(toUpdateRequest(valid())).toHaveProperty('description', null)
+  })
+
+  it('前後の空白(全角・改行を含む)を除く。中の改行・空行は保つ', () => {
+    const request = toUpdateRequest(valid({ description: ' \u3000\n行 1\n\n行 3\n ' }))
+
+    expect(request?.description).toBe('行 1\n\n行 3')
+  })
+
+  it('空白だけは null', () => {
+    expect(toRegisterRequest(valid({ description: ' \n\u3000 ' }))?.description).toBeNull()
+  })
+
+  it('HTML に見える文字も、そのまま文字列として送る(加工しない)', () => {
+    expect(toUpdateRequest(valid({ description: '<b>太字</b> & <script>' }))?.description).toBe(
+      '<b>太字</b> & <script>',
+    )
+  })
+
+  it('S3・S4 で同じ値', () => {
+    const values = valid({ description: '  社内規程集 ' })
+
+    expect(toRegisterRequest(values)?.description).toBe('社内規程集')
+    expect(toUpdateRequest(values)?.description).toBe('社内規程集')
+  })
+
+  it('上限を超えても、変換自体は行わない(検証は validateSourceForm の役目。サーバーが最終判定)', () => {
+    expect(toUpdateRequest(valid({ description: 'あ'.repeat(1001) }))?.description).toHaveLength(
+      1001,
+    )
   })
 })

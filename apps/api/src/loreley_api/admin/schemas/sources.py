@@ -93,6 +93,9 @@ class UpdateSourceBody(RequestModel):
     min_delete_count: int
     # 省略・`null` は手動のみ。
     schedule_cron: str | None = None
+    # 省略・`null` は説明なし(全置換なので、省略は説明を消す)。前後の空白の除去・空文字の
+    # `null` 化・文字数の上限は `services` が行う(ここは strict で `str` か `null` だけ)。
+    description: str | None = None
 
     @field_validator("ttl_days", "ttl_seconds", mode="before")
     @classmethod

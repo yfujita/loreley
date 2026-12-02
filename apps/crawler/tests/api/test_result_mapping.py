@@ -52,7 +52,7 @@ NOW = datetime(2026, 11, 13, 1, 2, 3, 456_000, tzinfo=UTC)
 EXISTING = ExistingJob("job-1", JobType.CRAWL, JobStatus.RUNNING, JobTrigger.SCHEDULE, NOW)
 ACCEPTED = AcceptedJob("job-1", JobType.CRAWL, "docs", JobTrigger.MANUAL, True, False, NOW)
 RECORD = SourceRecord(
-    "docs", "file_system", {"root": "/data"}, 1, 0.5, 2, None, SourceStatus.ACTIVE, NOW
+    "docs", "file_system", {"root": "/data"}, 1, 0.5, 2, None, SourceStatus.ACTIVE, NOW, None
 )
 
 

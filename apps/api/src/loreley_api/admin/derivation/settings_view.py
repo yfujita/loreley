@@ -25,6 +25,7 @@ from loreley_api.admin.derivation.values import (
 class SourceSettingsView:
     source_id: str
     connector_type: str | None
+    description: str | None
     connector_config: Document | None
     ttl_seconds: int | None
     ttl_days: int | None
@@ -47,11 +48,15 @@ def read_source_settings(record_id: str, source: Document) -> SourceSettingsView
     # `null`(手動のみ)は正当な値。キーがない場合も `null` として読む。
     schedule_cron_value = source.get("schedule_cron")
     schedule_cron = read_str(schedule_cron_value)
+    # `schedule_cron` と同じ: `null`・キーなし(説明を持たない旧レコード)は説明なしで、正当な値。
+    description_value = source.get("description")
+    description = read_str(description_value)
     status = read_choice(source.get("status"), SourceStatus)
     updated_at = read_instant_text(source.get("updated_at"))
 
     checks = (
         ("connector_type", connector_type is not None),
+        ("description", description_value is None or description is not None),
         ("connector_config", connector_config is not None),
         ("ttl_seconds", ttl_seconds is not None),
         ("ratio_threshold_percent", ratio_threshold_percent is not None),
@@ -63,6 +68,7 @@ def read_source_settings(record_id: str, source: Document) -> SourceSettingsView
     return SourceSettingsView(
         source_id=record_id,
         connector_type=connector_type,
+        description=description,
         connector_config=connector_config,
         ttl_seconds=ttl_seconds,
         ttl_days=ttl_seconds_to_days(ttl_seconds) if ttl_seconds is not None else None,

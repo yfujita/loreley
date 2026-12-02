@@ -861,6 +861,10 @@ export type RegisterSourceBody = {
      */
     connector_type: string;
     /**
+     * Description
+     */
+    description?: string | null;
+    /**
      * Min Delete Count
      */
     min_delete_count: number;
@@ -1072,6 +1076,10 @@ export type SourceDetailResponse = {
      */
     connector_type: string | null;
     delete_job: JobBrief | null;
+    /**
+     * Description
+     */
+    description: string | null;
     index: IndexSummary;
     /**
      * Last Completed At
@@ -1162,7 +1170,8 @@ export type SourceListResponse = {
  * 登録・更新が返すデータソースの設定(EP-03・04。B 2.11)。
  *
  * Crawler が返した保存内容を確かめてから作る(読めなければ 502 で、この型にならない)ので、
- * `null` を許すのは `ttl_days`(日で割り切れないとき)と `schedule_cron`(手動のみ)だけ。
+ * `null` を許すのは `ttl_days`(日で割り切れないとき)・`schedule_cron`(手動のみ)・
+ * `description`(説明なし)だけ。
  */
 export type SourceSettings = {
     /**
@@ -1175,6 +1184,10 @@ export type SourceSettings = {
      * Connector Type
      */
     connector_type: string;
+    /**
+     * Description
+     */
+    description: string | null;
     /**
      * Min Delete Count
      */
@@ -1311,6 +1324,10 @@ export type UpdateSourceBody = {
     connector_config: {
         [key: string]: unknown;
     };
+    /**
+     * Description
+     */
+    description?: string | null;
     /**
      * Min Delete Count
      */

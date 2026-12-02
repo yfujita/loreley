@@ -1,5 +1,7 @@
 """データソース設定の更新(crawler-api 4.4.3)。"""
 
+import json
+
 import pytest
 
 from loreley_crawler.common.errors import StoreUnavailableError
@@ -29,6 +31,7 @@ def test_an_update_replaces_the_changeable_fields_and_keeps_connector_type_and_s
     assert response.json() == {
         "source_id": SOURCE_ID,
         "connector_type": "file_system",
+        "description": None,
         "connector_config": {"root": "/other"},
         "ttl": 7,
         "ratio_threshold": 0.5,
@@ -38,6 +41,64 @@ def test_an_update_replaces_the_changeable_fields_and_keeps_connector_type_and_s
         "updated_at": "2026-11-13T00:01:00.000Z",
     }
     assert api.sources_repository.body_of(SOURCE_ID)["ttl"] == 7
+
+
+def test_the_description_is_replaced_and_is_in_the_response(api: ApiEnv) -> None:
+    api.post("/sources", new_source_body(source_id=SOURCE_ID, description="old"))
+    api.jobs.clock.advance(seconds=60)
+
+    response = update(api, description="new\ntext")
+
+    assert response.status_code == 200
+    assert response.json()["description"] == "new\ntext"
+    assert response.json()["updated_at"] == "2026-11-13T00:01:00.000Z"  # 説明だけの違いでも書く
+    assert (api.sources_repository.body_of(SOURCE_ID) or {})["description"] == "new\ntext"
+
+
+@pytest.mark.parametrize("explicit_null", [False, True])
+def test_an_omitted_or_null_description_replaces_the_stored_one_with_null(
+    api: ApiEnv, explicit_null: bool
+) -> None:
+    api.post("/sources", new_source_body(source_id=SOURCE_ID, description="old"))
+    api.jobs.clock.advance(seconds=60)
+    body = update_body(description=None) if explicit_null else update_body()
+    assert ("description" in body) is explicit_null
+
+    response = api.put(URL, body)
+
+    assert response.status_code == 200
+    assert response.json()["description"] is None
+    assert (api.sources_repository.body_of(SOURCE_ID) or {})["description"] is None
+
+
+def test_the_same_description_is_200_without_writing(api: ApiEnv) -> None:
+    api.post("/sources", new_source_body(source_id=SOURCE_ID, description="same"))
+    api.jobs.clock.advance(seconds=60)
+    writes_before = len(api.sources_repository.write_calls())
+
+    response = update(api, description="same")
+
+    assert response.status_code == 200
+    assert response.json()["updated_at"] == SEEDED_UPDATED_AT
+    assert len(api.sources_repository.write_calls()) == writes_before
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"), [(5, "type"), (["text"], "type"), ("\ud800", "format")]
+)
+def test_an_invalid_description_is_400_and_leaves_the_stored_one(
+    api: ApiEnv, value: object, reason: str
+) -> None:
+    api.post("/sources", new_source_body(source_id=SOURCE_ID, description="old"))
+    body = json.dumps(update_body(description=value)).encode("utf-8", errors="surrogatepass")
+
+    response = api.put(URL, raw=body)
+
+    assert response.status_code == 400
+    assert response.json()["error"]["details"]["errors"] == [
+        {"field": "description", "reason": reason}
+    ]
+    assert (api.sources_repository.body_of(SOURCE_ID) or {})["description"] == "old"
 
 
 def test_the_schedule_cron_is_replaced_and_null_makes_it_manual_only(api: ApiEnv) -> None:

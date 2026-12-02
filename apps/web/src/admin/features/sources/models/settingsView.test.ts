@@ -11,12 +11,13 @@ import { buildSourceSettingsRows, PATTERN_PREVIEW_COUNT, type SettingRow } from 
 const byKey = (rows: SettingRow[], key: string) => rows.find((row) => row.key === key)?.value
 
 describe('buildSourceSettingsRows(S2 の設定値。sources 1.4)', () => {
-  it('11 項目を並べる(識別子・種別・取得設定 5 項目・実行周期・TTL・しきい値・最小件数)', () => {
+  it('12 項目を並べる(識別子・種別・説明・取得設定 5 項目・実行周期・TTL・しきい値・最小件数)', () => {
     const rows = buildSourceSettingsRows(sourceDetails.normal(), 'Asia/Tokyo')
 
     expect(rows.map((row) => row.label)).toEqual([
       '識別子',
       '種別',
+      '説明',
       '取得元のパス',
       '追加で対象にするパターン',
       '除外するパターン',
@@ -124,6 +125,53 @@ describe('buildSourceSettingsRows(S2 の設定値。sources 1.4)', () => {
       const rows = buildSourceSettingsRows(sourceDetails.thresholdWithManyDecimals(), 'Asia/Tokyo')
 
       expect(byKey(rows, 'ratioThreshold')).toMatchObject({ text: '12.345 %' })
+    })
+  })
+
+  describe('説明(sources v0.2 1.1)', () => {
+    it('種別と取得元のパスの間に置く', () => {
+      const rows = buildSourceSettingsRows(sourceDetails.normal(), 'Asia/Tokyo')
+      const keys = rows.map((row) => row.key)
+
+      expect(keys.indexOf('description')).toBe(keys.indexOf('connectorType') + 1)
+      expect(keys.indexOf('root')).toBe(keys.indexOf('description') + 1)
+    })
+
+    it('入力した文字列を、改行・空行を含めてそのまま持つ(加工しない)', () => {
+      const rows = buildSourceSettingsRows(sourceDetails.withDescription(), 'Asia/Tokyo')
+
+      expect(byKey(rows, 'description')).toEqual({
+        kind: 'multiline',
+        text: '全社員向けの社内規程集。\n\n人事・総務・経理の規程を収録',
+      })
+    })
+
+    it('HTML に見える文字も、そのままの文字列で持つ', () => {
+      const rows = buildSourceSettingsRows(
+        sourceDetail({ description: '<b>太字</b>\n<script>alert(1)</script>' }),
+        'Asia/Tokyo',
+      )
+
+      expect(byKey(rows, 'description')).toEqual({
+        kind: 'multiline',
+        text: '<b>太字</b>\n<script>alert(1)</script>',
+      })
+    })
+
+    it.each([null, '', ' \n '])('未設定(%j)は、補助色の「未設定」', (description) => {
+      const rows = buildSourceSettingsRows(sourceDetail({ description }), 'Asia/Tokyo')
+
+      expect(byKey(rows, 'description')).toMatchObject({
+        kind: 'text',
+        text: '未設定',
+        muted: true,
+      })
+    })
+
+    it('unavailable.description=malformed は、読めない値(「—」)。未設定とは区別する', () => {
+      const rows = buildSourceSettingsRows(sourceDetails.malformedDescription(), 'Asia/Tokyo')
+
+      expect(byKey(rows, 'description')).toEqual({ kind: 'unreadable' })
     })
   })
 

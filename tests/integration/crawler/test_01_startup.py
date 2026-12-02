@@ -113,7 +113,8 @@ def test_sources_index_is_strict_and_jobs_index_defines_the_fields_crawler_queri
     【期待する結果とその根拠】
     - sources は strict: 定義にない項目の書き込みを OpenSearch に拒否させ、Crawler の書き込み項目の誤りを
       実機で検出するため(architecture 3.1)。`ratio_threshold` は double(整数で始まる値から動的に
-      long と推定されないため、定義が要る。README 9 章)、`connector_config` は索引しない object。
+      long と推定されないため、定義が要る。README 9 章)、`connector_config` は索引しない object、
+      `description` は索引しない text(説明は検索・絞り込みに使わず、保存して返すだけ)。
     - jobs は `dynamic: false`: 項目の追加を妨げない(未定義の項目は索引せず保存する)。Crawler は
       `record_type`・`status`・`source_id`・`queued_at` で記録を絞り込み・並べ替えるので、これらが
       定義されていないと、Job Runner の `queued` ジョブの検出などが動かない(README 9 章)。
@@ -147,6 +148,10 @@ def test_sources_index_is_strict_and_jobs_index_defines_the_fields_crawler_queri
     connector_config = sources["properties"]["connector_config"]
     assert connector_config.get("enabled") is False, (
         f"connector_config must not be indexed (enabled: false): {connector_config}"
+    )
+    description = sources["properties"]["description"]
+    assert (description.get("type"), description.get("index")) == ("text", False), (
+        f"description must be text and not indexed (index: false): {description}"
     )
 
     # jobs のマッピングを読む
@@ -266,6 +271,141 @@ def test_init_adds_the_missing_fields_to_an_existing_jobs_index(
         expect_json(opensearch.request("PUT", f"/{legacy_index}/_doc/job-1", json=job_record), 200)
         assert opensearch.count(legacy_index, queued_jobs_query) == 1, (
             "the queued job must be found by record_type and status after the mapping is extended"
+        )
+    finally:
+        opensearch.request("DELETE", f"/{legacy_index}")
+
+
+def test_init_adds_the_description_field_to_an_existing_sources_index(
+    opensearch: OpenSearchProbe,
+) -> None:
+    """【何を確認するか】
+    `description` を足す前に作られた `loreley-sources`(既存のボリューム。`dynamic: strict`)に、
+    `opensearch-init` を再実行すると、`description` が `text`・`index: false` で足され、説明つきの
+    書き込みが通ること。すでにある(説明のない)文書は、そのまま読めること。
+
+    【前提と手順】
+    前提: スタックは起動済み。本物の `loreley-sources` には触れず、`description` を足す前の定義(9 項目・
+    `dynamic: strict`)で、テスト専用の索引を作る。
+    手順: (1) 旧定義の索引に、説明のない文書を入れる。説明つきの文書を入れる → 拒否される(不具合の再現)。
+    (2) その索引名を指定して `infra/opensearch/init-indices.sh` を実行(ほかの索引は、実在する名前を渡して
+    skip させる)。(3) マッピングを読み、説明つきの文書を入れ直し、最初の文書を読む。
+
+    【期待する結果とその根拠】
+    (1) 400: strict は未定義の項目を持つ書き込みを拒否する。これが、既存の環境で `opensearch-init` を
+    再実行しないまま説明つきの登録・更新をすると、Crawler が 500 を返す原因。
+    (3) スクリプトが終了コード 0 で、`description` が `text`・`index: false` になり、説明つきの書き込みが
+    201 で通る。既存の項目の型は変わらず、`dynamic` は strict のまま(未定義の項目は引き続き拒否)。最初の
+    文書は、そのまま読める(`description` のキーなし。Crawler はこれを null として読む)。
+
+    【fake では確認できず実機で確認する点】
+    実 OpenSearch が、strict の索引への `PUT _mapping` による項目の追加を受け付けること。sed で取り出した
+    スキーマが有効なリクエスト本文になること。
+    """
+    legacy_index = unique_id("it-legacy-sources")
+    legacy_source = {
+        "source_id": "legacy-source",
+        "connector_type": "file_system",
+        "status": "active",
+        "ttl": 600,
+        "min_delete_count": 0,
+        "ratio_threshold": 0.5,
+        "updated_at": "2026-11-18T00:00:00.000Z",
+        "connector_config": {"root": "/data/documents/legacy-source"},
+    }
+    # description を足す前の loreley-sources の定義(schema/sources.json から description を除いたもの)
+    legacy_mappings = {
+        "dynamic": "strict",
+        "properties": {
+            "source_id": {"type": "keyword"},
+            "connector_type": {"type": "keyword"},
+            "status": {"type": "keyword"},
+            "schedule_cron": {"type": "keyword"},
+            "ttl": {"type": "long"},
+            "min_delete_count": {"type": "long"},
+            "ratio_threshold": {"type": "double"},
+            "updated_at": {"type": "date"},
+            "connector_config": {"type": "object", "enabled": False},
+        },
+    }
+
+    expect_json(
+        opensearch.request("PUT", f"/{legacy_index}", json={"mappings": legacy_mappings}), 200
+    )
+    try:
+        # (1) 旧定義の索引は、説明つきの書き込みを拒否する
+        expect_json(
+            opensearch.request("PUT", f"/{legacy_index}/_doc/legacy-source", json=legacy_source),
+            201,
+        )
+        rejected = opensearch.request(
+            "PUT",
+            f"/{legacy_index}/_doc/with-description",
+            json={**legacy_source, "description": "説明"},
+        )
+        assert rejected.status_code == 400, (
+            f"a legacy loreley-sources (strict) must reject description: "
+            f"{rejected.status_code} {rejected.text[:300]}"
+        )
+
+        # (2) init を、旧定義の索引名を指定して再実行する
+        result = subprocess.run(
+            ["sh", str(INIT_SCRIPT)],
+            env={
+                **os.environ,
+                "OPENSEARCH_URL": OPENSEARCH_URL,
+                "SCHEMA_DIR": str(SCHEMA_DIR),
+                "SOURCES_INDEX_NAME": legacy_index,
+                # ほかの索引は実在するので skip される(別の名前で作ってしまわないよう、実在する名前を渡す)
+                "SEARCH_INDEX_ALIAS": SEARCH_INDEX,
+                "DELETIONS_INDEX_NAME": DELETIONS_INDEX,
+                "JOBS_INDEX_NAME": JOBS_INDEX,
+            },
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        assert result.returncode == 0, f"init-indices.sh failed: {result.stdout}\n{result.stderr}"
+
+        # (3) description が足され、既存の項目は変わらず、strict のまま。説明つきの書き込みが通る
+        mappings = _fetch_mapping(opensearch, legacy_index)
+        assert mappings["dynamic"] == "strict", (
+            f"the extended index must stay strict: {mappings['dynamic']}"
+        )
+        description = mappings["properties"]["description"]
+        assert (description.get("type"), description.get("index")) == ("text", False), (
+            f"description must be text and not indexed (index: false): {description}"
+        )
+        for field_name, expected_type in {
+            "source_id": "keyword",
+            "ttl": "long",
+            "ratio_threshold": "double",
+            "updated_at": "date",
+        }.items():
+            assert mappings["properties"][field_name]["type"] == expected_type, (
+                f"{legacy_index}.{field_name} must stay {expected_type}: "
+                f"{mappings['properties'].get(field_name)}"
+            )
+        expect_json(
+            opensearch.request(
+                "PUT",
+                f"/{legacy_index}/_doc/with-description",
+                json={**legacy_source, "description": "説明\n2 行目"},
+            ),
+            201,
+        )
+        unknown_field = opensearch.request(
+            "PUT", f"/{legacy_index}/_doc/unknown", json={**legacy_source, "unknown_field": 1}
+        )
+        assert unknown_field.status_code == 400, (
+            f"the extended index must still reject undefined fields: {unknown_field.status_code}"
+        )
+        legacy_document = expect_json(
+            opensearch.request("GET", f"/{legacy_index}/_doc/legacy-source"), 200
+        )
+        assert legacy_document["_source"] == legacy_source, (
+            f"the existing document must be readable as before: {legacy_document}"
         )
     finally:
         opensearch.request("DELETE", f"/{legacy_index}")

@@ -117,15 +117,18 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【fake では確認できず実機で確認する点】がある。表の「設計書」は、期待値の根拠にした章(arch = `crawler-architecture-v0.4.md`、api = `crawler-api-v0.4.md`、FS = `connector/connector-file-system-v0.3.md`、Indexer arch = `indexer-architecture-v0.10.md`)。全部で 14 テスト。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【fake では確認できず実機で確認する点】がある。表の「設計書」は、期待値の根拠にした章(arch = `crawler-architecture-v0.4.md`、api = `crawler-api-v0.4.md`、FS = `connector/connector-file-system-v0.3.md`、Indexer arch = `indexer-architecture-v0.10.md`)。全部で 17 テスト。
 
 | ID | ファイル | テスト関数 | 何を確認するか | 設計書 |
 | --- | --- | --- | --- | --- |
 | CIT-01 | `test_01_startup.py` | `test_crawler_is_healthy_after_the_startup_recovery` | `/healthz` が 200 `{"status":"ok"}`(起動時の回復を終えている) | api 4.7、arch 5.8・10 章 |
 | CIT-01 | `test_01_startup.py` | `test_all_four_indices_exist_and_the_search_index_is_an_alias` | 4 索引(検索インデックスはエイリアス `loreley-documents` が実体 1 つを指す、`loreley-deletions`、`loreley-jobs`、`loreley-sources`)が存在する | arch 3.1 |
-| CIT-01 | `test_01_startup.py` | `test_sources_index_is_strict_and_jobs_index_defines_the_fields_crawler_queries` | `loreley-sources` が `dynamic: strict` で 9 項目の型が定義されている。`loreley-jobs` が `dynamic: false` で、Crawler が絞り込み・並べ替えに使う主要項目(`record_type`・`source_id`・`job_type`・`status`・`document_id`・`queued_at`)と Indexer の 4 項目(`owner`・`job_id`・`lease_expires_at`・`enabled`)の型を定義している(それ以外の項目はアサートしない) | arch 3.1 |
+| CIT-01 | `test_01_startup.py` | `test_sources_index_is_strict_and_jobs_index_defines_the_fields_crawler_queries` | `loreley-sources` が `dynamic: strict` で 10 項目の型が定義されている(`description` は `text`・`index: false`)。`loreley-jobs` が `dynamic: false` で、Crawler が絞り込み・並べ替えに使う主要項目(`record_type`・`source_id`・`job_type`・`status`・`document_id`・`queued_at`)と Indexer の 4 項目(`owner`・`job_id`・`lease_expires_at`・`enabled`)の型を定義している(それ以外の項目はアサートしない) | arch 3.1 |
 | CIT-01 | `test_01_startup.py` | `test_init_adds_the_missing_fields_to_an_existing_jobs_index` | 拡張前の定義(4 項目・`dynamic: false`)の索引では `status` の検索が 0 件。`opensearch-init` のスクリプトをその索引名で再実行すると、不足項目が足され(型が正しく、既存 4 項目は不変)、同じ検索が 1 件ヒットする(既存のボリュームでも Job Runner が動く) | arch 3.1 |
+| CIT-01 | `test_01_startup.py` | `test_init_adds_the_description_field_to_an_existing_sources_index` | `description` を足す前の定義(9 項目・`dynamic: strict`)の `loreley-sources` は説明つきの書き込みを 400 で拒否する。`opensearch-init` のスクリプトをその索引名で再実行すると、`description` が `text`・`index: false` で足され(既存の項目の型・strict は不変)、説明つきの書き込みが通り、既存の文書はそのまま読める(既存のボリュームでも説明つきの登録・更新が動く) | arch 3.1 |
 | CIT-10 | `test_10_source_registration.py` | `test_register_source_is_stored_and_a_resend_is_accepted_as_is` | `POST /sources` が 201 で、`loreley-sources` に strict のまま保存される。同内容の再送は 200 | api 4.4.2、arch 3.1・3.2 |
+| CIT-10 | `test_10_source_registration.py` | `test_register_source_with_a_description_is_stored_and_compared_on_resend` | 説明つきの登録が 201 で保存され、応答に説明が入る。同内容の再送は 200、説明だけ違う(省略を含む)再送は 409 | api 4.4.1・4.4.2 |
+| CIT-10 | `test_10_source_registration.py` | `test_update_source_replaces_the_description_and_a_same_update_is_unchanged` | `PUT /sources/{source_id}` が説明を全置換する(足す・変える・null・省略で null)。同じ内容の更新は `updated_at` が動かず、説明だけの変更は進む | api 4.4.2・4.4.3 |
 | CIT-10 | `test_10_source_registration.py` | `test_register_source_rejects_an_unknown_connector_config_item` | 未知の `connector_config` 項目は 400 `config_invalid`、保存されない | api 3.3、FS 2 章 |
 | CIT-10 | `test_10_source_registration.py` | `test_start_crawl_of_an_unregistered_source_is_rejected_with_404` | 設定のないソースのクロール起動は 404 `source_config_not_found`、ジョブ記録・ロックは作られない | api 4.1 |
 | CIT-20 | `test_20_crawl.py` | `test_crawl_indexes_the_documents_and_the_counts_reconcile` | txt/md/html/pdf + サブディレクトリの 5 件が索引され、`.csv`・隠しファイルは索引されない。`document_id` が独立実装と一致。`enumerated_count == n_seen + e_missing`(5 == 5 + 0)で `validation_failed` にならない | arch 4.5・7.5〜7.7、FS、Indexer arch 9.6 |

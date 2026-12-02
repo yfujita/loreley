@@ -29,6 +29,7 @@ def make_settings(**overrides: Any) -> SourceSettingsInput:
         "ratio_threshold": 0.3,
         "min_delete_count": 10,
         "schedule_cron": "0 3 * * *",
+        "description": None,
     }
     values.update(overrides)
     return SourceSettingsInput(**values)

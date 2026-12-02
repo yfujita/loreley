@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from loreley_api.admin.base.codes import Reason
+from loreley_api.admin.base.constants import DESCRIPTION_MAX_CHARS
 from loreley_api.admin.base.errors import FieldViolation, crawler_error, invalid_request
 from loreley_api.admin.crawler_mapping import CrawlerOperation, TtlField
 from loreley_api.admin.derivation.units import (
@@ -91,6 +92,7 @@ def _validate_settings(body: UpdateSourceBody) -> _ValidSettings:
     min_delete_count = _or_violation(
         validate_min_delete_count(body.min_delete_count), "min_delete_count", violations
     )
+    description = _normalized_description(body.description, violations)
     if _contains_non_finite_number(body.connector_config):
         # JSON にできない値は Crawler に送れない(中身の検証ではなく、送信の前提)。
         violations.append(FieldViolation("connector_config", Reason.TYPE))
@@ -108,9 +110,28 @@ def _validate_settings(body: UpdateSourceBody) -> _ValidSettings:
             ratio_threshold=ratio_threshold,
             min_delete_count=min_delete_count,
             schedule_cron=body.schedule_cron,
+            description=description,
         ),
         ttl_field="ttl_days" if body.ttl_days is not None else "ttl_seconds",
     )
+
+
+def _normalized_description(
+    description: str | None, violations: list[FieldViolation]
+) -> str | None:
+    """前後の空白を除き、空なら `null`。除いたあとのコードポイント数が上限を超えたら `range`。
+
+    孤立サロゲートはここでは弾かない(Crawler の 400 `format` を写像で返す。複製しない。AAPI-K-5)。
+    """
+    if description is None:
+        return None
+    normalized = description.strip()
+    if normalized == "":
+        return None
+    if len(normalized) > DESCRIPTION_MAX_CHARS:
+        violations.append(FieldViolation("description", Reason.RANGE))
+        return None
+    return normalized
 
 
 def _ttl_seconds_of(body: UpdateSourceBody, violations: list[FieldViolation]) -> int | None:

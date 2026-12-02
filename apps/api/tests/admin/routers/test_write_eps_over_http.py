@@ -104,6 +104,7 @@ def test_a_registration_sends_one_post_with_the_crawler_units(
         "ratio_threshold": 0.2,
         "min_delete_count": 10,
         "schedule_cron": "0 3 * * *",
+        "description": None,
     }
 
 
@@ -122,6 +123,8 @@ def test_an_update_sends_one_put_to_the_encoded_path_without_the_id_in_the_body(
     assert "source_id" not in body
     assert "connector_type" not in body
     assert body["schedule_cron"] is None
+    # 省略された説明も、省略せず `null` で送る(全置換)。
+    assert body["description"] is None
 
 
 def test_a_delete_job_sends_one_post_without_a_body(

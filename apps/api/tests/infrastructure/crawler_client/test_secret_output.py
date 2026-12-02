@@ -31,6 +31,7 @@ SETTINGS = CrawlerSourceSettings(
     ratio_threshold=0.2,
     min_delete_count=1,
     schedule_cron=None,
+    description=None,
 )
 
 

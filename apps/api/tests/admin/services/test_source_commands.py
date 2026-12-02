@@ -51,6 +51,127 @@ async def test_a_registration_returns_the_status_of_the_crawler_and_the_settings
 
 
 @pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        (None, None),
+        ("", None),
+        # 半角・全角の空白・改行・タブだけなら説明なし。
+        (" \u3000\n\t\r\n ", None),
+        ("説明", "説明"),
+        # 前後の空白(全角空白・改行を含む)だけを除き、中の空白・改行は保つ。
+        ("\u3000\n 1 行目\n\n  3 行目\u3000 \n", "1 行目\n\n  3 行目"),
+        # 中身は加工しない(HTML も、そのまま保存する。表示側でエスケープする)。
+        ("<b>太字</b> & <script>", "<b>太字</b> & <script>"),
+    ],
+)
+async def test_a_description_is_trimmed_and_a_blank_one_is_null_when_sent_to_the_crawler(
+    service: SourceCommandService,
+    crawler: FakeCrawlerClient,
+    description: str | None,
+    expected: str | None,
+) -> None:
+    await service.update(
+        "docs", UpdateSourceBody.model_validate(update_body(description=description))
+    )
+
+    assert crawler.requests[0].arguments["settings"].description == expected
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "a" * 1000,
+        "あ" * 1000,
+        # サロゲートペア(UTF-16 では 2 単位、UTF-8 では 4 バイト)も 1 文字。
+        "𠮷" * 1000,
+        # 前後の空白は数えない。
+        " \u3000\n" + "𠮷" * 1000 + "\n\u3000 ",
+        # 中の改行は 1 文字として数える(末尾の改行は除かれる)。
+        "a\n" * 499 + "ab",
+    ],
+)
+async def test_a_description_of_exactly_1000_code_points_after_trimming_is_accepted(
+    service: SourceCommandService, crawler: FakeCrawlerClient, description: str
+) -> None:
+    await service.update(
+        "docs", UpdateSourceBody.model_validate(update_body(description=description))
+    )
+
+    assert len(crawler.requests) == 1
+    sent = crawler.requests[0].arguments["settings"].description
+    assert sent == description.strip()  # 前後の空白だけを除いた値が Crawler に渡る
+    assert len(sent) == 1000
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "a" * 1001,
+        "𠮷" * 1001,
+        " \u3000\n" + "𠮷" * 1001 + "\n\u3000 ",
+        "a\n" * 500 + "a",
+        # 中の改行も数えるので、1,001 文字。
+        "𠮷" * 500 + "\n" + "𠮷" * 500,
+    ],
+)
+async def test_a_description_over_1000_code_points_after_trimming_is_a_range_violation_and_not_sent(
+    service: SourceCommandService, crawler: FakeCrawlerClient, description: str
+) -> None:
+    body = UpdateSourceBody.model_validate(update_body(description=description))
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.update("docs", body)
+
+    assert raised.value.status_code == 400
+    assert raised.value.details is not None
+    assert [(e["field"], e["reason"]) for e in raised.value.details["errors"]] == [
+        ("description", "range")
+    ]
+    assert crawler.requests == []
+
+
+async def test_a_description_violation_is_returned_with_the_other_violations(
+    service: SourceCommandService, crawler: FakeCrawlerClient
+) -> None:
+    body = UpdateSourceBody.model_validate(update_body(ttl_days=0, description="a" * 1001))
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.update("docs", body)
+
+    assert raised.value.details is not None
+    assert [(e["field"], e["reason"]) for e in raised.value.details["errors"]] == [
+        ("ttl_days", "range"),
+        ("description", "range"),
+    ]
+    assert crawler.requests == []
+
+
+async def test_the_description_in_the_response_is_the_one_the_crawler_saved(
+    service: SourceCommandService, crawler: FakeCrawlerClient
+) -> None:
+    crawler.behavior.inject(
+        "register_source", CrawlerSucceeded(201, crawler_source_body(description="保存された説明"))
+    )
+
+    written = await service.register(RegisterSourceBody.model_validate(register_body()))
+
+    assert written.body.description == "保存された説明"
+
+
+@pytest.mark.parametrize("description", [None, ...])
+async def test_a_null_or_missing_description_in_the_crawler_response_is_null(
+    service: SourceCommandService, crawler: FakeCrawlerClient, description: Any
+) -> None:
+    crawler.behavior.inject(
+        "register_source", CrawlerSucceeded(201, crawler_source_body(description=description))
+    )
+
+    written = await service.register(RegisterSourceBody.model_validate(register_body()))
+
+    assert written.body.description is None
+
+
+@pytest.mark.parametrize(
     ("change", "expected"),
     [
         ({"ttl_days": ..., "ttl_seconds": ...}, [("ttl_days", "required")]),

@@ -1960,6 +1960,18 @@
             "title": "Connector Type",
             "type": "string"
           },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description"
+          },
           "min_delete_count": {
             "title": "Min Delete Count",
             "type": "integer"
@@ -2412,6 +2424,17 @@
               }
             ]
           },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
           "index": {
             "$ref": "#/components/schemas/IndexSummary"
           },
@@ -2536,6 +2559,7 @@
         "required": [
           "source_id",
           "connector_type",
+          "description",
           "connector_config",
           "ttl_seconds",
           "ttl_days",
@@ -2675,7 +2699,7 @@
         "type": "object"
       },
       "SourceSettings": {
-        "description": "登録・更新が返すデータソースの設定(EP-03・04。B 2.11)。\n\nCrawler が返した保存内容を確かめてから作る(読めなければ 502 で、この型にならない)ので、\n`null` を許すのは `ttl_days`(日で割り切れないとき)と `schedule_cron`(手動のみ)だけ。",
+        "description": "登録・更新が返すデータソースの設定(EP-03・04。B 2.11)。\n\nCrawler が返した保存内容を確かめてから作る(読めなければ 502 で、この型にならない)ので、\n`null` を許すのは `ttl_days`(日で割り切れないとき)・`schedule_cron`(手動のみ)・\n`description`(説明なし)だけ。",
         "properties": {
           "connector_config": {
             "additionalProperties": true,
@@ -2685,6 +2709,17 @@
           "connector_type": {
             "title": "Connector Type",
             "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "min_delete_count": {
             "title": "Min Delete Count",
@@ -2742,6 +2777,7 @@
         "required": [
           "source_id",
           "connector_type",
+          "description",
           "connector_config",
           "ttl_seconds",
           "ttl_days",
@@ -2940,6 +2976,18 @@
             "additionalProperties": true,
             "title": "Connector Config",
             "type": "object"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description"
           },
           "min_delete_count": {
             "title": "Min Delete Count",

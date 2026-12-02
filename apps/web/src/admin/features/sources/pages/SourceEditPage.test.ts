@@ -30,6 +30,7 @@ const detailA = () => sourceDetail({ source_id: 'source-a' })
 const detailB = () =>
   sourceDetail({
     source_id: 'source-b',
+    description: 'b の説明',
     schedule_cron: null,
     ttl_days: 7,
     ttl_seconds: 604_800,
@@ -422,6 +423,8 @@ describe('S4 編集: 保存', () => {
     expect(puts()).toHaveLength(1)
     expect(puts()[0]).toMatchObject({ pathname: '/api/admin/v1/sources/source-a' })
     expect(puts()[0]?.bodyJson).toEqual({
+      // 説明が未設定でも、全置換なので null を明示して送る
+      description: null,
       connector_config: {
         root: '/data/handbook',
         include_patterns: [],
@@ -508,6 +511,188 @@ describe('S4 編集: 保存', () => {
       '先頭・末尾・連続する「/」は使えません',
     )
     expect(mounted.router.currentRoute.value.fullPath).toBe('/sources/source-a/edit')
+  })
+})
+
+describe('S4 編集: 説明(任意・複数行・1,000 文字まで。sources v0.2 2 章)', () => {
+  const counterText = (mounted: Mounted) =>
+    mounted.wrapper.get('[data-testid="source-form-description-counter"]').text()
+  const description = (mounted: Mounted) => value(mounted, 'source-form-description')
+
+  it('保存されている説明(改行を含む)を入れ、文字数を数える。ヘルプは「空にして保存すると未設定になります」。警告は出さない', async () => {
+    const mounted = await openEdit(
+      sourceDetail({ source_id: 'source-a', description: '規程集\n\n人事' }),
+    )
+
+    expect(description(mounted)).toBe('規程集\n\n人事')
+    expect(counterText(mounted)).toBe('7 / 1,000 文字')
+    expect(mounted.wrapper.get('#source-form-description-help').text()).toContain(
+      'どんな文書が入っているか、何に使うかを書けます。空にして保存すると未設定になります。改行できます。',
+    )
+    expect(mounted.wrapper.find('[data-testid="source-form-unreadable"]').exists()).toBe(false)
+    expect(
+      mounted.wrapper.find('[data-testid="source-form-description-unreadable"]').exists(),
+    ).toBe(false)
+  })
+
+  it('未設定(null)は空の欄で始め、警告は出さない', async () => {
+    const mounted = await openEdit(detailA())
+
+    expect(description(mounted)).toBe('')
+    expect(counterText(mounted)).toBe('0 / 1,000 文字')
+    expect(mounted.wrapper.find('[data-testid="source-form-unreadable"]').exists()).toBe(false)
+  })
+
+  it('往復: 説明を変えて保存すると、前後の空白を除いた新しい説明を全置換の本文で送る', async () => {
+    const mounted = await openEdit(sourceDetail({ source_id: 'source-a', description: '旧' }), {
+      [PUT_A]: jsonResponse(savedSettings.updated()),
+    })
+    await fill(mounted.wrapper, 'source-form-description', '\n 新しい説明\n2 行目 \n')
+
+    await save(mounted)
+    await vi.waitFor(() => expect(puts()).toHaveLength(1))
+
+    expect(puts()[0]?.bodyJson).toHaveProperty('description', '新しい説明\n2 行目')
+  })
+
+  it('空にして保存すると、null を明示して送る(未設定にする)', async () => {
+    const mounted = await openEdit(sourceDetail({ source_id: 'source-a', description: '旧' }), {
+      [PUT_A]: jsonResponse(savedSettings.updated()),
+    })
+    await fill(mounted.wrapper, 'source-form-description', '')
+
+    await save(mounted)
+    await vi.waitFor(() => expect(puts()).toHaveLength(1))
+
+    expect(puts()[0]?.bodyJson).toHaveProperty('description', null)
+  })
+
+  it('1,001 文字は送らない(要約・欄の下に同じ文言)。1,000 文字なら送れる', async () => {
+    const mounted = await openEdit(detailA(), { [PUT_A]: jsonResponse(savedSettings.updated()) })
+    await fill(mounted.wrapper, 'source-form-description', 'あ'.repeat(1001))
+
+    await save(mounted)
+    await flushPromises()
+
+    expect(puts()).toHaveLength(0)
+    expect(mounted.wrapper.get('#source-form-description-error').text()).toBe(
+      '1,000 文字以内で入力してください(現在 1,001 文字)',
+    )
+    expect(mounted.wrapper.get('[data-testid="s4-error-summary"]').text()).toContain(
+      '1,000 文字以内で入力してください(現在 1,001 文字)',
+    )
+
+    await fill(mounted.wrapper, 'source-form-description', 'あ'.repeat(1000))
+    await save(mounted)
+    await vi.waitFor(() => expect(puts()).toHaveLength(1))
+  })
+
+  it('サーバーの 400(description・range): 欄の下に出す。入力は残り、移動しない', async () => {
+    const mounted = await openEdit(detailA(), {
+      [PUT_A]: fieldErrorsResponse([{ field: 'description', reason: 'range' }]),
+    })
+    await fill(mounted.wrapper, 'source-form-description', '社内規程集')
+
+    await save(mounted)
+    await flushPromises()
+
+    expect(mounted.wrapper.get('#source-form-description-error').text()).toBe(
+      '1,000 文字以内で入力してください',
+    )
+    expect(description(mounted)).toBe('社内規程集')
+    expect(mounted.router.currentRoute.value.fullPath).toBe('/sources/source-a/edit')
+  })
+
+  describe('保存されている説明が読めないとき(2.5)', () => {
+    it('説明だけ: 空の欄で始め、警告は説明の段落だけ(「値を入力するまで…変わりません」「(対象: …)」は出さない)。欄の下にも注意を出す', async () => {
+      const mounted = await openEdit(sourceDetails.malformedDescription())
+
+      expect(description(mounted)).toBe('')
+      const warning = mounted.wrapper.get('[data-testid="source-form-unreadable"]')
+      expect(warning.text()).toContain('保存されている値を読めない項目があります')
+      // 先頭の `p` は警告の見出し
+      expect(
+        warning
+          .findAll('p')
+          .slice(1)
+          .map((paragraph) => paragraph.text()),
+      ).toEqual([
+        '説明は、保存されている内容を読めないため、入力欄を空にしています。入力せずに保存すると、保存されている値が消え、説明は未設定になります。',
+      ])
+      expect(warning.text()).not.toContain('値を入力するまで')
+      expect(warning.text()).not.toContain('対象')
+      expect(mounted.wrapper.get('[data-testid="source-form-description-unreadable"]').text()).toBe(
+        '保存されている説明を読めないため、空にしています。入力せずに保存すると未設定になります。',
+      )
+      // 通常のヘルプも残る
+      expect(mounted.wrapper.get('#source-form-description-help').text()).toContain(
+        '空にして保存すると未設定になります。',
+      )
+    })
+
+    it('他の項目と同時: 1 段落目は他の項目だけを対象にし(説明を含めない)、2 段落目が説明', async () => {
+      const mounted = await openEdit(
+        sourceDetail({
+          source_id: 'source-a',
+          ttl_seconds: null,
+          ttl_days: null,
+          unavailable: { ttl_seconds: 'malformed', description: 'malformed' },
+        }),
+      )
+
+      const paragraphs = mounted.wrapper
+        .get('[data-testid="source-form-unreadable"]')
+        .findAll('p')
+        .slice(1) // 先頭の `p` は警告の見出し
+        .map((paragraph) => paragraph.text().replace(/\s+/g, ' '))
+      expect(paragraphs).toEqual([
+        '入力し直して保存してください(対象: TTL)。値を入力するまで、保存されている設定は変わりません。',
+        '説明は、保存されている内容を読めないため、入力欄を空にしています。入力せずに保存すると、保存されている値が消え、説明は未設定になります。',
+      ])
+    })
+
+    it('他の項目が読めれば保存でき(必須にしない)、空のまま保存すると description: null を送る(保存されている値が消えて未設定になる)', async () => {
+      const mounted = await openEdit(
+        sourceDetail({
+          source_id: 'source-a',
+          description: null,
+          unavailable: { description: 'malformed' },
+        }),
+        { [PUT_A]: jsonResponse(savedSettings.updated()) },
+      )
+
+      await save(mounted)
+      await vi.waitFor(() => expect(puts()).toHaveLength(1))
+
+      expect(mounted.wrapper.find('[data-testid="s4-error-summary"]').exists()).toBe(false)
+      expect(puts()[0]?.bodyJson).toHaveProperty('description', null)
+    })
+
+    it('入力すれば、その説明で保存できる', async () => {
+      const mounted = await openEdit(
+        sourceDetail({
+          source_id: 'source-a',
+          description: null,
+          unavailable: { description: 'malformed' },
+        }),
+        { [PUT_A]: jsonResponse(savedSettings.updated()) },
+      )
+      await fill(mounted.wrapper, 'source-form-description', '書き直した説明')
+
+      await save(mounted)
+      await vi.waitFor(() => expect(puts()).toHaveLength(1))
+
+      expect(puts()[0]?.bodyJson).toHaveProperty('description', '書き直した説明')
+    })
+  })
+
+  it('取得した時点で削除中なら、説明の欄も無効(カウンタは出したまま)', async () => {
+    const mounted = await openEdit(
+      sourceDetail({ ...sourceDetails.deleting(), source_id: 'source-a', description: '規程集' }),
+    )
+
+    expect(mounted.wrapper.get('#source-form-description').attributes('disabled')).toBeDefined()
+    expect(counterText(mounted)).toBe('3 / 1,000 文字')
   })
 })
 
@@ -714,6 +899,7 @@ describe('S4 編集: ID が変わったら作り直す(E 5.8。別の ID の設�
 
     expect(puts()[0]).toMatchObject({ pathname: '/api/admin/v1/sources/source-b' })
     expect(puts()[0]?.bodyJson).toEqual({
+      description: 'b の説明',
       connector_config: {
         root: '/data/b',
         include_patterns: [],

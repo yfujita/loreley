@@ -118,6 +118,32 @@ def test_the_connector_config_is_never_written_to_the_job_record() -> None:
         assert "connector_config" not in env.job_body()
 
 
+def test_the_description_is_neither_in_the_snapshot_nor_in_the_start_notice() -> None:
+    with crawl_env() as env:
+        env.jobs.sources_repository.seed(
+            SOURCE_ID,
+            build_body(
+                SOURCE_ID,
+                "file_system",
+                SourceSettingsInput(
+                    {"root": "/data"}, 100, 0.5, 3, None, description="SENTINEL_DESCRIPTION"
+                ),
+                status=SourceStatus.ACTIVE,
+                updated_at=DEFAULT_NOW,
+            ),
+        )
+
+        result = env.run()
+
+        assert isinstance(result, ReadyToFinish)
+        body = env.job_body()
+        assert set(body["settings_snapshot"]) == SETTINGS_SNAPSHOT_KEYS  # 6 項目のまま
+        assert "description" not in body
+        assert "SENTINEL_DESCRIPTION" not in repr(body)
+        (start_call,) = env.indexer.calls_of("start_crawl")
+        assert "SENTINEL_DESCRIPTION" not in repr(start_call.arguments)
+
+
 def test_settings_are_read_once_and_later_updates_do_not_reach_the_job() -> None:  # 観点 #35
     with crawl_env() as env:
         updated_body = build_body(
@@ -188,6 +214,36 @@ def test_a_malformed_source_fails_with_config_invalid_naming_only_the_fields(
         assert failure["failure_detail"].startswith("データソースの設定の値が欠けている")
         assert "ttl" in failure["failure_detail"]
         assert "100" not in failure["failure_detail"]
+
+
+def test_a_source_with_a_non_string_description_fails_naming_only_the_field() -> None:
+    with crawl_env(seed_source=False) as env:
+        env.jobs.seed_malformed_source(status="active", connector_type="file_system", description=5)
+
+        failure = assert_failed_before_start_notice(env, env.run(), "config_invalid")
+
+        assert failure["failure_detail"].startswith("データソースの設定の値が欠けている")
+        assert "description" in failure["failure_detail"]
+        assert "5" not in failure["failure_detail"]  # 値は出さない
+
+
+def test_an_old_source_record_without_the_description_key_starts_the_crawl() -> None:
+    with crawl_env(seed_source=False) as env:
+        body = build_body(
+            SOURCE_ID,
+            "file_system",
+            SourceSettingsInput({"root": "/data"}, 100, 0.5, 3, None),
+            status=SourceStatus.ACTIVE,
+            updated_at=DEFAULT_NOW,
+        )
+        del body["description"]  # description 導入前に登録されたレコード
+        env.jobs.sources_repository.seed(SOURCE_ID, body)
+
+        result = env.run()
+
+        assert isinstance(result, ReadyToFinish)
+        assert env.job_body()["status"] == "running"
+        assert env.connector_type.created == [(SOURCE_ID, {"root": "/data"})]
 
 
 def test_an_unregistered_connector_type_fails_with_config_invalid() -> None:

@@ -10,6 +10,7 @@ import {
   nginxHtmlResponse,
 } from '../support/apiErrors'
 import { expect, test } from '../support/e2eTest'
+import { expectNoHorizontalOverflow } from '../support/layout'
 import { meta } from '../support/fixtures/meta'
 import {
   FILE_SYSTEM_CONFIG,
@@ -124,6 +125,7 @@ test.describe('S3 データソース登録', () => {
     expect(api.requests.find((request) => request.method === 'POST')?.bodyJson).toEqual({
       source_id: 'demo-handbook',
       connector_type: 'file_system',
+      description: null,
       connector_config: {
         root: '/data/handbook',
         include_patterns: [],
@@ -275,6 +277,74 @@ test.describe('S3 データソース登録', () => {
     await other.close()
   })
 
+  test('説明: Enter は改行(送信しない)。文字数を数え、1,001 文字でカウンタが「(超過)」・エラーは欄の下と要約に出て、送らない。直せば前後の空白を除いて送る', async ({
+    page,
+  }) => {
+    const api = await openCreate(page)
+    await fillRequired(page)
+    const description = page.getByLabel('説明', { exact: true })
+    const counter = page.getByTestId('source-form-description-counter')
+    await expect(counter).toHaveText('0 / 1,000 文字')
+
+    await description.click()
+    await page.keyboard.type('  全社員向けの規程集')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('人事・総務 ')
+    // Enter で改行され、フォームは送信されない
+    expect(api.callCount(REGISTER)).toBe(0)
+    await expect(description).toHaveValue('  全社員向けの規程集\n\n人事・総務 ')
+    // 前後の空白を除いて数える(改行は 1 文字): 「全社員向けの規程集」9 + 改行 2 + 「人事・総務」5
+    await expect(counter).toHaveText('16 / 1,000 文字')
+
+    // 貼り付けを想定して、一度に入れる。切り捨てない
+    await description.fill('😀'.repeat(1001))
+    await expect(counter).toHaveText('1,001 / 1,000 文字(超過)')
+    await expect(description).toHaveValue('😀'.repeat(1001))
+
+    await page.getByRole('button', { name: '登録', exact: true }).click()
+    const summary = page.getByTestId('s3-error-summary')
+    await expect(summary).toContainText('1,000 文字以内で入力してください(現在 1,001 文字)')
+    await expect(page.locator('#source-form-description-error')).toContainText(
+      '1,000 文字以内で入力してください(現在 1,001 文字)',
+    )
+    await expect(description).toHaveAttribute('aria-invalid', 'true')
+    expect(api.callCount(REGISTER)).toBe(0)
+    await summary.getByRole('link').click()
+    await expect(description).toBeFocused()
+
+    await description.fill('  全社員向けの規程集\n\n人事・総務 \n')
+    await expect(summary).toHaveCount(0)
+    await page.getByRole('button', { name: '登録', exact: true }).click()
+    await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
+    expect(api.requests.find((request) => request.method === 'POST')?.bodyJson).toHaveProperty(
+      'description',
+      '全社員向けの規程集\n\n人事・総務',
+    )
+  })
+
+  test('説明のサーバーエラー(400 range)は、欄の下と要約に出す。入力は残り、編集すると消える', async ({
+    page,
+  }) => {
+    await openCreate(page, {
+      [REGISTER]: fieldErrorsResponse([{ field: 'description', reason: 'range' }]),
+    })
+    await fillRequired(page)
+    const description = page.getByLabel('説明', { exact: true })
+    await description.fill('社内規程集')
+
+    await page.getByRole('button', { name: '登録', exact: true }).click()
+
+    await expect(page.locator('#source-form-description-error')).toHaveText(
+      '1,000 文字以内で入力してください',
+    )
+    await expect(page.getByTestId('s3-error-summary')).toContainText('(1 件)')
+    await expect(description).toHaveValue('社内規程集')
+    await expect(page).toHaveURL(/\/admin\/sources\/new$/)
+    await description.fill('社内規程集です')
+    await expect(page.locator('#source-form-description-error')).toHaveCount(0)
+  })
+
   test('375px: 入力欄の高さは 44px、横スクロールなし。パターンの追加・削除・上限が使える', async ({
     page,
   }) => {
@@ -295,6 +365,29 @@ test.describe('S3 データソース登録', () => {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     )
     expect(overflow).toBeLessThanOrEqual(0)
+  })
+
+  test('375px: 説明の欄・カウンタ・エラーが横にはみ出さない(カウンタはヘルプの下に回る。区切りのない 1,001 文字でも)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await openCreate(page)
+    const description = page.getByLabel('説明', { exact: true })
+    // 空の欄でも 3 行分の高さを確保する(幅 600px 未満は 96px 以上。sources v0.2 2.7)
+    const emptyField = await page.locator('.source-form__description .v-field').boundingBox()
+    expect(emptyField?.height).toBeGreaterThanOrEqual(96)
+
+    await description.fill('a'.repeat(1001))
+    await description.blur()
+
+    await expect(page.locator('#source-form-description-error')).toBeVisible()
+    const field = await description.boundingBox()
+    const counter = await page.getByTestId('source-form-description-counter').boundingBox()
+    const viewportWidth = page.viewportSize()?.width ?? 0
+    expect(field?.height).toBeGreaterThanOrEqual(44)
+    expect((field?.x ?? 0) + (field?.width ?? 0)).toBeLessThanOrEqual(viewportWidth)
+    expect((counter?.x ?? 0) + (counter?.width ?? 0)).toBeLessThanOrEqual(viewportWidth)
+    await expectNoHorizontalOverflow(page, 'S3(説明が長い)')
   })
 })
 
@@ -381,6 +474,7 @@ test.describe('S4 データソース編集', () => {
     await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
     await expect(snackbar(page)).toContainText('設定を保存しました')
     expect(api.requests.find((request) => request.method === 'PUT')?.bodyJson).toEqual({
+      description: null,
       connector_config: {
         root: '/data/handbook',
         include_patterns: [],
@@ -475,6 +569,63 @@ test.describe('S4 データソース編集', () => {
 
     await expect(page.getByTestId('s4-error-summary')).toContainText('(2 件)')
     expect(api.callCount(UPDATE)).toBe(0)
+  })
+
+  test('説明: 保存されている説明で始め、変えて保存すると全置換の本文に新しい説明を載せる。空にして保存すると null(未設定)', async ({
+    page,
+  }) => {
+    const api = await openEdit(page, {
+      [DETAIL]: jsonResponse(sourceDetails.withDescription()),
+    })
+    const description = page.getByLabel('説明', { exact: true })
+    await expect(description).toHaveValue(
+      '全社員向けの社内規程集。\n\n人事・総務・経理の規程を収録',
+    )
+    await expect(page.getByTestId('source-form-description-counter')).toHaveText('28 / 1,000 文字')
+    await expect(page.getByTestId('source-form-unreadable')).toHaveCount(0)
+
+    await description.fill('\n 更新した説明 \n')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
+    expect(api.requests.find((request) => request.method === 'PUT')?.bodyJson).toHaveProperty(
+      'description',
+      '更新した説明',
+    )
+
+    await page.goBack()
+    await description.fill('')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
+    const bodies = api.requests.filter((request) => request.method === 'PUT')
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]?.bodyJson).toHaveProperty('description', null)
+  })
+
+  test('保存されている説明が読めない: 空の欄で始め、警告(説明の段落だけ)と欄の下の注意を出す。空のまま保存でき、null を送る', async ({
+    page,
+  }) => {
+    const api = await openEdit(page, {
+      [DETAIL]: jsonResponse(sourceDetails.malformedDescription()),
+    })
+
+    await expect(page.getByLabel('説明', { exact: true })).toHaveValue('')
+    const warning = page.getByTestId('source-form-unreadable')
+    await expect(warning).toContainText('保存されている値を読めない項目があります')
+    await expect(warning).toContainText(
+      '説明は、保存されている内容を読めないため、入力欄を空にしています。入力せずに保存すると、保存されている値が消え、説明は未設定になります。',
+    )
+    await expect(warning).not.toContainText('値を入力するまで')
+    await expect(page.getByTestId('source-form-description-unreadable')).toHaveText(
+      '保存されている説明を読めないため、空にしています。入力せずに保存すると未設定になります。',
+    )
+
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+
+    await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
+    expect(api.requests.find((request) => request.method === 'PUT')?.bodyJson).toHaveProperty(
+      'description',
+      null,
+    )
   })
 
   test('小数第 3 位以下のしきい値: 丸めた値を入れ、元の値と「丸めて保存されます」を注意に出す', async ({

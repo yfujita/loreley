@@ -1,6 +1,7 @@
 // S2「設定値」カードの表示モデル(AF-2・UC-19。sources 1.4): `SourceDetailResponse`(各項目が null 許容)を、カードが並べる行にする。
 //
 // - 保存値が読めない項目(`unavailable.<項目名>=malformed`、または値が null・型違い)は `unreadable`(「—」+保存されている値を読めません。E 6.7)
+// - 説明は改行を保って見せる(`multiline`)。保存値がない・null・空白だけのときは補助色の「未設定」(読めないのではない)
 // - `connector_config` は `file_system` の 5 項目。キーがないときは既定(FS 2.1: パターンなし・スイッチはオフ)として読み、型が違えば読めない値にする
 // - しきい値は保存値のまま表示する(丸めない。E 7.7。丸めるのは S4 の入力)
 import type { SourceDetailResponse } from '@/admin/api'
@@ -27,6 +28,8 @@ export type SettingValue =
       /** 値の下の補足(1 行ずつ) */
       notes: readonly string[]
     }
+  // 複数行の文章(説明)。改行・空行を保って折り返して見せる(HTML として解釈しない)
+  | { kind: 'multiline'; text: string }
   | {
       kind: 'patterns'
       count: number
@@ -57,6 +60,14 @@ function text(
 
 function isMalformed(detail: SourceDetailResponse, field: string): boolean {
   return topUnavailableReason(detail, field) !== undefined
+}
+
+function readDescription(detail: SourceDetailResponse): SettingValue {
+  if (isMalformed(detail, 'description')) return UNREADABLE
+  if (detail.description === null || detail.description.trim() === '') {
+    return text('未設定', { muted: true })
+  }
+  return { kind: 'multiline', text: detail.description }
 }
 
 function readConfigString(config: Record<string, unknown>, key: string): SettingValue {
@@ -154,6 +165,7 @@ export function buildSourceSettingsRows(
   return [
     { key: 'sourceId', label: '識別子', value: text(detail.source_id, { mono: true }) },
     { key: 'connectorType', label: '種別', value: connectorType },
+    { key: 'description', label: '説明', value: readDescription(detail) },
     { key: 'root', label: '取得元のパス', value: fromConfig((c) => readConfigString(c, 'root')) },
     {
       key: 'includePatterns',

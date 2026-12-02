@@ -20,6 +20,7 @@ def test_a_new_source_is_201_and_the_response_is_the_saved_configuration(api: Ap
     assert response.json() == {
         "source_id": SOURCE_ID,
         "connector_type": CONNECTOR_TYPE,
+        "description": None,
         "connector_config": {"root": "/data"},
         "ttl": 2_592_000,
         "ratio_threshold": 0.3,
@@ -39,6 +40,52 @@ def test_the_schedule_may_be_omitted_or_null_for_manual_only(api: ApiEnv) -> Non
 
     assert api.post("/sources", omitted).json()["schedule_cron"] is None
     assert register(api, source_id="explicit", schedule_cron=None).json()["schedule_cron"] is None
+
+
+def test_a_description_is_saved_as_given_and_is_in_the_response(api: ApiEnv) -> None:
+    description = "  社内規程\n第 2 版  "
+
+    response = register(api, description=description)
+
+    assert response.status_code == 201
+    assert response.json()["description"] == description
+    assert (api.sources_repository.body_of(SOURCE_ID) or {})["description"] == description
+
+
+def test_the_description_may_be_omitted_or_null_and_is_saved_as_null(api: ApiEnv) -> None:
+    omitted = api.post("/sources", new_source_body(source_id="omitted"))
+    explicit = register(api, source_id="explicit", description=None)
+
+    assert omitted.json()["description"] is None
+    assert explicit.json()["description"] is None
+    assert (api.sources_repository.body_of("omitted") or {})["description"] is None
+
+
+def test_the_description_length_is_not_checked_here_because_the_admin_api_checks_it(
+    api: ApiEnv,
+) -> None:  # 1,000 文字の上限は Admin API(CAPI-K-3 と同じ分担)
+    response = register(api, description="x" * 5_000)
+
+    assert response.status_code == 201
+
+
+def test_the_same_content_with_a_different_description_is_409(api: ApiEnv) -> None:
+    register(api, description="old")
+
+    response = register(api, description="new")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "source_already_exists"
+    assert (api.sources_repository.body_of(SOURCE_ID) or {})["description"] == "old"
+
+
+def test_the_same_description_again_is_200(api: ApiEnv) -> None:
+    first = register(api, description="same\ntext")
+
+    second = register(api, description="same\ntext")
+
+    assert (first.status_code, second.status_code) == (201, 200)
+    assert second.json() == first.json()
 
 
 def test_a_schedule_cron_is_saved_as_given(api: ApiEnv) -> None:

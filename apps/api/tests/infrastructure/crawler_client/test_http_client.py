@@ -37,6 +37,7 @@ SETTINGS = CrawlerSourceSettings(
     ratio_threshold=0.2,
     min_delete_count=10,
     schedule_cron=None,
+    description=None,
 )
 JSON_HEADERS = {"Content-Type": "application/json"}
 
@@ -84,6 +85,7 @@ OPERATION_CASES: list[tuple[str, Call, str, str, dict[str, Any] | None, StubRepl
             "ratio_threshold": 0.2,
             "min_delete_count": 10,
             "schedule_cron": None,
+            "description": None,
         },
         json_reply(201, {"source_id": "docs.v2"}),
     ),
@@ -98,6 +100,7 @@ OPERATION_CASES: list[tuple[str, Call, str, str, dict[str, Any] | None, StubRepl
             "ratio_threshold": 0.2,
             "min_delete_count": 10,
             "schedule_cron": None,
+            "description": None,
         },
         json_reply(200, {"source_id": "docs.v2"}),
     ),

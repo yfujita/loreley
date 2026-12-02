@@ -32,7 +32,7 @@
 
 ## 3. 提供する API
 
-ベースパスは `/api/admin/v1`。仕様(リクエスト・レスポンス・エラー)は `docs/v0.x/system-design/api/admin/admin-api-v0.1.md`(1.1 が一覧)を参照。
+ベースパスは `/api/admin/v1`。仕様(リクエスト・レスポンス・エラー)は `docs/v0.x/system-design/api/admin/admin-api-v0.2.md`(1.1 が一覧)を参照。
 
 | EP | メソッドとパス | 用途 |
 | --- | --- | --- |

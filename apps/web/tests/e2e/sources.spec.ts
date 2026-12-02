@@ -14,7 +14,7 @@ import {
 import { expect, test } from '../support/e2eTest'
 import { existingJob, jobAccepted, jobDetail, releaseLockResponses } from '../support/fixtures/jobs'
 import { meta } from '../support/fixtures/meta'
-import { sourceDetails, sourceList, sourceListOf } from '../support/fixtures/sources'
+import { sourceDetail, sourceDetails, sourceList, sourceListOf } from '../support/fixtures/sources'
 import { expectNoHorizontalOverflow } from '../support/layout'
 import { mockApi, type ApiRouteKey, type MockApiTable } from '../support/mockApi'
 
@@ -831,6 +831,75 @@ test.describe('S2 データソース詳細', () => {
     await expect(
       page.getByRole('link', { name: 'このデータソースのジョブをすべて表示' }),
     ).toHaveAttribute('href', /\/admin\/jobs\?source=demo-handbook$/)
+  })
+
+  test('説明: 改行・空行を保って表示し、HTML として解釈しない。長い連続文字列でもカードの幅を広げない(375px)', async ({
+    page,
+  }) => {
+    const html = '<b>太字ではない</b>\n\n<img src=x onerror="window.__xss = 1">'
+    await page.setViewportSize({ width: 375, height: 800 })
+    await openDetail(page, {
+      [DETAIL]: jsonResponse(
+        sourceDetail({ description: `1 行目\n\n3 行目\n${html}\n${'a'.repeat(1000)}` }),
+      ),
+    })
+    const description = page.getByTestId('s2-description')
+
+    await expect(description).toBeVisible()
+    // 改行・空行を保つ(`pre-wrap`)。タグは要素にならず、文字のまま
+    await expect(description).toHaveCSS('white-space', 'pre-wrap')
+    await expect(description).toHaveCSS('overflow-wrap', 'anywhere')
+    await expect(description.locator('b, img')).toHaveCount(0)
+    await expect(description).toContainText('<b>太字ではない</b>')
+    expect(await page.evaluate(() => (window as { __xss?: number }).__xss)).toBeUndefined()
+    // 「1 行目」「(空行)」「3 行目」で、描画の高さが 1 行の 3 倍近くある(改行が見える)
+    const lineHeight = await description.evaluate((element) =>
+      Number.parseFloat(getComputedStyle(element).lineHeight),
+    )
+    const box = await description.boundingBox()
+    expect(box?.height ?? 0).toBeGreaterThan(lineHeight * 3)
+    await expectNoHorizontalOverflow(page, 'S2(説明が長い)')
+    const card = await page.getByTestId('s2-settings-card').boundingBox()
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
+      (card?.x ?? 0) + (card?.width ?? 0),
+    )
+  })
+
+  test('説明が未設定なら補助色の「未設定」、読めないなら「—」と補足(種別と取得元のパスの間の行)', async ({
+    page,
+  }) => {
+    await openDetail(page)
+    const card = page.getByTestId('s2-settings-card')
+
+    await expect(card.locator('dt')).toHaveText([
+      '識別子',
+      '種別',
+      '説明',
+      '取得元のパス',
+      '追加で対象にするパターン',
+      '除外するパターン',
+      'シンボリックリンクをたどる',
+      '隠しファイルを対象にする',
+      '実行周期',
+      'TTL',
+      '削除の割合しきい値',
+      '最小件数',
+    ])
+    const unset = card.locator('dd').nth(2)
+    await expect(unset).toHaveText('未設定')
+    await expect(unset.locator('.text-on-surface-variant')).toHaveText('未設定')
+
+    const other = await page.context().newPage()
+    await mockApi(other, {
+      'GET /meta': jsonResponse(meta.noDashboards()),
+      [DETAIL]: jsonResponse(sourceDetails.malformedDescription()),
+    })
+    await other.goto('sources/demo-handbook')
+    const unreadable = other.getByTestId('s2-settings-card').locator('dd').nth(2)
+    await expect(unreadable).toContainText('—')
+    await expect(unreadable).toContainText('保存されている値を読めません')
+    await expect(unreadable).not.toContainText('未設定')
+    await other.close()
   })
 
   test('S2 のクロール起動は S1 と同じダイアログ。受付後に S2 を再取得する', async ({ page }) => {

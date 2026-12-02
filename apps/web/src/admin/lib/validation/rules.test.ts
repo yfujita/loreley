@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  countDescriptionChars,
   matchesTypedConfirmation,
+  normalizeDescription,
+  validateDescription,
   hasTooManyDigits,
   parseMinDeleteCount,
   parseRatioThreshold,
@@ -195,5 +198,42 @@ describe('matchesTypedConfirmation(要入力確認。DS 4.8)', () => {
     expect(matchesTypedConfirmation('demo', 'demo-handbook')).toBe(false)
     expect(matchesTypedConfirmation('', 'demo-handbook')).toBe(false)
     expect(matchesTypedConfirmation('demo-handbook-2', 'demo-handbook')).toBe(false)
+  })
+})
+
+describe('説明(任意・1,000 文字まで。前後の空白を除いたコードポイント数)', () => {
+  it('文字数: 前後の空白(全角・改行を含む)を除いて数える。中の改行は 1 文字', () => {
+    expect(countDescriptionChars('')).toBe(0)
+    expect(countDescriptionChars(' \u3000\n 社内規程 \n')).toBe(4)
+    expect(countDescriptionChars('a\nb')).toBe(3)
+  })
+
+  it('文字数: 絵文字などのサロゲートペアは 1 文字(UTF-16 の長さで数えない)', () => {
+    expect(countDescriptionChars('😀')).toBe(1)
+    expect(countDescriptionChars('😀'.repeat(1000))).toBe(1000)
+  })
+
+  it('1,000 文字ちょうどは通り、1,001 文字は「現在 n 文字」つきのエラー', () => {
+    expect(validateDescription('あ'.repeat(1000))).toBeNull()
+    expect(validateDescription('😀'.repeat(1000))).toBeNull()
+    expect(validateDescription('あ'.repeat(1001))).toBe(
+      '1,000 文字以内で入力してください(現在 1,001 文字)',
+    )
+  })
+
+  it('前後の空白は数えない(空白を足して上限を超えてもエラーにしない)。空・空白だけもエラーにしない', () => {
+    expect(validateDescription(` ${'あ'.repeat(1000)} \n`)).toBeNull()
+    expect(validateDescription('')).toBeNull()
+    expect(validateDescription('   \n  ')).toBeNull()
+  })
+
+  it('サーバーの range の文言は「現在 n 文字」を付けない', () => {
+    expect(RULE_MESSAGES.descriptionRange).toBe('1,000 文字以内で入力してください')
+  })
+
+  it('保存される形: 前後の空白を除き、中の改行は保つ。空・空白だけは null(未設定)', () => {
+    expect(normalizeDescription('  行 1\n\n行 3 \n')).toBe('行 1\n\n行 3')
+    expect(normalizeDescription('')).toBeNull()
+    expect(normalizeDescription(' \u3000\n ')).toBeNull()
   })
 })

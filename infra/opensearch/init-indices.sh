@@ -102,8 +102,9 @@ create_index_if_absent() {
 }
 
 # 既存の索引に、スキーマファイルの mappings にある項目のうち、まだ無いものを足す(PUT _mapping)。
-# 索引は `dynamic: false` なので、マッピングに無い項目は検索・絞り込みに使えない。スキーマを拡張する前に
-# 作った索引(既存のボリューム)をそのまま使うと、拡張した項目で検索しても何も見つからない。
+# 索引は `dynamic: false`(loreley-sources は `strict`)なので、マッピングに無い項目は、検索・絞り込みに
+# 使えない(strict の索引では、その項目を含む書き込みが拒否される)。スキーマを拡張する前に作った索引
+# (既存のボリューム)をそのまま使うと、拡張した項目で検索しても何も見つからない・書き込めない。
 # PUT _mapping は、項目の追加と同じ定義の再送だけを受け付ける(型の変更は OpenSearch が 400 で拒否し、
 # このスクリプトは失敗で止まる)。何度実行しても結果は同じ(冪等)。
 # jq が無いので、スキーマファイルから "mappings" の値を sed で取り出す。そのため、スキーマファイルは
@@ -165,5 +166,7 @@ create_index_if_absent "$JOBS_INDEX_NAME" jobs.json
 # loreley-jobs は、Crawler のために項目を拡張した。拡張前に作った索引にも項目を足す。
 extend_mapping "$JOBS_INDEX_NAME" jobs.json
 create_index_if_absent "$SOURCES_INDEX_NAME" sources.json
+# loreley-sources も、項目(description)を足した。拡張前に作った索引にも項目を足す。
+extend_mapping "$SOURCES_INDEX_NAME" sources.json
 
 echo "done: OpenSearch indices are ready"

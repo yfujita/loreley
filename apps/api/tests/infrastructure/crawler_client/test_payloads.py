@@ -12,10 +12,11 @@ SETTINGS = CrawlerSourceSettings(
     ratio_threshold=0.2,
     min_delete_count=10,
     schedule_cron="0 3 * * *",
+    description="共有ドキュメント\n2 行目",
 )
 
 
-def test_the_register_payload_has_the_seven_fields_of_the_crawler_api() -> None:
+def test_the_register_payload_has_the_eight_fields_of_the_crawler_api() -> None:
     payload = payloads.register_payload("docs-share", "file_system", SETTINGS)
 
     assert payload == {
@@ -26,6 +27,7 @@ def test_the_register_payload_has_the_seven_fields_of_the_crawler_api() -> None:
         "ratio_threshold": 0.2,
         "min_delete_count": 10,
         "schedule_cron": "0 3 * * *",
+        "description": "共有ドキュメント\n2 行目",
     }
 
 
@@ -38,18 +40,58 @@ def test_the_update_payload_is_a_full_replacement_without_source_id_and_connecto
         "ratio_threshold",
         "min_delete_count",
         "schedule_cron",
+        "description",
     }
 
 
 def test_a_missing_schedule_cron_is_sent_as_null_not_omitted() -> None:
     payload = payloads.update_payload(
         CrawlerSourceSettings(
-            {}, ttl_seconds=1, ratio_threshold=0, min_delete_count=0, schedule_cron=None
+            {},
+            ttl_seconds=1,
+            ratio_threshold=0,
+            min_delete_count=0,
+            schedule_cron=None,
+            description=None,
         )
     )
 
     assert payload["schedule_cron"] is None
     assert "schedule_cron" in json.loads(payloads.encode_json(payload))
+
+
+@pytest.mark.parametrize("description", [None, "説明"])
+def test_the_description_is_always_sent_explicitly_even_when_null(description: str | None) -> None:
+    settings = CrawlerSourceSettings(
+        {},
+        ttl_seconds=1,
+        ratio_threshold=0,
+        min_delete_count=0,
+        schedule_cron=None,
+        description=description,
+    )
+
+    for payload in (
+        payloads.register_payload("docs", "file_system", settings),
+        payloads.update_payload(settings),
+    ):
+        assert json.loads(payloads.encode_json(payload))["description"] == description
+
+
+def test_a_lone_surrogate_in_the_description_is_encoded_for_the_crawler_to_reject() -> None:
+    """Admin API は弾かない(Crawler の 400 `format` に任せる)ので、送信の段階で落ちない。"""
+    settings = CrawlerSourceSettings(
+        {},
+        ttl_seconds=1,
+        ratio_threshold=0,
+        min_delete_count=0,
+        schedule_cron=None,
+        description="a\ud800b",
+    )
+
+    encoded = payloads.encode_json(payloads.update_payload(settings))
+
+    assert b'"description": "a\\ud800b"' in encoded
 
 
 @pytest.mark.parametrize(
