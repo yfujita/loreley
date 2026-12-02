@@ -97,6 +97,7 @@ _MAINTENANCE_ENABLED = Passthrough(ErrorCode.MAINTENANCE_ENABLED, 409)
 # 設定の登録・更新の 400 `invalid_request` で、Admin API の名前に写せる項目(B 2.6)。
 _SETTING_FIELD_NAMES: Mapping[str, str] = {
     "connector_type": "connector_type",
+    "description": "description",
     "connector_config": "connector_config",
     "ttl": SENT_TTL_FIELD,
     "ratio_threshold": "ratio_threshold_percent",

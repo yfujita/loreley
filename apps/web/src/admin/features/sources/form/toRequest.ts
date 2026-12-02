@@ -4,6 +4,7 @@
 // - `ttl_days` か `ttl_seconds` の**一方だけ**をキーに持たせる。使わない方は `null` でもなく、キーごと省く(実行時は `null` を 400 `type` で拒否する)
 // - `connector_config` は 5 項目を常に全部送る(空配列・`false` も省略しない)
 // - S4 は `source_id`・`connector_type` を含めない(含めると 400 `unknown_field`)。全置換なので必須項目を省略しない
+// - `description` は前後の空白を除き、空なら `null`。S4 で省略すると `null` になる(全置換)ので、常に明示して送る
 // - `schedule_cron` の空は `null`(手動のみ。S4 で省略すると `null` になるが、明示して送る)
 // 検証に通らない値のときは null を返す(呼び出し側は、先に `validateSourceForm` で検証してから呼ぶ)。
 import type { RegisterSourceBody, UpdateSourceBody } from '@/admin/api'
@@ -12,6 +13,7 @@ import {
   parseRatioThreshold,
   parseSourceId,
   parseTtl,
+  normalizeDescription,
 } from '@/admin/lib/validation/rules'
 
 import { toConnectorConfig } from '@/admin/features/sources/form/connectors/fileSystem'
@@ -26,6 +28,7 @@ export function toUpdateRequest(values: SourceFormValues): UpdateSourceBody | nu
 
   const scheduleCron = values.scheduleCron.trim()
   return {
+    description: normalizeDescription(values.description),
     connector_config: toConnectorConfig(values.connectorConfig),
     ...(values.ttlMode === 'days' ? { ttl_days: ttl.value } : { ttl_seconds: ttl.value }),
     ratio_threshold_percent: ratio.value,

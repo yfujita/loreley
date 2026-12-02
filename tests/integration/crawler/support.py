@@ -351,6 +351,9 @@ class CrawlerApi:
     def register_source(self, body: dict[str, Any]) -> httpx.Response:
         return self._client.post("/sources", json=body)
 
+    def update_source(self, source_id: str, body: dict[str, Any]) -> httpx.Response:
+        return self._client.put(f"/sources/{source_id}", json=body)
+
     def start_crawl(self, source_id: str) -> httpx.Response:
         return self._client.post(f"/sources/{source_id}/crawl-jobs")
 
@@ -371,6 +374,16 @@ def source_settings(
         "min_delete_count": MIN_DELETE_COUNT,
     }
     body.update(overrides)
+    return body
+
+
+def update_settings(
+    source_id: str, directory: "SourceDirectory", **overrides: Any
+) -> dict[str, Any]:
+    """`PUT /sources/{source_id}` の本文。更新は全置換なので、登録と同じ項目から `source_id`・
+    `connector_type`(更新では変えられない。送ると 400 `read_only`)を除く。"""
+    body = source_settings(source_id, directory, **overrides)
+    del body["source_id"], body["connector_type"]
     return body
 
 

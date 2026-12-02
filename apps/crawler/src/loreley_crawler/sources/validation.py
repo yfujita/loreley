@@ -3,7 +3,7 @@
 `api` が、JSON の形式の検証(必須・未知の項目・読み取り専用・厳密な型への変換禁止)の後に、
 ここの関数を呼び、返された `reason` をそのままエラー応答の `details.errors` に使う。ここは
 「値の規則そのもの」だけを持ち、JSON の形式と応答は持たない。しきい値の範囲(`ratio_threshold` が
-0 以上 1 未満など)は見ない(Admin API の領域。CA-K-16)。
+0 以上 1 未満など)と、`description` の長さ・空白は見ない(Admin API の領域。CA-K-16)。
 
 案に依存する規則(`source_id` の文字種 = CAPI-P-15)は、このファイルの定数 1 か所に置く。
 """
@@ -23,6 +23,9 @@ from loreley_crawler.sources.schedule_cron import is_valid_schedule_cron
 # UTF-8 のバイト数が一致する。文字種を緩める改版では、制御文字とバイト数の検査をここに足すこと。
 SOURCE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SOURCE_ID_MAX_LENGTH = 256
+
+# 孤立サロゲートは UTF-8 にできず、保存で 500 になるので、`format` の違反にする。
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 class ProblemReason(StrEnum):
@@ -92,6 +95,17 @@ def check_schedule_cron(value: object) -> ValueProblem | None:
     return None
 
 
+def check_description(value: object) -> ValueProblem | None:
+    """文字列、または null(未設定)。長さ・空白は見ない(Admin API の領域。値はそのまま保存する)。"""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return ValueProblem("description", ProblemReason.TYPE)
+    if _LONE_SURROGATE.search(value):
+        return ValueProblem("description", ProblemReason.FORMAT)
+    return None
+
+
 def validate_source_values(
     values: Mapping[str, object], registry: ConnectorRegistry
 ) -> list[ValueProblem]:
@@ -107,6 +121,7 @@ def validate_source_values(
         ("ratio_threshold", check_ratio_threshold),
         ("min_delete_count", lambda value: check_integer("min_delete_count", value)),
         ("schedule_cron", check_schedule_cron),
+        ("description", check_description),
     )
     problems = (check(values[field]) for field, check in checks if field in values)
     return [problem for problem in problems if problem is not None]

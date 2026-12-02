@@ -245,6 +245,9 @@ describe('invalid_request(Admin API の検証。reason → 画面の文言)', ()
     ],
     ['source_id', 'type', 'sourceId', '識別子の形式が正しくありません'],
     ['connector_type', 'unsupported', 'connectorType', 'この種別は選択できません'],
+    ['description', 'range', 'description', '1,000 文字以内で入力してください'],
+    ['description', 'type', 'description', '説明の形式が正しくありません'],
+    ['description', 'format', 'description', '使えない文字が含まれています'],
     ['ttl_days', 'required', 'ttl', 'TTL を入力してください'],
     ['ttl_days', 'range', 'ttl', '1 以上の整数で入力してください'],
     ['ttl_seconds', 'format', 'ttl', '1 以上の整数で入力してください'],
@@ -525,6 +528,18 @@ describe('visibleServerErrors(サーバーのエラーは、その項目が編�
     expect(visible.sourceId).toBeUndefined()
     expect(visible.ttl).toBe('ttl error')
     expect(visible.root).toBe('root error')
+  })
+
+  it('説明のエラーは、説明を編集したら消える。元に戻せば再び出る', () => {
+    const withDescription = { ...errors, description: 'description error' }
+
+    expect(visibleServerErrors(withDescription, snapshot, snapshot).description).toBe(
+      'description error',
+    )
+    expect(
+      visibleServerErrors(withDescription, snapshot, { ...snapshot, description: 'あ' })
+        .description,
+    ).toBeUndefined()
   })
 
   it('TTL は値とモードのどちらを変えても消える', () => {

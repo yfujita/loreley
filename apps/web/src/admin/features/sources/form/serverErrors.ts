@@ -102,6 +102,12 @@ function topLevelMessage(key: FieldKey, reason: string): string | undefined {
       if (reason === 'required') return '種別を選択してください'
       if (reason === 'type' || reason === 'format') return '種別の形式が正しくありません'
       return undefined
+    case 'description':
+      // 画面は常に文字列を送るので、`type`・`format` は通常は出ない(`range` は数え方の食い違いで画面の検証をすり抜けた場合)
+      if (reason === 'range') return RULE_MESSAGES.descriptionRange
+      if (reason === 'type') return RULE_MESSAGES.descriptionType
+      if (reason === 'format') return RULE_MESSAGES.descriptionFormat
+      return undefined
     case 'ttl':
       // `exclusive`・`required` は `field` が `ttl_days` 固定で返る。画面は一方だけを送るので通常は出ない(S-D5)
       if (reason === 'required') return RULE_MESSAGES.ttlRequired
@@ -406,6 +412,7 @@ export function describeSaveFailure(
 const SCALAR_KEYS = [
   'sourceId',
   'connectorType',
+  'description',
   'root',
   'scheduleCron',
   'ratioThresholdPercent',
@@ -418,6 +425,8 @@ function scalarValue(values: SourceFormValues, key: (typeof SCALAR_KEYS)[number]
       return values.sourceId
     case 'connectorType':
       return values.connectorType
+    case 'description':
+      return values.description
     case 'root':
       return values.connectorConfig.root
     case 'scheduleCron':

@@ -543,6 +543,7 @@ async def test_the_detail_has_the_settings_the_lock_the_jobs_and_the_index_count
     assert {key: body[key] for key in body if key not in ("connector_config", "last_crawl")} == {
         "source_id": "docs",
         "connector_type": "file_system",
+        "description": None,
         "ttl_seconds": 2_592_000,
         "ttl_days": 30,
         "ratio_threshold_percent": 29,
@@ -557,6 +558,30 @@ async def test_the_detail_has_the_settings_the_lock_the_jobs_and_the_index_count
         "unavailable": {},
     }
     assert body["last_crawl"]["job_id"] == "job-1"
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        # キーがない(説明を持たない旧レコード)・`null` は、読み取りの失敗ではなく説明なし。
+        ({}, None),
+        ({"description": None}, None),
+        ({"description": "共有\n文書"}, "共有\n文書"),
+        ({"description": ""}, ""),
+    ],
+)
+async def test_the_detail_has_the_stored_description_and_a_missing_one_is_null(
+    readers: InMemoryReaders,
+    service: SourceCatalogService,
+    fields: dict[str, Any],
+    expected: str | None,
+) -> None:
+    seed_source(readers, "docs", **fields)
+
+    response = await get_source(service)
+
+    assert response.description == expected
+    assert response.unavailable == {}
 
 
 async def test_a_lock_held_by_a_running_job_shows_the_state_and_the_job(
@@ -674,6 +699,8 @@ async def test_the_settings_are_read_live_not_from_the_search_snapshot(
         ({"status": "paused"}, ["status"], ["status"]),
         ({"updated_at": "2026-11-20T11:00:00"}, ["updated_at"], ["updated_at"]),
         ({"schedule_cron": 5}, ["schedule_cron"], ["schedule_cron"]),
+        ({"description": 5}, ["description"], ["description"]),
+        ({"description": ["説明"]}, ["description"], ["description"]),
     ],
 )
 async def test_an_unreadable_setting_is_null_with_a_malformed_key_for_that_field_only(

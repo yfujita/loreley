@@ -4,6 +4,7 @@
 // - 読めない項目(`unavailable.<項目名>=malformed`、または値が null)は**空欄にして必須にする**(既定値を補わない)。上部の警告で知らせる
 // - `connector_config`(と種別)が読めないときは、5 項目の再入力で意図しない設定になりうるので、フォームを出さない(`unreadable-config`)
 // - TTL のモードは応答の `ttl_days` の有無で決める(`null` なら秒。日で割り切れない既存値を、丸めずそのまま編集できるようにする)
+// - 説明(任意)が読めないときも空欄にして警告に出す。ただし空のまま保存できる(保存されている値が消えて未設定になる)ので、必須にはしない(sources v0.2 2.5)
 // - しきい値が小数第 3 位以下を持つとき(Crawler の API を直接使って登録した値)は、小数第 2 位に丸めた値を入れ、`roundedNotice` を返す
 import type { SourceDetailResponse } from '@/admin/api'
 import { topUnavailableReason } from '@/admin/lib/unavailable'
@@ -16,9 +17,13 @@ import {
 import type { SourceFormValues } from '@/admin/features/sources/form/sourceFormModel'
 
 /** 保存値が読めなかった項目(上部の警告に出す)。 */
-export type UnreadableField = 'ttl' | 'ratioThresholdPercent' | 'minDeleteCount' | 'scheduleCron'
+export type UnreadableField =
+  'ttl' | 'ratioThresholdPercent' | 'minDeleteCount' | 'scheduleCron' | 'description'
 
-export const UNREADABLE_FIELD_LABELS: Readonly<Record<UnreadableField, string>> = {
+/** 「入力し直して保存してください(対象: …)」に並べる項目。説明は入力しなくても保存できるので含めない(別の段落で警告する)。 */
+export type RequiredUnreadableField = Exclude<UnreadableField, 'description'>
+
+export const UNREADABLE_FIELD_LABELS: Readonly<Record<RequiredUnreadableField, string>> = {
   ttl: 'TTL',
   ratioThresholdPercent: '削除の割合しきい値',
   minDeleteCount: '最小件数',
@@ -109,6 +114,14 @@ export function fromSettings(detail: SourceDetailResponse): FromSettingsResult {
     scheduleCron = detail.schedule_cron ?? ''
   }
 
+  // 説明は任意(`null` は未設定で、読めないのではない)。読めないときだけ空にして警告する。
+  let description = ''
+  if (isMalformed(detail, 'description')) {
+    unreadableFields.push('description')
+  } else {
+    description = detail.description ?? ''
+  }
+
   return {
     kind: 'ok',
     status: detail.status,
@@ -118,6 +131,7 @@ export function fromSettings(detail: SourceDetailResponse): FromSettingsResult {
       sourceId: detail.source_id,
       connectorType: FILE_SYSTEM_CONNECTOR_TYPE,
       connectorConfig,
+      description,
       scheduleCron,
       ttlMode,
       ttlValue,

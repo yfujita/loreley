@@ -12,3 +12,5 @@ export const PATTERN_BYTES_NOTICE_THRESHOLD = 800
 export const MAX_SOURCE_ID_LENGTH = 256
 /** `ttl`・`min_delete_count` の最大桁数(9 桁。JavaScript の安全整数に収まる。承認済み(ゲート C。#3))。 */
 export const MAX_INTEGER_DIGITS = 9
+/** 説明(`description`)の最大文字数。前後の空白を除いた Unicode のコードポイント数(サーバーの規則と同じ。絵文字などは 1 文字)。 */
+export const DESCRIPTION_MAX_CHARS = 1000

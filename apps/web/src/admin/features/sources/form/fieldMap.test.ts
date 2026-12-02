@@ -6,6 +6,7 @@ describe('resolveFieldTarget(API の field → 入力欄・行・上部アラー
   it.each<[string, FieldTarget]>([
     ['source_id', { kind: 'field', key: 'sourceId' }],
     ['connector_type', { kind: 'field', key: 'connectorType' }],
+    ['description', { kind: 'field', key: 'description' }],
     ['schedule_cron', { kind: 'field', key: 'scheduleCron' }],
     ['ratio_threshold_percent', { kind: 'field', key: 'ratioThresholdPercent' }],
     ['min_delete_count', { kind: 'field', key: 'minDeleteCount' }],

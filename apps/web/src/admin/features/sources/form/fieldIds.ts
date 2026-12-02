@@ -7,6 +7,7 @@ import {
 export const FORM_FIELD_IDS = {
   sourceId: 'source-form-source-id',
   connectorType: 'source-form-connector-type',
+  description: 'source-form-description',
   root: FILE_SYSTEM_FIELDS.root.testid,
   scheduleCron: 'source-form-schedule-cron',
   ttl: 'source-form-ttl',

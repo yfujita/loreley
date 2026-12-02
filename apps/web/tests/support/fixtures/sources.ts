@@ -143,6 +143,7 @@ export function sourceSettings(overrides: Partial<SourceSettings> = {}): SourceS
   return {
     source_id: 'demo-handbook',
     connector_type: 'file_system',
+    description: null,
     connector_config: { ...FILE_SYSTEM_CONFIG },
     ttl_seconds: 2_592_000,
     ttl_days: 30,
@@ -232,6 +233,12 @@ export const sourceDetails = {
         cancellable: false,
       }),
     }),
+  /** 説明あり(改行・空行を含む) */
+  withDescription: () =>
+    sourceDetail({ description: '全社員向けの社内規程集。\n\n人事・総務・経理の規程を収録' }),
+  /** 説明が読めない(`unavailable.description=malformed`。S4 は入力欄を空にして警告する。S2 は「—」) */
+  malformedDescription: () =>
+    sourceDetail({ description: null, unavailable: { description: 'malformed' } }),
   /** 日で割り切れない TTL(`ttl_days=null`。S4 が「N 秒」の表示に切り替える) */
   ttlNotInWholeDays: () => sourceDetail({ ttl_seconds: 90_061, ttl_days: null }),
   /** 保存値のしきい値が小数第 3 位以下を持つ(Crawler API を直接使って登録した値。7.7) */

@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin View S2 データソース詳細・S3 登録・S4 編集 v0.2(モック。説明(description)の追加。承認済み(ユーザー回答 2026-12-02))</title>
+<!--
+  Admin View G1 データソース(S2 詳細・S3 登録・S4 編集)v0.2 の静的モック。実装コードではない。
+  - 仕様の正: docs/v0.x/ui-design/admin/sources-v0.2.md(#39 説明の追加)。v0.1(sources-v0.1.md)からの差分だけを示す。値が食い違う場合は仕様書を正とする。
+  - 差分モックの範囲: 「説明」の行(S2)・入力欄(S3・S4)と、その状態。v0.1 から変わらないカード(取得設定・実行周期・削除の判断)は省略し、点線の枠で示す。S1(一覧)は変更なし(admin-sources-v0.1.html)。
+    取得設定・ダイアログなど v0.1 のままの状態は admin-sources-detail-v0.1.html を参照。
+  - 1ファイル完結・外部通信なし・外部フォントなし。ダミーデータのみ(識別子は demo-* など、実在しない)。
+  - トークンは design-system-v0.1.html・admin-sources-detail-v0.1.html と同じ値(新しい色・フォントは足していない)。
+  - JavaScript は 3 つだけ: (1) 画面枠(サイドバー・上部バー)の複製(表示用)、(2) 狭い画面のナビ開閉、(3) 説明欄の文字数カウンタと上限超過の見せ方(ダミーの文章を入れる・数える・超えたら赤字+エラー文を出す。検索・API の処理ではない)。
+  - 決定の状態: 承認済み(ユーザー回答 2026-12-02)。
+-->
+<style>
+:root{
+  --v-theme-background:244,246,248; --v-theme-on-background:26,37,48;
+  --v-theme-surface:255,255,255; --v-theme-on-surface:26,37,48;
+  --v-theme-surface-variant:233,237,241; --v-theme-on-surface-variant:70,83,95;
+  --v-theme-primary:29,91,135; --v-theme-on-primary:255,255,255;
+  --v-theme-primary-container:227,238,246; --v-theme-on-primary-container:18,63,95;
+  --v-theme-secondary-container:230,234,238; --v-theme-on-secondary-container:59,72,84;
+  --v-theme-error:179,38,30; --v-theme-on-error:255,255,255;
+  --v-theme-error-container:252,232,230; --v-theme-on-error-container:122,23,18;
+  --v-theme-warning:143,90,0; --v-theme-on-warning:255,255,255;
+  --v-theme-warning-container:255,241,214; --v-theme-on-warning-container:107,66,0;
+  --v-theme-success:29,111,66; --v-theme-success-container:226,243,232; --v-theme-on-success-container:17,77,46;
+  --v-theme-info:47,107,154; --v-theme-info-container:225,237,247; --v-theme-on-info-container:23,63,97;
+  --v-theme-focus:11,87,208; --v-theme-ink:38,50,62;
+  --v-border-color:26,37,48; --v-border-opacity:.16;
+  --line-strong:111,124,136;
+  --radius-sm:2px; --radius-md:4px; --radius-lg:8px;
+  --shadow-dialog:0 8px 24px rgba(26,37,48,.20);
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo UI","Noto Sans JP",sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:rgb(var(--v-theme-background));color:rgb(var(--v-theme-on-background));font-family:var(--font-sans);font-size:.875rem;line-height:1.5714}
+h1,h2,h3,h4,p,dl,dd,ul,ol{margin:0}
+ul,ol{padding:0;list-style:none}
+a{color:rgb(var(--v-theme-primary))}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid rgb(var(--v-theme-focus));outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:8px;top:-48px;background:#fff;padding:8px 12px;border-radius:var(--radius-md);z-index:50}
+.skip:focus{top:8px}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:var(--font-mono);font-size:.8125rem}
+.t2{color:rgb(var(--v-theme-on-surface-variant))}
+.cap{font-size:.75rem;line-height:1.5}
+
+/* 見本ページの枠 */
+.doc{max-width:1240px;margin:0 auto;padding:24px 24px 64px}
+.doc h1.mock-title{font-size:1.25rem;line-height:1.4;font-weight:600}
+.index{margin:16px 0 8px;padding:12px 16px;background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-lg);display:grid;gap:8px}
+.index ul{display:flex;flex-wrap:wrap;gap:4px 16px}
+.index b{font-weight:600}
+.index a{display:inline-block;padding:4px 0}
+.sec{margin-top:40px;scroll-margin-top:16px}
+.sec>h2{font-size:1rem;line-height:1.5;font-weight:600;padding-bottom:8px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));margin-bottom:12px}
+.state{margin-top:24px;scroll-margin-top:16px}
+.state>h3{font-size:.875rem;font-weight:600;margin-bottom:4px}
+.state>.cap{margin-bottom:8px;max-width:90ch}
+.grid2{display:grid;gap:24px 16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* 部品(design-system・v0.1 と同じ) */
+.tag{--tg-bg:var(--v-theme-secondary-container);--tg-fg:var(--v-theme-on-secondary-container);display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px 0 6px;border-radius:var(--radius-md);font-size:.75rem;line-height:1;font-weight:600;white-space:nowrap;background:rgb(var(--tg-bg));color:rgb(var(--tg-fg))}
+.tag .ic{width:16px;height:16px}
+.tag--success{--tg-bg:var(--v-theme-success-container);--tg-fg:var(--v-theme-on-success-container)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:0 16px;border-radius:var(--radius-md);border:1px solid transparent;background:none;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn .ic{width:18px;height:18px}
+.btn--primary{background:rgb(var(--v-theme-primary));color:rgb(var(--v-theme-on-primary))}
+.btn--outlined{border-color:rgb(var(--line-strong));background:rgb(var(--v-theme-surface))}
+.btn--text{color:rgb(var(--v-theme-primary));padding:0 12px}
+.btn--icon{width:36px;padding:0}
+.btn:hover:not(:disabled){filter:brightness(.94)}
+.btn--text:hover:not(:disabled){background:rgba(var(--v-theme-primary),.08);filter:none}
+.field{display:grid;gap:4px}
+.field>label,.field>.lbl{font-weight:600;display:block}
+.req{display:inline-block;margin-left:8px;vertical-align:1px;font-size:.75rem;font-weight:600;color:rgb(var(--v-theme-on-surface-variant));border:1px solid rgba(var(--v-border-color),.4);border-radius:var(--radius-sm);padding:0 6px;line-height:1.5}
+.help{font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant))}
+.help .ic{width:16px;height:16px;display:inline-block;vertical-align:-3px;margin-right:6px}
+.help--warn{color:rgb(var(--v-theme-on-warning-container));font-weight:600}
+.help--warn .ic{color:rgb(var(--v-theme-warning))}
+.input{height:40px;width:100%;border:1px solid rgb(var(--line-strong));border-radius:var(--radius-md);padding:0 12px;background:rgb(var(--v-theme-surface));min-width:0}
+.input::placeholder{color:#66727E}
+.input:focus-visible{border-color:rgb(var(--v-theme-primary));outline-offset:1px}
+.input[readonly]{background:rgb(var(--v-theme-surface-variant));border-style:dashed}
+.input:disabled{background:rgb(var(--v-theme-surface-variant));color:rgba(var(--v-theme-on-surface),.6);border-style:dashed}
+.select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#46535F 50%),linear-gradient(135deg,#46535F 50%,transparent 50%);background-position:calc(100% - 18px) 17px,calc(100% - 13px) 17px;background-size:5px 5px;background-repeat:no-repeat;padding-right:32px}
+.field--error .input{border-color:rgb(var(--v-theme-error));box-shadow:inset 0 0 0 1px rgb(var(--v-theme-error))}
+.errmsg{display:flex;gap:6px;align-items:flex-start;font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-error));font-weight:600}
+.errmsg .ic{width:16px;height:16px;margin-top:1px}
+.alert{--tn:var(--v-theme-info);--ct:var(--v-theme-info-container);--on:var(--v-theme-on-info-container);display:flex;gap:12px;align-items:flex-start;min-width:0;padding:12px 16px;border-radius:var(--radius-md);background:rgb(var(--ct));color:rgb(var(--on));border:1px solid rgba(var(--tn),.35);border-left:4px solid rgb(var(--tn))}
+.alert>.ic{margin-top:1px;color:rgb(var(--tn))}
+.alert .body{flex:1;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+.alert .ttl{font-weight:600}
+.alert--warning{--tn:var(--v-theme-warning);--ct:var(--v-theme-warning-container);--on:var(--v-theme-on-warning-container)}
+.alert--error{--tn:var(--v-theme-error);--ct:var(--v-theme-error-container);--on:var(--v-theme-on-error-container)}
+.card{background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-lg);overflow:hidden}
+.card>h2,.card>.card-h{font-size:1rem;line-height:1.5;font-weight:600;padding:12px 16px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));display:flex;align-items:center;justify-content:space-between;gap:12px}
+.card .pad{padding:16px}
+.card .foot{padding:8px 16px;border-top:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.kv{display:grid;grid-template-columns:200px minmax(0,1fr);margin:0}
+.kv dt,.kv dd{padding:10px 16px;border-bottom:1px solid rgba(var(--v-border-color),.08)}
+.kv dt{color:rgb(var(--v-theme-on-surface-variant))}
+.kv dd{overflow-wrap:anywhere}
+.kv dt:last-of-type,.kv dd:last-of-type{border-bottom:0}
+.kv .none{color:rgb(var(--v-theme-on-surface-variant))}
+.kv .sub{display:block}
+.kv--wide{grid-template-columns:240px minmax(0,1fr)}
+.kv .cnt{font-weight:600}
+.pats{margin:4px 0 0;padding:0;list-style:none;display:grid;gap:2px}
+.pats li{overflow-wrap:anywhere}
+
+/* v0.2 追加(#39): S2 の説明の値 / S3・S4 の複数行入力+文字数カウンタ */
+.desc-val{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.ta{display:block;height:auto;min-height:88px;max-height:272px;padding:8px 12px;line-height:1.5714;resize:vertical;overflow:auto}
+.fhrow{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 12px}
+.fhrow .help{flex:1 1 260px;min-width:0}
+.ccount{flex:none;margin-left:auto;white-space:nowrap;font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant));font-variant-numeric:tabular-nums}
+.ccount--over{color:rgb(var(--v-theme-error));font-weight:600}
+.stub{border:1px dashed rgba(var(--v-border-color),.4);border-radius:var(--radius-lg);padding:12px 16px;color:rgb(var(--v-theme-on-surface-variant));font-size:.75rem}
+
+/* シェル(v0.1 と同じ) */
+.app{position:relative;display:block;background:rgb(var(--v-theme-background));border:1px solid rgba(var(--v-border-color),.28);border-radius:var(--radius-lg);overflow:hidden}
+.app.shell-ready{display:grid;grid-template-columns:232px minmax(0,1fr)}
+.topbar{position:relative;z-index:6;display:none;align-items:center;gap:8px;height:48px;padding:0 8px;background:rgb(var(--v-theme-surface));border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.topbar .brand{font-weight:600}
+.sidebar{background:rgb(var(--v-theme-surface-variant));padding:16px 12px;display:flex;flex-direction:column;gap:4px;border-right:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.sidebar .brand{display:flex;align-items:center;gap:10px;padding:4px 12px 16px;font-size:1rem;font-weight:600;line-height:1.2}
+.sidebar .brand svg{width:24px;height:24px;flex:none}
+.sidebar .brand small{display:block;font-size:.75rem;font-weight:400;color:rgb(var(--v-theme-on-surface-variant))}
+.sidebar hr{border:0;border-top:1px solid rgba(var(--v-border-color),.2);margin:8px 12px}
+.navi{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 12px;border-radius:var(--radius-md);color:rgb(var(--v-theme-on-surface));text-decoration:none}
+.navi:hover{background:rgba(var(--v-theme-primary),.08)}
+.navi .ic{color:rgb(var(--v-theme-on-surface-variant))}
+.navi .ext{margin-left:auto;width:16px;height:16px}
+.navi[aria-current="page"]{background:rgb(var(--v-theme-surface));font-weight:600;box-shadow:inset 3px 0 0 rgb(var(--v-theme-primary))}
+.navi[aria-current="page"] .ic{color:rgb(var(--v-theme-primary))}
+.sidebar .grow{flex:1}
+.main{padding:24px 32px 40px;min-width:0}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:4px}
+.crumbs .ic{width:16px;height:16px;color:rgb(var(--v-theme-on-surface-variant))}
+.crumbs a{text-decoration:none;padding:2px 0}
+.crumbs a:hover{text-decoration:underline}
+.pagehead{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.pagehead h1{font-size:1.25rem;line-height:1.4;font-weight:600;display:flex;align-items:center;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.pagehead .desc{margin-top:2px;max-width:70ch}
+.pagehead .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fresh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fresh .stamp{white-space:nowrap;font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant));font-variant-numeric:tabular-nums}
+.stack{display:grid;gap:16px;min-width:0}
+.cols2{display:grid;gap:16px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+.lock{display:grid;gap:8px}
+.lock .row1{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600}
+.lock .guide{font-size:.75rem;color:rgb(var(--v-theme-on-surface-variant))}
+.sections{display:grid;gap:16px;max-width:720px}
+.form{display:grid;gap:20px}
+.formacts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center}
+
+@media (max-width:1144px){
+  .grid2{grid-template-columns:minmax(0,1fr)}
+  .cols2{grid-template-columns:minmax(0,1fr)}
+  .main{padding:20px 24px 32px}
+}
+@media (max-width:839px){
+  .app.shell-ready{grid-template-columns:minmax(0,1fr)}
+  .topbar{display:flex}
+  .sidebar{display:none}
+  .app.nav-open .sidebar{display:flex;position:absolute;z-index:5;left:0;top:48px;bottom:0;width:272px;box-shadow:var(--shadow-dialog)}
+  .app.nav-open::after{content:"";position:absolute;inset:48px 0 0 0;background:rgba(26,37,48,.4);z-index:4}
+  .main{padding:16px}
+}
+@media (max-width:599px){
+  .doc{padding:16px 16px 48px}
+  .btn{min-height:44px}
+  .btn--icon{width:44px}
+  .input{height:44px}
+  .ta{height:auto;min-height:96px}
+  .kv,.kv--wide{grid-template-columns:minmax(0,1fr)}
+  .kv dt{padding-bottom:0;border-bottom:0;font-size:.75rem}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.8 12.4l2.9 2.9 5.6-6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.8L21.2 20H2.8z"/><path d="M12 10v4.2M12 17.3v.1"/></symbol>
+  <symbol id="i-fail" viewBox="0 0 24 24"><path d="M8.6 3h6.8L21 8.6v6.8L15.4 21H8.6L3 15.4V8.6z"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.1"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.6v.1"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></symbol>
+  <symbol id="i-jobs" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h4"/></symbol>
+  <symbol id="i-docs" viewBox="0 0 24 24"><path d="M6 3h8l4 4v5M6 3v18h6"/><circle cx="16.5" cy="17" r="3"/><path d="M18.7 19.3L21 21.6"/></symbol>
+  <symbol id="i-cluster" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7v.1M8 17v.1"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="8" rx="1"/><rect x="13" y="4" width="7" height="5" rx="1"/><rect x="4" y="14" width="7" height="6" rx="1"/><rect x="13" y="11" width="7" height="9" rx="1"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#1D5B87" stroke="none"/><path d="M4.5 14c2-3.2 4-3.2 5.5 0s3.5 3.2 5.5 0 2.5-2.5 3.5-2.5" stroke="#fff" fill="none"/><path d="M7 8.5h3" stroke="#fff"/></symbol>
+</svg>
+
+<template id="tpl-shell">
+  <div class="topbar"><button class="btn btn--text btn--icon" type="button" data-nav-toggle aria-label="メニューを開く" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button><span class="brand">Loreley 管理</span></div>
+  <nav class="sidebar" aria-label="メインメニュー">
+    <div class="brand"><svg aria-hidden="true"><use href="#i-wave"/></svg><span>Loreley<small>管理</small></span></div>
+    <a class="navi" href="admin-dashboard-v0.1.html" data-key="dashboard"><svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg>ダッシュボード</a><hr>
+    <a class="navi" href="admin-sources-v0.1.html" data-key="sources"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg>データソース</a>
+    <a class="navi" href="admin-jobs-v0.1.html" data-key="jobs"><svg class="ic" aria-hidden="true"><use href="#i-jobs"/></svg>ジョブ</a><hr>
+    <a class="navi" href="admin-documents-v0.1.html" data-key="documents"><svg class="ic" aria-hidden="true"><use href="#i-docs"/></svg>文書の確認</a>
+    <a class="navi" href="admin-opensearch-v0.1.html" data-key="opensearch"><svg class="ic" aria-hidden="true"><use href="#i-cluster"/></svg>OpenSearch</a>
+    <div class="grow"></div>
+    <a class="navi" href="#" target="_blank" rel="noopener">OpenSearch Dashboards<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr-only">(別タブで開く。設定されている場合のみ表示)</span></a>
+  </nav>
+</template>
+<noscript><p style="padding:8px 16px;background:#FFF1D6;color:#6B4200">このモックは、画面枠の表示と文字数カウンタに JavaScript を使います。JavaScript を有効にしてください。</p></noscript>
+<a class="skip" href="#main">メインコンテンツへ移動</a>
+
+<div class="doc">
+<header>
+  <h1 class="mock-title">Admin View S2 データソース詳細・S3 登録・S4 編集 v0.2(静的モック。説明の追加 #39。承認済み(ユーザー回答 2026-12-02))</h1>
+  <p class="t2" style="margin-top:4px;max-width:80ch">仕様は <span class="mono">admin/sources-v0.2.md</span>(v0.1 からの差分)。ダミーデータのみ。v0.1 から変わらない取得設定・実行周期・削除の判断のカード、ダイアログ、S1 は省略(<a href="admin-sources-detail-v0.1.html">admin-sources-detail-v0.1.html</a>、<a href="admin-sources-v0.1.html">admin-sources-v0.1.html</a>)。説明欄は実際に入力でき、文字数が数えられる。URL ハッシュ(例: <span class="mono">#s4-description-unreadable</span>)で直接開ける。</p>
+  <nav class="index" aria-label="状態一覧">
+    <div><b>S2 データソース詳細</b>
+      <ul>
+        <li><a href="#s2-normal">通常(説明あり)</a></li>
+        <li><a href="#s2-description">説明の値の見せ方(未設定・読めない・長い・HTML 風の文字)</a></li>
+      </ul></div>
+    <div><b>S3 データソース登録</b>
+      <ul>
+        <li><a href="#s3-normal">通常(入力前)</a></li>
+        <li><a href="#s3-description-input">入力中(複数行+カウンタ)</a></li>
+        <li><a href="#s3-description-errors">検証エラー(1,000 文字超過)</a></li>
+      </ul></div>
+    <div><b>S4 データソース編集</b>
+      <ul>
+        <li><a href="#s4-normal">通常(現在値)</a></li>
+        <li><a href="#s4-description-unset">説明が未設定のとき</a></li>
+        <li><a href="#s4-description-unreadable">保存されている説明を読めないとき(警告 2 通り)</a></li>
+        <li><a href="#s4-description-server-error">保存の失敗: サーバーの項目別エラー</a></li>
+        <li><a href="#s4-description-deleting">削除中(編集不可)</a></li>
+      </ul></div>
+  </nav>
+</header>
+
+<main id="main">
+
+<!-- ================================ S2 ================================ -->
+<section class="sec" aria-labelledby="h-s2">
+<h2 id="h-s2">S2 データソース詳細</h2>
+
+<div class="state" id="s2-normal">
+<h3>通常(説明あり)</h3>
+<p class="cap t2">設定値カードの「種別」の次に「説明」の行を足す(#39)。入力した改行をそのまま保ち、長い行は折り返す。ほかのカード・見出しは v0.1 のまま。</p>
+<div class="app" data-shell="sources">
+  <div class="main">
+    <nav class="crumbs" aria-label="パンくず"><a href="#s2-normal">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">demo-handbook</span></nav>
+    <div class="pagehead">
+      <div><h1><span class="mono" style="font-size:1.25rem">demo-handbook</span><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>成功</span></h1><p class="desc t2">最終クロール 2026-11-21 03:02</p></div>
+      <div class="acts">
+        <div class="fresh"><span class="stamp">最終更新 2026-11-21 10:44:30</span><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div>
+        <button class="btn btn--outlined" type="button">編集</button>
+        <button class="btn btn--primary" type="button">クロール起動</button>
+        <button class="btn btn--outlined btn--icon" type="button" aria-label="demo-handbook のその他の操作" aria-haspopup="menu"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg></button>
+      </div>
+    </div>
+    <div class="cols2">
+      <section class="card" aria-labelledby="n-set"><h2 id="n-set">設定値</h2>
+        <dl class="kv kv--wide">
+          <dt>識別子</dt><dd class="mono">demo-handbook</dd>
+          <dt>種別</dt><dd>ローカルディレクトリ / ファイル共有</dd>
+          <dt>説明</dt><dd><span class="desc-val" data-testid="s2-description">全社員向けの社内規程集(ダミー)。
+人事・総務・経理の規程を収録している。
+
+更新は総務部が四半期ごとに行う。</span></dd>
+          <dt>取得元のパス</dt><dd class="mono">/mnt/dummy/handbook</dd>
+          <dt>追加で対象にするパターン</dt><dd><span class="cnt">1 件</span><ul class="pats"><li class="mono">**/*.rst</li></ul><span class="sub cap t2">既定の拡張子(.txt .md .markdown .html .htm .pdf)に追加で対象にします。</span></dd>
+          <dt>除外するパターン</dt><dd><span class="cnt">3 件</span><ul class="pats"><li class="mono">**/lost+found</li><li class="mono">archive/**</li><li class="mono">**/node_modules/**</li></ul></dd>
+          <dt>シンボリックリンクをたどる</dt><dd>いいえ<span class="t2">(既定)</span></dd>
+          <dt>隠しファイルを対象にする</dt><dd>いいえ<span class="t2">(既定)</span><span class="sub cap t2">名前が「.」で始まるファイル・ディレクトリ</span></dd>
+          <dt>実行周期</dt><dd><span class="mono">0 3 * * *</span><span class="sub cap t2">Asia/Tokyo(Crawler の設定)で解釈</span></dd>
+          <dt>TTL</dt><dd>30 日</dd>
+          <dt>削除の割合しきい値</dt><dd>20 %</dd>
+          <dt>最小件数</dt><dd>10 件</dd>
+        </dl>
+      </section>
+      <div class="stack">
+        <section class="card" aria-labelledby="n-lock"><h2 id="n-lock">ロック状態</h2>
+          <div class="pad lock"><div class="row1"><svg class="ic" aria-hidden="true" style="color:rgb(var(--v-theme-success))"><use href="#i-check"/></svg>ロックはありません</div><p class="guide">クロールを起動できます。</p></div>
+        </section>
+        <section class="card" aria-labelledby="n-job"><h2 id="n-job">直近のジョブ</h2>
+          <dl class="kv">
+            <dt>ジョブ ID</dt><dd><a class="mono" href="admin-jobs-v0.1.html#j2-succeeded">job-0001-demo</a></dd>
+            <dt>状態</dt><dd><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>成功</span></dd>
+            <dt>起動</dt><dd>定期</dd>
+            <dt>起動時の指定</dt><dd>強制削除モード: なし / 再書き込みモード: なし</dd>
+            <dt>開始 / 終了</dt><dd>2026-11-21 03:00 / 2026-11-21 03:02</dd>
+          </dl>
+          <div class="foot"><a href="admin-jobs-v0.1.html#j1-normal">このデータソースのジョブをすべて表示</a></div>
+        </section>
+        <section class="card" aria-labelledby="n-idx"><h2 id="n-idx">インデックス</h2>
+          <dl class="kv"><dt>登録文書数</dt><dd>1,284 件</dd></dl>
+          <div class="foot"><a href="admin-documents-v0.1.html#x1-skipped">スキップ・抽出失敗などを確認する(文書の確認)</a></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="state" id="s2-description">
+<h3>説明の値の見せ方(設定値カードの先頭 3 行だけを抜粋。以降の行は v0.1 のまま)</h3>
+<p class="cap t2">(1) 改行・空行を保つ (2) 未設定(任意項目のため。補助色の「未設定」) (3) 保存されている値を読めない(既存の読めない項目と同じ「—」+補足。読み上げは「読めません」) (4) 1,000 文字の連続する英数字(折り返す。カードの幅を広げない) (5) HTML のタグに見える文字(タグとして解釈せず、文字のまま表示。<span class="mono">&lt;b&gt;</span> が太字にならないこと)。</p>
+<div class="grid2">
+  <section class="card" aria-label="設定値(説明: 改行あり)"><h2>(1) 改行あり</h2>
+    <dl class="kv kv--wide"><dt>識別子</dt><dd class="mono">demo-handbook</dd><dt>種別</dt><dd>ローカルディレクトリ / ファイル共有</dd>
+    <dt>説明</dt><dd><span class="desc-val">全社員向けの社内規程集(ダミー)。
+人事・総務・経理の規程を収録している。
+
+更新は総務部が四半期ごとに行う。</span></dd></dl></section>
+  <section class="card" aria-label="設定値(説明: 未設定)"><h2>(2) 未設定</h2>
+    <dl class="kv kv--wide"><dt>識別子</dt><dd class="mono">demo-team-notes</dd><dt>種別</dt><dd>ローカルディレクトリ / ファイル共有</dd>
+    <dt>説明</dt><dd><span class="none t2">未設定</span></dd></dl></section>
+  <section class="card" aria-label="設定値(説明: 読めない)"><h2>(3) 保存されている値を読めない</h2>
+    <dl class="kv kv--wide"><dt>識別子</dt><dd class="mono">demo-broken</dd><dt>種別</dt><dd>ローカルディレクトリ / ファイル共有</dd>
+    <dt>説明</dt><dd><span class="t2">—<span class="sr-only">(読めません)</span></span><span class="sub cap t2">保存されている値を読めません</span></dd></dl></section>
+  <section class="card" aria-label="設定値(説明: 1,000 文字の連続する英数字)"><h2>(4) 1,000 文字の連続する英数字</h2>
+    <dl class="kv kv--wide"><dt>識別子</dt><dd class="mono">demo-archive-share</dd><dt>種別</dt><dd>ローカルディレクトリ / ファイル共有</dd>
+    <dt>説明</dt><dd><span class="desc-val" data-longstring="1000"></span></dd></dl></section>
+  <section class="card" aria-label="設定値(説明: HTML 風の文字)"><h2>(5) HTML のタグに見える文字</h2>
+    <dl class="kv kv--wide"><dt>識別子</dt><dd class="mono">demo-markup-test</dd><dt>種別</dt><dd>ローカルディレクトリ / ファイル共有</dd>
+    <dt>説明</dt><dd><span class="desc-val">&lt;b&gt;重要&lt;/b&gt; &lt;script&gt;alert(1)&lt;/script&gt;
+&amp;amp; &lt;img src=x&gt; をそのまま文字として表示する(ダミー)。</span></dd></dl></section>
+</div>
+</div>
+</section>
+
+<!-- ================================ S3 ================================ -->
+<section class="sec" aria-labelledby="h-s3">
+<h2 id="h-s3">S3 データソース登録</h2>
+
+<div class="state" id="s3-normal">
+<h3>通常(入力前)</h3>
+<p class="cap t2">「基本」カードの種別の下に「説明」(複数行・任意)を置く。ラベルに「必須」「任意」は付けない(v0.1 の cron 式と同じ。必須だけに印を付ける規則)。ヘルプで任意であることを示す。文字数は欄の右下に常に出す。</p>
+<div class="app" data-shell="sources">
+  <div class="main">
+    <nav class="crumbs" aria-label="パンくず"><a href="#s3-normal">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">登録</span></nav>
+    <div class="pagehead"><h1>データソースを登録</h1></div>
+    <form class="sections" onsubmit="return false" aria-label="データソースの登録">
+      <section class="card" aria-labelledby="s3a"><h2 id="s3a">基本</h2><div class="pad form">
+        <div class="field"><label for="s3-id">識別子(source_id)<span class="req">必須</span></label><input class="input mono" id="s3-id" autocomplete="off" spellcheck="false" placeholder="例: demo-handbook" aria-describedby="s3-id-h"><span class="help" id="s3-id-h">半角英数字で始まり、半角英数字と . _ - が使えます(256 文字まで)。登録後は変更できません。</span></div>
+        <div class="field"><label for="s3-type">種別<span class="req">必須</span></label><select class="input select" id="s3-type"><option>ローカルディレクトリ / ファイル共有</option></select><span class="help">登録後は変更できません。</span></div>
+        <div class="field"><label for="s3-desc">説明</label>
+          <textarea class="input ta" id="s3-desc" rows="3" autocomplete="off" placeholder="例: 全社員向けの社内規程集。人事・総務・経理の規程を収録" aria-describedby="s3-desc-h s3-desc-c" data-testid="source-form-description" data-dcount="s3-desc-c"></textarea>
+          <div class="fhrow"><span class="help" id="s3-desc-h">どんな文書が入っているか、何に使うかを書けます。空のままでも登録できます。改行できます。</span><span class="ccount" id="s3-desc-c" data-testid="source-form-description-counter">0 / 1,000 文字</span></div></div>
+      </div></section>
+      <div class="stub">取得設定・実行周期・削除の判断のカード(v0.1 から変更なし。省略)</div>
+      <div class="formacts"><button class="btn btn--text" type="button">キャンセル</button><button class="btn btn--primary" type="submit">登録</button></div>
+    </form>
+  </div>
+</div>
+</div>
+
+<div class="state" id="s3-description-input">
+<h3>入力中(複数行。カウンタは入力に合わせて数える)</h3>
+<p class="cap t2">欄は 3 行分の高さで始まり、行が増えると 10 行分まで伸び、それ以上は欄の中でスクロールする(縦のリサイズも可)。Enter は改行(送信しない)。カウンタは前後の空白を除いたコードポイント数(保存される値の長さ)。</p>
+<div class="sections"><section class="card" aria-label="基本(入力中)"><div class="pad form">
+  <div class="field"><label for="s3i-desc">説明</label>
+    <textarea class="input ta" id="s3i-desc" rows="3" autocomplete="off" aria-describedby="s3i-desc-h s3i-desc-c" data-dcount="s3i-desc-c">全社員向けの社内規程集(ダミー)。
+人事・総務・経理の規程を収録している。
+更新は総務部が四半期ごとに行う。</textarea>
+    <div class="fhrow"><span class="help" id="s3i-desc-h">どんな文書が入っているか、何に使うかを書けます。空のままでも登録できます。改行できます。</span><span class="ccount" id="s3i-desc-c">0 / 1,000 文字</span></div></div>
+</div></section></div>
+</div>
+
+<div class="state" id="s3-description-errors">
+<h3>検証エラー(1,000 文字を超えている)</h3>
+<p class="cap t2">入力中から、カウンタが赤字+「(超過)」になる(色だけにしない)。フォーカスが外れたとき・送信時に、欄の下にエラー文を出し、欄の枠も赤にする。文字数を超えても入力は止めない(貼り付けた文章を切り捨てない)。送信時はエラー要約(件数つき)に出す。</p>
+<div class="sections">
+  <div class="alert alert--error" role="alert" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><div class="body"><p class="ttl">入力内容を確認してください(1 件)</p>
+    <ul style="list-style:disc;padding-left:20px"><li><a href="#e3-desc">説明</a>: 1,000 文字以内で入力してください(現在 1,012 文字)</li></ul></div></div>
+  <section class="card" aria-label="基本(エラー)"><div class="pad form">
+    <div class="field field--error"><label for="e3-desc">説明</label>
+      <textarea class="input ta" id="e3-desc" rows="3" autocomplete="off" aria-invalid="true" aria-describedby="e3-desc-h e3-desc-c e3-desc-m" data-dcount="e3-desc-c" data-fill="1012"></textarea>
+      <div class="fhrow"><span class="help" id="e3-desc-h">どんな文書が入っているか、何に使うかを書けます。空のままでも登録できます。改行できます。</span><span class="ccount" id="e3-desc-c">0 / 1,000 文字</span></div>
+      <span class="errmsg" id="e3-desc-m"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>1,000 文字以内で入力してください(現在 1,012 文字)</span></div>
+  </div></section>
+</div>
+</div>
+</section>
+
+<!-- ================================ S4 ================================ -->
+<section class="sec" aria-labelledby="h-s4">
+<h2 id="h-s4">S4 データソース編集</h2>
+
+<div class="state" id="s4-normal">
+<h3>通常(現在値を表示。全置換の更新)</h3>
+<p class="cap t2">識別子・種別の下に、現在の説明を入れた「説明」欄を置く(S3 と同じ部品)。ヘルプは、空にして保存すると未設定になる旨を足す。</p>
+<div class="app" data-shell="sources">
+  <div class="main">
+    <nav class="crumbs" aria-label="パンくず"><a href="#s4-normal">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><a href="#s4-normal">demo-handbook</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">編集</span></nav>
+    <div class="pagehead"><h1>データソースを編集<span class="mono" style="font-size:1.25rem">demo-handbook</span></h1></div>
+    <form class="sections" onsubmit="return false" aria-label="データソースの編集">
+      <div class="alert" role="note"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div class="body"><p>保存した設定は、次に開始するジョブから使われます。実行中のジョブには反映されません(実行待ちのジョブには、開始時に反映されます)。</p></div></div>
+      <section class="card" aria-labelledby="s4a"><h2 id="s4a">基本</h2><div class="pad form">
+        <div class="field"><label for="s4-id">識別子(source_id)</label><input class="input mono" id="s4-id" value="demo-handbook" readonly aria-describedby="s4-id-h"><span class="help" id="s4-id-h">登録後は変更できません。</span></div>
+        <div class="field"><label for="s4-type">種別</label><input class="input" id="s4-type" value="ローカルディレクトリ / ファイル共有" readonly aria-describedby="s4-type-h"><span class="help" id="s4-type-h">登録後は変更できません。</span></div>
+        <div class="field"><label for="s4-desc">説明</label>
+          <textarea class="input ta" id="s4-desc" rows="3" autocomplete="off" placeholder="例: 全社員向けの社内規程集。人事・総務・経理の規程を収録" aria-describedby="s4-desc-h s4-desc-c" data-testid="source-form-description" data-dcount="s4-desc-c">全社員向けの社内規程集(ダミー)。
+人事・総務・経理の規程を収録している。
+
+更新は総務部が四半期ごとに行う。</textarea>
+          <div class="fhrow"><span class="help" id="s4-desc-h">どんな文書が入っているか、何に使うかを書けます。空にして保存すると未設定になります。改行できます。</span><span class="ccount" id="s4-desc-c" data-testid="source-form-description-counter">0 / 1,000 文字</span></div></div>
+      </div></section>
+      <div class="stub">取得設定・実行周期・削除の判断のカード(v0.1 から変更なし。省略)</div>
+      <div class="formacts"><button class="btn btn--text" type="button">キャンセル</button><button class="btn btn--primary" type="submit">保存</button></div>
+    </form>
+  </div>
+</div>
+</div>
+
+<div class="state" id="s4-description-unset">
+<h3>説明が未設定のとき(読めないのではない)</h3>
+<p class="cap t2">保存値がない・null のときは、空の欄で始める。警告は出さない(S2 の「未設定」と対応)。</p>
+<div class="sections"><section class="card" aria-label="基本(説明が未設定)"><div class="pad form">
+  <div class="field"><label for="s4u-desc">説明</label>
+    <textarea class="input ta" id="s4u-desc" rows="3" autocomplete="off" placeholder="例: 全社員向けの社内規程集。人事・総務・経理の規程を収録" aria-describedby="s4u-desc-h s4u-desc-c" data-dcount="s4u-desc-c"></textarea>
+    <div class="fhrow"><span class="help" id="s4u-desc-h">どんな文書が入っているか、何に使うかを書けます。空にして保存すると未設定になります。改行できます。</span><span class="ccount" id="s4u-desc-c">0 / 1,000 文字</span></div></div>
+</div></section></div>
+</div>
+
+<div class="state" id="s4-description-unreadable">
+<h3>保存されている説明を読めないとき(警告は 2 通り)</h3>
+<p class="cap t2">入力欄は空で始める。v0.1 の警告「保存されている値を読めない項目があります」は、<b>説明だけは「値を入力するまで、保存されている設定は変わりません」が当てはまらない</b>(空のまま保存すると未設定になり、読めなかった値は消える)ため、説明は別の段落にして、入力しないで保存した結果を書く。入力欄の下にも同じ趣旨の注意を出す(長いフォームの上部の警告を見落としても気づけるように)。</p>
+<div class="sections">
+  <h4 class="cap t2" style="font-weight:600">(A) 読めない項目が説明だけ</h4>
+  <div class="alert alert--warning" role="status"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><div class="body"><p class="ttl">保存されている値を読めない項目があります</p>
+    <p>説明は、保存されている内容を読めないため、入力欄を空にしています。入力せずに保存すると、保存されている値が消え、説明は未設定になります。</p></div></div>
+  <section class="card" aria-label="基本(説明が読めない)"><div class="pad form">
+    <div class="field"><label for="s4r-desc">説明</label>
+      <textarea class="input ta" id="s4r-desc" rows="3" autocomplete="off" placeholder="例: 全社員向けの社内規程集。人事・総務・経理の規程を収録" aria-describedby="s4r-desc-w s4r-desc-h s4r-desc-c" data-dcount="s4r-desc-c"></textarea>
+      <span class="help help--warn" id="s4r-desc-w"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg>保存されている説明を読めないため、空にしています。入力せずに保存すると未設定になります。</span>
+      <div class="fhrow"><span class="help" id="s4r-desc-h">どんな文書が入っているか、何に使うかを書けます。空にして保存すると未設定になります。改行できます。</span><span class="ccount" id="s4r-desc-c">0 / 1,000 文字</span></div></div>
+  </div></section>
+  <h4 class="cap t2" style="font-weight:600;margin-top:8px">(B) ほかの項目(例: TTL・cron 式)も読めない</h4>
+  <div class="alert alert--warning" role="status"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><div class="body"><p class="ttl">保存されている値を読めない項目があります</p>
+    <p>入力し直して保存してください(対象: TTL・cron 式)。値を入力するまで、保存されている設定は変わりません。</p>
+    <p>説明は、保存されている内容を読めないため、入力欄を空にしています。入力せずに保存すると、保存されている値が消え、説明は未設定になります。</p></div></div>
+</div>
+</div>
+
+<div class="state" id="s4-description-server-error">
+<h3>保存の失敗: サーバー(Admin API)の項目別エラー</h3>
+<p class="cap t2">クライアントの文字数の数え方とサーバーが食い違った場合(range)と、形式の不正(type・format)。サーバーのエラーは「現在 n 文字」を付けない。入力内容は残す。</p>
+<div class="sections">
+  <div class="alert alert--error" role="alert" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-fail"/></svg><div class="body"><p class="ttl">設定を保存できませんでした(1 件)</p>
+    <ul style="list-style:disc;padding-left:20px"><li><a href="#sv-desc">説明</a>: 1,000 文字以内で入力してください</li></ul><p>入力内容はそのままです。直してから、もう一度保存してください。</p></div></div>
+  <section class="card" aria-label="基本(サーバーのエラー)"><div class="pad form">
+    <div class="field field--error"><label for="sv-desc">説明</label>
+      <textarea class="input ta" id="sv-desc" rows="3" autocomplete="off" aria-invalid="true" aria-describedby="sv-desc-h sv-desc-c sv-desc-m" data-dcount="sv-desc-c">全社員向けの社内規程集(ダミー)。
+(サーバーが範囲外と判定した例。文字の数え方の違いなどで、画面の検証をすり抜けた場合)</textarea>
+      <div class="fhrow"><span class="help" id="sv-desc-h">どんな文書が入っているか、何に使うかを書けます。空にして保存すると未設定になります。改行できます。</span><span class="ccount" id="sv-desc-c">0 / 1,000 文字</span></div>
+      <span class="errmsg" id="sv-desc-m"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>1,000 文字以内で入力してください</span></div>
+  </div></section>
+  <div class="cap t2">形式のエラー(画面は常に文字列を送るため通常は出ない): <span class="mono">type</span> =「説明の形式が正しくありません」/ <span class="mono">format</span> =「使えない文字が含まれています」。どちらも同じ位置(欄の下)に出す。</div>
+</div>
+</div>
+
+<div class="state" id="s4-description-deleting">
+<h3>削除中(編集不可)</h3>
+<p class="cap t2">v0.1 の削除中の状態に従い、説明欄も無効(破線の枠)にする。カウンタは出したまま。</p>
+<div class="sections"><section class="card" aria-label="基本(削除中)"><div class="pad form">
+  <div class="field"><label for="s4d-desc">説明</label>
+    <textarea class="input ta" id="s4d-desc" rows="3" disabled aria-describedby="s4d-desc-h s4d-desc-c" data-dcount="s4d-desc-c">全社員向けの社内規程集(ダミー)。
+人事・総務・経理の規程を収録している。</textarea>
+    <div class="fhrow"><span class="help" id="s4d-desc-h">どんな文書が入っているか、何に使うかを書けます。空にして保存すると未設定になります。改行できます。</span><span class="ccount" id="s4d-desc-c">0 / 1,000 文字</span></div></div>
+</div></section></div>
+</div>
+</section>
+
+</main>
+</div>
+<script>
+/* 画面枠の複製(表示用) */
+document.querySelectorAll('[data-shell]').forEach(function(app){
+  var t=document.getElementById('tpl-shell').content.cloneNode(true);
+  var a=t.querySelector('[data-key="'+app.getAttribute('data-shell')+'"]'); if(a) a.setAttribute('aria-current','page');
+  app.insertBefore(t,app.firstChild); app.classList.add('shell-ready');
+});
+function setNav(app,open){
+  app.classList.toggle('nav-open',open);
+  var b=app.querySelector('[data-nav-toggle]');
+  b.setAttribute('aria-expanded',open); b.setAttribute('aria-label',open?'メニューを閉じる':'メニューを開く');
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-nav-toggle]');
+  if(b){ var app=b.closest('.app'); setNav(app,!app.classList.contains('nav-open')); return; }
+  if(e.target.classList&&e.target.classList.contains('nav-open')) setNav(e.target,false);
+});
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Escape') return;
+  var open=document.querySelector('.app.nav-open'); if(open){ setNav(open,false); open.querySelector('[data-nav-toggle]').focus(); }
+});
+</script>
+<script>
+/* 説明欄の文字数カウンタ(表示用)。仕様: admin/sources-v0.2.md 2.3。前後の空白を除いたコードポイント数を数える。上限超過は入力中からカウンタを赤字にし、フォーカスが外れたときにエラー文を出す。 */
+(function(){
+var MAX=1000;
+function fmt(n){return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,',');}
+function cp(s){return Array.from(s.trim()).length;}
+function dummyText(n){ var base='ダミーの説明文です。確認用の文章をくり返しています。\n',s=''; while(Array.from(s).length<n+10) s+=base; var a=Array.from(s).slice(0,n); if(a[n-1]==='\n') a[n-1]='。'; return a.join(''); }
+function refresh(t){
+  var c=document.getElementById(t.getAttribute('data-dcount')); if(!c) return;
+  var n=cp(t.value),over=n>MAX;
+  c.textContent=fmt(n)+' / '+fmt(MAX)+' 文字'+(over?'(超過)':''); c.classList.toggle('ccount--over',over);
+}
+function showErr(t){
+  var f=t.closest('.field'),old=f.querySelector('.errmsg'),n=cp(t.value),ids=(t.getAttribute('aria-describedby')||'').split(' ').filter(function(x){return x&&x!==t.id+'-m';});
+  if(old&&old.hasAttribute('data-live')) old.remove();
+  if(n>MAX&&!f.querySelector('.errmsg')){
+    f.insertAdjacentHTML('beforeend','<span class="errmsg" data-live id="'+t.id+'-m"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>1,000 文字以内で入力してください(現在 '+fmt(n)+' 文字)</span>');
+    f.classList.add('field--error'); t.setAttribute('aria-invalid','true'); ids.push(t.id+'-m');
+  } else if(!f.querySelector('.errmsg')){ f.classList.remove('field--error'); t.removeAttribute('aria-invalid'); }
+  t.setAttribute('aria-describedby',ids.join(' '));
+}
+document.querySelectorAll('textarea[data-dcount]').forEach(function(t){
+  if(t.hasAttribute('data-fill')) t.value=dummyText(+t.getAttribute('data-fill'));
+  refresh(t);
+  t.addEventListener('input',function(){refresh(t);});
+  t.addEventListener('blur',function(){showErr(t);});
+});
+document.querySelectorAll('[data-longstring]').forEach(function(s){ var n=+s.getAttribute('data-longstring'),a='0123456789abcdefghij',o=''; while(o.length<n) o+=a; s.textContent=o.slice(0,n); });
+})();
+</script>
+</body>
+</html>

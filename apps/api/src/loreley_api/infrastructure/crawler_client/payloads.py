@@ -21,7 +21,7 @@ def register_payload(
 
 
 def update_payload(settings: CrawlerSourceSettings) -> dict[str, Any]:
-    """全置換(必須項目を省略しない。`schedule_cron` の省略は `null` に置き換わる。B 3.4)。"""
+    """全置換(必須項目を省略しない)。`schedule_cron`・`description` の省略は `null`(B 3.4)。"""
     return _settings_fields(settings)
 
 
@@ -46,4 +46,5 @@ def _settings_fields(settings: CrawlerSourceSettings) -> dict[str, Any]:
         "ratio_threshold": settings.ratio_threshold,
         "min_delete_count": settings.min_delete_count,
         "schedule_cron": settings.schedule_cron,
+        "description": settings.description,
     }

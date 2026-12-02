@@ -2,7 +2,12 @@
 //
 // 数値は**文字列のまま形式を検証してから**数値にする(浮動小数の誤差を持ち込まない。E 7.2)。
 // 戻り値の `ok: true` の `value` は、そのまま JSON の数値としてリクエストに載せられる値。
-import { MAX_INTEGER_DIGITS, MAX_SOURCE_ID_LENGTH } from '@/admin/lib/validation/limits'
+import {
+  DESCRIPTION_MAX_CHARS,
+  MAX_INTEGER_DIGITS,
+  MAX_SOURCE_ID_LENGTH,
+} from '@/admin/lib/validation/limits'
+import { formatCount } from '@/shared/lib/number'
 
 export type FieldParseResult<T> = { ok: true; value: T } | { ok: false; message: string }
 
@@ -18,6 +23,10 @@ export const RULE_MESSAGES = {
   ratioDecimals: '小数は第 2 位までで入力してください',
   minDeleteCountRequired: '最小件数を入力してください',
   minDeleteCount: '0 以上の整数で入力してください',
+  // サーバーの 400(`reason=range`)。「現在 n 文字」は付けない(画面の検証をすり抜けた場合の文言)
+  descriptionRange: `${formatCount(DESCRIPTION_MAX_CHARS)} 文字以内で入力してください`,
+  descriptionType: '説明の形式が正しくありません',
+  descriptionFormat: '使えない文字が含まれています',
 } as const
 
 const SOURCE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -71,6 +80,24 @@ export function parseMinDeleteCount(text: string): FieldParseResult<number> {
   if (hasTooManyDigits(trimmed)) return fail(RULE_MESSAGES.integerTooManyDigits)
   if (!INTEGER_PATTERN.test(trimmed)) return fail(RULE_MESSAGES.minDeleteCount)
   return { ok: true, value: Number(trimmed) }
+}
+
+/** 説明の保存される形: 前後の空白を除き、空なら null(未設定。Admin API の規則と同じ。常に明示して送る)。 */
+export function normalizeDescription(text: string): string | null {
+  const trimmed = text.trim()
+  return trimmed === '' ? null : trimmed
+}
+
+/** 説明の文字数: 前後の空白を除いたコードポイント数(`.length` は UTF-16 の長さで、絵文字を 2 と数えるので使わない)。 */
+export function countDescriptionChars(text: string): number {
+  return [...text.trim()].length
+}
+
+/** 説明(任意): 上限だけを検証する。空・空白だけはエラーにしない(未設定として保存される)。 */
+export function validateDescription(text: string): string | null {
+  const count = countDescriptionChars(text)
+  if (count <= DESCRIPTION_MAX_CHARS) return null
+  return `${RULE_MESSAGES.descriptionRange}(現在 ${formatCount(count)} 文字)`
 }
 
 /**

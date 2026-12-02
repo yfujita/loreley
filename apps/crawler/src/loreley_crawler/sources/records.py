@@ -30,6 +30,8 @@ class SourceSettingsInput:
     ratio_threshold: float
     min_delete_count: int
     schedule_cron: str | None
+    # 省略は null(未設定)。更新は全置換なので、省略すると null で上書きされる。
+    description: str | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,7 @@ class SourceRecord:
     schedule_cron: str | None
     status: SourceStatus
     updated_at: datetime
+    description: str | None
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,7 @@ def build_body(
     return {
         "source_id": source_id,
         "connector_type": connector_type,
+        "description": settings.description,
         "connector_config": settings.connector_config,
         "ttl": settings.ttl,
         "ratio_threshold": settings.ratio_threshold,
@@ -107,6 +111,7 @@ def parse_stored_source(stored: StoredRecord) -> StoredSource:
             ("ratio_threshold", _is_finite_number(source.get("ratio_threshold"))),
             ("min_delete_count", type(source.get("min_delete_count")) is int),
             ("schedule_cron", _is_valid_schedule(source.get("schedule_cron"))),
+            ("description", _is_valid_description(source.get("description"))),
             ("status", status is not None),
             ("updated_at", updated_at is not None),
         )
@@ -130,6 +135,7 @@ def parse_stored_source(stored: StoredRecord) -> StoredSource:
         schedule_cron=source.get("schedule_cron"),
         status=status,
         updated_at=updated_at,
+        description=source.get("description"),
     )
 
 
@@ -156,3 +162,8 @@ def _is_finite_number(value: object) -> bool:
 def _is_valid_schedule(value: object) -> bool:
     # 項目がない(None)は手動のみ。値があれば 5 項目の cron 式。
     return value is None or (isinstance(value, str) and is_valid_schedule_cron(value))
+
+
+def _is_valid_description(value: object) -> bool:
+    # 項目がない(旧レコード)・null は未設定。値があれば文字列。
+    return value is None or isinstance(value, str)

@@ -135,12 +135,13 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)。全部で 24 テスト(AIT-11 のパラメータ 2 件と AIT-93 を含む)。EP-01〜14 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)。全部で 26 テスト(AIT-11 のパラメータ 2 件と AIT-93 を含む)。EP-01〜14 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。
 
 | ID | ファイル | EP | 何を確認するか |
 | --- | --- | --- | --- |
 | AIT-01 | `test_01_startup.py`(5 テスト) | `/healthz`・13・14・12 | `/healthz` が 200。EP-13 が 8 件を固定順で返し、crawler・indexer・opensearch・api・web が `normal`、他 3 つが `not_configured`。EP-14 が `cron_timezone=Asia/Tokyo`・`dashboards_url=null`(共通変数が届いている)。EP-12 に 4 索引(`loreley-documents-000001`・`loreley-deletions`・`loreley-jobs`・`loreley-sources`)が含まれる。`/api/admin/v1/openapi.json` は 404(`OPENAPI_ENABLED` は既定の無効) |
 | AIT-10 | `test_10_sources.py` | 3・4・1・2 | 登録 201(`loreley-sources` に `ttl`(秒)・`ratio_threshold`(割合)へ変換して保存)、同内容の再送 200、内容違いは 409 `source_already_exists`、EP-02 の初期状態、更新、EP-01 の昇順 |
+| AIT-10 | `test_10_sources.py`(2 テスト) | 3・4・2・1 | 説明(`description`): 前後の空白を除いて(空・空白だけ・省略・`null` は null)保存され、EP-03・04・02 に同じ値で現れる。空白だけが違う再送は 200、別の説明は 409。EP-01 の行に出ない。1,001 コードポイントは 400 `invalid_request`(`description`・`range`)で保存されず、1,000 は通る |
 | AIT-11 | `test_10_sources.py`(3 テスト) | 3・4 | 実 Connector の違反(相対 `root`・未知項目)が 400 `config_invalid`。`field`・`reason`・`detail`・`crawler_message` が付き、保存されない(EP-03・04) |
 | AIT-12 | `test_10_sources.py` | 2・4・5・6・8・11 | 未登録ソースへの操作: EP-04・05・06 は 404 `source_config_not_found`、EP-02・11 は 404、EP-08 は 200 `released=false` |
 | AIT-20 | `test_20_crawl.py` | 6・10・2・9・5・8・1 | クロール起動(202)→ `running` を観測。実行中: EP-02 `held_crawl`、EP-06 再送・EP-05 は 409 `lock_held`、EP-08 は 409 `lock_in_use`(ID 指定で読むロックと 409 を先に確認し、検索で読む EP-02 の最終クロールと EP-09 の実行中ジョブは反映を待って後に確認)。終了後: EP-10 `succeeded`・登録件数・削除結果、EP-02・01 の更新。実行中の 409 で再送した `force_delete=true` が走行中のジョブに適用されていないこと(EP-10 の `force_delete`・`rewrite_mode` が `false`)。OpenSearch のジョブ記録と突き合わせる |

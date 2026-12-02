@@ -50,6 +50,7 @@ describe('S3 登録: 初期表示', () => {
       'source-form-ratio-threshold',
       'source-form-min-delete-count',
       'source-form-schedule-cron',
+      'source-form-description',
     ]) {
       expect((wrapper.get(`#${id}`).element as HTMLInputElement).value).toBe('')
     }
@@ -242,6 +243,8 @@ describe('S3 登録: 送信と成功', () => {
     expect(posts()[0]?.bodyJson).toEqual({
       source_id: 'demo-handbook',
       connector_type: 'file_system',
+      // 説明は空でも、常に明示して送る(null)
+      description: null,
       connector_config: {
         root: '/data/handbook',
         include_patterns: [],
@@ -317,6 +320,160 @@ describe('S3 登録: 送信と成功', () => {
       expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
     )
   })
+})
+
+describe('S3 登録: 説明(任意・複数行・1,000 文字まで。sources v0.2 2 章)', () => {
+  const counter = (wrapper: Awaited<ReturnType<typeof openCreate>>['wrapper']) =>
+    wrapper.get('[data-testid="source-form-description-counter"]')
+
+  it('「基本」カードの種別の下に、空の複数行入力欄・ヘルプ・「0 / 1,000 文字」。必須の印は付けない。maxlength を付けない', async () => {
+    const { wrapper } = await openCreate()
+
+    const card = wrapper.get('[data-testid="source-form-card-basic"]')
+    const label = card.get('label[for="source-form-description"]')
+    expect(label.text()).toBe('説明')
+    const textarea = card.get('textarea#source-form-description')
+    expect((textarea.element as HTMLTextAreaElement).value).toBe('')
+    expect(textarea.attributes('maxlength')).toBeUndefined()
+    expect(textarea.attributes('placeholder')).toBe(
+      '例: 全社員向けの社内規程集。人事・総務・経理の規程を収録',
+    )
+    expect(wrapper.find('[data-testid="source-form-description"]').exists()).toBe(true)
+    const help = wrapper.get('#source-form-description-help')
+    expect(help.text()).toContain(
+      'どんな文書が入っているか、何に使うかを書けます。空のままでも登録できます。改行できます。',
+    )
+    expect(counter(wrapper).text()).toBe('0 / 1,000 文字')
+    // ヘルプ(と、その中のカウンタ)を欄の説明に結ぶ(欄にフォーカスしたとき文字数も読み上げる)
+    expect(textarea.attributes('aria-describedby')).toBe('source-form-description-help')
+    expect(help.element.contains(counter(wrapper).element)).toBe(true)
+    expect(wrapper.find('[data-testid="source-form-description-unreadable"]').exists()).toBe(false)
+  })
+
+  it('カウンタは前後の空白を除いたコードポイント数(絵文字は 1 文字)。超過なしの間は通常の表示', async () => {
+    const { wrapper } = await openCreate()
+
+    await fill(wrapper, 'source-form-description', `  ${'😀'.repeat(1000)}\n `)
+
+    expect(counter(wrapper).text()).toBe('1,000 / 1,000 文字')
+    expect(counter(wrapper).classes()).not.toContain('source-form__counter--over')
+    expect(wrapper.find('#source-form-description-error').exists()).toBe(false)
+  })
+
+  it('1,001 文字: カウンタが「(超過)」(色だけにしない)になる。入力中から切り替わり、切り捨てない', async () => {
+    const { wrapper } = await openCreate()
+
+    await fill(wrapper, 'source-form-description', 'あ'.repeat(1001))
+
+    expect(counter(wrapper).text()).toBe('1,001 / 1,000 文字(超過)')
+    expect(counter(wrapper).classes()).toContain('source-form__counter--over')
+    expect(
+      (wrapper.get('#source-form-description').element as HTMLTextAreaElement).value,
+    ).toHaveLength(1001)
+  })
+
+  it('フォーカスが外れたとき、上限超過のエラーを欄の下に出す(現在の文字数つき。aria-invalid・要約はまだ出ない)', async () => {
+    const { wrapper } = await openCreate()
+    await fill(wrapper, 'source-form-description', 'あ'.repeat(1012))
+
+    expect(wrapper.find('#source-form-description-error').exists()).toBe(false)
+    await wrapper.get('#source-form-description').trigger('blur')
+
+    expect(wrapper.get('#source-form-description-error').text()).toBe(
+      '1,000 文字以内で入力してください(現在 1,012 文字)',
+    )
+    expect(wrapper.get('#source-form-description').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('#source-form-description').attributes('aria-describedby')).toBe(
+      'source-form-description-error source-form-description-help',
+    )
+    expect(wrapper.find('[data-testid="s3-error-summary"]').exists()).toBe(false)
+  })
+
+  it('1,001 文字のまま送信: 送らず、要約に同じ文言(リンクは説明の欄)。直せば送れる', async () => {
+    const { wrapper } = await openCreate()
+    await fillValid(wrapper)
+    await fill(wrapper, 'source-form-description', 'あ'.repeat(1001))
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(posts()).toHaveLength(0)
+    const summary = wrapper.get('[data-testid="s3-error-summary"]')
+    expect(summary.text()).toContain('入力内容を確認してください(1 件)')
+    expect(summary.findAll('li').map((item) => item.text())).toEqual([
+      '1,000 文字以内で入力してください(現在 1,001 文字)',
+    ])
+    expect(summary.get('a').attributes('href')).toBe('#source-form-description')
+
+    await fill(wrapper, 'source-form-description', 'あ'.repeat(1000))
+    await submit(wrapper)
+    await vi.waitFor(() => expect(posts()).toHaveLength(1))
+  })
+
+  it('EP-03 に、前後の空白を除いた説明を送る(中の改行・空行は保つ)', async () => {
+    const { wrapper, router } = await openCreate()
+    await fillValid(wrapper)
+    await fill(wrapper, 'source-form-description', '  全社員向けの規程集\n\n人事・総務 \n')
+
+    await submit(wrapper)
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+    )
+
+    expect((posts()[0]?.bodyJson as { description: unknown }).description).toBe(
+      '全社員向けの規程集\n\n人事・総務',
+    )
+  })
+
+  it('空白だけの説明は、エラーにせず null を送る(未設定)', async () => {
+    const { wrapper, router } = await openCreate()
+    await fillValid(wrapper)
+    await fill(wrapper, 'source-form-description', ' \n\u3000 ')
+
+    await submit(wrapper)
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/sources/demo-handbook'),
+    )
+
+    expect(wrapper.find('#source-form-description-error').exists()).toBe(false)
+    expect(posts()[0]?.bodyJson).toHaveProperty('description', null)
+  })
+
+  it.each([
+    ['range', '1,000 文字以内で入力してください'],
+    ['type', '説明の形式が正しくありません'],
+    ['format', '使えない文字が含まれています'],
+  ])(
+    'サーバーの 400(description・%s): 欄の下と要約に出す。入力は残り、上部アラートは出さない。編集すると消える',
+    async (reason, message) => {
+      stub.routes({
+        'GET /meta': jsonResponse(meta.normal()),
+        [POST]: fieldErrorsResponse([{ field: 'description', reason }]),
+      })
+      const { wrapper, router } = await mountSourceFormPage('/sources/new')
+      await flushPromises()
+      await fillValid(wrapper)
+      await fill(wrapper, 'source-form-description', '社内規程集')
+
+      await submit(wrapper)
+      await flushPromises()
+
+      expect(wrapper.get('#source-form-description-error').text()).toBe(message)
+      expect(wrapper.get('#source-form-description').attributes('aria-invalid')).toBe('true')
+      expect(
+        wrapper.findAll('[data-testid="s3-error-summary"] li').map((item) => item.text()),
+      ).toEqual([message])
+      expect((wrapper.get('#source-form-description').element as HTMLTextAreaElement).value).toBe(
+        '社内規程集',
+      )
+      expect(wrapper.find('[data-testid^="source-form-alert-"]').exists()).toBe(false)
+      expect(router.currentRoute.value.fullPath).toBe('/sources/new')
+
+      await fill(wrapper, 'source-form-description', '社内規程集を更新')
+
+      expect(wrapper.find('#source-form-description-error').exists()).toBe(false)
+    },
+  )
 })
 
 describe('S3 登録: 取得設定の値の取り違え', () => {

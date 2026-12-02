@@ -5,6 +5,7 @@ import {
   parseRatioThreshold,
   parseSourceId,
   parseTtl,
+  validateDescription,
 } from '@/admin/lib/validation/rules'
 import { validatePatternList, validateRoot } from '@/admin/lib/validation/patterns'
 import type { ErrorSummaryItem } from '@/shared/ui/ErrorSummary.vue'
@@ -55,6 +56,9 @@ export function validateSourceForm(
     if (sourceId !== undefined) errors.sourceId = sourceId
   }
 
+  const description = validateDescription(values.description)
+  if (description !== null) errors.description = description
+
   const root = validateRoot(values.connectorConfig.root)
   if (root !== null) errors.root = root
   const includePatterns = patternErrors(values.connectorConfig.includePatterns)
@@ -86,6 +90,7 @@ export function toSummaryItems(errors: SourceFormErrors): ErrorSummaryItem[] {
 
   add(FORM_FIELD_IDS.sourceId, errors.sourceId)
   add(FORM_FIELD_IDS.connectorType, errors.connectorType)
+  add(FORM_FIELD_IDS.description, errors.description)
   add(FORM_FIELD_IDS.root, errors.root)
   for (const list of PATTERN_LISTS) {
     const listErrors = errors[list]
@@ -110,6 +115,7 @@ export function hasFormErrors(errors: SourceFormErrors): boolean {
 const SCALAR_ERROR_KEYS = [
   'sourceId',
   'connectorType',
+  'description',
   'root',
   'scheduleCron',
   'ttl',

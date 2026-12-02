@@ -54,6 +54,30 @@ def test_ttl_days_is_none_without_a_malformed_mark_when_the_seconds_do_not_divid
     assert view.malformed == ()
 
 
+@pytest.mark.parametrize("description", [None, "説明", "1 行目\n2 行目", ""])
+def test_a_string_or_null_description_is_a_valid_value(description: str | None) -> None:
+    view = read_source_settings("docs", {**VALID, "description": description})
+
+    assert view.description == description
+    assert view.malformed == ()
+
+
+def test_a_missing_description_key_of_an_old_record_is_read_as_null() -> None:
+    view = read_source_settings("docs", VALID)
+
+    assert "description" not in VALID
+    assert view.description is None
+    assert view.malformed == ()
+
+
+@pytest.mark.parametrize("bad_value", [5, True, ["説明"], {"text": "説明"}, 1.5])
+def test_a_description_of_another_type_is_none_and_marked_malformed(bad_value: object) -> None:
+    view = read_source_settings("docs", {**VALID, "description": bad_value})
+
+    assert view.description is None
+    assert view.malformed == ("description",)
+
+
 @pytest.mark.parametrize("schedule_cron", [None, "@daily"])
 def test_a_null_schedule_is_a_valid_manual_only_setting(schedule_cron: str | None) -> None:
     view = read_source_settings("docs", {**VALID, "schedule_cron": schedule_cron})
@@ -137,6 +161,12 @@ def test_a_source_row_takes_only_the_list_fields_and_the_id_from_the_document() 
     row = read_source_row("docs", {"source_id": "ignored", **VALID})
 
     assert row == SourceRowView("docs", "file_system", "0 3 * * *", SourceStatus.ACTIVE)
+
+
+def test_a_source_row_does_not_read_the_description() -> None:
+    row = read_source_row("docs", {**VALID, "description": "説明"})
+
+    assert not hasattr(row, "description")
 
 
 def test_a_source_row_without_connector_config_is_complete() -> None:

@@ -202,6 +202,10 @@ def test_a_missing_required_field_of_a_registration_is_required(api: ApiEnv, mis
         ("schedule_cron", "@daily", "format"),
         ("schedule_cron", "60 3 * * *", "format"),
         ("schedule_cron", "0 3 * * * ", "format"),
+        ("description", 5, "type"),
+        ("description", True, "type"),
+        ("description", ["text"], "type"),
+        ("description", {"text": "x"}, "type"),
     ],
 )
 def test_each_value_rule_violation_of_a_registration_is_reported_with_its_reason(
@@ -211,6 +215,24 @@ def test_each_value_rule_violation_of_a_registration_is_reported_with_its_reason
 
     assert errors_of(response) == [{"field": field, "reason": reason}]
     assert api.sources_repository.record_ids() == []
+
+
+def test_a_lone_surrogate_in_the_description_is_a_format_error(api: ApiEnv) -> None:
+    raw = json.dumps(new_source_body(description="memo \ud800")).encode(
+        "utf-8", errors="surrogatepass"
+    )
+
+    assert errors_of(api.post("/sources", raw=raw)) == [
+        {"field": "description", "reason": "format"}
+    ]
+    assert api.sources_repository.record_ids() == []
+
+
+def test_the_description_is_optional_in_a_registration_and_an_update(api: ApiEnv) -> None:
+    api.jobs.seed_source()
+
+    assert api.post("/sources", without(new_source_body(), "description")).status_code == 201
+    assert api.put(UPDATE, without(update_body(), "description")).status_code == 200
 
 
 @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity", "1e999"])
@@ -359,6 +381,7 @@ def test_an_invalid_request_is_400_even_if_the_source_does_not_exist(api: ApiEnv
         {"ratio_threshold": BODY_SENTINEL},
         {"min_delete_count": BODY_SENTINEL},
         {"schedule_cron": BODY_SENTINEL},
+        {"description": [BODY_SENTINEL]},
         {"source_id": BODY_SENTINEL + "/x"},
         {"connector_type": BODY_SENTINEL},
         {"status": BODY_SENTINEL},

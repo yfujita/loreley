@@ -22,6 +22,8 @@ class CrawlerSourceSettings:
     ratio_threshold: float
     min_delete_count: int
     schedule_cron: str | None
+    # `null` は説明なし。Crawler の更新は全置換なので、`null` も省略せず送る。
+    description: str | None
 
 
 @dataclass(frozen=True)

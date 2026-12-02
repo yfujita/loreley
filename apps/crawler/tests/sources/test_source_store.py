@@ -37,6 +37,7 @@ def stored_body(**overrides: object) -> dict[str, object]:
     body: dict[str, object] = {
         "source_id": "docs",
         "connector_type": "file_system",
+        "description": None,
         "connector_config": {"root": "/data", "token": SECRET_REFERENCE},
         "ttl": 2_592_000,
         "ratio_threshold": 0.3,
@@ -76,6 +77,7 @@ def test_the_registered_record_has_every_field_of_architecture_3_2(
     assert set(repository.body_of("docs") or {}) == {
         "source_id",
         "connector_type",
+        "description",
         "connector_config",
         "ttl",
         "ratio_threshold",
@@ -85,6 +87,21 @@ def test_the_registered_record_has_every_field_of_architecture_3_2(
         "updated_at",
     }
     assert (repository.body_of("docs") or {})["schedule_cron"] is None
+    assert (repository.body_of("docs") or {})["description"] is None
+
+
+def test_a_registered_description_is_saved_as_given_with_its_newlines_and_spaces(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    description = "  社内規程\n第 2 版  "
+
+    result = make_store(repository, clock).register(
+        make_new_source("docs", description=description)
+    )
+
+    assert isinstance(result, Registered)
+    assert result.record.description == description  # 空白の除去などはしない(Admin API の領域)
+    assert (repository.body_of("docs") or {})["description"] == description
 
 
 def test_registration_uses_create_only_and_never_overwrites(
@@ -168,6 +185,55 @@ def test_registering_over_a_malformed_record_is_a_conflict_with_what_status_can_
 
     assert store.register(make_new_source("docs")) == RegistrationConflict(SourceStatus.ACTIVE)
     assert store.register(make_new_source("other")) == RegistrationConflict(None)
+
+
+def test_registering_with_a_different_description_is_a_conflict(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    store = make_store(repository, clock)
+    store.register(make_new_source("docs", description="old"))
+
+    result = store.register(make_new_source("docs", description="new"))
+
+    assert result == RegistrationConflict(SourceStatus.ACTIVE)
+    assert (repository.body_of("docs") or {})["description"] == "old"
+
+
+@pytest.mark.parametrize(("registered", "sent"), [("old", None), (None, "new"), ("old", "")])
+def test_a_description_added_removed_or_emptied_is_a_different_content(
+    repository: InMemoryRepository, clock: FixedClock, registered: str | None, sent: str | None
+) -> None:
+    store = make_store(repository, clock)
+    store.register(make_new_source("docs", description=registered))
+
+    result = store.register(make_new_source("docs", description=sent))
+
+    assert isinstance(result, RegistrationConflict)
+
+
+def test_registering_the_same_description_again_succeeds_as_already_registered(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    store = make_store(repository, clock)
+    store.register(make_new_source("docs", description="same\ntext"))
+
+    result = store.register(make_new_source("docs", description="same\ntext"))
+
+    assert isinstance(result, AlreadyRegistered)
+    assert result.record.description == "same\ntext"
+
+
+def test_registering_without_a_description_matches_an_old_record_that_has_no_such_key(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    body = stored_body()
+    del body["description"]
+    repository.seed("docs", body)
+
+    result = make_store(repository, clock).register(make_new_source("docs"))
+
+    assert isinstance(result, AlreadyRegistered)
+    assert result.record.description is None
 
 
 @pytest.mark.parametrize(
@@ -309,6 +375,71 @@ def test_updating_replaces_every_changeable_field_and_keeps_the_status_and_conne
         updated_at="2026-11-13T01:00:00.000Z",
     )
     assert result.record.updated_at == DEFAULT_NOW + timedelta(hours=1)
+
+
+def test_updating_the_description_alone_writes_and_replaces_it(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    repository.seed("docs", stored_body(description="old"))
+    clock.advance(seconds=3600)
+
+    result = make_store(repository, clock).update("docs", make_settings(description="new\ntext"))
+
+    assert isinstance(result, Updated)
+    assert result.record.description == "new\ntext"
+    assert repository.body_of("docs") == stored_body(
+        description="new\ntext", updated_at="2026-11-13T01:00:00.000Z"
+    )
+
+
+def test_updating_with_a_null_description_replaces_a_stored_one_with_null(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    repository.seed("docs", stored_body(description="old"))
+    clock.advance(seconds=3600)
+
+    result = make_store(repository, clock).update("docs", make_settings(description=None))
+
+    assert isinstance(result, Updated)
+    assert (repository.body_of("docs") or {})["description"] is None
+
+
+def test_updating_with_the_same_description_does_not_write(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    repository.seed("docs", stored_body(description="same"))
+    clock.advance(seconds=3600)
+
+    result = make_store(repository, clock).update("docs", make_settings(description="same"))
+
+    assert isinstance(result, Unchanged)
+    assert repository.write_calls() == []
+
+
+def test_updating_an_old_record_without_the_description_key_to_null_is_unchanged(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    body = stored_body()
+    del body["description"]
+    repository.seed("docs", body)
+
+    result = make_store(repository, clock).update("docs", make_settings())
+
+    assert isinstance(result, Unchanged)
+    assert repository.write_calls() == []
+
+
+def test_updating_an_old_record_without_the_description_key_adds_the_key(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    body = stored_body()
+    del body["description"]
+    repository.seed("docs", body)
+
+    result = make_store(repository, clock).update("docs", make_settings(description="added"))
+
+    assert isinstance(result, Updated)
+    assert (repository.body_of("docs") or {})["description"] == "added"
 
 
 def test_updating_with_the_same_content_does_not_write_and_keeps_the_updated_time(
@@ -499,8 +630,31 @@ def test_fetch_returns_the_whole_record_as_one_value(
         schedule_cron="0 3 * * *",
         status=SourceStatus.ACTIVE,
         updated_at=DEFAULT_NOW,
+        description=None,
     )
     assert len(repository.behavior.calls_of(ops.FETCH)) == 1  # 1 回の読み取り
+
+
+def test_fetch_returns_the_stored_description(repository: InMemoryRepository) -> None:
+    repository.seed("docs", stored_body(description="line1\nline2"))
+
+    record = SourceReader(repository).fetch("docs")
+
+    assert isinstance(record, SourceRecord)
+    assert record.description == "line1\nline2"
+
+
+def test_an_old_record_without_the_description_key_is_read_as_null_not_malformed(
+    repository: InMemoryRepository,
+) -> None:
+    body = stored_body()
+    del body["description"]
+    repository.seed("docs", body)
+
+    record = SourceReader(repository).fetch("docs")
+
+    assert isinstance(record, SourceRecord)
+    assert record.description is None
 
 
 def test_fetch_of_a_missing_source_is_none(repository: InMemoryRepository) -> None:
@@ -522,6 +676,10 @@ def test_fetch_of_a_missing_source_is_none(repository: InMemoryRepository) -> No
         ({"schedule_cron": "* * * *"}, ("schedule_cron",)),
         ({"schedule_cron": 86_400}, ("schedule_cron",)),
         ({"schedule_cron": "@daily"}, ("schedule_cron",)),
+        ({"description": 5}, ("description",)),
+        ({"description": True}, ("description",)),
+        ({"description": ["text"]}, ("description",)),
+        ({"description": {"text": "x"}}, ("description",)),
         ({"updated_at": "yesterday"}, ("updated_at",)),
         ({"updated_at": "2026-11-13T00:00:00"}, ("updated_at",)),
         ({"updated_at": 5}, ("updated_at",)),
@@ -551,6 +709,18 @@ def test_a_missing_field_is_reported_as_malformed(repository: InMemoryRepository
 
     assert isinstance(record, MalformedSourceRecord)
     assert record.invalid_fields == ("connector_config", "ttl")
+
+
+def test_a_mistyped_stored_description_is_reported_by_field_name_only_and_not_with_its_value(
+    repository: InMemoryRepository,
+) -> None:
+    repository.seed("docs", stored_body(description={"secret": SECRET_REFERENCE}))
+
+    record = SourceReader(repository).fetch("docs")
+
+    assert isinstance(record, MalformedSourceRecord)
+    assert record.invalid_fields == ("description",)
+    assert SECRET_REFERENCE not in repr(record)
 
 
 def test_a_missing_schedule_cron_is_a_manual_only_source(

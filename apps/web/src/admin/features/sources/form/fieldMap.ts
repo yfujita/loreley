@@ -10,6 +10,7 @@ import type { PatternListKey } from '@/admin/features/sources/form/connectors/fi
 export type FieldKey =
   | 'sourceId'
   | 'connectorType'
+  | 'description'
   | 'root'
   | 'scheduleCron'
   | 'ttl'
@@ -28,6 +29,7 @@ export type FieldTarget =
 const TOP_LEVEL_FIELDS: Readonly<Record<string, FieldKey>> = {
   source_id: 'sourceId',
   connector_type: 'connectorType',
+  description: 'description',
   schedule_cron: 'scheduleCron',
   ttl_days: 'ttl',
   ttl_seconds: 'ttl',

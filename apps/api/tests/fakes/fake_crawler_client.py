@@ -47,6 +47,7 @@ def _source_body(source_id: str, settings: CrawlerSourceSettings) -> dict[str, A
     return {
         "source_id": source_id,
         "connector_type": "file_system",
+        "description": settings.description,
         "connector_config": settings.connector_config,
         "ttl": settings.ttl_seconds,
         "ratio_threshold": settings.ratio_threshold,

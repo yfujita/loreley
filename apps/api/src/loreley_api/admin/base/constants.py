@@ -24,6 +24,10 @@ SOURCES_FETCH_LIMIT = 10_000
 # わけではない(1 MiB 級の設定自体が非現実的なので許容する)。
 CRAWLER_RESPONSE_MAX_BYTES = 2 * 1024 * 1024
 
+# データソースの説明(`description`)の上限。前後の空白を除いたあとのコードポイント数で数える
+# (Python の `len`。画面は `[...text].length` で同じ数え方をする)。
+DESCRIPTION_MAX_CHARS = 1000
+
 # `source_id`(パス・登録の本文で共通): 半角英数字で始まり、半角英数字・`.`・`_`・`-` だけの
 # 256 文字以内(B 2.12。Crawler と同じ規則)。ASCII だけなので文字数 = バイト数。
 SOURCE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,255}")

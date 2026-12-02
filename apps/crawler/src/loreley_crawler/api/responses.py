@@ -183,6 +183,7 @@ def _source_body(record: SourceRecord) -> dict[str, Any]:
     return {
         "source_id": record.source_id,
         "connector_type": record.connector_type,
+        "description": record.description,
         "connector_config": record.connector_config,
         "ttl": record.ttl,
         "ratio_threshold": record.ratio_threshold,

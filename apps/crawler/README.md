@@ -16,7 +16,7 @@
 - **他モジュールとの関係**: Indexer と HTTP で直接通信する(メッセージブローカーなし)。OpenSearch の `loreley-sources`(データソース設定。Crawler だけが書く)と `loreley-jobs`(ジョブ・ロック・スキップ記録・原本サイズ超過記録。Crawler が書く。メンテナンスフラグは**読み取りのみ**)に読み書きする。検索インデックスと `loreley-deletions` は読まない・書かない(Indexer だけが書く)。**索引とマッピングは作らない**(作成は `opensearch-init`。9 章)
 - **削除の判断・実行はしない**: 削除は Indexer の Deletion Manager が行う。Crawler は終了通知(列挙の完了と件数)を送り、結果を確認するだけ
 - **スコープ外**: Web Connector(MVP は FileSystem のみ)。infra の前提作業(9 章)と結合テスト(8 章)は、別タスクで実施した
-- **現在のステータス**: 単体テストに加え、結合テスト(`tests/integration/crawler`。compose で実 OpenSearch・実 Indexer・実 FileSystem(Docker の bind mount)に接続。2026-11-16 に OpenSearch 3.9.0 で 13 件成功。結果は `docs/v0.x/test-results/crawler-integration.md`)を実施した。主要フロー・件数照合・TTL 削除・ソース削除・メンテナンスフラグは実機で確認済み。**権限エラー(`skip` 記録・`partially_succeeded`)・10,001 件超・並行時の原子性・`docker stop`・起動時の回復・実 NFS/SMB などは未実施**(8 章)。infra の前提作業(索引定義・compose の `crawler` サービス)は済み(9 章)
+- **現在のステータス**: 単体テストに加え、結合テスト(`tests/integration/crawler`。compose で実 OpenSearch・実 Indexer・実 FileSystem(Docker の bind mount)に接続。2026-11-16 に OpenSearch 3.9.0 で 13 件成功(結果記録の時点)。その後テストを足し、現在は 17 件で、2026-12-02 に 17 passed。結果は `docs/v0.x/test-results/crawler-integration.md`)を実施した。主要フロー・件数照合・TTL 削除・ソース削除・メンテナンスフラグは実機で確認済み。**権限エラー(`skip` 記録・`partially_succeeded`)・10,001 件超・並行時の原子性・`docker stop`・起動時の回復・実 NFS/SMB などは未実施**(8 章)。infra の前提作業(索引定義・compose の `crawler` サービス)は済み(9 章)
 
 ## 2. 構成
 
@@ -208,7 +208,7 @@ Indexer のリクエストの上限(超えるとリクエスト全体が 400 に
 
 ### 最初の一歩: データソースの登録とクロールの起動
 
-Crawler の HTTP API は、Crawler の内部ネットワークから呼ぶ(以下は、`<crawler>` をコンテナのホスト名とポート(例 `crawler:8001`)に置き換える)。データソース設定の登録(`POST /sources`)。必須の項目は `source_id`・`connector_type`・`connector_config`・`ttl`・`ratio_threshold`・`min_delete_count`。`schedule_cron` は省略または `null` で、定期起動なし(手動のみ)。
+Crawler の HTTP API は、Crawler の内部ネットワークから呼ぶ(以下は、`<crawler>` をコンテナのホスト名とポート(例 `crawler:8001`)に置き換える)。データソース設定の登録(`POST /sources`)。必須の項目は `source_id`・`connector_type`・`connector_config`・`ttl`・`ratio_threshold`・`min_delete_count`。`schedule_cron` は省略または `null` で、定期起動なし(手動のみ)。`description`(データソースの説明)は省略可で、省略または `null` は未設定。
 
 ```sh
 curl -X POST "http://<crawler>/sources" -H 'Content-Type: application/json' -d '{
@@ -223,6 +223,7 @@ curl -X POST "http://<crawler>/sources" -H 'Content-Type: application/json' -d '
 ```
 
 - `connector_config` の項目(`root`・`include_patterns`・`exclude_patterns`・`follow_symlinks`・`include_hidden`)は FileSystem Connector 設計書(`connector-file-system-v0.3.md`)。`root` は、コンテナ内の絶対パス(`:ro` マウント先。3 章)。`ttl` は期限の秒数(例は 30 日)。`ratio_threshold`・`ttl`・`min_delete_count` は削除の判定に使う値で、Crawler は範囲を検証しない(0 以上 1 未満など。設計書では Admin API の領域。誤った値の影響は、`apps/indexer/README.md` の 9 章)。
+- `description` は文字列または `null`(文字列以外は 400 の `type`、孤立サロゲートを含むと `format`)。Crawler は長さ・前後の空白を検証・加工せず、そのまま保存する(上限と空白の除去は Admin API)。`PUT /sources/{source_id}` は全置換なので、省略すると `null` で上書きされる。同じ内容かの判定(再送の 200・不一致の 409、更新の変更なし)にも含める。Indexer への開始通知には含めない。
 - 登録に成功すると 201(`status: active`)。同じ内容の再送は 200。例のリクエストは、`file_system` の Connector を組み込んだ API を単体テストの fake 上で動かして、201 になることを確認した。
 - **定期起動を有効にする**: `schedule_cron` に、標準の 5 項目の cron 式(分 時 日 月 曜日。例の `0 3 * * *` は毎日 03:00)を指定する(登録または `PUT /sources/{source_id}` の全置換で)。秒つきの 6 項目や `@daily` などの別名は受け付けず、400(`invalid_request`。`details.errors` の `schedule_cron` が、不正な式なら `format`、文字列でなければ `type`)になる。時刻は `LORELEY_CRAWLER_TIMEZONE`(未設定は UTC。全ソース共通)の暦で解釈する。式の解釈は cronsim に任せるので、英語名(`MON`・`JAN`)や `L` などの拡張も通る。夏時間のあるタイムゾーンでの存在しない・2 回ある時刻の扱いも cronsim に従う(運用は UTC・`Asia/Tokyo` の想定)。Scheduler は、前回の判定時刻(プロセスの起動時刻から始まり、判定のたびに進む)より後で最初に式に合う時刻が現在以前なら、1 回だけ起動する。**Crawler が動いていない間(停止・再起動・起動時の回復)に過ぎた時刻は起動しない**。ロック保持中・メンテナンス中などで見送った時刻も取り返さない。直前の手動クロールや設定の更新時刻は判定に使わない
 - **クロールの手動起動**: `curl -X POST "http://<crawler>/sources/docs-share/crawl-jobs"`(ボディは省略可。`{"force_delete": false, "rewrite_mode": false}` と同じ)。202 のとき、本文に受け付けたジョブ(`job_id`)が返る。進捗・結果は `loreley-jobs` のジョブ記録で確認する(Admin API が読む)。
@@ -326,7 +327,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 ## 8. fake だけでは検証できないこと(結合テストの結果と持ち越し)
 
-**単体テストは fake・スタブ・一時ディレクトリで通っているが、次は実 OpenSearch・実 Indexer・実機のファイルシステム・実コンテナでしか確認できない。** 結合テスト(`tests/integration/crawler`。compose で OpenSearch・Indexer・Crawler を起動して行う。arch 12 章)を 2026-11-16 に OpenSearch 3.9.0 で実施し(13 件成功。手順は `tests/integration/crawler/README.md`、結果は `docs/v0.x/test-results/crawler-integration.md`)、確認できた項目と、**未確認・未実施のまま残る項目**を分けて示す(項目別の判定の正本は結果記録の 4.3。同じ項目には同じ語を使う)。
+**単体テストは fake・スタブ・一時ディレクトリで通っているが、次は実 OpenSearch・実 Indexer・実機のファイルシステム・実コンテナでしか確認できない。** 結合テスト(`tests/integration/crawler`。compose で OpenSearch・Indexer・Crawler を起動して行う。arch 12 章)を 2026-11-16 に OpenSearch 3.9.0 で実施し(13 件成功。その後テストを足し、現在は 17 件で、2026-12-02 に 17 passed。手順は `tests/integration/crawler/README.md`、結果は `docs/v0.x/test-results/crawler-integration.md`)、確認できた項目と、**未確認・未実施のまま残る項目**を分けて示す(項目別の判定の正本は結果記録の 4.3。同じ項目には同じ語を使う)。
 
 **用語**: 未実施=テストを作っていない / 未確認=実機で見ていない(「一部確認」の項目の、見ていない部分にも使う)。
 
@@ -364,12 +365,12 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 | 項目 | 状況 |
 | --- | --- |
-| **`loreley-sources` の索引定義** | **済み**。`infra/opensearch/schema/sources.json`(`dynamic: strict`。項目は arch 3.1・3.2)と、`init-indices.sh` の `create_index_if_absent`・索引名の環境変数 `SOURCES_INDEX_NAME`。実機でマッピングと、Crawler の書き込み(9 項目)が受理されることを確認した |
+| **`loreley-sources` の索引定義** | **済み**。`infra/opensearch/schema/sources.json`(`dynamic: strict`。項目は arch 3.1・3.2)と、`init-indices.sh` の `create_index_if_absent`・索引名の環境変数 `SOURCES_INDEX_NAME`。実機でマッピングと、Crawler の書き込み(当時は 9 項目。`description` の追加で 10 項目)が受理されることを確認した。`description`(`text`・`index: false`)は、タスク `20261202_add_datasource_description` で追加した |
 | **`loreley-jobs` の定義の拡張** | **済み**。Indexer が読む 4 項目(型は不変)に、`record_type`・`source_id`・`status`・`queued_at` など(arch 3.1 の表)を追加(`dynamic: false` のまま)。Indexer の結合テスト 40 件も通る |
-| **既存の環境への反映** | **未対応のまま**。`init-indices.sh` は索引が既にあれば何もしないため、`jobs.json` を拡張しても、拡張前に作った `loreley-jobs` には入らない(put mapping か、既存ボリュームの作り直し)。結合テストは毎回 `down -v` で新規に作るため、反映の手順は確認していない |
+| **既存の環境への反映** | **対応済み**(`loreley-jobs`・`loreley-sources`)。`init-indices.sh` は索引を作り直さないが、`loreley-jobs` と `loreley-sources` には `extend_mapping`(`PUT _mapping`)で、スキーマファイルにあって索引にない項目を足す。既存環境では、更新後に `opensearch-init` を再実行する。**再実行しないと、`loreley-sources`(`dynamic: strict`)に `description` が無いため、説明つきの登録・更新が 500 になる**(OpenSearch の 400 拒否からの導出。Crawler が 500 を返すことまでは実機で確認していない)。`extend_mapping` の実機確認は済み(`tests/integration/crawler/test_01_startup.py` の新規テスト。旧定義の strict の `loreley-sources` が説明つきの書き込みを 400 で拒否し、`init-indices.sh` の再実行で `description` が `text`・`index: false` で足され、strict のまま、説明つきの書き込みが 201 で通る。2026-12-02) |
 | **compose の `crawler` サービス** | **済み**。`deploy/compose/compose.yaml`: イメージの `HEALTHCHECK`(`start-period` 180 秒)を継承、`stop_grace_period: 30s`、検索対象ディレクトリの `:ro` マウント(`CRAWLER_DOCUMENTS_DIR`)、Indexer の上限 6 項目を Indexer と Crawler に同じ変数で受け渡し(4 章)、`JOBS_INDEX_NAME` を Indexer・`opensearch-init`・Crawler で同値、ループバックのみ publish。実行中のジョブがある状態での `docker stop` は未実施(8 章) |
 | **OpenSearch の `action.auto_create_index` の無効化の判断** | **未対応のまま**。OpenSearch 3.9.0 は、存在しない索引への書き込みで索引を自動作成する(実機の使い捨て確認)。Crawler は索引を作らない前提のため、`opensearch-init` が作る前に Crawler が書くと、意図しないマッピングで索引ができうる(compose では `opensearch-init` の完了を待つので、通常は起きない)。無効化するかは infra 側の判断 |
-| **結合テスト**(8 章) | **済み**(`tests/integration/crawler`。13 件成功)。未確認の項目は 8 章 |
+| **結合テスト**(8 章) | **済み**(`tests/integration/crawler`。17 件。2026-12-02 に 17 passed)。未確認の項目は 8 章 |
 | メンテナンスフラグの書き込み手段の確定(arch U-24) | **未決のまま**。現状は 6 章の手動手順(承認済みの案) |
 
 拡張前の `jobs.json`(4 項目だけ)や、`loreley-sources` の索引がない状態で Crawler を動かしたときの挙動は、実機では確認していない(拡張後の定義で結合テストを行ったため)。

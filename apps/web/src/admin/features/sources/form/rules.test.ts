@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { CRON_UNREADABLE_MESSAGE, hasFormErrors, toSummaryItems, validateSourceForm } from './rules'
+import {
+  CRON_UNREADABLE_MESSAGE,
+  hasFormErrors,
+  mergeFormErrors,
+  toSummaryItems,
+  validateSourceForm,
+} from './rules'
 import { emptySourceFormValues, type SourceFormValues } from './sourceFormModel'
 
 function valid(overrides: Partial<SourceFormValues> = {}): SourceFormValues {
@@ -35,6 +41,25 @@ describe('validateSourceForm(送信時に全項目を検証する。sources 2.3�
       'root',
       'sourceId',
       'ttl',
+    ])
+  })
+
+  it('説明は任意: 空・空白だけはエラーにしない。前後の空白を除いて 1,000 文字までは通る', () => {
+    expect(validateSourceForm(valid({ description: '' }), 'create')).toEqual({})
+    expect(validateSourceForm(valid({ description: '  \n ' }), 'create')).toEqual({})
+    expect(validateSourceForm(valid({ description: ` ${'あ'.repeat(1000)} ` }), 'edit')).toEqual({})
+  })
+
+  it('説明が 1,001 文字なら、説明の欄にエラー(現在の文字数つき。要約は項目名の順に並ぶ)', () => {
+    const errors = validateSourceForm(
+      valid({ sourceId: '', description: '😀'.repeat(1001) }),
+      'create',
+    )
+
+    expect(errors.description).toBe('1,000 文字以内で入力してください(現在 1,001 文字)')
+    expect(toSummaryItems(errors)).toEqual([
+      { fieldId: 'source-form-source-id', message: errors.sourceId },
+      { fieldId: 'source-form-description', message: errors.description },
     ])
   })
 
@@ -124,6 +149,13 @@ describe('toSummaryItems(エラー要約。画面の上から下の順。要約�
       { fieldId: 'source-form-ttl', message: errors.ttl },
       { fieldId: 'source-form-min-delete-count', message: errors.minDeleteCount },
     ])
+  })
+
+  it('merge: サーバーの説明のエラーが、同じ項目の画面のエラーに先立つ', () => {
+    expect(mergeFormErrors({ description: 'server' }, { description: 'client' }).description).toBe(
+      'server',
+    )
+    expect(mergeFormErrors({}, { description: 'client' }).description).toBe('client')
   })
 
   it('添字のない配列のエラーは、追加ボタンへのリンクにする(行ではなく一覧のエラー)', () => {
