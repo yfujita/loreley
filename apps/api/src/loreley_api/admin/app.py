@@ -175,6 +175,7 @@ def create_admin_app(deps: AdminDependencies, *, openapi_enabled: bool = False) 
             document_review=deps.document_review,
             job_queries=deps.job_queries,
             cluster_overview=deps.cluster_overview,
+            opensearch_request=deps.opensearch_request,
             dashboard=deps.dashboard,
             meta=deps.meta,
         )

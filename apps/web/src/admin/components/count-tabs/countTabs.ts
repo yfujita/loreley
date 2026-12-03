@@ -12,7 +12,8 @@ export type CountTabItem = {
   /** URL に出す値(kebab-case など) */
   id: string
   label: string
-  count: CountTabCount
+  /** タブ名に添える件数。省略すると数字ボックスを出さない(件数のないタブ。O1 のタブ) */
+  count?: CountTabCount
 }
 
 /** タブの id。 */

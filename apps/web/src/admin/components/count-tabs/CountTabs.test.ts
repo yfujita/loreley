@@ -95,4 +95,20 @@ describe('CountTabs', () => {
 
     expect(model.value).toBe('oversize')
   })
+
+  it('count を省略したタブは、数字ボックスを出さない(O1 のタブ。ラベルだけで、選択・矢印キーは同じ)', async () => {
+    const items: CountTabItem[] = [
+      { id: 'cluster', label: 'クラスタ状態' },
+      { id: 'request', label: 'リクエスト送信' },
+    ]
+    const { wrapper, model } = await mountTabs(items, 'cluster')
+
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual([
+      'クラスタ状態',
+      'リクエスト送信',
+    ])
+    expect(wrapper.find('.count-tabs__count').exists()).toBe(false)
+    await wrapper.findAll('[role="tab"]')[1]!.trigger('click')
+    expect(model.value).toBe('request')
+  })
 })

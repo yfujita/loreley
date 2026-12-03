@@ -77,12 +77,19 @@ class LibraryOwners:
 # 使われる(`urllib3.exceptions` は、`urllib3` より優先される)。
 # - `urllib3.exceptions` の型だけは、OpenSearch の例外の分類(`ConnectionError.info` の型の判定)に
 #   使うので、`infrastructure.opensearch` の 2 ファイルにも許す。`PoolManager` などは許さない。
+# - EP-15 の中継の層(`request_relay.py`)は、`urllib3` の本体(`PoolManager`)を直接使う。
+#   `infrastructure.opensearch` の他のファイルは許さないので、ファイル単位で許す。
+#   `urllib3.exceptions` は最長一致で別の所有者になるので、このファイルは `urllib3.exceptions` を
+#   import せず、`urllib3.exceptions.HTTPError` と属性で参照する(D 6章 R5。AAM-U-10)。
 # - `anyio` は `common/concurrency.py` だけ(`common` 全体には許さない)。
 # - 選ばなかった HTTP クライアントは、どこも import しない。`httpx2` は TestClient 用の dev 依存で、
 #   テストだけが使う(ここで検査するのは `src` 配下だけ)。
 EXTERNAL_LIBRARY_OWNERS: dict[str, LibraryOwners] = {
     "opensearchpy": LibraryOwners(modules=frozenset({OPENSEARCH})),
-    "urllib3": LibraryOwners(modules=frozenset({CRAWLER_CLIENT, PROBES})),
+    "urllib3": LibraryOwners(
+        modules=frozenset({CRAWLER_CLIENT, PROBES}),
+        files=frozenset({"infrastructure/opensearch/request_relay.py"}),
+    ),
     "urllib3.exceptions": LibraryOwners(
         modules=frozenset({CRAWLER_CLIENT, PROBES}),
         files=frozenset(

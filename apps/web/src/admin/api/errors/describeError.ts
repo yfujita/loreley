@@ -21,8 +21,13 @@ export type WriteOperation =
   | 'cancelJob'
   | 'releaseLock'
 
-/** 文脈: 読み取り(Query)か、書き込み(mutation)の操作。 */
-export type ErrorContext = { operation: 'read' } | { operation: WriteOperation }
+/**
+ * 文脈: 読み取り(Query)・書き込み(mutation)の操作・O1 のリクエスト送信(EP-15)。
+ * EP-15 は POST だが読み取りの中継なので、`read`(400 が「見つかりません」になる)にも、書き込みの操作(結果不明の文言が出る)にも
+ * 当てはめない別の種類にする(E 6.8)。
+ */
+export type ErrorContext =
+  { operation: 'read' } | { operation: WriteOperation } | { operation: 'sendOpensearchRequest' }
 
 /**
  * 表示先。`field` は暫定: 表にない `field`・対応できない `reason`・`detail` は、features の `fieldMap`
@@ -141,9 +146,38 @@ function isFormOperation(operation: WriteOperation): boolean {
  */
 export function describeError(error: unknown, context: ErrorContext): ErrorDescription {
   const apiError: ApiError = isApiError(error) ? error : { kind: 'invalid_response' }
-  return context.operation === 'read'
-    ? describeReadError(apiError)
-    : describeWriteError(apiError, context.operation)
+  if (context.operation === 'read') return describeReadError(apiError)
+  if (context.operation === 'sendOpensearchRequest') return describeRelayError(apiError)
+  return describeWriteError(apiError, context.operation)
+}
+
+/**
+ * O1 のリクエスト送信(EP-15)の失敗(E 6.8)。
+ * - 400 `invalid_request`(`details` の有無を問わない): 入力のエラー(`target: 'field'`)。`details` がない・`errors` が空の 400
+ *   (リクエスト全体が 1 MiB を超えたとき)も想定外にしない。項目への写像と要約だけの扱いは画面側(`requestForm`)が決める
+ * - それ以外(503 `unavailable`・network・timeout・invalid_response・想定外の code): 結果のカードの中のエラーブロック(`state-block`)。
+ *   「結果不明」の扱いにせず、再試行も出さない(利用者が「実行」を押し直す)。`unavailable` 以外の code は想定外として診断を添える
+ *
+ * OpenSearch の 4xx・5xx は 200 の `status` で届く通常の結果なので、ここには来ない。
+ */
+function describeRelayError(error: ApiError): ErrorDescription {
+  const isInputError = error.kind === 'api' && error.code === 'invalid_request'
+  return {
+    target: isInputError ? 'field' : 'state-block',
+    variant: 'error',
+    notFound: false,
+    retryable: false,
+    outcomeUnknown: false,
+    resendSafe: false,
+    unexpected: error.kind === 'api' && !isInputError && error.code !== 'unavailable',
+    fieldErrors: isInputError ? readFieldErrors(error.details) : [],
+    crawlerMessage: null,
+    lockState: null,
+    existingJob: null,
+    existingSourceStatus: null,
+    finishedJobStatus: null,
+    diagnostic: { code: codeOf(error), status: statusOf(error) },
+  }
 }
 
 function describeReadError(error: ApiError): ErrorDescription {

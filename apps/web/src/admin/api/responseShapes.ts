@@ -124,6 +124,11 @@ export const RESPONSE_SHAPES: Readonly<Record<string, ResponseShape>> = {
       shards: { index: STRING, shard: NUMBER, role: STRING, state: STRING, node: 'string|null' },
     },
   },
+  // ── EP-15(O1 のリクエスト送信)。画面は `status`・`body`・`truncated` で結果を描く(`content_type` は使わない)。
+  // OpenSearch の 4xx・5xx も 200 の `status` に載るので、`status` の値は検査しない(数値であることだけ)
+  'POST /opensearch/request': {
+    fields: { status: NUMBER, content_type: 'string|null', body: STRING, truncated: 'boolean' },
+  },
   // ── EP-13(D1)。タイルが参照する項目
   'GET /dashboard': {
     fields: { components: 'array', checked_at: STRING },

@@ -93,8 +93,8 @@ describe('O1: 通常の表示(1 カード「クラスタ状態」)', () => {
     const view = await mountOpenSearch(undefined, { width: 982 })
 
     expect(view.wrapper.find('h1').text()).toBe('OpenSearch')
-    expect(view.wrapper.find('.page-header__description').text()).toContain(
-      'この画面は読み取り専用で、インデックスの削除・シャードの再配置・設定の変更はできません。',
+    expect(view.wrapper.find('.page-header__description').text()).toBe(
+      'OpenSearch のクラスタ状態の確認と、読み取りのリクエスト(GET・HEAD)の送信ができます。この画面は読み取り専用で、インデックスの削除・シャードの再配置・設定の変更・ドキュメントの登録はできません。',
     )
     const h2 = view.card().find('h2')
     expect(h2.text()).toBe('クラスタ状態')
@@ -560,6 +560,25 @@ describe('O1: 絞り込みと URL(q・state。replace)', () => {
     expect(document.activeElement).toBe(view.textbox().element)
     expect(view.count()).toContain('1–7 / 全 25 件のインデックス')
     expect(view.button('条件を解除').attributes('aria-disabled')).toBe('true')
+  })
+
+  it('「条件を解除」は replace(履歴を積まない): 戻ると、解除の前の状態ではなく、1 つ前のタブの URL に戻る', async () => {
+    const view = await mountOpenSearch(undefined, {
+      path: '/opensearch?q=logs&state=yellow',
+      width: 982,
+    })
+    void view.router.push({ query: { tab: 'request', q: 'logs', state: 'yellow' } })
+    await elapse(100)
+    void view.router.push({ query: { q: 'logs', state: 'yellow' } })
+    await elapse(100)
+
+    await view.button('条件を解除').trigger('click')
+    await flushPromises()
+    expect(view.query()).toEqual({})
+
+    view.router.back()
+    await flushPromises()
+    expect(view.query()).toEqual({ tab: 'request', q: 'logs', state: 'yellow' })
   })
 
   it('絞り込んでも、API は 1 回だけ(条件を API に送らない)', async () => {

@@ -35,10 +35,12 @@ from loreley_api.infrastructure.opensearch import (
     OpenSearchDeletionsReader,
     OpenSearchHealthProbe,
     OpenSearchJobsReader,
+    OpenSearchRequestRelay,
     OpenSearchSearchIndexReader,
     OpenSearchSourcesReader,
     create_probe_connection,
     create_read_connection,
+    resolve_ca_certs,
 )
 from loreley_api.infrastructure.probes import HttpHealthProbe
 from loreley_api.server import SubAppMount, create_app
@@ -99,6 +101,11 @@ def build_app(config: ApiConfig) -> FastAPI:
         ),
         cluster=OpenSearchClusterReader(opensearch.client),
     )
+    # EP-15 の GET・HEAD の中継は、読み取りとは別の経路(opensearch-py を通さない)。
+    request_relay = OpenSearchRequestRelay(
+        config.opensearch, ca_certs=resolve_ca_certs(config.opensearch)
+    )
+    closers.append(request_relay.close)
     crawler = HttpCrawlerClient(config.crawler_client)
     closers.append(crawler.close)
     # 死活確認(EP-13)は、読み取りとは別のクライアント(短いタイムアウト・再試行なし)で行う。
@@ -117,6 +124,7 @@ def build_app(config: ApiConfig) -> FastAPI:
         readers=readers,
         crawler=crawler,
         probes=probes,
+        request_relay=request_relay,
     )
     return create_app(
         routers=[create_health_router()],

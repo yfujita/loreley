@@ -38,8 +38,15 @@ def reader_name_of(protocol: type) -> str:
 
 
 def test_every_reader_protocol_of_the_ports_is_listed() -> None:
-    """Protocol を足したのに `PROTOCOLS`(と `InMemoryReaders`)に足し忘れる、を防ぐ。"""
-    discovered = {reader_name_of(member): member for member in protocols_defined_in(ports).values()}
+    """Protocol を足したのに `PROTOCOLS`(と `InMemoryReaders`)に足し忘れる、を防ぐ。
+
+    EP-15 の中継の層(`RequestRelay`)は Reader ではない(`test_fake_request_relay_protocol.py`)。
+    """
+    discovered = {
+        reader_name_of(member): member
+        for member in protocols_defined_in(ports).values()
+        if member is not ports.RequestRelay
+    }
 
     assert discovered == PROTOCOLS
 

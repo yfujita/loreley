@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import certifi
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -11,6 +12,8 @@ from fastapi.testclient import TestClient
 from loreley_api.infrastructure.crawler_client import CrawlerClientConfig, HttpCrawlerClient
 from loreley_api.infrastructure.opensearch import (
     IndexNames,
+    OpenSearchConnectionConfig,
+    OpenSearchRequestRelay,
     ReadOnlyConnection,
     ReadOnlyOpenSearch,
 )
@@ -19,6 +22,7 @@ from loreley_api.main import ADMIN_API_PREFIX, build_app, build_lifespan, close_
 from tests.api_config import SENTINEL_PASSWORD, make_admin_settings, make_api_config
 from tests.fakes.fake_opensearch_client import FakeOpenSearchClient
 from tests.fakes.local_http_server import StubReply, local_http_server
+from tests.fakes.self_signed_certificate import make_self_signed_certificate
 from tests.infrastructure.opensearch.sample_responses import (
     hit,
     mget_doc,
@@ -336,6 +340,96 @@ def test_the_admin_api_relays_to_the_configured_crawler_url_and_closes_the_clien
             "POST /sources/docs/crawl-jobs HTTP/1.1"
         ]
     assert close_count == 1
+
+
+def test_the_admin_api_relays_to_the_configured_opensearch_url_and_closes_the_relay_on_stop(
+    fake_opensearch: FakeOpenSearchClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """EP-15 の配線: 設定の OpenSearch の URL・認証で中継し、停止で中継の層を閉じる。"""
+    close_count = 0
+    original_close = OpenSearchRequestRelay.close
+
+    def counting_close(self: OpenSearchRequestRelay) -> None:
+        nonlocal close_count
+        close_count += 1
+        original_close(self)
+
+    monkeypatch.setattr(OpenSearchRequestRelay, "close", counting_close)
+
+    with local_http_server() as opensearch:
+        opensearch.set_default_reply(
+            StubReply(200, b'{"cluster_name": "c"}', headers={"Content-Type": "application/json"})
+        )
+        connection = OpenSearchConnectionConfig(
+            url=opensearch.url,
+            username="user",
+            password=SENTINEL_PASSWORD,
+            verify_certs=False,
+            ca_certs_path=None,
+            request_timeout_seconds=5.0,
+            max_retries=2,
+            probe_timeout_seconds=3.0,
+        )
+        with TestClient(build_app(make_api_config(opensearch=connection))) as client:
+            response = client.post(
+                f"{ADMIN_API_PREFIX}/opensearch/request", json={"method": "GET", "path": "/?pretty"}
+            )
+            assert close_count == 0
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "status": 200,
+            "content_type": "application/json",
+            "body": '{"cluster_name": "c"}',
+            "truncated": False,
+        }
+        [request] = opensearch.requests
+        assert request.request_line == "GET /?pretty HTTP/1.1"
+        assert request.headers["authorization"].startswith("Basic ")
+    assert close_count == 1
+    assert_secret_absent(SENTINEL_PASSWORD, response_text=response.text)
+
+
+@pytest.mark.parametrize("ca_source", ["explicit-path", "ssl-cert-file", "certifi"])
+def test_the_admin_api_verifies_the_https_opensearch_with_the_same_ca_as_the_read_client(
+    fake_opensearch: FakeOpenSearchClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    ca_source: str,
+) -> None:
+    """EP-15 の配線: CA は `ca_certs_path`、なければ `SSL_CERT_FILE` → `SSL_CERT_DIR` → certifi。
+
+    読み取り用(opensearch-py)と同じ決め方でないと、EP-15 だけ検証に失敗して 503 になる。
+    certifi の場合は、システムの CA ストアでは検証できないことが、配線の確認になる。
+    """
+    certificate = make_self_signed_certificate(tmp_path, "opensearch")
+    ca_path = str(certificate.certificate_path)
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    if ca_source == "ssl-cert-file":
+        monkeypatch.setenv("SSL_CERT_FILE", ca_path)
+    if ca_source == "certifi":
+        monkeypatch.setattr(certifi, "where", lambda: ca_path)
+
+    with local_http_server(certificate.server_context()) as opensearch:
+        opensearch.set_default_reply(StubReply(200, b"{}"))
+        connection = OpenSearchConnectionConfig(
+            url=opensearch.url,
+            username=None,
+            password=None,
+            verify_certs=True,
+            ca_certs_path=ca_path if ca_source == "explicit-path" else None,
+            request_timeout_seconds=5.0,
+            max_retries=2,
+            probe_timeout_seconds=3.0,
+        )
+        with TestClient(build_app(make_api_config(opensearch=connection))) as client:
+            response = client.post(
+                f"{ADMIN_API_PREFIX}/opensearch/request", json={"method": "GET", "path": "/"}
+            )
+
+        assert response.status_code == 200
+        assert len(opensearch.requests) == 1
 
 
 def test_the_admin_api_serves_the_dashboard_with_the_configured_targets_and_closes_the_probes(

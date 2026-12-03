@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 件数つきタブ(DS 4.14。X1): `VTabs` のタブ名の横に、そのタブの一覧の総件数を数字ボックスで添える。
 // 件数が 0 でも「0」を出す。取得できないタブは「—」(視覚的に隠した「件数を取得できません」)、読み込み中はスケルトン。
+// `count` を省略したタブは数字ボックスを出さない(件数のないタブ。O1 の「クラスタ状態」「リクエスト送信」。見た目は DS 4.14 のまま)。
 // 選択は矢印キーでの移動と同時に行う(自動選択。documents 5 章)。`VTabs` は矢印キーで移動するだけで選択はしないので、
 // キーボードによるフォーカス(`:focus-visible`)で選択する。マウスで押したときは、押した操作(click)だけで選択する(二重に通知しない)。
 // タブの対のパネル(`role="tabpanel"`)は画面が置く。`aria-controls` は `${idPrefix}-panel`、タブの id は `${idPrefix}-tab-${id}`。
@@ -49,6 +50,7 @@ function selectByKeyboardFocus(event: FocusEvent, id: string): void {
     >
       {{ item.label }}
       <span
+        v-if="item.count !== undefined"
         class="count-tabs__count"
         :class="{ 'count-tabs__count--loading skeleton-line': item.count.kind === 'loading' }"
       >

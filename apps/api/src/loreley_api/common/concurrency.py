@@ -22,10 +22,14 @@ from anyio import CapacityLimiter, to_thread
 CATEGORY_OPENSEARCH = "opensearch"
 CATEGORY_CRAWLER = "crawler"
 CATEGORY_PROBE = "probe"
+# EP-15(任意の GET/HEAD の中継)専用。内容が予測できず、1 回で最大約 20 秒スレッドを占有しうるので、
+# 既存の管理機能の読み取り(`opensearch`)の枠を食わないよう分け、上限も小さくする。
+CATEGORY_OPENSEARCH_REQUEST = "opensearch_request"
 DEFAULT_CATEGORY_LIMITS: Mapping[str, int] = {
     CATEGORY_OPENSEARCH: 16,
     CATEGORY_CRAWLER: 4,
     CATEGORY_PROBE: 8,
+    CATEGORY_OPENSEARCH_REQUEST: 4,
 }
 
 

@@ -13,6 +13,7 @@ import pytest
 from loreley_api.common.concurrency import (
     CATEGORY_CRAWLER,
     CATEGORY_OPENSEARCH,
+    CATEGORY_OPENSEARCH_REQUEST,
     CATEGORY_PROBE,
     DEFAULT_CATEGORY_LIMITS,
     Abandoned,
@@ -47,17 +48,19 @@ class ConcurrencyProbe:
             self.running -= 1
 
 
-def test_the_default_limits_are_16_4_and_8() -> None:
+def test_the_default_limits_are_16_4_8_and_4() -> None:
     assert dict(DEFAULT_CATEGORY_LIMITS) == {
         CATEGORY_OPENSEARCH: 16,
         CATEGORY_CRAWLER: 4,
         CATEGORY_PROBE: 8,
+        CATEGORY_OPENSEARCH_REQUEST: 4,
     }
-    assert (CATEGORY_OPENSEARCH, CATEGORY_CRAWLER, CATEGORY_PROBE) == (
-        "opensearch",
-        "crawler",
-        "probe",
-    )
+    assert (
+        CATEGORY_OPENSEARCH,
+        CATEGORY_CRAWLER,
+        CATEGORY_PROBE,
+        CATEGORY_OPENSEARCH_REQUEST,
+    ) == ("opensearch", "crawler", "probe", "opensearch_request")
 
 
 def test_run_returns_the_value_and_passes_the_arguments_in_another_thread() -> None:
@@ -126,6 +129,47 @@ def test_a_blocked_category_does_not_delay_another_category() -> None:
             return elapsed
 
     assert run_async(scenario) < PROMPT_SECONDS
+
+
+@pytest.mark.parametrize(
+    ("full_category", "other_category"),
+    [
+        (CATEGORY_OPENSEARCH_REQUEST, CATEGORY_OPENSEARCH),
+        (CATEGORY_OPENSEARCH, CATEGORY_OPENSEARCH_REQUEST),
+    ],
+)
+def test_the_opensearch_request_category_and_the_opensearch_category_do_not_share_slots(
+    full_category: str, other_category: str
+) -> None:
+    """EP-15 が枠を使い切っても、既存の OpenSearch 読み取りは待たされない(その逆も)。"""
+    runner = BlockingRunner(DEFAULT_CATEGORY_LIMITS)
+    release = threading.Event()
+    full_limit = DEFAULT_CATEGORY_LIMITS[full_category]
+    num_started = 0
+    lock = threading.Lock()
+
+    def hold_slot() -> None:
+        nonlocal num_started
+        with lock:
+            num_started += 1
+        release.wait(10)
+
+    async def scenario() -> float:
+        async with anyio.create_task_group() as task_group:
+            # 上限を使い切り、さらに 1 つが枠の空きを待つ。
+            for _ in range(full_limit + 1):
+                task_group.start_soon(runner.run, full_category, hold_slot)
+            with anyio.fail_after(PROMPT_SECONDS * 5):
+                while num_started < full_limit:
+                    await anyio.sleep(0.01)
+            started = time.monotonic()
+            await runner.run(other_category, lambda: None)
+            elapsed = time.monotonic() - started
+            release.set()
+            return elapsed
+
+    assert run_async(scenario) < PROMPT_SECONDS
+    assert num_started == full_limit + 1  # 待っていた 1 つも、空きができて実行された
 
 
 def test_waiting_for_a_slot_does_not_block_the_event_loop() -> None:

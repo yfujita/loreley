@@ -54,6 +54,7 @@ from support import (
     expect_error,
     expect_json,
     fetch_component_states,
+    observed,
     poll_until,
     run_crawl,
     source_settings,
@@ -71,11 +72,6 @@ from support import (
 DOWN_REASONS = frozenset({"connection_refused", "name_not_resolved"})
 OPTIONAL_COMPONENTS = ("opensearch-dashboards", "embedding", "llm")
 ALL_RUNNING_COMPONENTS = ("crawler", "indexer", "opensearch", "api", "web")
-
-
-def observed(label: str, value: object) -> None:
-    """設計が複数の値を許す箇所の実機の値を、結果ログに残す。"""
-    print(f"[observed] {label}: {value}")
 
 
 def assert_component_down(states: dict[str, dict[str, Any]], component_id: str) -> str:
@@ -121,7 +117,7 @@ def test_crawler_down_fails_only_the_crawler_calls_and_the_crawl_works_after_rec
 ) -> None:
     """【何を確認するか】(AIT-90)
     Crawler が止まっている間、Crawler に中継する EP-03〜08 が 503 `crawler_unreachable`
-    (`retryable=true`)になり、副作用がなく、OpenSearch だけで答える EP-01・02・09・10・11・12 と、
+    (`retryable=true`)になり、副作用がなく、OpenSearch だけで答える EP-01・02・09・10・11・12・15 と、
     設定だけで答える EP-14 は 200 のままであること。EP-13 は `crawler` だけが `abnormal` になること。
     Crawler を戻した後、EP-13 が `normal` に戻り、クロールが成功すること。
 
@@ -130,7 +126,7 @@ def test_crawler_down_fails_only_the_crawler_calls_and_the_crawl_works_after_rec
     手順:
       1. Crawler を止める(`stopped`)。
       2. EP-13 を読む。EP-03(N の登録)・04(S の更新)・05(S の削除)・06(S のクロール)・07(S の
-         クロール済みジョブの取消)・08(S のロック解放)を呼ぶ。EP-01・02・09・10・11・12・14 を呼ぶ。
+         クロール済みジョブの取消)・08(S のロック解放)を呼ぶ。EP-01・02・09・10・11・12・14・15(`GET /`)を呼ぶ。
       3. Crawler を起動し直し(区間を抜ける)、healthy を待つ。
       4. EP-13 を読み、md を足して EP-06 でクロールする。
 
@@ -139,7 +135,7 @@ def test_crawler_down_fails_only_the_crawler_calls_and_the_crawl_works_after_rec
       `indexer`・`opensearch`・`api`・`web` が `normal`、任意の 3 つが `not_configured`(B 8.1)。
       EP-03〜08 は 503 `crawler_unreachable`・`retryable=true`(B 2.3・10.2)。書き込みは行われず、
       N は登録されず(EP-02 が 404)、S の設定は `active` のまま文書 1 件が残る。EP-01・02・09・10・11・12・
-      14 は 200(B 10.1)。
+      14・15 は 200(B 10.1・7.2。EP-15 は Crawler に依存しない)。EP-15 は本文の `status` も 200。
     - 手順 4: EP-13 の 4 つ(`crawler`・`indexer`・`opensearch`・`api`)が `normal`。クロールは `succeeded`
       で、文書が 2 件になる(復旧後に Crawler・Indexer・OpenSearch の連携が元に戻った)。
 
@@ -187,12 +183,14 @@ def test_crawler_down_fails_only_the_crawler_calls_and_the_crawl_works_after_rec
             "EP-11": api.list_documents(stored.source_id, tab="extract_failed"),
             "EP-12": api.opensearch_cluster(),
             "EP-14": api.meta(),
+            "EP-15": api.opensearch_request({"method": "GET", "path": "/"}),
         }
         bodies = {endpoint: expect_json(response, 200) for endpoint, response in reads.items()}
         assert bodies["EP-10"]["status"] == "succeeded", (
             f"EP-10 reads the record: {bodies['EP-10']}"
         )
         assert bodies["EP-02"]["lock"]["state"] == "none", f"no lock is held: {bodies['EP-02']}"
+        assert bodies["EP-15"]["status"] == 200, f"EP-15 must reach OpenSearch: {bodies['EP-15']}"
 
         # 書き込みは行われていない: N は登録されず、S は削除も更新もされていない
         expect_error(api.get_source(unregistered.source_id), 404, "source_config_not_found")
@@ -234,7 +232,7 @@ def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_u
     前提: 登録済みの 2 つのソース。C(クロール用。md 1 件。未クロール)と D(削除用。md 2 件をクロール済み)。
     手順:
       1. Indexer を止める(`stopped`)。
-      2. EP-13 と、EP-01・02・09・10・11・12・14 を読む。
+      2. EP-13 と、EP-01・02・09・10・11・12・14・15(`GET /`)を読む。
       3. (a) C のクロール(EP-06)を起動し、終端まで待つ。EP-10・02 を読む。
       4. (b) D の削除(EP-05)を起動し、終端まで待つ。EP-01・02・04・06・03(同じ内容)・11 を呼ぶ。
       5. Indexer を起動し直し(区間を抜ける)、healthy を待つ。
@@ -242,7 +240,8 @@ def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_u
 
     【期待する結果とその根拠】
     - 手順 2: EP-13 は `indexer` が `abnormal`(`reason` は `connection_refused` か `name_not_resolved`)、
-      `crawler`・`opensearch`・`api`・`web` が `normal`(B 10.2)。読み取りの EP は 200。
+      `crawler`・`opensearch`・`api`・`web` が `normal`(B 10.2)。読み取りの EP は 200。EP-15 は
+      本文の `status` も 200(Indexer に依存しない。7.2)。
     - 手順 3(a): 起動(EP-06)は受け付けられる(202。受付は Indexer を呼ばないため。B 10.2)。ジョブは
       Indexer に届かず `failed`(`failure_reason=indexer_unavailable`、`failure_detail` は「Indexer が
       応答しない」を含む。crawler-architecture 7.8)になり、ロックは解放され(EP-02 の `lock.state=none`、
@@ -286,9 +285,12 @@ def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_u
             "EP-11": api.list_documents(crawl_source.source_id, tab="extract_failed"),
             "EP-12": api.opensearch_cluster(),
             "EP-14": api.meta(),
+            "EP-15": api.opensearch_request({"method": "GET", "path": "/"}),
         }
-        for response in reads.values():
-            expect_json(response, 200)
+        read_bodies = {endpoint: expect_json(r, 200) for endpoint, r in reads.items()}
+        assert read_bodies["EP-15"]["status"] == 200, (
+            f"EP-15 must reach OpenSearch while the Indexer is down: {read_bodies['EP-15']}"
+        )
 
         # 3. (a) 停止中に始めたクロール
         crawl_job_id = expect_json(api.start_crawl(crawl_source.source_id), 202)["job_id"]
@@ -489,8 +491,8 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
     registered_source: SourceDirectory,
 ) -> None:
     """【何を確認するか】(AIT-92)
-    OpenSearch が止まっている間、OpenSearch を読む EP-01・02・09・10・11・12 が 503 `unavailable`
-    (`retryable=true`)になり、設定だけの EP-14 と `/healthz` は 200 のままであること。EP-13 は
+    OpenSearch が止まっている間、OpenSearch を読む EP-01・02・09・10・11・12 と、OpenSearch へ中継する
+    EP-15 が 503 `unavailable`(`retryable=true`。EP-15 の `message` は固定文でパスを載せない)になり、設定だけの EP-14 と `/healthz` は 200 のままであること。EP-13 は
     `opensearch` が `abnormal`、`api` が `normal` であること。EP-06 は OpenSearch に依存する Crawler が
     失敗するため 503 になること。OpenSearch を戻した後、4 つのサービスが healthy になり、読み取りと
     クロールが成功すること。
@@ -499,17 +501,20 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
     前提: 登録済みのソース S(md 1 件をクロール済み)。
     手順:
       1. OpenSearch を止める(`stopped`)。
-      2. EP-01・02・09・10・11・12 と EP-13・14・`/healthz` を呼ぶ。EP-06 を呼ぶ。
+      2. EP-01・02・09・10・11・12・15 と EP-13・14・`/healthz` を呼ぶ。EP-15 は一意なパス(`/{一意}/_search`)でも
+         呼ぶ。EP-06 を呼ぶ。
       3. OpenSearch を起動し直し(区間を抜ける)、opensearch・indexer・crawler・api の healthy を待つ。
       4. EP-01 が 200 に戻り、EP-13 が `normal` に戻るのを待つ。md を足して EP-06 でクロールする。
 
     【期待する結果とその根拠】
-    - 手順 2: EP-01・02・09・10・11・12 は 503 `unavailable`・`retryable=true`(B 2.2・10.2)。EP-13 は
+    - 手順 2: EP-01・02・09・10・11・12・15 は 503 `unavailable`・`retryable=true`(B 2.2・10.2・7.2)。
+      EP-15 の `message` に、送った一意なパスの文字列は含まれない(固定文。7.2)。EP-13 は
       `opensearch` が `abnormal`(`reason` は `connection_refused` か `name_not_resolved`)、`api`・`web` が
       `normal`(`crawler`・`indexer` の見え方は記録する。B 10.2 は「他は通常」)。EP-14・`/healthz` は 200。
       EP-06 は 503 `crawler_unavailable`(Crawler が Store 層の障害を返した)か `crawler_unreachable`
       (B 10.2。どちらかを記録する)で `retryable=true`。
-    - 手順 4: EP-13 の 4 つが `normal`。クロールは `succeeded` で、文書が 2 件になる(停止前の
+    - 手順 4: EP-13 の 4 つが `normal`。EP-01 が 200、EP-15(`GET /`)が 200 で本文の `status` も 200 に戻る。
+      クロールは `succeeded` で、文書が 2 件になる(停止前の
       データが残り、再起動後の OpenSearch へ Indexer が書けた)。
 
     【単体テストでは確認できず実機で確認する点】
@@ -535,9 +540,22 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
             "EP-10": api.get_job(first_crawl["job_id"]),
             "EP-11": api.list_documents(stored.source_id, tab="extract_failed"),
             "EP-12": api.opensearch_cluster(),
+            "EP-15": api.opensearch_request({"method": "GET", "path": "/"}),
         }
         for response in reads.values():
             expect_error(response, 503, "unavailable", expected_retryable=True)
+        # 503 の `message` は固定文で、送ったパスを載せない(admin-api 7.2・A 5.2)
+        unique_index_name = unique_id("ait92-path")
+        relay_error = expect_error(
+            api.opensearch_request({"method": "GET", "path": f"/{unique_index_name}/_search"}),
+            503,
+            "unavailable",
+            expected_retryable=True,
+        )
+        assert unique_index_name not in relay_error["message"], (
+            f"the 503 message must not carry the path: {relay_error}"
+        )
+        observed("AIT-92 EP-15 error message", relay_error["message"])
 
         states = fetch_component_states(api)
         reason = assert_component_down(states, "opensearch")
@@ -572,6 +590,8 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
     )
     wait_for_components_normal(api, ("crawler", "indexer", "opensearch", "api"))
     expect_json(api.list_sources(), 200)
+    relayed = expect_json(api.opensearch_request({"method": "GET", "path": "/"}), 200)
+    assert relayed["status"] == 200, f"EP-15 must work again after the recovery: {relayed}"
 
     stored.write("second.md", b"# second\n\ntext of second\n")
     run_crawl(api, opensearch, stored.source_id)

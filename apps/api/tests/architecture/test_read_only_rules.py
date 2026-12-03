@@ -1,6 +1,7 @@
 """読み取り専用の保証(D 6章 R8。C 2.3・11章 8)の AST 検査。
 
-OpenSearch 側(R8 (a)〜(c))、Crawler クライアント(d)、死活確認のプローブ(e)。
+OpenSearch 側(R8 (a)〜(c))、Crawler クライアント(d)、死活確認のプローブ(e)、EP-15 の
+OpenSearch への中継の層(f)。
 
 - (a) 生の OpenSearch クライアントを呼ぶ場所は `readonly_client.py` だけで、呼んでよい属性チェーンは
   **名前空間つきで** `search`・`msearch`・`mget`・`cluster.health`・`cat.indices`・`cat.shards`・
@@ -25,10 +26,17 @@ OpenSearch 側(R8 (a)〜(c))、Crawler クライアント(d)、死活確認の�
   `services.dashboard` の `/healthz`(`crawler`・`indexer`)と `/admin/`(`web`)だけが、
   確認に使うパス(C 11章 8 (c) の `GET`)。
   `opensearch` のプローブは、ラッパー経由の `cluster.health` だけ((a)(b) が検査する)。
+- (f) EP-15 の中継の層(`infrastructure/opensearch/request_relay.py`)は、GET・HEAD だけを送る。
+  `infrastructure/opensearch` で HTTP の送信の呼び出しがあるのは、`request_relay.py` の
+  `_send_once` の 1 か所だけで、その method 引数は `_send_once` の引数 `method` そのもの。
+  `_send_once` の呼び出しは、`get` からリテラル `"GET"`、`head` からリテラル `"HEAD"` の
+  1 回ずつだけ。公開メソッドは `get`・`head`・`close` だけで、`method`・`url`・`headers` を受ける
+  引数と `*args`・`**kwargs` を持たない。送信の指定は `retries=False`・`redirect=False`・
+  `preload_content=False`。`**kwargs` を素通ししない。既存の (a)〜(e) は変えない。
 (d) の限界: 文字列を連結して作ったパス(`"/" + name`)や、パスを別の定数に分けた書き方は検出できない
 (パスのリテラルは先頭が `/` の文字列だけを見る)。送信の呼び出しは、名前(`request`・`urlopen` など。
 `SEND_METHOD_NAMES`)で判定する。
-(e) にも同じ限界がある: 送信の呼び出しを `SEND_METHOD_NAMES` の名前で検出するので、文字列の連結で
+(e)(f) にも同じ限界がある: 送信の呼び出しを `SEND_METHOD_NAMES` の名前で検出するので、文字列の連結で
 作ったパス、送信の関数に別名をつけた呼び出し(`send = pool.request`)、`request` などでない名前の
 送信は検出できない。
 """
@@ -1238,3 +1246,574 @@ def test_a_probe_operation_that_accepts_only_the_url_is_accepted() -> None:
     assert isinstance(operation, ast.FunctionDef)
 
     assert accepts_only_the_url(operation)
+
+
+# --- (f) EP-15 の中継の層(GET・HEAD だけ。C 2.3 (6)。D 6章 R8 (f)) ---
+
+RELAY_FILE = f"{OPENSEARCH_DIRECTORY}/request_relay.py"
+RELAY_CLASS = "OpenSearchRequestRelay"
+RELAY_PROTOCOL = "RequestRelay"
+RELAY_PUBLIC_METHODS = frozenset({"get", "head", "close"})
+# 送信の呼び出し元の公開メソッド → `_send_once` に渡すリテラルのメソッド。
+RELAY_LITERAL_METHOD_BY_CALLER = {"get": "GET", "head": "HEAD"}
+RELAY_SEND_PARAMETER = "method"
+# 公開の操作は、メソッド・URL・ヘッダーを受け取る引数を持たない(パスは受ける)。
+RELAY_FORBIDDEN_PARAMETER_NAMES = frozenset({"method", "url", "uri", "headers"})
+
+
+def find_exchange_function(class_node: ast.ClassDef) -> ast.FunctionDef | None:
+    return next(
+        (
+            method
+            for method in methods_of(class_node)
+            if method.name == EXCHANGE_METHOD and isinstance(method, ast.FunctionDef)
+        ),
+        None,
+    )
+
+
+def find_relay_sends_outside_the_exchange(sources: Mapping[str, str]) -> list[str]:
+    """`infrastructure/opensearch` の送信が、`request_relay.py` の `_send_once` の 1 か所だけ。"""
+    problems: list[str] = []
+    for path, source in sorted(sources.items()):
+        tree = ast.parse(source)
+        calls = find_send_calls(tree)
+        if path != RELAY_FILE:
+            problems += [
+                f"{path}:{call.lineno} sends a request outside request_relay.py" for call in calls
+            ]
+            continue
+        problems += [
+            f"{path} sends a request outside {EXCHANGE_METHOD}"
+            for function_name in function_names_of_send_calls(tree)
+            if function_name != EXCHANGE_METHOD
+        ]
+        if len(calls) != 1:
+            problems.append(f"{path} has {len(calls)} sends, not exactly one")
+    return problems
+
+
+def find_relay_send_not_using_the_method_parameter(exchange: ast.FunctionDef) -> list[str]:
+    """送信の第 1 引数が、`_send_once` の引数 `method` そのもの(再代入もしていない)であること。"""
+    problems: list[str] = []
+    if RELAY_SEND_PARAMETER not in parameter_names(exchange):
+        problems.append(f"{EXCHANGE_METHOD} has no parameter {RELAY_SEND_PARAMETER!r}")
+    for call in find_send_calls(exchange):
+        first_argument = call.args[0] if call.args else None
+        is_the_parameter = (
+            isinstance(first_argument, ast.Name) and first_argument.id == RELAY_SEND_PARAMETER
+        )
+        if not is_the_parameter:
+            shown = ast.unparse(first_argument) if first_argument is not None else ""
+            problems.append(f"line {call.lineno}: the HTTP method is {shown!r}")
+    reassigned = [
+        node.lineno
+        for node in ast.walk(exchange)
+        if isinstance(node, ast.Name)
+        and node.id == RELAY_SEND_PARAMETER
+        and isinstance(node.ctx, ast.Store)
+    ]
+    problems += [
+        f"line {line}: {RELAY_SEND_PARAMETER} is reassigned in {EXCHANGE_METHOD}"
+        for line in reassigned
+    ]
+    return problems
+
+
+def find_relay_exchange_without_exactly_one_send(exchange: ast.FunctionDef) -> list[str]:
+    """クラスの `_send_once` の中に、送信の呼び出しがちょうど 1 個あること。
+
+    モジュール最上位の同名の関数に送信を置き、クラスの `_send_once` がそれを呼ぶ形では、
+    ファイル全体の送信の数・関数名の検査だけだと通ってしまう。
+    """
+    send_count = len(find_send_calls(exchange))
+    if send_count == 1:
+        return []
+    return [f"{EXCHANGE_METHOD} of the class has {send_count} sends, not exactly one"]
+
+
+def find_relay_exchange_calls_without_the_literal_method(class_node: ast.ClassDef) -> list[str]:
+    """`_send_once` の呼び出しが、`get`("GET")・`head`("HEAD")から 1 回ずつ、リテラルで。"""
+    problems: list[str] = []
+    calls_by_caller: dict[str, list[ast.Call]] = {
+        method.name: [
+            node
+            for node in ast.walk(method)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == EXCHANGE_METHOD
+        ]
+        for method in methods_of(class_node)
+    }
+    for caller, calls in sorted(calls_by_caller.items()):
+        if calls and caller not in RELAY_LITERAL_METHOD_BY_CALLER:
+            problems.append(f"{caller} calls {EXCHANGE_METHOD}; only get and head may")
+    for caller, literal in RELAY_LITERAL_METHOD_BY_CALLER.items():
+        calls = calls_by_caller.get(caller, [])
+        if len(calls) != 1:
+            problems.append(f"{caller} calls {EXCHANGE_METHOD} {len(calls)} times, not once")
+            continue
+        first_argument = calls[0].args[0] if calls[0].args else None
+        is_the_literal = (
+            isinstance(first_argument, ast.Constant) and first_argument.value == literal
+        )
+        if not is_the_literal:
+            shown = ast.unparse(first_argument) if first_argument is not None else ""
+            problems.append(f"{caller} passes {shown!r} as the method, not the literal {literal!r}")
+    return problems
+
+
+def find_relay_open_ended_operations(class_node: ast.ClassDef) -> list[str]:
+    """公開メソッドの集合が `get`・`head`・`close` だけで、メソッド・URL・ヘッダーを受けない。"""
+    problems: list[str] = []
+    public_names = public_method_names(class_node)
+    if public_names != RELAY_PUBLIC_METHODS:
+        problems.append(f"the public methods are {sorted(public_names)}")
+    for method in methods_of(class_node):
+        if method.name.startswith("_"):
+            continue
+        forbidden = parameter_names(method) & RELAY_FORBIDDEN_PARAMETER_NAMES
+        if forbidden:
+            problems.append(f"{method.name} accepts {sorted(forbidden)}")
+    return problems
+
+
+def find_relay_send_options_problems(tree: ast.AST) -> list[str]:
+    """送信の指定(`retries=False`・`redirect=False`・`preload_content=False`)と、素通しがないこと。"""
+    problems = [
+        *find_send_without_safe_options(ast.unparse(tree)),
+        *find_probe_sends_that_read_the_body(ast.unparse(tree)),
+    ]
+    problems += [
+        f"line {call.lineno}: forwards arbitrary arguments"
+        for call in find_send_calls(tree)
+        if _forwards_arbitrary_arguments(call)
+    ]
+    problems += [
+        f"{function} accepts variadic arguments" for function in find_variadic_parameters(tree)
+    ]
+    return problems
+
+
+def find_relay_problems(sources: Mapping[str, str]) -> list[str]:
+    """(f) の違反のすべて。`sources` は `infrastructure/opensearch` のソース。"""
+    problems = find_relay_sends_outside_the_exchange(sources)
+    if RELAY_FILE not in sources:
+        return [*problems, f"{RELAY_FILE} is missing"]
+    tree = ast.parse(sources[RELAY_FILE])
+    class_node = find_class(tree, RELAY_CLASS)
+    if class_node is None:
+        return [*problems, f"{RELAY_CLASS} is missing"]
+    exchange = find_exchange_function(class_node)
+    if exchange is None:
+        return [*problems, f"{EXCHANGE_METHOD} is missing"]
+    return [
+        *problems,
+        *find_relay_exchange_without_exactly_one_send(exchange),
+        *find_relay_send_not_using_the_method_parameter(exchange),
+        *find_relay_exchange_calls_without_the_literal_method(class_node),
+        *find_relay_open_ended_operations(class_node),
+        *find_relay_send_options_problems(tree),
+    ]
+
+
+# --- (f) 実際のソース ---
+
+
+def test_the_relay_sources_are_found() -> None:
+    sources = load_sources()
+
+    assert {RELAY_FILE, PORTS_FILE} <= set(sources)
+    assert find_class(ast.parse(sources[RELAY_FILE]), RELAY_CLASS) is not None
+
+
+def test_the_relay_has_no_problem_found_by_the_checks() -> None:
+    assert find_relay_problems(load_sources()) == []
+
+
+def test_the_only_send_of_the_opensearch_infrastructure_is_in_the_relay_exchange() -> None:
+    sources = load_sources()
+
+    assert find_relay_sends_outside_the_exchange(sources) == []
+    # 空振りしていない: 送信は request_relay.py に 1 か所あり、他のファイルにはない。
+    send_counts = {
+        path: len(find_send_calls(ast.parse(source))) for path, source in sources.items()
+    }
+    assert {path: count for path, count in send_counts.items() if count} == {RELAY_FILE: 1}
+
+
+def test_the_relay_public_methods_are_get_head_and_close_only() -> None:
+    class_node = find_class(ast.parse(load_sources()[RELAY_FILE]), RELAY_CLASS)
+    assert class_node is not None
+
+    assert public_method_names(class_node) == RELAY_PUBLIC_METHODS
+    assert find_relay_open_ended_operations(class_node) == []
+
+
+def test_the_relay_protocol_has_only_get_and_head_without_a_method_url_or_headers() -> None:
+    protocol = find_class(ast.parse(load_sources()[PORTS_FILE]), RELAY_PROTOCOL)
+    assert protocol is not None
+
+    assert public_method_names(protocol) == {"get", "head"}
+    assert find_write_named_methods(protocol) == []
+    for method in methods_of(protocol):
+        assert parameter_names(method).isdisjoint(RELAY_FORBIDDEN_PARAMETER_NAMES), method.name
+        assert method.args.vararg is None and method.args.kwarg is None, method.name
+
+
+def test_the_relay_calls_the_exchange_with_literal_methods_from_get_and_head_only() -> None:
+    class_node = find_class(ast.parse(load_sources()[RELAY_FILE]), RELAY_CLASS)
+    assert class_node is not None
+
+    assert find_relay_exchange_calls_without_the_literal_method(class_node) == []
+
+
+def imports_the_urllib3_body(node: ast.AST) -> bool:
+    """`urllib3` の本体(`PoolManager` など)を import する文か。`urllib3.exceptions` だけは含めない。
+
+    `import urllib3, urllib3.exceptions` のように、1 文の中の名前ごとに判定する。
+    """
+    if isinstance(node, ast.Import):
+        return any(_is_urllib3_body_module(alias.name) for alias in node.names)
+    if isinstance(node, ast.ImportFrom) and node.module is not None:
+        if node.module == "urllib3":
+            return any(alias.name != "exceptions" for alias in node.names)
+        return _is_urllib3_body_module(node.module)
+    return False
+
+
+def _is_urllib3_body_module(module: str) -> bool:
+    is_urllib3 = module == "urllib3" or module.startswith("urllib3.")
+    is_exceptions = module == "urllib3.exceptions" or module.startswith("urllib3.exceptions.")
+    return is_urllib3 and not is_exceptions
+
+
+def test_the_relay_is_the_only_file_of_the_opensearch_infrastructure_that_imports_urllib3() -> None:
+    """`urllib3` の本体を import できる場所を、中継の層の 1 ファイルに限る(R5)。"""
+    importers = [
+        path
+        for path, source in load_sources().items()
+        if any(imports_the_urllib3_body(node) for node in ast.walk(ast.parse(source)))
+    ]
+
+    assert importers == [RELAY_FILE]
+
+
+@pytest.mark.parametrize(
+    ("statement", "is_body_import"),
+    [
+        ("import urllib3", True),
+        ("import urllib3, urllib3.exceptions", True),
+        ("import urllib3.exceptions, urllib3", True),
+        ("import urllib3.util", True),
+        ("from urllib3 import PoolManager", True),
+        ("from urllib3 import exceptions, PoolManager", True),
+        ("from urllib3.util import Retry", True),
+        ("from urllib3.response import HTTPResponse", True),
+        ("import urllib3.exceptions", False),
+        ("import urllib3.exceptions as errors", False),
+        ("from urllib3.exceptions import HTTPError", False),
+        ("from urllib3 import exceptions", False),
+        ("import os, urllib", False),
+        ("from os import path", False),
+    ],
+)
+def test_the_urllib3_body_import_detector(statement: str, is_body_import: bool) -> None:
+    [node] = ast.parse(statement).body
+
+    assert imports_the_urllib3_body(node) is is_body_import
+
+
+# --- (f) 検出器の自己テスト(合成ソース。負例が空振りしない) ---
+
+GOOD_RELAY_SOURCE = """
+class OpenSearchRequestRelay:
+    def get(self, path, body):
+        return self._send_once("GET", path, body)
+
+    def head(self, path):
+        return self._send_once("HEAD", path, None)
+
+    def close(self):
+        self._pool.clear()
+
+    def _send_once(self, method, path, body):
+        return self._pool.request(
+            method, self._base_url + path, body=body,
+            retries=False, redirect=False, preload_content=False,
+        )
+"""
+OTHER_OPENSEARCH_FILE = f"{OPENSEARCH_DIRECTORY}/jobs_reader.py"
+
+
+def relay_problems_of(source: str, **other_sources: str) -> list[str]:
+    return find_relay_problems({RELAY_FILE: source, **other_sources})
+
+
+def test_a_good_relay_source_has_no_problem() -> None:
+    assert relay_problems_of(GOOD_RELAY_SOURCE) == []
+
+
+def test_a_send_in_another_file_of_the_opensearch_infrastructure_is_detected() -> None:
+    problems = relay_problems_of(
+        GOOD_RELAY_SOURCE, **{OTHER_OPENSEARCH_FILE: "self._pool.request('GET', url)"}
+    )
+
+    assert len(problems) == 1
+    assert "outside request_relay.py" in problems[0]
+
+
+def test_a_second_send_in_the_relay_is_detected() -> None:
+    source = GOOD_RELAY_SOURCE + (
+        "    def raw(self, method, path):\n"
+        "        return self._pool.request(method, path, retries=False, redirect=False,"
+        " preload_content=False)\n"
+    )
+
+    problems = relay_problems_of(source)
+
+    assert any("outside _send_once" in problem for problem in problems)
+    assert any("2 sends" in problem for problem in problems)
+
+
+def test_a_send_in_a_module_level_function_named_like_the_exchange_is_detected() -> None:
+    """クラスの `_send_once` が、同名のモジュール最上位の関数に送信を任せる形(関数名は一致)。"""
+    source = """
+class OpenSearchRequestRelay:
+    def get(self, path, body):
+        return self._send_once("GET", path, body)
+
+    def head(self, path):
+        return self._send_once("HEAD", path, None)
+
+    def close(self):
+        self._pool.clear()
+
+    def _send_once(self, method, path, body):
+        return _send_once(self._pool, method, path, body)
+
+
+def _send_once(pool, method, path, body):
+    return pool.request(
+        method, path, body=body, retries=False, redirect=False, preload_content=False
+    )
+"""
+
+    problems = relay_problems_of(source)
+
+    assert any("of the class has 0 sends" in problem for problem in problems), problems
+
+
+def test_a_second_send_in_the_exchange_is_detected() -> None:
+    source = GOOD_RELAY_SOURCE.replace(
+        "    def _send_once(self, method, path, body):\n",
+        "    def _send_once(self, method, path, body):\n"
+        "        self._pool.request(method, path, retries=False, redirect=False,"
+        " preload_content=False)\n",
+    )
+
+    problems = relay_problems_of(source)
+
+    assert any("of the class has 2 sends" in problem for problem in problems), problems
+
+
+def test_a_relay_without_any_send_is_detected() -> None:
+    source = GOOD_RELAY_SOURCE.replace("self._pool.request(", "self._pool.clear(")
+
+    assert any("0 sends" in problem for problem in relay_problems_of(source))
+
+
+SAFE_OPTIONS = "retries=False, redirect=False, preload_content=False"
+
+
+@pytest.mark.parametrize(
+    "send",
+    [
+        f"self._pool.request('POST', self._base_url + path, {SAFE_OPTIONS})",
+        f"self._pool.request(self._method, self._base_url + path, {SAFE_OPTIONS})",
+        f"self._pool.request(method.upper(), self._base_url + path, {SAFE_OPTIONS})",
+        f"self._pool.request(path, method, {SAFE_OPTIONS})",
+        "self._pool.request(**options)",
+    ],
+)
+def test_a_send_whose_method_is_not_the_parameter_of_the_exchange_is_detected(send: str) -> None:
+    source = GOOD_RELAY_SOURCE.replace(
+        f"self._pool.request(\n            method, self._base_url + path, body=body,\n"
+        f"            {SAFE_OPTIONS},\n        )",
+        send,
+    )
+    assert source != GOOD_RELAY_SOURCE
+
+    assert any("the HTTP method is" in problem for problem in relay_problems_of(source))
+
+
+def test_an_exchange_without_the_method_parameter_is_detected() -> None:
+    source = GOOD_RELAY_SOURCE.replace(
+        "def _send_once(self, method, path, body):", "def _send_once(self, verb, path, body):"
+    )
+
+    assert any("has no parameter 'method'" in problem for problem in relay_problems_of(source))
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["method = 'POST'", "method = path", "method += 'x'", "(method := 'DELETE')"],
+)
+def test_a_reassignment_of_the_method_in_the_exchange_is_detected(statement: str) -> None:
+    source = GOOD_RELAY_SOURCE.replace(
+        "    def _send_once(self, method, path, body):\n",
+        f"    def _send_once(self, method, path, body):\n        {statement}\n",
+    )
+
+    assert any("is reassigned" in problem for problem in relay_problems_of(source))
+
+
+@pytest.mark.parametrize(
+    ("original", "replaced", "message"),
+    [
+        ('self._send_once("GET", path, body)', 'self._send_once("POST", path, body)', "'POST'"),
+        ('self._send_once("GET", path, body)', 'self._send_once("get", path, body)', "'get'"),
+        ('self._send_once("HEAD", path, None)', 'self._send_once("DELETE", path, None)', "DELETE"),
+        (
+            'self._send_once("GET", path, body)',
+            'self._send_once("HEAD", path, body)',
+            "not the literal",
+        ),
+        (
+            'self._send_once("HEAD", path, None)',
+            'self._send_once("GET", path, None)',
+            "not the literal",
+        ),
+        ('self._send_once("GET", path, body)', "self._send_once(verb, path, body)", "'verb'"),
+        (
+            'self._send_once("GET", path, body)',
+            'self._send_once("G" + "ET", path, body)',
+            "not the literal",
+        ),
+        (
+            'self._send_once("GET", path, body)',
+            "self._send_once(path=path, body=body)",
+            "not the literal",
+        ),
+    ],
+)
+def test_an_exchange_call_without_the_expected_literal_method_is_detected(
+    original: str, replaced: str, message: str
+) -> None:
+    source = GOOD_RELAY_SOURCE.replace(original, replaced)
+    assert source != GOOD_RELAY_SOURCE
+
+    problems = relay_problems_of(source)
+
+    assert any(message in problem for problem in problems), problems
+
+
+def test_an_exchange_call_from_a_method_other_than_get_and_head_is_detected() -> None:
+    source = GOOD_RELAY_SOURCE + (
+        "    def post(self, path):\n        return self._send_once('GET', path, None)\n"
+    )
+
+    problems = relay_problems_of(source)
+
+    assert any("post calls _send_once; only get and head may" in problem for problem in problems)
+
+
+def test_a_second_exchange_call_in_get_is_detected() -> None:
+    source = GOOD_RELAY_SOURCE.replace(
+        'return self._send_once("GET", path, body)',
+        'self._send_once("GET", path, body)\n        return self._send_once("GET", path, body)',
+    )
+
+    assert any("2 times, not once" in problem for problem in relay_problems_of(source))
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "def post(self, path): ...",
+        "def delete(self, path): ...",
+        "def request(self, path): ...",
+        "def send(self, path): ...",
+    ],
+)
+def test_an_extra_public_method_of_the_relay_is_detected(method: str) -> None:
+    source = GOOD_RELAY_SOURCE + f"    {method}\n"
+
+    assert any("the public methods are" in problem for problem in relay_problems_of(source))
+
+
+@pytest.mark.parametrize(
+    ("original", "replaced"),
+    [
+        ("def get(self, path, body):", "def get(self, method, path, body):"),
+        ("def get(self, path, body):", "def get(self, path, body, *, url=None):"),
+        ("def get(self, path, body):", "def get(self, path, body, headers=None):"),
+        ("def get(self, path, body):", "def get(self, path, body, uri=None):"),
+        ("def head(self, path):", "def head(self, path, method='HEAD'):"),
+        ("def head(self, path):", "def head(self, path, headers):"),
+    ],
+)
+def test_a_public_method_that_accepts_the_method_the_url_or_the_headers_is_detected(
+    original: str, replaced: str
+) -> None:
+    source = GOOD_RELAY_SOURCE.replace(original, replaced)
+    assert source != GOOD_RELAY_SOURCE
+
+    assert any("accepts" in problem for problem in relay_problems_of(source)), replaced
+
+
+@pytest.mark.parametrize(
+    "signature",
+    [
+        "def get(self, path, *args): ...",
+        "def get(self, path, **kwargs): ...",
+        "def head(self, *args): ...",
+    ],
+)
+def test_a_public_method_with_variadic_arguments_is_detected(signature: str) -> None:
+    source = GOOD_RELAY_SOURCE + f"\n\n{signature}\n"
+
+    assert any("variadic" in problem for problem in relay_problems_of(source))
+
+
+@pytest.mark.parametrize(
+    ("options", "problem"),
+    [
+        ("retries=True, redirect=False, preload_content=False", "retries is not False"),
+        ("retries=False, redirect=True, preload_content=False", "redirect is not False"),
+        ("retries=False, redirect=False, preload_content=True", "preload_content is not False"),
+        ("redirect=False, preload_content=False", "retries is not False"),
+        ("retries=False, preload_content=False", "redirect is not False"),
+        ("retries=False, redirect=False", "preload_content is not False"),
+        ("retries=0, redirect=False, preload_content=False", "retries is not False"),
+        ("retries=retries, redirect=False, preload_content=False", "retries is not False"),
+    ],
+)
+def test_a_send_with_the_wrong_options_is_detected(options: str, problem: str) -> None:
+    source = GOOD_RELAY_SOURCE.replace(
+        "retries=False, redirect=False, preload_content=False,", f"{options},"
+    )
+    assert source != GOOD_RELAY_SOURCE
+
+    problems = relay_problems_of(source)
+
+    # 他の 2 つの指定は正しいので、報告されるのは、この指定だけ。
+    assert problems
+    assert {found.split(": ", 1)[1] for found in problems} == {problem}
+
+
+@pytest.mark.parametrize("forwarded", ["**options", "*arguments"])
+def test_a_send_that_forwards_arbitrary_arguments_is_detected(forwarded: str) -> None:
+    source = GOOD_RELAY_SOURCE.replace(
+        "retries=False, redirect=False, preload_content=False,",
+        f"retries=False, redirect=False, preload_content=False, {forwarded},",
+    )
+
+    assert any("forwards arbitrary arguments" in problem for problem in relay_problems_of(source))
+
+
+def test_a_missing_relay_file_or_class_or_exchange_is_a_problem() -> None:
+    assert find_relay_problems({}) == [f"{RELAY_FILE} is missing"]
+    assert f"{RELAY_CLASS} is missing" in relay_problems_of("class Other: ...")
+    source = GOOD_RELAY_SOURCE.replace("_send_once(self, method", "_other(self, method")
+    assert f"{EXCHANGE_METHOD} is missing" in relay_problems_of(source)

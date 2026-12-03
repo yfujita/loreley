@@ -854,3 +854,93 @@ describe('20 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
     })
   })
 })
+
+describe('O1 のリクエスト送信(EP-15。E 6.8)', () => {
+  const RELAY: ErrorContext = { operation: 'sendOpensearchRequest' }
+
+  it('400 invalid_request は入力のエラー(field)。details.errors を fieldErrors に読む。見つかりません・結果不明にしない', () => {
+    const description = describeError(
+      apiError('invalid_request', {
+        details: { errors: [{ field: 'path', reason: 'format' }] },
+      }),
+      RELAY,
+    )
+
+    expect(description).toMatchObject({
+      target: 'field',
+      notFound: false,
+      outcomeUnknown: false,
+      retryable: false,
+      unexpected: false,
+      fieldErrors: [{ field: 'path', reason: 'format', detail: null }],
+    })
+    // 読み取り(Query)なら「見つかりません」になる
+    expect(describeError(apiError('invalid_request'), READ).notFound).toBe(true)
+  })
+
+  it('details のない・errors が空の 400 も想定外にしない(リクエスト全体が 1 MiB 超のとき。要約だけに出す)', () => {
+    for (const details of [undefined, { errors: [] }]) {
+      const description = describeError(
+        apiError('invalid_request', details === undefined ? {} : { details }),
+        RELAY,
+      )
+
+      expect(description).toMatchObject({ target: 'field', unexpected: false, fieldErrors: [] })
+    }
+  })
+
+  it('503 unavailable は結果のカードのエラーブロック(state-block)。再試行・結果不明の扱いにしない。診断なし', () => {
+    const description = describeError(
+      apiError('unavailable', { status: 503, retryable: true }),
+      RELAY,
+    )
+
+    expect(description).toMatchObject({
+      target: 'state-block',
+      variant: 'error',
+      retryable: false,
+      outcomeUnknown: false,
+      resendSafe: false,
+      unexpected: false,
+      diagnostic: { code: 'unavailable', status: 503 },
+    })
+  })
+
+  it.each([
+    ['network', { kind: 'network' }],
+    ['timeout', { kind: 'timeout' }],
+    ['invalid_response(Nginx の HTML)', { kind: 'invalid_response', status: 502 }],
+    ['ApiError でない値', new Error('boom')],
+  ] as const)('%s は書き込みの「結果不明」にせず、エラーブロック(state-block)', (_name, thrown) => {
+    const description = describeError(thrown, RELAY)
+
+    expect(description).toMatchObject({
+      target: 'state-block',
+      outcomeUnknown: false,
+      retryable: false,
+      resendSafe: false,
+    })
+    // 書き込みの操作なら結果不明になる(対照)
+    expect(describeError(thrown, { operation: 'startCrawl' }).outcomeUnknown).toBe(true)
+  })
+
+  it.each(['internal_error', 'http_error', 'not_found', 'method_not_allowed'])(
+    '想定外の code(%s)は、同じエラーブロックに診断(code と HTTP ステータス)を添える',
+    (code) => {
+      const description = describeError(apiError(code, { status: 500 }), RELAY)
+
+      expect(description).toMatchObject({
+        target: 'state-block',
+        unexpected: true,
+        diagnostic: { code, status: 500 },
+      })
+    },
+  )
+
+  it('書き込みの操作の種類(WriteOperation)にも読み取りにも当てはめない別の文脈', () => {
+    const description = describeError(apiError('unavailable', { status: 503 }), RELAY)
+
+    expect(description.target).not.toBe('dialog-alert')
+    expect(description.target).not.toBe('form-alert')
+  })
+})

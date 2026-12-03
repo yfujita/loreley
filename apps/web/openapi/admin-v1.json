@@ -1828,6 +1828,78 @@
         "title": "NodeEntry",
         "type": "object"
       },
+      "OpenSearchRequestBody": {
+        "additionalProperties": false,
+        "description": "EP-15 の本文。ここで検証するのは形(型・必須・未知の項目)だけ。\n\n`method` の値・`path` の形式・`HEAD` と `body` の排他は、違反をまとめて返すために\n`services` が検証する(B 2.12 の順序。型違いは `type`、値の違反は `unsupported` などになる)。",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Body"
+          },
+          "method": {
+            "enum": [
+              "GET",
+              "HEAD"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "path"
+        ],
+        "title": "OpenSearchRequestBody",
+        "type": "object"
+      },
+      "OpenSearchRequestResponse": {
+        "description": "EP-15 の応答。OpenSearch の 4xx・5xx も、中継の失敗にせず `status` に入れて返す。",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "content_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Type"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "content_type",
+          "body",
+          "truncated"
+        ],
+        "title": "OpenSearchRequestResponse",
+        "type": "object"
+      },
       "OversizeDetector": {
         "description": "原本サイズ超過の記録の `detected_by`(B 6.1)。",
         "enum": [
@@ -3409,6 +3481,57 @@
           }
         },
         "summary": "Get Cluster",
+        "tags": [
+          "opensearch"
+        ]
+      }
+    },
+    "/opensearch/request": {
+      "post": {
+        "operationId": "send_opensearch_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenSearchRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenSearchRequestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request. error.code: invalid_request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable. error.code: unavailable"
+          }
+        },
+        "summary": "Send Opensearch Request",
         "tags": [
           "opensearch"
         ]

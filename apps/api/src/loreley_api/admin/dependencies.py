@@ -3,7 +3,8 @@
 `main.py` が、Reader・時計・`BlockingRunner`・設定から `build_admin_dependencies` で作り、
 `create_admin_app` に渡す。ルーターは、この入れ物を受け取らない。`app.py` が必要なサービスを
 個別にルーターへ渡す(D 4.3 の `create_admin_router(deps)` は、D 6章の許可表と循環するため。
-0004 申し送り 1)。Crawler クライアント・Reader・プローブは、`main.py` が作って渡す。
+0004 申し送り 1)。Crawler クライアント・Reader・プローブ・EP-15 の中継の層は、`main.py` が作って
+渡す。
 """
 
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from loreley_api.admin.services.document_review import DocumentReviewService
 from loreley_api.admin.services.job_queries import JobQueryService
 from loreley_api.admin.services.lock_view import LockViewService
 from loreley_api.admin.services.meta import MetaService
+from loreley_api.admin.services.opensearch_request import OpenSearchRequestService
 from loreley_api.admin.services.source_catalog import SourceCatalogService
 from loreley_api.admin.services.source_commands import SourceCommandService
 from loreley_api.admin.services.stalled_check import StalledCheck
@@ -29,6 +31,7 @@ from loreley_api.infrastructure.opensearch import (
     DeletionsReader,
     JobsReader,
     OpenSearchHealthCheck,
+    RequestRelay,
     SearchIndexReader,
     SourcesReader,
 )
@@ -63,6 +66,7 @@ class AdminDependencies:
     document_review: DocumentReviewService
     job_queries: JobQueryService
     cluster_overview: ClusterOverviewService
+    opensearch_request: OpenSearchRequestService
     dashboard: DashboardService
     meta: MetaService
 
@@ -75,6 +79,7 @@ def build_admin_dependencies(
     readers: AdminReaders,
     crawler: CrawlerClient,
     probes: AdminProbes,
+    request_relay: RequestRelay,
 ) -> AdminDependencies:
     stalled_check = StalledCheck(jobs=readers.jobs, runner=runner)
     lock_view = LockViewService(
@@ -114,6 +119,7 @@ def build_admin_dependencies(
         cluster_overview=ClusterOverviewService(
             cluster=readers.cluster, runner=runner, clock=clock
         ),
+        opensearch_request=OpenSearchRequestService(relay=request_relay, runner=runner),
         dashboard=DashboardService(
             http_probe=probes.http,
             opensearch_probe=probes.opensearch,

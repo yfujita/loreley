@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 状態 | **実施済み**(2026-11-25。23 件。P4 完了時点でクリーンな状態から 2 回連続で全件成功。P5 の修正後も 2 回連続で全件成功。レビュー指摘への対応後も 2 回連続で全件成功(P4 の 2 回を除く 4.6 の 10 回で成功 8 回)。実行中のホストのスリープ(推定)で 1 回失敗、待ちの不足で 1 回失敗した(いずれも原因と対処を 4.6 に記載)。未検証事項は 7 章、申し送り項目別の判定は 4.4) |
+| 状態 | **実施済み**(2026-11-25。23 件。P4 完了時点でクリーンな状態から 2 回連続で全件成功。P5 の修正後も 2 回連続で全件成功。レビュー指摘への対応後も 2 回連続で全件成功(P4 の 2 回を除く 4.6 の 10 回で成功 8 回)。実行中のホストのスリープ(推定)で 1 回失敗、待ちの不足で 1 回失敗した(いずれも原因と対処を 4.6 に記載)。未検証事項は 7 章、申し送り項目別の判定は 4.4)。**2026-12-03 に EP-15(AIT-70〜78)を追加し、39 件で 2 回とも全件成功。2026-12-04 に test-reviewer の指摘を反映し(AIT-79 の追加、AIT-90〜92 への EP-15 の組み込みなど)、全 40 件で成功(457.33 秒。11 章)** |
 | 作成日 | 2026-11-25 |
 | 参照する設計書 | `docs/v0.x/system-design/api/admin/admin-api-v0.1.md`(EP-01〜14、2.5〜2.9、10 章)、`admin-api-architecture-v0.1.md`(AAA-P-6、AAA-U-1〜3・7・10)、`docs/v0.x/system-design/api/api-base-design-v0.1.md`(8 章 compose、9.2 の HO-34・35・40・41・43・44・45)、`docs/v0.x/system-design/crawler/crawler-architecture-v0.4.md`(3.3、5.1、7.5〜7.8、8.1)、`crawler-api-v0.4.md`、`docs/v0.x/system-design/indexer/indexer-architecture-v0.10.md`(9.2・9.3・9.7)。**略号**(テストの docstring や設計書の表記): A=`api-base-design-v0.1.md`、B=`admin-api-v0.1.md`(「B 8.1」は B の 8.1 章)、C=`admin-api-architecture-v0.1.md`、D=`admin-api-module-structure-v0.1.md`、E・F=`docs/v0.x/system-design/ui-admin/frontend/` の `ui-admin-frontend-architecture-v0.1.md`・`ui-admin-frontend-module-structure-v0.1.md`(A は `system-design/api/`、B〜D は `system-design/api/admin/` にある)。4.4 の「0021 B 章」は、作業記録 0021 の B 章(申し送り)で、設計書 B とは別 |
 | 関連 | `tests/integration/api/README.md`(実行・シナリオ一覧)、`deploy/compose/README.md`(起動・公開範囲の注意)、`docs/v0.x/test-results/crawler-integration.md`・`indexer-integration.md`(同種の記録)、`agent_tasks/20261125_create_it_for_admin_api/`(作業の経緯。0004〜0008 が各フェーズの一次記録)、`agent_tasks/20261123_implement_admin_api/0021-task-review-and-handoff.md` の B 章(申し送り元)・`0018`(手動スモーク) |
@@ -287,3 +287,62 @@ scripts/run-api-integration-test.sh --keep -k test_30   # 反復用。終了後�
 - ロックの解除に失敗したときに終了コード 11 になる経路は、`scripts/lib/it-common.sh` を `source` した関数レベルの確認(ロックの親ディレクトリを書き込み不可にして解除を失敗させた)だけで、スクリプトを通した実機の再現はしていない
 - 待機の上限超過(終了コード 10)の実機での再確認は、今回の記録に含まれない(4.5 のまま未再現)
 - 既知のリスク: ロックの `mkdir` が成功してから `lock_acquired` を立てるまでの間にシグナルを受けると、ロックが残る(残った場合は手動で解除する)
+
+## 11. EP-15(OpenSearch へのリクエスト送信)の追加(AIT-70〜79 と、AIT-90〜92 への組み込み。2026-12-03〜04)
+
+タスク `20261202_add_opensearch_request_tab` で、Admin API に EP-15 `POST /opensearch/request` を追加した(設計: `admin-api-v0.3.md` 7.2、`admin-api-architecture-v0.3.md` 3.8)。EP-01〜14 の結果(1〜10 章)は変えず、追記する。シナリオの一覧は `tests/integration/api/README.md`。
+
+| 項目 | 内容 |
+| --- | --- |
+| 実施日・実施者 | 2026-12-03 と 2026-12-04。Claude Code。2026-12-03 の 1 回目(464.72 秒)は `code-implementer` の実行、2 回目(455.71 秒)はメインエージェントの再実行。**2026-12-04 の 3 回目(457.33 秒)は、結合テストの test-reviewer の指摘を反映した後の、メインエージェントの再実行**。ユーザーの指示のもとで実施 |
+| 実施した時点のコード | 基準コミット `6d39d7a` の作業ツリー(EP-15 の実装とテストは未コミット。`tests/integration/api/test_70_opensearch_request.py` は新規、`support.py`・`README.md`・`test_90_component_failures.py` は変更)。2026-12-03 の 2 回は AIT-79・AIT-90〜92 の EP-15 の組み込みの前で、2026-12-04 の実行は後 |
+| OpenSearch | compose の既定 `opensearchproject/opensearch:3.9.0`(`DISABLE_SECURITY_PLUGIN: "true"`。認証・TLS なし。実行時のタグは確認していない) |
+| 実行方法 | `scripts/run-api-integration-test.sh`(全シナリオ。`--keep` なし。メインエージェントの報告) |
+
+### 11.1 全件実行の結果
+
+**最新(2026-12-04): 40 passed in 457.33s(7 分 37 秒)、終了コード 0**(メインエージェントの再実行。ログの最終行を確認した)。ログは `tests/integration/api/results/pytest-20261204-045124.log`。実行後、コンテナ 0・ボリューム 0・ロックと `data/` なし(メインエージェントの報告)。`test_70_opensearch_request.py` の 14 テスト(AIT-70〜79。AIT-76 はパラメータ 5 件)を含み、残り 26 テストは既存分(1〜10 章。AIT-90〜92 は EP-15 を足して変更)。
+
+その前の 2026-12-03 には、**39 passed** を 2 回確認した(ログから読み取った。AIT-79 と AIT-90〜92 の EP-15 の組み込みの前)。`pytest-20261203-220542.log`(464.72 秒)と `pytest-20261203-221559.log`(455.71 秒)。どちらも `test_70_opensearch_request.py` の 13 テスト(AIT-70〜78)を含んでいた。
+
+### 11.2 シナリオ別の結果(EP-15 の 14 テストと、EP-15 を足した AIT-90〜92。いずれも passed)
+
+2026-12-04 の結果。2026-12-03 からの変更点(結合テストの test-reviewer の指摘の反映)は、各行の「追記」に書いた。
+
+| ID | 結果(テストが検査していること) |
+| --- | --- |
+| AIT-70 | `GET /`・`GET /_cluster/health` が `status=200`・`application/json`・`truncated=false`。`/` は `version.distribution=opensearch` |
+| AIT-71 | `HEAD` は、存在する索引が `status=200`、存在しない索引が `status=404` で、どちらも `body=""`。HEAD の後の GET も成功する |
+| AIT-72 | `GET /_cat/indices?v` は `text/plain`・JSON でない・見出し行あり・`loreley-jobs` を含む。存在しないパスは `status=404`、不正な検索本文は `status=400`(`parsing_exception`)で、どちらも EP-15 は 200 |
+| AIT-73 | 本文つきの `GET /loreley-sources/_search` の `aggregations`・`hits.total` が、OpenSearch を直接読んだ結果と一致する。追記: テスト内の順序を、直接読んで期待値を作ってから EP-15 で送る順に入れ替えた |
+| AIT-74 | NDJSON(2 検索)を `Content-Type: application/json` で `GET /_msearch` に送ると `status=200`・`responses` が 2 件(どちらも 200)。末尾の改行を除くと `status=400`(理由に newline を含む)。**AAPI-U-13 の実機確認**。追記: `error.reason` を `[observed]` で出力する(観測: `The msearch request must be terminated by a newline [\n]`) |
+| AIT-75 | `POST`・`PUT`・`DELETE`・小文字 `get` は 400 `invalid_request`(`method`・`unsupported`)。POST・PUT の対象の索引は作られず、`loreley-sources` は残る(OpenSearch に届かない)。追記: docstring に前提を注記した(POST の未到達の検出は OpenSearch の `auto_create_index` が有効であることに依存する。DELETE は実在の `loreley-sources` に向けるため、拒否が回帰して届くと以降のテストが連鎖して落ちうる) |
+| AIT-76(5 件) | `//evil.example/…`・`@evil.example/…`・改行・DEL を含むパスは 400(`path`・`format`)、HEAD に本文は 400(`body`・`exclusive`) |
+| AIT-77 | `GET /_analyze`(`keyword`・フィルタ 4 つ・`explain=true`・30 万文字)の応答で `truncated=true`、`body` がちょうど 1,048,576 バイト、JSON として読めない。追記: 切り詰めた本文の先頭が `{"detail":` である |
+| AIT-78 | `GET /_flush`・`GET /_refresh`・`GET /loreley-jobs/_refresh`・`GET /loreley-jobs/_search?scroll=1m` が `status=200`。`_flush`・`_refresh` は `_shards.failed=0`、scroll は `_scroll_id` を返す。flush の累計回数が増える。`/_nodes`・`/_cluster/settings`・`/_snapshot` が `status=200` で JSON として読める。**AAPI-U-14 の実機確認**。追記: flush の累計の増分が `/_flush` 応答の `_shards.successful` 以上であること、`/_cluster/settings` が `persistent`・`transient` を持つことを検査する。観測(`[observed]`): 累計は前 0・後 6、`_shards` は total 6・successful 6・failed 0 |
+| AIT-79(追記) | `GET /_analyze`(`standard` トークナイザ)に日本語の `日本語の検索` を、エスケープしない JSON の本文で送ると `status=200`。`tokens[].token` を連結すると元の文字列に一致し、ASCII でないトークンを含む(UTF-8 の往復) |
+| AIT-90(追記) | Crawler 停止中も EP-15 は 200 で、本文の `status` も 200(EP-15 は Crawler に依存しない) |
+| AIT-91(追記) | Indexer 停止中も EP-15 は 200 で、本文の `status` も 200 |
+| AIT-92(追記) | OpenSearch 停止中の EP-15 は 503 `unavailable`・`retryable=true`。送ったパス(一意な索引名の `/{一意}/_search`)を使った場合も、エラーの `message` は固定文 `the data store is unavailable` で、パスを含まない。復旧後に EP-15(`GET /`)が 200・本文の `status` も 200 に戻る |
+
+### 11.3 テストが検査していない実機の観測(フェーズ 6 の報告。出典: 作業記録 0014 の 2 章)
+
+次はメインエージェントの報告による。テストの中で検査しているものではなく、本書の作成者は再現していない。
+
+- `GET /_flush` の応答の `_shards.total` は 6。`GET /{索引}/_search?scroll=1m` のスクロールのコンテキストは、確認時に `open_contexts=1` で、期限 1 分で消える。AIT-78 のテストはこのコンテキストを閉じない(EP-15 は DELETE を送れない。期限を待つ)。
+- 標準の読み取りの API の応答の大きさは、このスタックでは最大でも約 86 KB(1 MiB を超える応答は、`GET /_analyze` で作った約 1.5 MB だけ)。
+- 任意の GET で読めた範囲: `/_nodes`・`/_nodes/stats`・`/_cluster/state`・`/_cluster/stats`・`/_cluster/settings`・`/_snapshot`・`/_snapshot/_all`・`/_mapping`・`/_stats`・`/_settings`・`/_tasks`・`/_remote/info`・`/_cat/*` など。
+- `GET /_msearch`・`GET /{索引}/_msearch` の NDJSON は受け付けられ、末尾の改行が必須。`GET /_bulk` は OpenSearch が 405 を返し、EP-15 の `status=405` になる。
+
+### 11.4 未検証・留意
+
+- **EP-15 の 503(OpenSearch 停止中)は、2026-12-04 から AIT-92 で確認している**(`retryable=true`、固定文の `message`、復旧後に 200 へ戻る)。それ以前の版の本書は「入れていない(要件外として見送り)」と書いていたが、test-reviewer の指摘で組み込んだ。通信の失敗 → 503 の細かい分岐(タイムアウト・読み取り中の切断など)は、引き続き単体テスト(偽のサーバー・偽の中継)で確認していて、結合テストでは OpenSearch の停止(名前解決の失敗)だけを見ている。Crawler・Indexer に EP-15 が依存しないことは AIT-90・AIT-91 で確認している。
+- 認証・TLS を有効にした OpenSearch での EP-15 は、結合テストでは確認していない(スタックはセキュリティ無効・http。TLS は単体テストの自己署名証明書だけ)。権限を絞ったユーザーでの 403 も未確認(A の BAPI-U-7)。
+- AIT-74・AIT-78・AIT-79 の結果は OpenSearch 3.9.0 の観測で、版を上げたときに変わりうる(回帰の検知を兼ねる)。
+- **見送ったもの**(結合テストの test-reviewer の指摘のうち。メインエージェントの判断): AIT-75 の DELETE を使い捨て索引に向ける構造変更、リクエスト本文が 1 MiB を超える場合の結合テスト、`web`(nginx)経由の EP-15、AIT-71 の接続再利用の確認の強化。AIT-93(web 停止)には EP-15 を含めない。
+- AIT-78 は、データは変えないが `_flush`・`_refresh` の実行とスクロールのコンテキスト(1 分で消える)の副作用を起こす。開発用のスタックに向けて実行しない(`tests/integration/api/README.md` の「データの分離」)。
+- 2026-12-03 の 2 回の実行の間に、コードの変更があったかは確認していない(ログの日時だけが根拠)。2026-12-04 の実行は、AIT-79・AIT-90〜92 の追加を含む作業ツリーでの 1 回で、同じ内容での連続成功の確認はしていない。
+
+### 11.5 設計書への反映
+
+この結果は、B 7.2・11.4(AAPI-U-13・14 を確認済み)、C 3.8・12.4(AAA-U-12・13)、A の BAPI-U-7・U-8、UI 仕様 `ui-design/admin/opensearch-v0.2.md` 9 章に反映した(2026-12-03。フェーズ 7)。2026-12-04 の追加分(AIT-92 の EP-15 の 503 など)は、B の AAPI-P-46 と C の AAA-P-47 に反映した。認証・TLS 有効環境と、権限を絞った環境の 403 は、設計書でも未確認のままである。
