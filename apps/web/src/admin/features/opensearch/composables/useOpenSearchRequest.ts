@@ -5,10 +5,12 @@
 // 実行(`submit`)の流れ(E 6.8):
 // - 画面側でパスを確認する。エラーなら送らず、エラー要約を出す(`summaryVersion` を増やして、画面がフォーカスを移す)
 // - 200 は結果を置く(OpenSearch の 4xx・5xx も通常の結果)。前回の結果は、実行中も残す
-// - 400 は入力欄のエラー(結果は変えない)。503 等は結果のカードの中のエラーブロック(前回の結果は消える。「再試行」は置かない)
+// - 400 は入力欄のエラー(結果は変えない)。実行中に書き換えた項目には出さない(送信時から変わっていない項目だけ)
+//   503 等は結果のカードの中のエラーブロック(前回の結果は消える。「再試行」は置かない)
 // - 二重実行は、同期のフラグで防ぐ(ボタンの無効化が間に合わない連打も)
 //
 // 最後の結果は mutation の `data` に頼らない。再実行の開始時に `data` が捨てられ、前回の結果を残せないため(FARC-U-27)。
+// 結果を自前の状態に移したら、mutation は `reset()` する(`gcTime: 0` と合わせて、要求・応答を MutationCache にも残さない)。
 import { computed, reactive, ref, watch } from 'vue'
 
 import { describeError } from '@/admin/api'
@@ -17,6 +19,7 @@ import { useSendOpensearchRequestMutation } from '@/admin/queries/mutations/send
 
 import {
   INITIAL_REQUEST_FORM,
+  keepUnchangedFieldErrors,
   mapServerErrors,
   toRequestBody,
   toSummaryItems,
@@ -120,10 +123,13 @@ export function useOpenSearchRequest() {
     summaryVersion.value += 1
   }
 
-  function showFailure(thrown: unknown): void {
+  function showFailure(thrown: unknown, sent: RequestFormValues): void {
     const description = describeError(thrown, { operation: 'sendOpensearchRequest' })
     if (description.target === 'field') {
-      showInputErrors(mapServerErrors(description.fieldErrors))
+      // 実行中に書き換えた項目のエラーは捨てる。残るものがなければ、要約も出さずフォーカスも動かさない
+      const kept = keepUnchangedFieldErrors(mapServerErrors(description.fieldErrors), sent, form)
+      if (Object.keys(kept).length > 0) showInputErrors(kept)
+      else announcement.value = ''
       return
     }
     // 503 等: 結果のカードがエラーブロックに置き換わり、前回の結果は消える
@@ -144,6 +150,7 @@ export function useOpenSearchRequest() {
     }
 
     errors.value = {}
+    const sent: RequestFormValues = { ...form }
     const body = toRequestBody(form)
     const request: SentRequest = { method: body.method, path: body.path }
     isSending.value = true
@@ -160,9 +167,11 @@ export function useOpenSearchRequest() {
       failure.value = null
       announcement.value = describeCompletion(snapshot)
     } catch (thrown) {
-      showFailure(thrown)
+      showFailure(thrown, sent)
     } finally {
       isSending.value = false
+      // 結果・失敗は自前の状態に移したので、mutation(要求・応答)は残さない
+      mutation.reset()
     }
   }
 

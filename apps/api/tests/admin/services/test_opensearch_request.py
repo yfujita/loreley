@@ -41,7 +41,7 @@ def violations_of(error: AdminApiError) -> list[tuple[str, str]]:
     return [(entry["field"], entry["reason"]) for entry in error.details["errors"]]
 
 
-async def test_a_get_is_relayed_with_the_path_and_the_body_in_the_opensearch_slot(
+async def test_a_get_is_relayed_with_the_path_and_the_body_in_the_opensearch_request_slot(
     service: OpenSearchRequestService, relay: FakeRequestRelay, inline_runner: InlineRunner
 ) -> None:
     relay.behavior.inject(
@@ -57,7 +57,7 @@ async def test_a_get_is_relayed_with_the_path_and_the_body_in_the_opensearch_slo
         "truncated": False,
     }
     assert relay.requests == [RecordedRelayRequest("GET", "/index-a/_search", '{"query": {}}')]
-    assert inline_runner.categories == ["opensearch"]
+    assert inline_runner.categories == ["opensearch_request"]
 
 
 async def test_a_head_is_relayed_without_a_body(
@@ -66,6 +66,14 @@ async def test_a_head_is_relayed_without_a_body(
     await service.send(request_of("HEAD", "/index-a"))
 
     assert relay.requests == [RecordedRelayRequest("HEAD", "/index-a", None)]
+
+
+async def test_a_head_is_also_relayed_in_the_opensearch_request_slot(
+    service: OpenSearchRequestService, inline_runner: InlineRunner
+) -> None:
+    await service.send(request_of("HEAD", "/index-a"))
+
+    assert inline_runner.categories == ["opensearch_request"]
 
 
 @pytest.mark.parametrize("body", [None, ""])

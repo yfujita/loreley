@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   INITIAL_REQUEST_FORM,
+  keepUnchangedFieldErrors,
   mapServerErrors,
   REQUEST_ERROR_MESSAGES,
   REQUEST_METHODS,
@@ -178,5 +179,49 @@ describe('toSummaryItems: エラー要約の並び', () => {
 
   it('エラーなしは空', () => {
     expect(toSummaryItems({})).toEqual([])
+  })
+})
+
+describe('keepUnchangedFieldErrors: 実行中に書き換えた項目のサーバーエラーは捨てる', () => {
+  const sent = form({ method: 'GET', path: '/a', body: '{"x":1}' })
+  const allErrors = { method: 'M', path: 'P', body: 'B', form: 'F' }
+
+  it('何も変えていなければ、すべて残す', () => {
+    expect(keepUnchangedFieldErrors(allErrors, sent, { ...sent })).toEqual(allErrors)
+  })
+
+  it('パスを変えたら、パスのエラーだけ捨てる(本文・メソッドは残る)', () => {
+    expect(keepUnchangedFieldErrors(allErrors, sent, { ...sent, path: '/b' })).toEqual({
+      method: 'M',
+      body: 'B',
+      form: 'F',
+    })
+  })
+
+  it('本文を変えたら、本文のエラーだけ捨てる', () => {
+    expect(keepUnchangedFieldErrors(allErrors, sent, { ...sent, body: '{}' })).toEqual({
+      method: 'M',
+      path: 'P',
+      form: 'F',
+    })
+  })
+
+  it('メソッドを変えたら、メソッドと本文のエラーを捨てる(HEAD+本文の exclusive は、メソッドを直せば解消する)', () => {
+    expect(keepUnchangedFieldErrors(allErrors, sent, { ...sent, method: 'HEAD' })).toEqual({
+      path: 'P',
+      form: 'F',
+    })
+  })
+
+  it('項目に紐づかないエラー(form)は、何を変えても残す', () => {
+    const changedAll = { method: 'HEAD', path: '/z', body: 'z' } as const
+    expect(keepUnchangedFieldErrors({ form: 'F' }, sent, changedAll)).toEqual({ form: 'F' })
+    expect(keepUnchangedFieldErrors(allErrors, sent, changedAll)).toEqual({ form: 'F' })
+  })
+
+  it('比べるのは入力した値そのまま(前後の空白の違いも変更とみなす。送信時に正規化した値ではない)', () => {
+    expect(
+      keepUnchangedFieldErrors({ path: 'P' }, form({ path: '/a' }), form({ path: '/a ' })),
+    ).toEqual({})
   })
 })

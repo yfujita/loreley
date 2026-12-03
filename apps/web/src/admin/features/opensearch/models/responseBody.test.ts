@@ -125,6 +125,18 @@ describe('formatJson: 2 スペースの整形', () => {
     expect(JSON.parse(formatted!)).toEqual(items)
   })
 
+  it('整形後の長さの上限(8 MiB = UTF-16 の 8,388,608 文字)ちょうどは整形され、1 文字超えると null(最後のトークンで超えても)', () => {
+    const limit = 8 * 1024 * 1024
+    // 1 つの文字列リテラルは、整形しても長さが変わらない。ループの先頭の確認をすり抜ける(最初で超える)形
+    const atLimit = `"${'a'.repeat(limit - 2)}"`
+    const overLimit = `"${'a'.repeat(limit - 1)}"`
+
+    expect(atLimit).toHaveLength(limit)
+    expect(formatJson(atLimit)).toHaveLength(limit)
+    expect(overLimit).toHaveLength(limit + 1)
+    expect(formatJson(overLimit)).toBeNull()
+  })
+
   it('深くネストして整形後が大きくなりすぎる本文は、整形せず null(そのまま出す)', () => {
     // 1 MiB 近い `[[[…]]]` は、行ごとに深さに比例して字下げが増え、整形後が数十 GB になる
     const depth = 20_000

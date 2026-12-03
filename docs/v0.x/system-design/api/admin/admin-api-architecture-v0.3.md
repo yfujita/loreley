@@ -12,6 +12,7 @@
   - **実装結果の反映(2026-12-03。出典: タスク `20261202_add_opensearch_request_tab` の 0010〜0015 と、フェーズ 6 の実機確認)**: EP-15 の実装後に、設計と食い違った点・確認できた点を反映した。新しい `-K-` は作っていない。
     - **ユーザー回答 2026-12-03(実装レビュー後)**: 設定の URL にパスのプレフィックスがある場合、`path` の `..` で送り先がプレフィックスの外に出られる(ホストは変わらない)ことは、単一ホストの信頼環境の範囲として**受け入れ、設計に明記する(コードは変えない)**(AAA-U-11。B の AAPI-U-15)。
     - **実装で確定**(実装・実機で確認した事実。ユーザーの確認ではない): (a) 通信の例外は中継の層が `RelayUnavailableError` に包み、サービスが 503 にする(サービスは R5 により urllib3 を import できないため。当初案の「そのまま送出」から変更)。(b) ガード違反は専用の例外 `RelayGuardViolationError` で、サービスは変換せず、ミドルウェアが 500 `internal_error` にする(AAA-U-14)。(c) `path` の条件は `common/request_path.py` の `is_relayable_path` を、入口(サービス)と送信の層の両方が呼ぶ。(d) `RELAY_RESPONSE_MAX_BYTES` は `request_relay.py` に置く。(e) 中継の層のコンストラクタは `(config, *, ca_certs)`。TLS の CA は `connection.py` の `resolve_ca_certs` が決め、`main` が渡す(明示した `ca_certs_path` を優先。なければ opensearch-py の既定(`SSL_CERT_FILE` → `SSL_CERT_DIR` → certifi)。`verify_certs=false` のときは渡さない)。(f) 送り先は設定の URL を `urlsplit` した `スキーム://ホスト` + パス部分(末尾の `/` を除く)+ `path`で、設定の URL のクエリ・フラグメントは使わない。(g) Basic 認証は opensearch-py と同じ作り方(`urllib3.make_headers`。latin-1)。(h) 上限で読み止めた・読み取りに失敗した・HEAD の接続は、`close()` してから `release_conn()` する(urllib3 2.8.0 で確認。AAA-U-15)。(i) R5 は `urllib3` の所有者に `request_relay.py` を、ファイル単位で足した。R8 の検査 (f) の検出器は、クラスの `_send_once` 内の送信がちょうど 1 個であることまで見る。(j) NDJSON・`GET /_flush`・`_refresh`・`?scroll=`・1 MiB 超の切り詰めを OpenSearch 3.9.0 の実機で確認(AAA-U-12・13)。
+    - **PR #55 のレビュー後の追記(2026-12-04。作業記録 0017)**: EP-15 専用の同時実行区分 `opensearch_request`(上限 4)を新設した(I-2。AAA-P-50。新設。案。メインエージェントの判断。ユーザー未確認)。EP-15 の実行の枠の記述(3.8・8.1・8.4・12)、使うスレッドの合計(28 → 32)、AAA-P-33・AAA-U-7 を更新した。既存の 3 区分の上限 16・4・8 は承認済みの案(ゲート3)のまま。
     - **レビュー後の追記**(2026-12-04。出典: 作業記録 0015): document-reviewer の指摘を反映した(`%2e%2e` の確認状況、入口の検証の層、NDJSON のヘルプ判断の注記、ログ項目)。
     - **変更した節(実装結果の反映)**: 2.3 (6)、3.8、8.2・8.4・8.5、9、11(8 と 17)、12.1・12.3〜12.5。
 - 改訂履歴(v0.2。2026-12-02): データソースに**任意の説明(`description`)を追加**したことを反映した(出典: タスク `20261202_add_datasource_description` の 0001・0002。B v0.2・PD v0.20・SD v0.9 に対応)。**これ以外の設計は変えていない**。
@@ -293,7 +294,7 @@ IA K53(読み取り専用で参照してよい。AAA-K-6)を受けて、具体�
 | `max_retries` | `OPENSEARCH_MAX_RETRIES`(既定 2) | 0 |
 | `retry_on_timeout` | `False`(A 5.6: 読み取りのタイムアウトは再試行しない) | `False` |
 | `retry_on_status` | `(429, 500, 502, 503, 504)`(A 5.6 の「429・5xx」より狭く、再試行の意味がある 5 値に限る。501・505 などの 5xx は再試行しない。案) | `()` |
-| `pool_maxsize` | 16(`opensearch` の枠と同じ。8.1) | 8 |
+| `pool_maxsize` | 16(`opensearch` の枠と同じ。8.1。EP-15 の中継の層は専用の区分(上限 4)になったが、プールの大きさは 16 のまま変えていない) | 8 |
 | 認証・TLS | `OPENSEARCH_USERNAME`・`PASSWORD`・`VERIFY_CERTS`・`CA_CERTS_PATH`(7.2) | 同じ |
 | ノードの探索(sniff) | しない | しない |
 
@@ -307,7 +308,7 @@ B 7.2 の EP-15 の実装方針(v0.3)。**3.3 の読み取り単位ではなく�
 | 層 | 置き場所(D 3章・4.8) | 役割 |
 | --- | --- | --- |
 | ルーター | `admin/routers/opensearch.py`(`send_opensearch_request`) | 本文の**形の検証**(JSON のオブジェクト・1 MiB・型・必須・未知の項目。`read_body_as`)。**値の検証(`method`・`path`・`body`。B 7.2 の表)はサービス**。サービスの呼び出し、`status`・`content_type`・`body`・`truncated` の応答 |
-| サービス | `admin/services/opensearch_request.py` | `opensearch` の枠(8.1)で中継の層を呼ぶ。**通信の失敗(中継の層が包んだ `RelayUnavailableError`)は 503 `unavailable`(`retryable=true`)に写す。ガード違反の専用例外 `RelayGuardViolationError` は 503 に写さず、そのまま送出して 500 `internal_error`(ミドルウェア)にする**(実装で確定。AAA-U-14)。入口の検証(B 7.2 の違反をまとめて 400)もこの層で行い、`path` の条件は `common/request_path.py` の `is_relayable_path` を使う |
+| サービス | `admin/services/opensearch_request.py` | **専用の `opensearch_request` の枠(上限 4。8.1。AAA-P-50)**で中継の層を呼ぶ。**通信の失敗(中継の層が包んだ `RelayUnavailableError`)は 503 `unavailable`(`retryable=true`)に写す。ガード違反の専用例外 `RelayGuardViolationError` は 503 に写さず、そのまま送出して 500 `internal_error`(ミドルウェア)にする**(実装で確定。AAA-U-14)。入口の検証(B 7.2 の違反をまとめて 400)もこの層で行い、`path` の条件は `common/request_path.py` の `is_relayable_path` を使う |
 | ポート | `infrastructure/opensearch/ports.py`(Protocol) | サービスが依存する型。偽物(`tests/fakes/`)もこれに合わせる |
 | 中継の層 | `infrastructure/opensearch/request_relay.py`(`OpenSearchRequestRelay`) | GET・HEAD の送信と、応答の読み止め。公開メソッドは `get(path, body)`・`head(path)`・`close()` だけ。**コンストラクタは `(config, *, ca_certs)`**(実装で確定。`ca_certs` は `main` が `resolve_ca_certs` で決めて渡す。中継の層は `opensearchpy` を import しない)。失敗の例外(`RelayUnavailableError`・`RelayGuardViolationError`)と応答の型 `RelayedResponse` は `ports.py` に置く |
 
@@ -323,11 +324,11 @@ B 7.2 の EP-15 の実装方針(v0.3)。**3.3 の読み取り単位ではなく�
 | 要求ヘッダー | 本文を送るときだけ `Content-Type: application/json`。`Accept-Encoding` は付けない | 応答を圧縮させず、上限を実際のバイト数で測るため(実装で確定。http.client は `identity`)。本文は UTF-8 で送り、孤立サロゲートは `errors="replace"` で `?` に置換する(例外にしない) |
 | 応答の読み方 | 上限 `RELAY_RESPONSE_MAX_BYTES = 1024 * 1024` に 1 バイト足した分まで読み、超えたら上限で切って `truncated=true`。読み終えたら接続を解放する。**上限で読み止めたとき(`truncated=true`)・読み取りに失敗したとき・HEAD は、未読の本文が残る接続を `response.close()` してから `release_conn()` する**(**実装で確定。urllib3 2.8.0 で確認**: 閉じずに戻すと、次の要求が `ResponseNotReady` などで壊れる。完全に読んだ GET は keep-alive のままプールに戻す。AAA-U-15)。HEAD は本文を読まず `""` | 超過の判定のために 1 バイト多く読む。切った UTF-8 の途中の文字は `errors="replace"` で置換する |
 | 失敗 | 接続不可・タイムアウト・応答の読み取り中の切断など、通信で起きた例外(urllib3 の `HTTPError`・`OSError`)は、**中継の層が `RelayUnavailableError` に包んで送出し**(元の例外のメッセージ・URL は持ち込まない)、サービスが 503 にする(**実装で確定**。当初案は「そのまま送出」だったが、サービスは R5 により urllib3 を import できない)。再試行はせず、1 回だけ送る。**不変条件(メソッド・`path`)のガード違反は専用の例外 `RelayGuardViolationError`**で、サービスは 503 に写さず 500 `internal_error`(AAA-U-14。実装で確定) | 4xx・5xx は失敗ではなく `status` に入れる(B 7.2) |
-| 実行 | `opensearch` の枠(8.1)のスレッド。中継の層(自前の urllib3 のプール)は起動時に作り、停止時に `close()` する(8.4) | Crawler・Indexer に依存しない |
+| 実行 | **`opensearch_request` の枠(8.1。AAA-P-50。上限 4)**のスレッド。中継の層(自前の urllib3 のプール)は起動時に作り、停止時に `close()` する(8.4) | Crawler・Indexer に依存しない |
 | ログ | 固定の操作名・メソッド・ステータス・例外クラス名だけ。成功時の DEBUG には `truncated` の真偽、ガード違反時の `logger.error` には `reason`(`method` または `path` の語)も出す(`request_relay.py`)。`path`・`body`・応答は出さない(8.5・A 5.5) | `path` に索引名・文書 ID、`body` に検索語が入りうる |
 
 - 503 の `message` は固定文で、パス・本文・OpenSearch の応答を載せない。
-- 読み取りのタイムアウトは 1 回の読み取り(recv)ごとの上限で、応答全体の期限ではない。少しずつ送る応答は、最大 1 MiB 分の間 `opensearch` の枠(16)の 1 スレッドを占有しうる。応答全体の期限(`time.monotonic`)を設けるかは AAA-U-7 の確認項目に加え、本書では確定しない(8.3)。
+- 読み取りのタイムアウトは 1 回の読み取り(recv)ごとの上限で、応答全体の期限ではない。少しずつ送る応答は、最大 1 MiB 分の間 `opensearch_request` の枠(上限 4。8.1)の 1 スレッドを占有しうる(専用の区分なので、既存の読み取りの `opensearch` の枠(16)は食わない)。応答全体の期限(`time.monotonic`)を設けるかは AAA-U-7 の確認項目に加え、本書では確定しない(8.3)。
 - パスの特殊な文字の送信時の扱い(AAA-U-11。B AAPI-U-15。**一部確認済み**): urllib3 2.8.0 は、空白を `%20`、`#` 以降(フラグメント)を除去、ドットセグメントを除去、非 ASCII を UTF-8 の `%` エンコードにして送る。`%2e%2e` は除去されず、`%2E%2E` に大文字化されるだけ(`parse_url` で `/a/%2e%2e/b` が `/a/%2E%2E/b` になる。code-reviewer の指摘で、document-reviewer が 1 回再実行した。**この点のテストはない**)。**設定の URL にパスのプレフィックスがあると、`..` で送り先がプレフィックスの外(同じホストの別のパス)に出られる**。ホスト・スキーム・認証情報は変わらない。**ユーザー回答 2026-12-03(実装レビュー後)**: 単一ホストの信頼環境(PD §6.1)の範囲として受け入れ、対策のコードは入れない(現状をテストで固定している。ただし `%2e%2e` の扱いはテストがない)。
 - ログのパスワード・`path`・本文の非出力は、単体テストで DEBUG でも出ないことを検査している(8.5)。
 
@@ -768,16 +769,17 @@ A 4章に従う(`pydantic-settings` の `BaseSettings`、`env_prefix="LORELEY_AP
 
   | 区分 | 使う処理 | 同時実行の上限 |
   | --- | --- | --- |
-  | `opensearch` | OpenSearch の読み取り(EP-01・02・09〜12、409 の付随情報)と、EP-15 のリクエスト中継 | 16 |
+  | `opensearch` | OpenSearch の読み取り(EP-01・02・09〜12、409 の付随情報) | 16 |
   | `crawler` | Crawler への操作の呼び出し(EP-03〜08) | 4 |
   | `probe` | EP-13 の確認 | 8 |
+  | `opensearch_request` | EP-15 のリクエスト中継(GET・HEAD。**v0.3 で新設**。AAA-P-50) | 4 |
 
-- 理由: 同期ハンドラ(`def`)は共通のスレッドプール(既定 40)で動き、Crawler の応答待ち(最大 60 秒)や OpenSearch の遅延でスレッドが埋まると、他の EP も、`api` 自身の `/healthz`(コンテナのヘルスチェック)も止まる(A 2.1・BAPI-U-6)。区分ごとの上限にすれば、**待っている要求はイベントループの上で待ち**(スレッドを占有しない)、使うスレッドは、通常は区分の上限の合計(28)以内に収まり(EP-13 の期限後に放棄された確認だけは、6.1 のとおりこの外に最大約 6 秒残りうる)、1 つの区分の遅延が他の区分に波及しない(導出)。
+- 理由: 同期ハンドラ(`def`)は共通のスレッドプール(既定 40)で動き、Crawler の応答待ち(最大 60 秒)や OpenSearch の遅延でスレッドが埋まると、他の EP も、`api` 自身の `/healthz`(コンテナのヘルスチェック)も止まる(A 2.1・BAPI-U-6)。区分ごとの上限にすれば、**待っている要求はイベントループの上で待ち**(スレッドを占有しない)、使うスレッドは、通常は区分の上限の合計(32)以内に収まり(EP-13 の期限後に放棄された確認だけは、6.1 のとおりこの外に最大約 6 秒残りうる)、1 つの区分の遅延が他の区分に波及しない(導出)。
 - **`GET /healthz`(`api` 自身)は `async def` で、何も呼ばない**(BAPI-P-13)。スレッドを使わないので、スレッドの枯渇の影響を受けない。
 - `uvicorn` の `--limit-concurrency` は使わない(上限を超えると、A 5.2 の形式でない応答になるため)。
-- `abandon_on_cancel=True` で呼ぶのは `probe` の区分の並行実行(EP-13 の期限。6.1)だけ。`opensearch`・`crawler` の区分は既定(`False`)で、スレッドが終わるまで待つ(AAA-P-42)。
-- **EP-15 も `opensearch` の枠で実行する**(v0.3。AAA-P-47)。中継の応答待ち(接続 10 秒 + 読み取り 10 秒が最悪)が枠を占有し、他の OpenSearch の EP を待たせうる。枠の上限 16(使うスレッドの合計 28 は変わらない)で見直す(AAA-U-7)。
-- 上限の値(16・4・8)は仮値で、実測して見直す(AAA-U-7)。Crawler は単一・直列実行なので、Crawler 呼び出しの上限 4 を超える並行は意味が薄い(待たせれば足りる。導出)。
+- `abandon_on_cancel=True` で呼ぶのは `probe` の区分の並行実行(EP-13 の期限。6.1)だけ。`opensearch`・`crawler`・`opensearch_request` の区分は既定(`False`)で、スレッドが終わるまで待つ(AAA-P-42)。
+- **EP-15 は専用の `opensearch_request` の枠(上限 4)で実行する**(AAA-P-50。PR #55 のレビュー指摘 I-2。2026-12-04。案。メインエージェントの判断。ユーザー未確認。実装済み・単体テストあり)。当初(v0.3 の設計時)は `opensearch` の枠(16)で実行する案だったが、EP-15 は内容が予測できない任意の GET・HEAD を発行でき、1 回で最大約 20 秒(接続 10 秒 + 読み取り 10 秒。応答全体の期限なし)スレッドを占有しうる。スレッドの処理はキャンセルされても終了まで待つ。ブラウザの二重送信の防止は、複数のタブや API の直接の呼び出しには効かない。共有の枠だと、障害調査で EP-15 を使った結果、既存の読み取り(EP-01・02・09〜12)が待たされる。`probe` を別の区分にした前例に合わせた。上限 4 は仮値で、設定にしない。使うスレッドの合計は 28 から 32 になる(AAA-U-7 で見直す)。
+- 上限の値(16・4・8・4)は仮値で、実測して見直す(AAA-U-7)。Crawler は単一・直列実行なので、Crawler 呼び出しの上限 4 を超える並行は意味が薄い(待たせれば足りる。導出)。
 
 ### 8.2 Crawler が遅いときの他の EP への影響
 
@@ -794,7 +796,7 @@ A 4章に従う(`pydantic-settings` の `BaseSettings`、`env_prefix="LORELEY_AP
 ### 8.4 起動・停止(AAA-P-34)
 
 - 起動時に、OpenSearch・Crawler・Indexer へ接続しない(クライアントを作るだけ。接続は最初の使用時)。Crawler・Indexer が落ちていても `api` は起動し、D1 で異常を見せるため(A 8 の `crawler`・`indexer` を待たない方針)。OpenSearch は compose の `depends_on`(`service_healthy`)で待つ(A 8)。
-- OpenSearch クライアント(読み取り用・プローブ用)と urllib3 のプールは、アプリケーションの起動時に 1 度作り、停止時に閉じる。クライアントは複数のスレッドから使う(opensearch-py のプールはスレッドから使える想定。Crawler の CM-U-1 と同じ未確認事項。実機で確認。AAA-U-2)。プールの大きさ(`pool_maxsize`)は `opensearch` の枠(16)に合わせる(案)。**EP-15 の中継の層(`OpenSearchRequestRelay`。自前の urllib3 のプール)も同じ**で、起動時に作り(接続はしない)、停止時に `close()` を呼ぶ(`closers`。プールの大きさも 16。実装で確定。`num_pools=1`)。
+- OpenSearch クライアント(読み取り用・プローブ用)と urllib3 のプールは、アプリケーションの起動時に 1 度作り、停止時に閉じる。クライアントは複数のスレッドから使う(opensearch-py のプールはスレッドから使える想定。Crawler の CM-U-1 と同じ未確認事項。実機で確認。AAA-U-2)。プールの大きさ(`pool_maxsize`)は `opensearch` の枠(16)に合わせる(案)。**EP-15 の中継の層(`OpenSearchRequestRelay`。自前の urllib3 のプール)も同じ**で、起動時に作り(接続はしない)、停止時に `close()` を呼ぶ(`closers`。プールの大きさは 16 のまま変えていない。EP-15 の枠(`opensearch_request`。上限 4)より大きいが、接続は使う分だけ作られるので影響しない。実装で確定。`num_pools=1`。PR #55 のレビュー後の確認)。
 
 ### 8.5 例外の最終処理とログ(AAA-P-38)
 
@@ -832,6 +834,7 @@ A 4章に従う(`pydantic-settings` の `BaseSettings`、`env_prefix="LORELEY_AP
 | EP-15 の応答本文の上限(`RELAY_RESPONSE_MAX_BYTES`) | 1 MiB(1,048,576 バイト)。定数は `request_relay.py` に置く(`admin/base/constants.py` ではない。中継の層だけが使うため。実装で確定) | — | 案(v0.3。AAA-P-47。ユーザーの個別確認はしていない)。実機で、1 MiB 超の応答が `truncated=true`・先頭 1,048,576 バイトに切れることを確認した(AIT-77。標準の読み取りの API の応答は最大でも約 86 KB) | 画面の描画への影響(UI 側の確認。E の FARC-U-29 は実装で確認済み) |
 | `just_acquired` の猶予 | 60 秒 | ○ | 承認済みの案(ゲート3。2026-11-23。AAA-P-24。Crawler の仮値に合わせる) | Crawler の値と同期(5.9) |
 | 同時実行の上限(`opensearch`・`crawler`・`probe`) | 16・4・8(EP-13 の期限後に放棄された確認は枠の外) | — | 承認済みの案(ゲート3。2026-11-23。AAA-P-33) | 8.1・AAA-U-7 |
+| 同時実行の上限(`opensearch_request`。EP-15 専用) | 4(仮値。設定にしない) | — | 案(PR #55 のレビュー指摘を受けたメインエージェントの判断。ユーザー未確認。AAA-P-50) | 8.1・AAA-U-7 |
 
 - **想定規模**: データソースは数十件、文書は 1 万〜10 万件(arch 15.1。目標値ではない)。ジョブ記録は自動で消さず増え続ける(crawler-architecture 3.5)ので、R-3 の集計(全ジョブ記録を走査する)の負荷は、運用が長くなると増える(AAPI-U-5。AAA-U-7)。
 - **実測が必要な点**: 受付(Crawler)の所要時間、EP-01 の集計と EP-02 の複数読み取りの所要時間、ジョブ記録が 10 万件規模のときの R-3・R-6、`stalled` の確認読みの頻度、O1 の応答の大きさ。実装後に測り、10章・7章の値を見直す。
@@ -941,7 +944,7 @@ A 4章に従う(`pydantic-settings` の `BaseSettings`、`env_prefix="LORELEY_AP
 | AAA-P-30 | 本書で足した環境変数名(`OPENSEARCH_USERNAME` ほかの認証・TLS、`*_TIMEOUT_SECONDS`、`OPENSEARCH_MAX_RETRIES`、4 つの索引名、`ADMITTING_LOCK_GRACE_SECONDS`) | 承認済みの案(ゲート3。2026-11-23) | 7.2 |
 | AAA-P-31 | 起動時の検証(URL・IANA 名・範囲・索引名の重複)と、値を出さない失敗 | 承認済みの案(ゲート3。2026-11-23。A 4 の具体化) | 7.3 |
 | AAA-P-32 | 固定の上限(定数。設定にしない): `loreley-sources` 全件 10,000 件、集計の `size`、O1 の 1,000 件、X1 の 100 件、応答本文 1 MiB(9章) | 承認済みの案(O1・X1・窓の値: AAPI-P-5・P-6。ゲート2)。他は承認済みの案(ゲート3。2026-11-23) | 9章 |
-| AAA-P-33 | 実行モデル: `async def` + 区分別の上限(`opensearch` 16・`crawler` 4・`probe` 8)+ `/healthz` はスレッドを使わない。EP-13 の期限後の放棄は AAA-P-42 | 承認済みの案(ゲート3。2026-11-23。BAPI-U-6 への回答) | 8.1〜8.3 |
+| AAA-P-33 | 実行モデル: `async def` + 区分別の上限(`opensearch` 16・`crawler` 4・`probe` 8。EP-15 専用の `opensearch_request` 4 は AAA-P-50)+ `/healthz` はスレッドを使わない。EP-13 の期限後の放棄は AAA-P-42 | 承認済みの案(ゲート3。2026-11-23。BAPI-U-6 への回答) | 8.1〜8.3 |
 | AAA-P-34 | 起動時に外部へ接続しない。クライアントは起動時に作り停止時に閉じる | 承認済みの案(ゲート3。2026-11-23) | 7.3・8.4 |
 | AAA-P-35 | 部分失敗の集約手順(主たる読み取り → 付随を独立に → `unavailable`) | 承認済みの案(ゲート3。2026-11-23。AAPI-P-16 に依存)。一覧の `unavailable` を行単位にする修正を含む(AAPI-P-42。PR #10 のレビュー指摘への対応。AAA-P-45) | 8.6 |
 | AAA-P-36 | テスト観点の方針(偽物・契約テスト・AST 検査・時計の偽物) | 承認済みの案(ゲート3。2026-11-23) | 11章 |
@@ -955,9 +958,10 @@ A 4章に従う(`pydantic-settings` の `BaseSettings`、`env_prefix="LORELEY_AP
 | AAA-P-44 | `JobBrief` の各項目の導出規則(許される値の列挙にない値は `null`、`failure_reason` は `failed` のときだけ)と、`job_type`・`status` が読めないときの `rerunnable`(`not_crawl`・`not_failed`) | 承認済みの案(ゲート3。2026-11-23。AAPI-P-25 に依存。R2 S-11) | 5.3・5.4 |
 | AAA-P-45 | 一覧の EP(EP-01・09・11)の `unavailable` は行単位: 各 `items[i]` に持ち(常に存在)、キーは行の中の相対パス。最上位は行に属さない項目だけ。失敗の帰属(1 回の読み取りの失敗は全行、文書単位・サブ要求単位の失敗は該当の行だけ、行に属さない項目は最上位)。キーのない `null` は値がない | 承認済みの案(ゲート3。2026-11-23)の修正(PR #10 のレビュー指摘への対応。AAPI-P-42 に依存。AAA-P-25・P-35 の修正) | 5.8・8.6 |
 | AAA-P-46 | **データソースの説明 `description` の扱い**: (1)書き込みの検証(Admin API): 型は strict(違反は `type`)、前後の空白を `str.strip()` で除き、空なら `null`、除いたあとのコードポイント数が 1,000 を超えたら `range`(B 2.4。AAPI-P-43)。(2)Crawler へは正規化後の値を `null` も含めて常に送る(更新は全置換)。孤立サロゲートは Admin API で弾かず、Crawler の 400 `format` を B 2.6 で写す。(3)読み取り(EP-02): `_source` のキーなし・`null` は `null`(正常)、文字列以外は `null` +`unavailable.description=malformed`(5.8。`schedule_cron` と同じ読み方)。マッピングは `index: false` の text で、検索・並べ替えには使わず `_source` から読む(3.5) | ユーザー回答 2026-12-02(任意・上限 1,000 文字・改行可・前後空白除去・空は null)。**検証の分担・常時送信・読み方は実装で決めた内容(案。ユーザーの個別確認はしていない)**。B の AAPI-P-43・P-44 に対応 | 2.2・3.5・4.4・5.8・5.10 |
-| AAA-P-47 | **EP-15 の中継の層と送信方式**: `infrastructure/opensearch/request_relay.py` の `OpenSearchRequestRelay`(公開は `get`・`head`・`close`。Protocol は `ports.py`)、`urllib3.PoolManager` を直接使う(`retries=False`・`redirect=False`・`preload_content=False`)、既存の接続設定とタイムアウトを共用し環境変数は足さない、応答は上限 `RELAY_RESPONSE_MAX_BYTES`(1 MiB)+ 1 バイトまで読んで切る、通信の例外は中継の層が `RelayUnavailableError` に包み、サービスが 503 `unavailable` にする(ガード違反は専用の例外 `RelayGuardViolationError` で 500。AAA-U-14。実装で確定)、上限で読み止めたら接続を閉じる(AAA-U-15。実装で確定)、`opensearch` の枠で実行、ログは固定の操作名・メソッド・ステータス・例外クラス名と、DEBUG の `truncated` の真偽・ガード違反時の `reason` だけ | 案(0002 で決めた内容と、設計レビューの指摘への対応。ユーザーの個別確認はしていない)。ユーザー回答 2026-12-03 は「GET・HEAD のみ・パス任意」まで。**実装で確定(2026-12-03。ユーザーの確認ではない)**: 通信の例外の包み方・ガード違反の 500・読み止め時に接続を閉じること・`(config, *, ca_certs)` と TLS の CA の決め方・`common/request_path.py`・`RELAY_RESPONSE_MAX_BYTES` の置き場所(3.8)。OpenSearch 停止中の 503(`retryable=true`・固定文の `message`)と、Crawler・Indexer 停止中も EP-15 が 200 を返すことは、結合テスト AIT-90〜92 で確認(2026-12-04) | 2.3 (6)・3.8・8.1〜8.5・9 |
+| AAA-P-47 | **EP-15 の中継の層と送信方式**: `infrastructure/opensearch/request_relay.py` の `OpenSearchRequestRelay`(公開は `get`・`head`・`close`。Protocol は `ports.py`)、`urllib3.PoolManager` を直接使う(`retries=False`・`redirect=False`・`preload_content=False`)、既存の接続設定とタイムアウトを共用し環境変数は足さない、応答は上限 `RELAY_RESPONSE_MAX_BYTES`(1 MiB)+ 1 バイトまで読んで切る、通信の例外は中継の層が `RelayUnavailableError` に包み、サービスが 503 `unavailable` にする(ガード違反は専用の例外 `RelayGuardViolationError` で 500。AAA-U-14。実装で確定)、上限で読み止めたら接続を閉じる(AAA-U-15。実装で確定)、実行は専用の `opensearch_request` の枠(上限 4。AAA-P-50。当初案は `opensearch` の枠)、ログは固定の操作名・メソッド・ステータス・例外クラス名と、DEBUG の `truncated` の真偽・ガード違反時の `reason` だけ | 案(0002 で決めた内容と、設計レビューの指摘への対応。ユーザーの個別確認はしていない)。ユーザー回答 2026-12-03 は「GET・HEAD のみ・パス任意」まで。**実装で確定(2026-12-03。ユーザーの確認ではない)**: 通信の例外の包み方・ガード違反の 500・読み止め時に接続を閉じること・`(config, *, ca_certs)` と TLS の CA の決め方・`common/request_path.py`・`RELAY_RESPONSE_MAX_BYTES` の置き場所(3.8)。OpenSearch 停止中の 503(`retryable=true`・固定文の `message`)と、Crawler・Indexer 停止中も EP-15 が 200 を返すことは、結合テスト AIT-90〜92 で確認(2026-12-04) | 2.3 (6)・3.8・8.1〜8.5・9 |
 | AAA-P-48 | **読み取り専用の保証の改訂**: 2.3 の (1)〜(5) は既存の Reader・ラッパーの規則として残し、(6) を新設する(入口の検証・層の形・送信 1 か所・実行時の検査(メソッドと `path` の不変条件)・機械検査 R8 の検査 (f)・偽サーバーでの動作の検査)。R5 は `urllib3` の import を `request_relay.py` の 1 ファイルに限って許す。機械検査の限界(動的な呼び出し・別名)を明記し、実行時の検査と動作の検査で補う | 案(0002)。AAPI-K-1・AAA-K-1 は変えない | 2.3・11 の 8・17、I-94、D の R5・R8 |
 | AAA-P-49 | **前提 P1(許容した副作用)**: GET・HEAD でも、データを変えない副作用のある要求(`GET /_refresh`、`GET /{index}/_refresh`、`GET _search?scroll=`)は送れる。パスの許可リスト・拒否リストは置かない。`GET /_flush` は実機で確認した(AAA-U-13)。例は既知のものと実機で確認したものに限り、他の GET の副作用は網羅していない。認証なし・ローカルホストの信頼環境(PD §6.1)の範囲内として、`web` に到達できる人(DNS rebinding の場合は悪意あるウェブページを含む)は、`loreley-*` を含む全インデックスに加え、クラスタ・ノード・スナップショットの情報など、`api` 用の OpenSearch ユーザーに許された範囲の GET・HEAD のすべてを読める(ユーザー回答 2026-12-03。許可パスの絞り込みはしない) | **ユーザー回答 2026-12-03(設計レビュー後の確認。副作用のある GET を明示的に許容し、読める範囲を認証なし・ローカルホストの信頼環境の範囲内として扱う)**。副作用の例の一覧は 0001・0002 による | 2.3 (6)・B 7.2 |
+| AAA-P-50 | **EP-15 専用の同時実行区分**(PR #55 のレビュー指摘 I-2。2026-12-04): 区分 `opensearch_request`(上限 4。仮値。設定にしない)を新設し、EP-15 の GET・HEAD はこの区分で `runner.run` する(`common/concurrency.py` の `CATEGORY_OPENSEARCH_REQUEST`。`DEFAULT_CATEGORY_LIMITS` は opensearch 16・crawler 4・probe 8・opensearch_request 4。他の呼び出しと既存 3 区分の上限は不変)。理由: EP-15 は内容が予測できない任意の GET・HEAD を発行でき、1 回で最大約 20 秒(接続 10 秒 + 読み取り 10 秒。応答全体の期限なし)スレッドを占有しうる。スレッドの処理はキャンセルされても終了まで待つ。ブラウザの二重送信の防止は、複数のタブや API の直接の呼び出しには効かない。共有の枠(16)だと、障害調査で EP-15 を使った結果、既存の読み取りが待たされる。`probe` を別の区分にした前例がある | 案(PR #55 のレビュー指摘を受けたメインエージェントの判断。ユーザー未確認)。実装済み・単体テストあり(サービスが新区分で実行すること、`BlockingRunner(DEFAULT_CATEGORY_LIMITS)` で一方の区分を使い切っても他方が待たされないこと、既定の上限)。上限 4 の妥当性は AAA-U-7 | 3.8・8.1 |
 
 ### 12.4 未決・実装時確認(AAA-U)
 
@@ -969,7 +973,7 @@ A 4章に従う(`pydantic-settings` の `BaseSettings`、`env_prefix="LORELEY_AP
 | AAA-U-4 | `Connection: close` で実際に毎回新しい接続になること、Crawler・Indexer の起動直後・回復中の接続失敗の見え方(AAPI-U-1)、実 uvicorn での `job_id` の特殊文字(`%2E` を含む。AAPI-U-12) | 実機・結合テスト |
 | AAA-U-5 | 実行中でロック文書がないジョブを `stalled=true` とする扱い(推測。AAPI-U-9)と、確認読みの妥当性 | 実機 |
 | AAA-U-6 | `just_acquired` の猶予が Crawler の設定とずれたときの運用(5.9。compose の同値定義に頼る) | 運用(A 9章 HO-44) |
-| AAA-U-7 | 同時実行の上限(16・4・8)、Crawler の待ちの長さの上限、R-3・R-6・EP-02 の所要時間(ジョブ記録が増えたとき)、`stalled` の確認読みの頻度、O1 の応答の大きさ(AAPI-U-5。CAPI-U-10)、**EP-15 の応答全体の期限(`time.monotonic`)の要否**(読み取りのタイムアウトは 1 回の recv ごとで、少しずつ送る応答は枠を長く占有しうる。3.8・8.3。**実装後も未確認・未決**: 実装は応答全体の期限を持たない) | 実装後の実測 |
+| AAA-U-7 | 同時実行の上限(16・4・8・4。EP-15 専用の `opensearch_request` の 4 を含む。AAA-P-50)、Crawler の待ちの長さの上限、R-3・R-6・EP-02 の所要時間(ジョブ記録が増えたとき)、`stalled` の確認読みの頻度、O1 の応答の大きさ(AAPI-U-5。CAPI-U-10)、**EP-15 の応答全体の期限(`time.monotonic`)の要否**(読み取りのタイムアウトは 1 回の recv ごとで、少しずつ送る応答は枠を長く占有しうる。3.8・8.3。**実装後も未確認・未決**: 実装は応答全体の期限を持たない) | 実装後の実測 |
 | AAA-U-8 | セキュリティを有効にした OpenSearch での読み取り専用の最小権限(`cluster.health`・`cat.*`・検索・`mget`)(BAPI-U-7) | 実装時・運用 |
 | AAA-U-9 | `https` を許す将来の扱い: TLS の検証設定(CA)の持ち方、送った後の TLS の失敗(`SSLError`)の分類(4.3 の順 4)。MVP は `http` 限定(AAA-P-41) | 別タスク(`https` が要るとき) |
 | AAA-U-10 | EP-13 の期限後に残るスレッドの数と時間(名前解決は urllib3 の `Timeout` の対象外という推測の確認を含む。6.1) | 実装後の実測 |
@@ -991,7 +995,7 @@ A 4章に従う(`pydantic-settings` の `BaseSettings`、`env_prefix="LORELEY_AP
 
 ### 12.6 ゲート3(2026-11-23)で承認した案
 
-**v0.3 の新規 ID**: AAA-P-47〜49 と I-94 は案のまま(ユーザー未承認)。AAA-U-11〜15 は確認状況が各行のとおり(12.4)。以下は、本書の ID のうち(v0.2 以前の ID に限る)、区分が「案」だったもの(実装形が案を含むものを含む)は、すべてゲート3(2026-11-23)で現案どおり承認され、「承認済みの案(ゲート3。2026-11-23)」になった(A 9.3 の G3-6・G3-14〜21 に要点、G3-23 に残りの ID の列挙と回答がある)。承認済みの案の引用は、実装形の部分だけを確認した。特に確認した点:
+**v0.3 の新規 ID**: AAA-P-47〜50 と I-94 は案のまま(ユーザー未承認)。AAA-U-11〜15 は確認状況が各行のとおり(12.4)。以下は、本書の ID のうち(v0.2 以前の ID に限る)、区分が「案」だったもの(実装形が案を含むものを含む)は、すべてゲート3(2026-11-23)で現案どおり承認され、「承認済みの案(ゲート3。2026-11-23)」になった(A 9.3 の G3-6・G3-14〜21 に要点、G3-23 に残りの ID の列挙と回答がある)。承認済みの案の引用は、実装形の部分だけを確認した。特に確認した点:
 
 | ID | 確認の要点 |
 | --- | --- |

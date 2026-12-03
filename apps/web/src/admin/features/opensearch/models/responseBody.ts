@@ -110,7 +110,8 @@ function reindent(text: string): string | null {
       index = end
     }
   }
-  return pieces.join('')
+  // 最後のトークンで上限を超えることもあるので、ループの後でも確認する
+  return length > MAX_FORMATTED_LENGTH ? null : pieces.join('')
 }
 
 /** JSON として読める本文を整形したもの。JSON でない・整形が大きくなりすぎるときは null。 */

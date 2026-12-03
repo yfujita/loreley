@@ -69,6 +69,22 @@ describe('useSendOpensearchRequestMutation(EP-15)', () => {
     expect(queryClient.getQueryCache().getAll()).toEqual([])
   })
 
+  it('gcTime: 0: 画面を離れた(unmount)あと、要求(variables)・応答(data)を MutationCache に残さない', async () => {
+    stub.respondWith(jsonResponse(opensearchRequest.health()))
+    const queryClient = createTestQueryClient()
+    const { result, wrapper } = await runComposable(() => useSendOpensearchRequestMutation(), {
+      queryClient,
+    })
+    await result.mutateAsync(REQUEST)
+    // 画面が生きている間は、利用者(observer)が見ているので持つ
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(1)
+
+    wrapper.unmount()
+    await new Promise((resolve) => window.setTimeout(resolve, 0))
+
+    expect(queryClient.getMutationCache().getAll()).toEqual([])
+  })
+
   it('応答の形が違う(status がない)ときは invalid_response', async () => {
     stub.respondWith(jsonResponse({ body: '{}', truncated: false, content_type: null }))
     const { result } = await runComposable(() => useSendOpensearchRequestMutation(), {

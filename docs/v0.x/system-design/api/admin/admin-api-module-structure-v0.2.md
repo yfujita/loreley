@@ -12,6 +12,7 @@
   - **変更した節**: 0・1(表)、2.1・2.2、3(ファイル表)、4.1(手順 3 の注)、4.3・4.5、4.8、5(冒頭の表と 5.10 の新設)、6(R5・R6・R8 と限界)、7.1〜7.3、8.1・8.3〜8.6。**他の節・ID は v0.1 のまま**。v0.1 の本文の「admin 実装時」の記述(4.12 を含む)は、`apps/api` に admin・`infrastructure` が実装済みになった現状に追従していない(本改訂では直さない。EP-15 の部分は、下の「実装結果の反映」で実装に合わせた)。
   - **実装結果の反映(2026-12-03。出典: タスク `20261202_add_opensearch_request_tab` の 0010〜0015)**: EP-15 の実装後に、設計と食い違った点・確認できた点を、EP-15 に関わる箇所だけ反映した。新しい `-K-` は作っていない。
     - **実装で確定**(実装で確認した事実。ユーザーの確認ではない): (a) 通信の例外は中継の層が `RelayUnavailableError` に包み、サービスが 503 にする(サービスは R5 により urllib3 を import できないため。当初案の「そのまま送出」から変更)。(b) ガード違反は専用の例外 `RelayGuardViolationError`(`ports.py`)で、サービスは変換せず、ミドルウェアが 500 にする。(c) パスの条件は `common/request_path.py` の `is_relayable_path` の 1 関数で、サービス(入口)と中継の層の両方が呼ぶ(新しいファイル)。(d) `RELAY_RESPONSE_MAX_BYTES` は `admin/base/constants.py` ではなく `request_relay.py` に置く(中継の層だけが使うため)。`constants.py` には EP-15 のメソッド `OPENSEARCH_REQUEST_METHODS` がある。(e) 中継の層のコンストラクタは `(config, *, ca_certs)` で、`main` が `resolve_ca_certs`(`connection.py`)の値を渡す。(f) R5 は `LibraryOwners.files` に `request_relay.py` だけを足した。`urllib3.exceptions` の所有者は変えず、`request_relay.py` は `urllib3.exceptions.HTTPError` を属性アクセスで参照する(最長一致の回避。AAM-U-10 は確認済み)。(g) R8 の検査 (f) は `find_relay_exchange_without_exactly_one_send` ほかで実装した(AAM-U-11 は確認済み)。
+    - **PR #55 のレビュー後の追記(2026-12-04。作業記録 0017)**: `BlockingRunner` の区分に `opensearch_request`(上限 4。EP-15 専用)を足した(C の AAA-P-50。案。メインエージェントの判断。ユーザー未確認)。区分の一覧(2.2)、4.5 の区分の列挙、`opensearch_request` サービスの行、5.10 の図を更新した。
     - **レビュー後の追記**(2026-12-04。出典: 作業記録 0015): document-reviewer の指摘を反映した(5.10 の入口の検証の層(ルーター=形、サービス=値)、更新日・出典)。
     - **変更した節(実装結果の反映)**: 3(`common/` と `base/` の注記)、4.3(`base`)、4.5(サービスの行)、4.8(4)、5.10、6(R5・R8)、7.1・7.3、8.3・8.4・8.6。
 - 改訂履歴(v0.1): v0.1 は初版(フェーズ2-3)。C 本文中の「(D)」の注(層、導出の純粋関数、写像表のデータ化、`Ok / Failed` と `unavailable` の組み立て、パッケージ構成、`tests/fakes`・`tests/architecture`)をすべて割り当てた(8.5)。R2(作業記録 0027)の指摘を反映した: 依存ルール(`urllib3.exceptions` の import 範囲、`infrastructure` が `common.http` を import しない、`名前空間.メソッド` の許可リスト、`Depends` も `async def`)、uvicorn の起動引数、部分的な失敗の扱い、EP-13 の期限と放棄、`no-store` の範囲、図の修正、ほか。フェーズ5の統合(2026-11-23): 申し送りへの参照を A 9章の実番号に置き換え、関連文書の表に E・F を足し、8.6 の依頼 8・9 の状態を A の現状(反映済み)に更新し、更新日を統一した。R4 指摘の反映(2026-11-23): 2.1 の図の省略の注記、6章の分類の整理、4.1 の uvicorn 引数の記述を Crawler・Indexer の実物に合わせた限定表現に直し、AAM-P-28(`timeout_graceful_shutdown` と停止の流儀。案)を足し、8.5 の `WEB_DIST_DIR` の行を `/app/web` に直した。 ゲート3の承認(2026-11-23)の反映: 案の区分を承認済みの案(ゲート3。2026-11-23)に更新した(設計の内容は変更なし)。 PR #10 のレビュー指摘への対応(2026-11-23): 一覧の EP の `unavailable` を行単位にした(B 2.2・C 5.8。AAPI-P-42・AAA-P-45)。DTO(4.4)、`unavailable` の組み立て(4.5・4.7)、シナリオ(5.7・5.8)、テスト(7.3)、AAM-P-29 を更新した。 API 基盤の実装(`20261123_implement_api_base`。PR #16)への追従改訂(2026-11-23。タスク `20261123_update_api_design_after_base_impl`。A 9.2.10 の HO-51。v0.2 は作らず本版を直接改訂した): ヘルスチェックを `server/health.py` から独立した機能パッケージ `health/` に移し、`server` を機能パッケージを import しない汎用の口(`create_app(*, routers, mounts, debug_access_log_paths, lifespan)`・`SubAppMount`)に改め、組み立てを `main` に移した(1・2.1・3・4.1・4.2・5.9・6章・7章・AAM-P-2・P-3・P-14・P-17)。**AAM-P-23(承認済みの案。アクセスログは外側がサブアプリ担当のパスを除き、サブアプリ側が出す)の分担を、ユーザー回答(2026-11-23)で逆にして確定した**: 外側の middleware だけが 1 回出し、サブアプリには `log_access=False` で設置する(AAM-K-5 を新設し、AAM-U-2 を確定に移し、AAM-P-23 を改めた)。4.11 に `ApiError`・`error_response` の署名と 422 の項目名整形の置き場を反映し、4.12(基盤の実装状況・admin 実装時に追加するもの・実装上の注意)を新設した。8.1 に確認した事実を追加した。節番号は変えていない。
@@ -139,9 +140,10 @@ graph TD
 | 単位 | 内容 | 上限(仮値) |
 | --- | --- | --- |
 | イベントループ | すべてのハンドラ(`async def`)。`GET /healthz` はここだけで完結し、スレッドを使わない | — |
-| `opensearch` の枠 | OpenSearch の読み取り(`BlockingRunner` の区分)と、EP-15 のリクエスト中継(v0.2)。待つ要求はイベントループの上で待つ | 16 |
+| `opensearch` の枠 | OpenSearch の読み取り(`BlockingRunner` の区分)。待つ要求はイベントループの上で待つ | 16 |
 | `crawler` の枠 | Crawler への操作 6 API | 4 |
 | `probe` の枠 | EP-13 の確認(`crawler`・`indexer`・`opensearch`・任意 3 つ) | 8 |
+| `opensearch_request` の枠 | EP-15 のリクエスト中継(GET・HEAD)だけ(v0.2 で新設。C の AAA-P-50) | 4 |
 
 - 共有する状態は、起動時に作るクライアント(OpenSearch の読み取り用・プローブ用、urllib3 のプール、EP-15 の中継の層)と、`BlockingRunner` の区分ごとの上限だけ(どちらも不変または内部でスレッド安全)。
 - 1 つの要求の中では、読み取りを**逐次**に実行する(EP-13 の確認だけが並行。C 6.1)。
@@ -264,7 +266,7 @@ apps/api/
 ### 4.5 `admin/services`(AAM-P-4・P-5)
 
 - **責務**: EP ごとのユースケース。次を順に行う(C 8.6): (1) 主たる読み取りを先に実行(失敗なら `AdminApiError.unavailable`)、(2) 付随する読み取りを独立に実行(結果は `Ok`・`Failed`)、(3) `derivation` の純粋関数で導出、(4) DTO を組み立て、`Failed` の項目を `null` にして `unavailable`(`failures`)を載せる。単一の応答は最上位、一覧は**行ごとに失敗を帰属**させて各行の `unavailable` に載せる(読み取りの結果を行の ID で持ち、失敗した行だけにキーを付ける。1 回の読み取りの失敗は全行。C 5.8・8.6。AAM-P-29)。
-- **実行モデル**: サービスのメソッドは `async def`。ブロッキングの呼び出し(Reader・Crawler クライアント・プローブ)は、**1 呼び出しごとに** `await runner.run("<区分>", fn, *args)` で渡す(区分は `opensearch`・`crawler`・`probe`。C 8.1)。1 つのユースケースが複数の区分をまたいでよい(例: EP-06 の `crawler` の呼び出しの後、409 の付随情報の読み取りを `opensearch` で行う)。サービスは `anyio` を直接使わず、並行が要る箇所(EP-13)は `runner.run_all(...)`(`common/concurrency.py`)を使う。
+- **実行モデル**: サービスのメソッドは `async def`。ブロッキングの呼び出し(Reader・Crawler クライアント・プローブ)は、**1 呼び出しごとに** `await runner.run("<区分>", fn, *args)` で渡す(区分は `opensearch`・`crawler`・`probe`・`opensearch_request`(EP-15 専用)。C 8.1)。1 つのユースケースが複数の区分をまたいでよい(例: EP-06 の `crawler` の呼び出しの後、409 の付随情報の読み取りを `opensearch` で行う)。サービスは `anyio` を直接使わず、並行が要る箇所(EP-13)は `runner.run_all(...)`(`common/concurrency.py`)を使う。
 - **現在時刻**: 1 回のリクエストの先頭で `now = clock.now()` を取り、導出すべてに渡す(C 5.0)。
 - **入口と対応**:
 
@@ -276,7 +278,7 @@ apps/api/
   | `job_queries` | `list_jobs`、`get_job` | EP-09・10 | R-6、R-4・R-5、R-5(EP-10)、R-7、R-2(状態)、R-8 | `stalled`・`rerun`・`job_view`・`deletion_view` |
   | `document_review` | `list_documents` | EP-11 | R-2(存在確認)、R-10、R-9、R-11 | `existence`(`job_view` の一部) |
   | `cluster_overview` | `get_cluster` | EP-12 | R-12 | `cluster_view` |
-  | `opensearch_request` | `send`(目安) | EP-15 | 中継の層(`get`・`head`。`opensearch` の枠。読み取り単位ではない) | — |
+  | `opensearch_request` | `send`(目安) | EP-15 | 中継の層(`get`・`head`。`opensearch_request` の枠。読み取り単位ではない) | — |
   | `dashboard` | `check_components` | EP-13 | プローブ(`probe` の枠)、`web_dist` | `ProbeOutcome` の組み立て(固定の順・8 件) |
   | `meta` | `get_meta` | EP-14 | なし(設定だけ) | — |
 
@@ -769,7 +771,7 @@ sequenceDiagram
         alt 値の違反
             svc-->>UI: 400 invalid_request(details.errors)
         else 値を通った
-            svc->>relay: get(path, body) または head(path)(opensearch の枠)
+            svc->>relay: get(path, body) または head(path)(opensearch_request の枠)
             relay->>relay: _send_once("GET" または "HEAD", …)(それ以外は送らず例外)
             relay->>os: GET・HEAD(設定の URL + path。再試行・リダイレクト追従なし)
             alt 応答あり(4xx・5xx を含む)

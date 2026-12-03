@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 # 応答の本文の上限(1 MiB。C 9章)。
 RELAY_RESPONSE_MAX_BYTES = 1024 * 1024
 
-# `opensearch` の枠(16)に合わせる(C 8.4)。
+# EP-15 の枠(`opensearch_request`。上限 4)より大きいが、変えない(C 8.4)。接続は使う分だけ作られる。
 _POOL_MAXSIZE = 16
 _ALLOWED_METHODS = frozenset({"GET", "HEAD"})
 

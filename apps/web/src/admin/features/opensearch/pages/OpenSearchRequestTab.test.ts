@@ -876,6 +876,76 @@ describe('入力の確認と 400(opensearch 2.3)', () => {
     expect(view.body().attributes('aria-invalid')).toBeUndefined()
   })
 
+  describe('実行中に入力を書き換えたとき(サーバーの 400 は、送信時から変わっていない項目だけに出す)', () => {
+    const SUMMARY = '[data-testid="o1-request-errors"]'
+
+    it('(a) 本文を書き換えたら、本文のエラーは出ない。要約も出ず、フォーカスも動かさない', async () => {
+      const pending = deferredResponse()
+      const view = await mountPage('/opensearch?tab=request', { [SEND]: pending.responder })
+      await send(view, '/ok', 'x')
+      await view.body().setValue('y')
+      view.path().element.focus()
+
+      pending.resolve(fieldErrorsResponse([{ field: 'body', reason: 'range' }]))
+      await flushPromises()
+
+      expect(view.wrapper.find('.form-field__error').exists()).toBe(false)
+      expect(view.body().attributes('aria-invalid')).toBeUndefined()
+      expect(view.wrapper.find(SUMMARY).exists()).toBe(false)
+      expect(document.activeElement).toBe(view.path().element)
+      // 完了した状態に戻る(結果は変えない)
+      expect(view.submitButton().text()).toBe('実行')
+      expect(view.live()[0]!.text()).toBe('')
+    })
+
+    it('(b) 別の項目(パス)だけ書き換えたら、変えていない本文のエラーは出る', async () => {
+      const pending = deferredResponse()
+      const view = await mountPage('/opensearch?tab=request', { [SEND]: pending.responder })
+      await send(view, '/ok', 'x')
+      await view.path().setValue('/other')
+
+      pending.resolve(fieldErrorsResponse([{ field: 'body', reason: 'range' }]))
+      await flushPromises()
+
+      expect(view.wrapper.find('.form-field__error').text()).toBe(
+        'この項目の内容を確認してください',
+      )
+      expect(view.body().attributes('aria-invalid')).toBe('true')
+      expect(view.path().attributes('aria-invalid')).toBeUndefined()
+      expect(document.activeElement).toBe(view.wrapper.find(SUMMARY).element)
+    })
+
+    it('(c) 項目に紐づかない 400 は、入力を書き換えていても要約に出る', async () => {
+      const pending = deferredResponse()
+      const view = await mountPage('/opensearch?tab=request', { [SEND]: pending.responder })
+      await send(view, '/ok', 'x')
+      await view.path().setValue('/other')
+      await view.body().setValue('y')
+
+      pending.resolve(apiErrorResponse(400, 'invalid_request'))
+      await flushPromises()
+
+      expect(view.wrapper.find(SUMMARY).text()).toContain('1 MiB 以内か確認')
+      expect(view.wrapper.find('.form-field__error').exists()).toBe(false)
+      expect(document.activeElement).toBe(view.wrapper.find(SUMMARY).element)
+    })
+
+    it('(d) HEAD+本文の exclusive は、実行中にメソッドを GET に変えたら出ない', async () => {
+      const pending = deferredResponse()
+      const view = await mountPage('/opensearch?tab=request', { [SEND]: pending.responder })
+      await view.body().setValue('{"a":1}')
+      await view.method().setValue('HEAD')
+      await send(view, '/ok')
+      await view.method().setValue('GET')
+
+      pending.resolve(fieldErrorsResponse([{ field: 'body', reason: 'exclusive' }]))
+      await flushPromises()
+
+      expect(view.wrapper.find('.form-field__error').exists()).toBe(false)
+      expect(view.wrapper.find(SUMMARY).exists()).toBe(false)
+    })
+  })
+
   it('表にない reason は、該当の欄に「この項目の内容を確認してください」', async () => {
     const view = await mountPage('/opensearch?tab=request', {
       [SEND]: fieldErrorsResponse([{ field: 'path', reason: 'range' }]),

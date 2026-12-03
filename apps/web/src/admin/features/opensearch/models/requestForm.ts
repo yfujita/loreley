@@ -113,6 +113,32 @@ export function mapServerErrors(entries: readonly FieldErrorEntry[]): RequestFor
   return Object.keys(errors).length > 0 ? errors : { form: REQUEST_ERROR_MESSAGES.wholeRequest }
 }
 
+/**
+ * サーバーの 400 の項目エラーのうち、送信時から変わっていない項目のものだけを残す(項目に紐づかない `form` は常に残す)。
+ * 実行中も入力欄は変更できる(送信済みの内容は変わらない)ので、変更前の入力に対するエラーを、書き換えた欄に出さない。
+ * 本文のエラーは、メソッドか本文のどちらかが変わっていたら捨てる(HEAD+本文の `exclusive` は、メソッドを直せば解消するため。
+ * 入力を直したときに本文のエラーを消す規則と同じ)。
+ */
+export function keepUnchangedFieldErrors(
+  errors: RequestFormErrors,
+  sent: RequestFormValues,
+  current: RequestFormValues,
+): RequestFormErrors {
+  const isMethodUnchanged = current.method === sent.method
+  const isUnchanged: Record<RequestFieldKey, boolean> = {
+    method: isMethodUnchanged,
+    path: current.path === sent.path,
+    body: isMethodUnchanged && current.body === sent.body,
+  }
+  const kept: RequestFormErrors = {}
+  if (errors.form !== undefined) kept.form = errors.form
+  for (const field of Object.keys(isUnchanged) as RequestFieldKey[]) {
+    const message = errors[field]
+    if (message !== undefined && isUnchanged[field]) kept[field] = message
+  }
+  return kept
+}
+
 /** エラー要約の 1 件。`field` は項目に紐づかないエラー(`form`)のとき null。`message` は項目のときラベルつき(「パス: …」)。 */
 export type RequestErrorSummaryItem = { field: RequestFieldKey | null; message: string }
 
