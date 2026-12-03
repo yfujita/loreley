@@ -1,6 +1,12 @@
-// EP-12 `GET /opensearch/cluster` のフィクスチャ(F 7.3)。応答に `unavailable` はない。
+// EP-12 `GET /opensearch/cluster`・EP-15 `POST /opensearch/request` のフィクスチャ(F 7.3)。EP-12 の応答に `unavailable` はない。
 // インデックス・シャードの並びは API と同じ(インデックスは 状態の悪い順 → 名前の昇順、シャードは インデックス・番号・役割の順)。
-import type { ClusterResponse, ClusterSummary, IndexEntry, ShardEntry } from '@/admin/api'
+import type {
+  ClusterResponse,
+  ClusterSummary,
+  IndexEntry,
+  OpenSearchRequestResponse,
+  ShardEntry,
+} from '@/admin/api'
 
 const FETCHED_AT = '2026-11-22T10:48:03.000Z'
 
@@ -253,4 +259,57 @@ export const opensearch = {
       shards: [],
       total_indices: 0,
     }),
+}
+
+const JSON_CONTENT_TYPE = 'application/json; charset=UTF-8'
+
+function requestResult(
+  overrides: Partial<OpenSearchRequestResponse> = {},
+): OpenSearchRequestResponse {
+  return {
+    status: 200,
+    content_type: JSON_CONTENT_TYPE,
+    body: '{}',
+    truncated: false,
+    ...overrides,
+  }
+}
+
+/**
+ * EP-15 `POST /opensearch/request` の 200 応答(OpenSearch の応答を素通しした値)。
+ * OpenSearch の 4xx・5xx も 200 で届く(`status` に入る)。入力・本文は OpenSearch が返したままの文字列。
+ */
+export const opensearchRequest = {
+  /** `GET /_cluster/health`: 1 行にまとめた JSON(画面が 2 スペースで整形する) */
+  health: () =>
+    requestResult({
+      body: '{"cluster_name":"demo-cluster","status":"green","timed_out":false,"number_of_nodes":2,"active_shards_percent_as_number":100.0}',
+    }),
+  /** `GET /_cat/indices?v`: JSON でないテキスト(そのまま出す) */
+  catIndices: () =>
+    requestResult({
+      content_type: 'text/plain; charset=UTF-8',
+      body: 'health status index            pri rep docs.count\ngreen  open   demo-docs-000001   1   1      12846\n',
+    }),
+  /** `HEAD /{index}`: 本文なし */
+  head: () => requestResult({ content_type: null, body: '' }),
+  /** `GET /{存在しない index}/_search`: OpenSearch の 404(通常の結果) */
+  notFound: () =>
+    requestResult({
+      status: 404,
+      body: '{"error":{"type":"index_not_found_exception","reason":"no such index [demo-missing-index]"},"status":404}',
+    }),
+  /** OpenSearch の 500(通常の結果) */
+  serverError: () =>
+    requestResult({ status: 500, body: '{"error":{"type":"exception"},"status":500}' }),
+  /** 1 MiB で切り詰めた応答(JSON として閉じていない) */
+  truncated: () =>
+    requestResult({
+      body: '{"took":41,"hits":{"hits":[{"_id":"demo-doc-0001","_sour',
+      truncated: true,
+    }),
+  /** 200 の本文が空(HEAD 以外) */
+  emptyBody: () => requestResult({ body: '' }),
+  /** 任意の値で作る */
+  custom: requestResult,
 }

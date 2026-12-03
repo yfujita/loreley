@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin View O1 OpenSearch v0.2(モック。2 タブ化: クラスタ状態 / リクエスト送信)</title>
+<!--
+  Admin View G4 OpenSearch(O1)v0.2 の静的モック。実装コードではない。差分版: 変わらない部分(クラスタ状態タブの中身)は省略表示にしてあり、全状態・ページ送り・絞り込みは admin-opensearch-v0.1.html を参照する。
+  - 仕様の正: docs/v0.x/ui-design/admin/opensearch-v0.2.md(差分版)と design-system-v0.1.md。値が食い違う場合は仕様書を正とする。
+  - 1ファイル完結・外部通信なし・外部フォントなし。ダミーデータのみ(クラスタ名・ノード名・インデックス名・パスは demo-*。実在しない)。
+  - トークンは design-system-v0.1.html・admin-opensearch-v0.1.html と同じ値。
+  - 出典: タスク 20261202_add_opensearch_request_tab の 0001(6 章)・0002。承認の区分(ユーザー回答・要件・案)は仕様書 0.2 を参照。見た目・文言の細部はすべて「案」。
+  - JavaScript は 3 つだけ: (1) 画面枠(サイドバー・上部バー)の複製と、狭い画面のナビ開閉(表示用)、(2) リクエストの入力フォームの複製(同じ部品を各状態に並べるため。メソッドを HEAD にすると本文欄が無効になる動きだけが動く)、(3) タブを押すと、もう一方のタブの状態の見本へ移動する(実アプリではタブの切替)。送信・検索・API の処理は書いていない。
+  - 実行ボタンは何も送らない(見た目の確認用)。
+-->
+<style>
+:root{
+  --v-theme-background:244,246,248; --v-theme-on-background:26,37,48;
+  --v-theme-surface:255,255,255; --v-theme-on-surface:26,37,48;
+  --v-theme-surface-variant:233,237,241; --v-theme-on-surface-variant:70,83,95;
+  --v-theme-primary:29,91,135; --v-theme-on-primary:255,255,255;
+  --v-theme-primary-container:227,238,246; --v-theme-on-primary-container:18,63,95;
+  --v-theme-secondary-container:230,234,238; --v-theme-on-secondary-container:59,72,84;
+  --v-theme-error:179,38,30; --v-theme-on-error:255,255,255;
+  --v-theme-error-container:252,232,230; --v-theme-on-error-container:122,23,18;
+  --v-theme-warning:143,90,0; --v-theme-on-warning:255,255,255;
+  --v-theme-warning-container:255,241,214; --v-theme-on-warning-container:107,66,0;
+  --v-theme-success:29,111,66; --v-theme-success-container:226,243,232; --v-theme-on-success-container:17,77,46;
+  --v-theme-info:47,107,154; --v-theme-info-container:225,237,247; --v-theme-on-info-container:23,63,97;
+  --v-theme-focus:11,87,208; --v-theme-ink:38,50,62;
+  --v-border-color:26,37,48; --v-border-opacity:.16;
+  --line-strong:111,124,136;
+  --radius-sm:2px; --radius-md:4px; --radius-lg:8px;
+  --shadow-menu:0 4px 12px rgba(26,37,48,.16); --shadow-dialog:0 8px 24px rgba(26,37,48,.20);
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo UI","Noto Sans JP",sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:rgb(var(--v-theme-background));color:rgb(var(--v-theme-on-background));font-family:var(--font-sans);font-size:.875rem;line-height:1.5714}
+h1,h2,h3,h4,p,dl,dd,ul,ol{margin:0}
+ul,ol{padding:0;list-style:none}
+a{color:rgb(var(--v-theme-primary))}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid rgb(var(--v-theme-focus));outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:8px;top:-48px;background:#fff;padding:8px 12px;border-radius:var(--radius-md);z-index:50}
+.skip:focus{top:8px}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:var(--font-mono);font-size:.8125rem}
+.t2{color:rgb(var(--v-theme-on-surface-variant))}
+.cap{font-size:.75rem;line-height:1.5}
+
+/* 見本ページの枠 */
+.doc{max-width:1240px;margin:0 auto;padding:24px 24px 64px}
+.doc h1.mock-title{font-size:1.25rem;line-height:1.4;font-weight:600}
+.index{margin:16px 0 8px;padding:12px 16px;background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-lg);display:grid;gap:8px}
+.index ul{display:flex;flex-wrap:wrap;gap:4px 16px}
+.index b{font-weight:600}
+.index a{display:inline-block;padding:4px 0}
+.sec{margin-top:40px;scroll-margin-top:16px}
+.sec>h2{font-size:1rem;line-height:1.5;font-weight:600;padding-bottom:8px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));margin-bottom:12px}
+.state{margin-top:24px;scroll-margin-top:16px}
+.state>h3{font-size:.875rem;font-weight:600;margin-bottom:4px}
+.state>.cap{margin-bottom:8px;max-width:90ch}
+
+/* 部品(DS と同じ) */
+.tag{--tg-bg:var(--v-theme-secondary-container);--tg-fg:var(--v-theme-on-secondary-container);display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px 0 6px;border-radius:var(--radius-md);font-size:.75rem;line-height:1;font-weight:600;white-space:nowrap;background:rgb(var(--tg-bg));color:rgb(var(--tg-fg))}
+.tag .ic{width:16px;height:16px}
+.tag--success{--tg-bg:var(--v-theme-success-container);--tg-fg:var(--v-theme-on-success-container)}
+.tag--warning{--tg-bg:var(--v-theme-warning-container);--tg-fg:var(--v-theme-on-warning-container)}
+.tag--error{--tg-bg:var(--v-theme-error-container);--tg-fg:var(--v-theme-on-error-container)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:0 16px;border-radius:var(--radius-md);border:1px solid transparent;background:none;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn .ic{width:18px;height:18px}
+.btn--primary{background:rgb(var(--v-theme-primary));color:rgb(var(--v-theme-on-primary))}
+.btn--outlined{border-color:rgb(var(--line-strong));background:rgb(var(--v-theme-surface))}
+.btn--text{color:rgb(var(--v-theme-primary));padding:0 12px}
+.btn--icon{width:36px;padding:0}
+.btn--sm{min-height:32px;padding:0 12px}
+.btn:hover:not([aria-disabled="true"]){filter:brightness(.94)}
+.btn--text:hover:not([aria-disabled="true"]){background:rgba(var(--v-theme-primary),.08);filter:none}
+.btn[aria-disabled="true"]{background:rgba(var(--v-border-color),.12);color:rgba(var(--v-theme-on-surface),.46);cursor:not-allowed;border-color:transparent}
+.input{height:40px;width:100%;border:1px solid rgb(var(--line-strong));border-radius:var(--radius-md);padding:0 12px;background:rgb(var(--v-theme-surface));min-width:0}
+.input:focus-visible,.textarea:focus-visible{border-color:rgb(var(--v-theme-primary));outline-offset:1px}
+.input::placeholder,.textarea::placeholder{color:#66727E;opacity:1}
+.select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#46535F 50%),linear-gradient(135deg,#46535F 50%,transparent 50%);background-position:calc(100% - 18px) 17px,calc(100% - 13px) 17px;background-size:5px 5px;background-repeat:no-repeat;padding-right:32px}
+.alert{--tn:var(--v-theme-info);--ct:var(--v-theme-info-container);--on:var(--v-theme-on-info-container);display:flex;gap:12px;align-items:flex-start;min-width:0;padding:12px 16px;border-radius:var(--radius-md);background:rgb(var(--ct));color:rgb(var(--on));border:1px solid rgba(var(--tn),.35);border-left:4px solid rgb(var(--tn))}
+.alert>.ic{margin-top:1px;color:rgb(var(--tn))}
+.alert .body{flex:1;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
+.alert .ttl{font-weight:600}
+.alert--warning{--tn:var(--v-theme-warning);--ct:var(--v-theme-warning-container);--on:var(--v-theme-on-warning-container)}
+.alert--error{--tn:var(--v-theme-error);--ct:var(--v-theme-error-container);--on:var(--v-theme-on-error-container)}
+.errlist{list-style:disc;padding-left:1.25em}
+.card{background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-lg);overflow:hidden}
+.card>h2{font-size:1rem;line-height:1.5;font-weight:600;padding:12px 16px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.card .pad{padding:16px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;border-top:1px solid rgba(var(--v-border-color),.08)}
+.stats>div{padding:12px 16px;border-right:1px solid rgba(var(--v-border-color),.08)}
+.stats>div:last-child{border-right:0}
+.stats dt{color:rgb(var(--v-theme-on-surface-variant));font-size:.75rem}
+.stats dd{font-size:1.25rem;line-height:1.4;font-weight:600;font-variant-numeric:tabular-nums}
+.stats dd .cap{font-weight:400;display:block;color:rgb(var(--v-theme-on-surface-variant))}
+.stateblock{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:48px 24px}
+.stateblock .ill{width:48px;height:48px;border-radius:var(--radius-lg);display:flex;align-items:center;justify-content:center;background:rgb(var(--v-theme-surface-variant));color:rgb(var(--v-theme-on-surface-variant))}
+.stateblock .ill .ic{width:28px;height:28px}
+.stateblock--error .ill{background:rgb(var(--v-theme-error-container));color:rgb(var(--v-theme-error))}
+.stateblock h3{font-size:1rem;font-weight:600}
+.stateblock p{max-width:56ch}
+.rowacts{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap}
+.skel{display:block;height:14px;border-radius:var(--radius-sm);background:linear-gradient(90deg,#E9EDF1 25%,#F4F6F8 40%,#E9EDF1 60%);background-size:300% 100%;animation:shimmer 1.4s ease-in-out infinite}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+.prog{height:2px;background:rgba(var(--v-theme-primary),.18);overflow:hidden;position:relative}
+.prog::after{content:"";position:absolute;inset:0 auto 0 0;width:35%;background:rgb(var(--v-theme-primary));animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{from{left:-35%}to{left:100%}}
+@media (prefers-reduced-motion:reduce){.skel,.prog::after{animation:none}.prog::after{width:100%;opacity:.5}}
+
+/* シェル */
+.app{position:relative;display:block;background:rgb(var(--v-theme-background));border:1px solid rgba(var(--v-border-color),.28);border-radius:var(--radius-lg);overflow:hidden}
+.app.shell-ready{display:grid;grid-template-columns:232px minmax(0,1fr)}
+.topbar{position:relative;z-index:6;display:none;align-items:center;gap:8px;height:48px;padding:0 8px;background:rgb(var(--v-theme-surface));border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.topbar .brand{font-weight:600}
+.sidebar{background:rgb(var(--v-theme-surface-variant));padding:16px 12px;display:flex;flex-direction:column;gap:4px;border-right:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.sidebar .brand{display:flex;align-items:center;gap:10px;padding:4px 12px 16px;font-size:1rem;font-weight:600;line-height:1.2}
+.sidebar .brand svg{width:24px;height:24px;flex:none}
+.sidebar .brand small{display:block;font-size:.75rem;font-weight:400;color:rgb(var(--v-theme-on-surface-variant))}
+.sidebar hr{border:0;border-top:1px solid rgba(var(--v-border-color),.2);margin:8px 12px}
+.navi{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 12px;border-radius:var(--radius-md);color:rgb(var(--v-theme-on-surface));text-decoration:none}
+.navi:hover{background:rgba(var(--v-theme-primary),.08)}
+.navi .ic{color:rgb(var(--v-theme-on-surface-variant))}
+.navi .ext{margin-left:auto;width:16px;height:16px}
+.navi[aria-current="page"]{background:rgb(var(--v-theme-surface));font-weight:600;box-shadow:inset 3px 0 0 rgb(var(--v-theme-primary))}
+.navi[aria-current="page"] .ic{color:rgb(var(--v-theme-primary))}
+.sidebar .grow{flex:1}
+.main{padding:24px 32px 40px;min-width:0}
+.pagehead{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.pagehead h1{font-size:1.25rem;line-height:1.4;font-weight:600;overflow-wrap:anywhere}
+.pagehead .desc{margin-top:2px;max-width:70ch}
+.pagehead .acts{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center}
+.stack{display:grid;gap:16px;min-width:0}
+
+/* タブ(DS 4.14 の見た目。件数の数字ボックスなし。ページ見出しの下・カードの外) */
+.tabs{display:flex;overflow-x:auto;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));scrollbar-width:thin}
+.tab{min-height:48px;padding:0 16px;border:0;border-bottom:3px solid transparent;background:none;display:inline-flex;align-items:center;color:rgb(var(--v-theme-on-surface-variant));cursor:pointer;white-space:nowrap;font-weight:400}
+.tab:hover{background:rgba(var(--v-theme-primary),.05)}
+.tab[aria-selected="true"]{color:rgb(var(--v-theme-primary));font-weight:600;border-bottom-color:rgb(var(--v-theme-primary))}
+@media (min-width:840px) and (max-width:1144px){ .tab{padding:0 10px} }
+
+/* リクエスト送信タブ */
+.reqform{display:grid;gap:16px;padding:16px}
+.reqnote{padding:12px 16px 0}
+.reqrow{display:grid;grid-template-columns:128px minmax(0,1fr);gap:16px;align-items:start}
+.fld{min-width:0}
+.fld>label{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:4px}
+.rq{border:1px solid rgb(var(--v-theme-on-surface-variant));color:rgb(var(--v-theme-on-surface-variant));border-radius:var(--radius-sm);padding:0 4px;font-size:.75rem;line-height:1.3;font-weight:600}
+.help{font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant));margin-top:4px}
+.ferr{display:flex;gap:4px;align-items:flex-start;font-size:.75rem;line-height:1.5;font-weight:600;color:rgb(var(--v-theme-error));margin-top:4px}
+.ferr .ic{width:16px;height:16px;margin-top:1px}
+.ferr:empty{display:none}
+.input[aria-invalid="true"],.textarea[aria-invalid="true"]{border-color:rgb(var(--v-theme-error))}
+.textarea{display:block;width:100%;min-height:184px;resize:vertical;border:1px solid rgb(var(--line-strong));border-radius:var(--radius-md);padding:8px 12px;background:rgb(var(--v-theme-surface));font-family:var(--font-mono);font-size:.8125rem;line-height:20px}
+.textarea:disabled,.input:disabled{background:rgb(var(--v-theme-surface-variant));color:rgba(var(--v-theme-on-surface),.46);border-color:rgba(var(--v-border-color),.28);cursor:not-allowed}
+.reqfoot{display:flex;justify-content:flex-end;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.reqfoot .cap{flex:1;min-width:0}
+.errsum:empty{display:none}
+
+/* 結果 */
+.res .stateblock{padding:32px 24px}
+.resmeta{display:flex;flex-wrap:wrap;gap:8px 32px;align-items:flex-start;margin:0}
+.resmeta>div{display:grid;gap:4px;min-width:0}
+.resmeta dt{font-size:.75rem;color:rgb(var(--v-theme-on-surface-variant))}
+.resmeta dd{margin:0;overflow-wrap:anywhere}
+.resbody{display:grid;gap:12px;padding:16px}
+.out{max-height:min(480px,70vh);overflow:auto;border:1px solid rgba(var(--v-border-color),.28);border-radius:var(--radius-md);background:rgb(var(--v-theme-background))}
+.out pre{margin:0;padding:12px 16px;font-family:var(--font-mono);font-size:.8125rem;line-height:20px;white-space:pre;tab-size:2;color:rgb(var(--v-theme-on-surface));width:max-content;min-width:100%}
+.out .none{padding:12px 16px;display:block;color:rgb(var(--v-theme-on-surface-variant))}
+
+/* クラスタ状態タブ(v0.1 と同じ。省略表示) */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;padding:12px 16px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));align-items:center}
+.legend li{display:inline-flex;align-items:center;gap:8px}
+.sh{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:var(--radius-md);font-family:var(--font-mono);font-size:.75rem;font-weight:600;line-height:1;border:1px solid transparent;white-space:nowrap}
+.sh--p{background:rgb(var(--v-theme-primary-container));color:rgb(var(--v-theme-on-primary-container));border-color:rgba(var(--v-theme-primary),.45)}
+.sh--r{background:rgb(var(--v-theme-surface));color:rgb(var(--v-theme-on-surface));border-color:rgb(var(--line-strong))}
+.shs{display:flex;gap:6px;flex-wrap:wrap}
+.none{color:rgb(var(--v-theme-on-surface-variant))}
+.mxbar{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));min-height:52px}
+.sum{border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.sumhead{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;margin:0;padding:12px 16px 0}
+.sumhead>div{display:grid;gap:2px;min-width:0}
+.sumhead dt{font-size:.75rem;color:rgb(var(--v-theme-on-surface-variant))}
+.sumhead dd{margin:0;overflow-wrap:anywhere}
+.sumdesc{padding:6px 16px 12px;margin:0;max-width:90ch}
+.sum .stats{border-top:1px solid rgba(var(--v-border-color),.08)}
+.sum .stats>div{padding:8px 16px}
+.sum .stats dd{font-size:1.125rem}
+.sum .stats dd .cap{display:inline;margin-left:6px;font-size:.75rem}
+.mxfilter{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 24px;padding:12px 16px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.mxfilter .ff{display:grid;gap:4px;min-width:0;border:0;margin:0;padding:0}
+.mxfilter .lb{font-size:.75rem;line-height:1.4;color:rgb(var(--v-theme-on-surface-variant));padding:0}
+.mxfilter .qf{width:280px;max-width:100%}
+.mxfilter .chks{display:flex;flex-wrap:wrap;gap:0 16px}
+.chk{display:inline-flex;align-items:center;gap:6px;min-height:40px;cursor:pointer}
+.chk input{width:18px;height:18px;margin:0;accent-color:rgb(var(--v-theme-primary));flex:none}
+.mxcount{font-weight:600}
+.mxscroll{overflow-x:auto}
+.mxt{table-layout:fixed;border-collapse:separate;border-spacing:0;width:100%}
+.mxt th,.mxt td{padding:8px;vertical-align:top;text-align:left;border-top:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-left:1px solid rgba(var(--v-border-color),.08);font-weight:400}
+.mxt thead th{border-top:0;background:rgb(var(--v-theme-surface-variant))}
+.mxt .corner,.mxt .nd{position:sticky;left:0;z-index:1;border-left:0;box-shadow:1px 0 0 rgba(var(--v-border-color),var(--v-border-opacity))}
+.mxt .corner{font-size:.75rem;font-weight:600;color:rgb(var(--v-theme-on-surface-variant));vertical-align:bottom;padding:8px 12px}
+.mxt .nd{background:rgb(var(--v-theme-surface));padding:8px 12px;display:table-cell}
+.mxt .nd .mono{display:block;overflow-wrap:anywhere;font-weight:600}
+.mxt .nd .cap{display:block}
+.mxt .ixh{height:1px}
+.mxt .ixh .in{display:grid;gap:4px;justify-items:start;height:100%;grid-template-rows:auto auto 1fr;align-content:stretch}
+.mxt .ixh .in .tag{align-self:end}
+.mxt .ixn{font-family:var(--font-mono);font-size:.75rem;line-height:1.4;font-weight:600;overflow-wrap:anywhere}
+.mxt .cnt{font-size:.75rem;line-height:1.4;font-variant-numeric:tabular-nums;font-weight:400}
+.mxt .cnt .n{white-space:nowrap}
+.mxt .cnt .u{color:rgb(var(--v-theme-on-surface-variant))}
+.mxt td{min-height:48px;height:48px}
+
+@media (min-width:600px){ .app{margin-left:-24px;margin-right:-24px} }
+@media (max-width:599px){ .app{margin-left:-16px;margin-right:-16px;border-radius:0} }
+@media (max-width:1144px){ .main{padding:20px 24px 32px} }
+@media (max-width:839px){
+  .app.shell-ready{grid-template-columns:minmax(0,1fr)}
+  .topbar{display:flex}
+  .sidebar{display:none}
+  .app.nav-open .sidebar{display:flex;position:absolute;z-index:5;left:0;top:48px;bottom:0;width:272px;box-shadow:var(--shadow-dialog)}
+  .app.nav-open::after{content:"";position:absolute;inset:48px 0 0 0;background:rgba(26,37,48,.4);z-index:4}
+  .main{padding:16px}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stats>div{border-bottom:1px solid rgba(var(--v-border-color),.08)}
+}
+@media (max-width:599px){
+  .doc{padding:16px 16px 48px}
+  .btn,.btn--sm{min-height:44px}
+  .btn--sm.btn--icon,.btn--icon{width:44px}
+  .input{height:44px}
+  .reqform{padding:12px;gap:12px}
+  .reqnote{padding:12px 12px 0}
+  .reqrow{grid-template-columns:minmax(0,1fr);gap:12px}
+  .reqfoot{flex-direction:column;align-items:stretch}
+  .reqfoot .btn{width:100%}
+  .resbody{padding:12px}
+  .mxfilter{flex-direction:column;align-items:stretch;gap:12px;padding:12px}
+  .mxfilter .qf{width:100%}
+  .chk{min-height:44px}
+  .mxfilter .chks{gap:0 12px}
+  .mxfilter .btn{align-self:stretch}
+  .mxbar{padding:8px 12px}
+  .mxt .nd{padding:8px}
+  .stateblock{padding:32px 12px}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.8 12.4l2.9 2.9 5.6-6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.8L21.2 20H2.8z"/><path d="M12 10v4.2M12 17.3v.1"/></symbol>
+  <symbol id="i-fail" viewBox="0 0 24 24"><path d="M8.6 3h6.8L21 8.6v6.8L15.4 21H8.6L3 15.4V8.6z"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.6v.1"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M3 11.5L21 4l-7.5 17-2.6-6.9z"/><path d="M10.9 14.1L21 4"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></symbol>
+  <symbol id="i-jobs" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h4"/></symbol>
+  <symbol id="i-docs" viewBox="0 0 24 24"><path d="M6 3h8l4 4v5M6 3v18h6"/><circle cx="16.5" cy="17" r="3"/><path d="M18.7 19.3L21 21.6"/></symbol>
+  <symbol id="i-cluster" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7v.1M8 17v.1"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="8" rx="1"/><rect x="13" y="4" width="7" height="5" rx="1"/><rect x="4" y="14" width="7" height="6" rx="1"/><rect x="13" y="11" width="7" height="9" rx="1"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#1D5B87" stroke="none"/><path d="M4.5 14c2-3.2 4-3.2 5.5 0s3.5 3.2 5.5 0 2.5-2.5 3.5-2.5" stroke="#fff" fill="none"/><path d="M7 8.5h3" stroke="#fff"/></symbol>
+</svg>
+
+<template id="tpl-shell">
+  <div class="topbar"><button class="btn btn--text btn--icon" type="button" data-nav-toggle aria-label="メニューを開く" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button><span class="brand">Loreley 管理</span></div>
+  <nav class="sidebar" aria-label="メインメニュー">
+    <div class="brand"><svg aria-hidden="true"><use href="#i-wave"/></svg><span>Loreley<small>管理</small></span></div>
+    <a class="navi" href="admin-dashboard-v0.1.html" data-key="dashboard"><svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg>ダッシュボード</a><hr>
+    <a class="navi" href="admin-sources-v0.1.html" data-key="sources"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg>データソース</a>
+    <a class="navi" href="admin-jobs-v0.1.html" data-key="jobs"><svg class="ic" aria-hidden="true"><use href="#i-jobs"/></svg>ジョブ</a><hr>
+    <a class="navi" href="admin-documents-v0.1.html" data-key="documents"><svg class="ic" aria-hidden="true"><use href="#i-docs"/></svg>文書の確認</a>
+    <a class="navi" href="admin-opensearch-v0.2.html" data-key="opensearch"><svg class="ic" aria-hidden="true"><use href="#i-cluster"/></svg>OpenSearch</a>
+    <div class="grow"></div>
+    <a class="navi" href="#" target="_blank" rel="noopener">OpenSearch Dashboards<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr-only">(別タブで開く。設定されている場合のみ表示)</span></a>
+  </nav>
+</template>
+
+<!-- リクエストの入力フォーム(各状態で同じ部品を使うため複製する。__ID__ は一意な id に置き換える) -->
+<template id="tpl-form">
+  <form class="reqform" aria-label="リクエストの送信" novalidate>
+    <div class="errsum" data-slot="summary"></div>
+    <div class="reqrow">
+      <div class="fld">
+        <label for="m-__ID__">メソッド</label>
+        <select class="input select" id="m-__ID__" data-f="method"><option value="GET">GET</option><option value="HEAD">HEAD</option></select>
+      </div>
+      <div class="fld">
+        <label for="p-__ID__">パス<span class="rq">必須</span></label>
+        <input class="input mono" id="p-__ID__" type="text" data-f="path" placeholder="/_cluster/health" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="ph-__ID__">
+        <p class="help" id="ph-__ID__">「/」から始めます(「//」で始まるパスと改行は使えません)。クエリ文字列も指定できます。例: /_cat/indices?v</p>
+        <p class="ferr" id="pe-__ID__" data-slot="path-err"></p>
+      </div>
+    </div>
+    <div class="fld">
+      <label for="b-__ID__">リクエスト本文</label>
+      <textarea class="textarea" id="b-__ID__" data-f="body" rows="8" placeholder="{&#10;  &quot;query&quot;: { &quot;match_all&quot;: {} }&#10;}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="bh-__ID__"></textarea>
+      <p class="help" id="bh-__ID__" data-slot="bodyhelp"></p>
+    </div>
+    <div class="reqfoot">
+      <p class="cap t2" id="fh-__ID__" data-slot="foothint"></p>
+      <button class="btn btn--primary" type="submit" data-f="submit">実行</button>
+    </div>
+  </form>
+</template>
+<noscript><p style="padding:8px 16px;background:#FFF1D6;color:#6B4200">このモックは、画面枠とリクエストの入力フォームの表示に JavaScript を使います。JavaScript を有効にしてください。</p></noscript>
+<a class="skip" href="#main">メインコンテンツへ移動</a>
+
+<div class="doc">
+<header>
+  <h1 class="mock-title">Admin View O1 OpenSearch v0.2(静的モック。2 タブ: クラスタ状態 / リクエスト送信。見た目・文言の細部は案)</h1>
+  <p class="t2" style="margin-top:4px;max-width:80ch">仕様は <span class="mono">admin/opensearch-v0.2.md</span>(v0.1 に対する差分版)。ダミーデータのみ。URL ハッシュ(例: <span class="mono">#o1v2-request-json</span>)で直接開ける。クラスタ状態タブの中身は v0.1 から変わらないため、ここでは省略表示(ページ送り・絞り込み・全状態は <span class="mono">admin-opensearch-v0.1.html</span>)。タブを押すと、もう一方のタブの見本へ移動する。メソッドを HEAD にすると、本文欄が無効になる。実行ボタンは何も送らない。</p>
+  <nav class="index" aria-label="状態一覧">
+    <div><b>クラスタ状態タブ</b>
+      <ul><li><a href="#o1v2-cluster">通常(既定のタブ。見出しの右に最終更新・更新)</a></li></ul></div>
+    <div><b>リクエスト送信タブ</b>
+      <ul>
+        <li><a href="#o1v2-request-empty">未実行(初期)</a></li>
+        <li><a href="#o1v2-request-json">GET・200・JSON(整形済み。長い本文はスクロール)</a></li>
+        <li><a href="#o1v2-request-cat">GET・200・テキスト(_cat)</a></li>
+        <li><a href="#o1v2-request-head">HEAD・200・本文なし</a></li>
+        <li><a href="#o1v2-request-os404">OpenSearch の 404(通常の結果)</a></li>
+        <li><a href="#o1v2-request-truncated">切り詰め(先頭 1 MiB)</a></li>
+        <li><a href="#o1v2-request-running-first">実行中(初回)</a></li>
+        <li><a href="#o1v2-request-running">実行中(前回の結果あり)</a></li>
+        <li><a href="#o1v2-request-invalid">入力エラー(400 相当・パスの形式)</a></li>
+        <li><a href="#o1v2-request-error">エラー(503 相当・接続できない)</a></li>
+      </ul></div>
+  </nav>
+</header>
+
+<main id="main">
+<section class="sec" aria-labelledby="h-o1">
+<h2 id="h-o1">O1 OpenSearch(AF-17。読み取り専用。GET・HEAD のリクエスト送信を含む)</h2>
+
+<!-- ===== クラスタ状態タブ ===== -->
+<div class="state" id="o1v2-cluster">
+<h3>クラスタ状態タブ(既定)</h3>
+<p class="cap t2">タブは、ページ見出し(説明文)の下・カードの外に置く。「最終更新」と「更新」は、このタブのときだけ見出しの右に出す。タブの中身は v0.1 のカード「クラスタ状態」のまま(ここでは 2 インデックスの省略表示)。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1><p class="desc t2">OpenSearch のクラスタ状態の確認と、読み取りのリクエスト(GET・HEAD)の送信ができます。この画面は読み取り専用で、インデックスの削除・シャードの再配置・設定の変更・ドキュメントの登録はできません。</p></div>
+      <div class="acts"><span class="cap t2">最終更新 2026-12-03 10:48:03</span><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" id="o1v2-tab-c1" aria-selected="true" aria-controls="o1v2-panel-c1" type="button">クラスタ状態</button>
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-request-empty">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-c1" aria-labelledby="o1v2-tab-c1">
+        <section class="card" aria-labelledby="c-cl" data-testid="o1-cluster"><h2 id="c-cl">クラスタ状態</h2>
+          <div class="sum" data-testid="o1-summary"><dl class="sumhead"><div><dt>クラスタ名</dt><dd class="mono">demo-cluster</dd></div><div><dt>状態</dt><dd><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>green(正常)</span></dd></div></dl><p class="sumdesc t2">すべてのシャードが割り当てられています。</p>
+            <dl class="stats"><div><dt>ノード</dt><dd>2</dd></div><div><dt>アクティブ</dt><dd>4<span class="cap">うち移動中 0</span></dd></div><div><dt>未割り当て</dt><dd>0</dd></div><div><dt>初期化中</dt><dd>0</dd></div></dl></div>
+          <form class="mxfilter" role="search" aria-label="インデックスの絞り込み" data-testid="o1-filter" novalidate>
+            <div class="ff qf"><label class="lb" for="v2-q">インデックス名</label><input class="input" id="v2-q" type="text" placeholder="名前の一部(例: logs)" autocomplete="off" spellcheck="false"></div>
+            <fieldset class="ff"><legend class="lb">状態(複数選択できます。選ばなければすべて)</legend><div class="chks">
+              <label class="chk"><input type="checkbox"><span class="tag tag--error"><svg class="ic" aria-hidden="true"><use href="#i-fail"/></svg>red</span></label>
+              <label class="chk"><input type="checkbox"><span class="tag tag--warning"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg>yellow</span></label>
+              <label class="chk"><input type="checkbox"><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>green</span></label></div></fieldset>
+            <button class="btn btn--text btn--sm" type="button" aria-disabled="true">条件を解除</button></form>
+          <div role="group" aria-label="シャードの配置(行はノード、列はインデックス)" data-testid="o1-shards">
+            <ul class="legend" aria-label="凡例"><li><span class="sh sh--p">P0</span><span>プライマリ</span></li><li><span class="sh sh--r">R0</span><span>レプリカ</span></li></ul>
+            <div class="mxbar"><div><p class="mxcount" role="status" aria-live="polite" aria-atomic="true" data-testid="o1-count">2 件のインデックス</p><p class="cap t2">インデックス名の下の数はドキュメント件数。 状態の悪い順(同じ状態は名前の昇順)。</p></div></div>
+            <div class="mxscroll"><table class="mxt"><caption class="sr-only">シャードの配置。行はノード、列はインデックス(列見出しにインデックス名・ドキュメント件数・状態)。状態の悪い順、同じ状態は名前の昇順。</caption>
+              <colgroup><col style="width:152px"><col><col></colgroup>
+              <thead><tr><th scope="col" class="corner">ノード</th>
+                <th scope="col" class="ixh"><div class="in"><span class="ixn">demo-docs-000001</span><span class="cnt"><span class="sr-only">ドキュメント </span><span class="n">12,846</span><span class="u"> 件</span></span><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>green</span></div></th>
+                <th scope="col" class="ixh"><div class="in"><span class="ixn">demo-store-jobs</span><span class="cnt"><span class="sr-only">ドキュメント </span><span class="n">1,204</span><span class="u"> 件</span></span><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>green</span></div></th></tr></thead>
+              <tbody>
+                <tr><th scope="row" class="nd"><span class="mono">demo-node-1</span><span class="cap t2">シャード 2<span class="sr-only">(全インデックスの合計)</span></span></th><td><span class="shs"><span class="sh sh--p">P0<span class="sr-only">(プライマリ。割り当て済み)</span></span></span></td><td><span class="shs"><span class="sh sh--r">R0<span class="sr-only">(レプリカ。割り当て済み)</span></span></span></td></tr>
+                <tr><th scope="row" class="nd"><span class="mono">demo-node-2</span><span class="cap t2">シャード 2<span class="sr-only">(全インデックスの合計)</span></span></th><td><span class="shs"><span class="sh sh--r">R0<span class="sr-only">(レプリカ。割り当て済み)</span></span></span></td><td><span class="shs"><span class="sh sh--p">P0<span class="sr-only">(プライマリ。割り当て済み)</span></span></span></td></tr>
+              </tbody></table></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ===== リクエスト送信タブ: 未実行 ===== -->
+<div class="state" id="o1v2-request-empty">
+<h3>リクエスト送信タブ: 未実行(初期)</h3>
+<p class="cap t2">見出しの右の「最終更新・更新」は出さない。カードは「リクエスト」(入力)と「結果」(出力)の 2 つ。メソッドは GET が既定。結果のカードは、未実行でも位置を空けて出す(空の状態。実行ボタンはカードの外のフォームにあるため、空の状態にはボタンを置かない)。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1><p class="desc t2">OpenSearch のクラスタ状態の確認と、読み取りのリクエスト(GET・HEAD)の送信ができます。この画面は読み取り専用で、インデックスの削除・シャードの再配置・設定の変更・ドキュメントの登録はできません。</p></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-cluster">クラスタ状態</button>
+        <button class="tab" role="tab" id="o1v2-tab-r1" aria-selected="true" aria-controls="o1v2-panel-r1" type="button">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-r1" aria-labelledby="o1v2-tab-r1" class="stack">
+        <p class="sr-only" role="status" data-testid="o1-request-live"></p>
+        <section class="card" aria-labelledby="rq-1"><h2 id="rq-1">リクエスト</h2>
+          <p class="cap t2 reqnote">メソッドは GET と HEAD だけを選べます。リクエストは、Loreley が接続している OpenSearch に送られます。</p>
+          <div data-reqform></div>
+        </section>
+        <section class="card res" aria-labelledby="rs-1" data-testid="o1-request-result"><h2 id="rs-1">結果</h2>
+          <div class="stateblock" data-testid="o1-request-state-empty"><div class="ill"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg></div><h3>まだリクエストを送信していません</h3><p class="t2">メソッドとパスを入力して「実行」を押すと、OpenSearch の応答(ステータスと本文)がここに表示されます。</p></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ===== GET・200・JSON ===== -->
+<div class="state" id="o1v2-request-json">
+<h3>GET・200・JSON(2 スペースで整形。長い本文は、領域の中だけがスクロール)</h3>
+<p class="cap t2">結果のカード: ステータス(タグ)とリクエスト(送った内容)を上に、本文を等幅のスクロール領域に出す。本文領域は最大の高さ(480px または画面の高さの 70%)を超えるとスクロールし、キーボードでもスクロールできる(フォーカスできる)。入力欄は実行後も残る。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-cluster">クラスタ状態</button>
+        <button class="tab" role="tab" id="o1v2-tab-r2" aria-selected="true" aria-controls="o1v2-panel-r2" type="button">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-r2" aria-labelledby="o1v2-tab-r2" class="stack">
+        <p class="sr-only" role="status" data-testid="o1-request-live">GET /demo-docs-000001/_search の結果。ステータス 200。</p>
+        <section class="card" aria-labelledby="rq-2"><h2 id="rq-2">リクエスト</h2>
+          <p class="cap t2 reqnote">メソッドは GET と HEAD だけを選べます。リクエストは、Loreley が接続している OpenSearch に送られます。</p>
+          <div data-reqform data-method="GET" data-path="/demo-docs-000001/_search" data-body='{
+  "size": 2,
+  "query": { "match": { "title": "handbook" } }
+}'></div>
+        </section>
+        <section class="card res" aria-labelledby="rs-2" data-testid="o1-request-result"><h2 id="rs-2">結果</h2>
+          <div class="resbody">
+            <dl class="resmeta"><div><dt>ステータス</dt><dd><span class="tag tag--success" data-testid="o1-request-status"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>200 成功</span></dd></div><div><dt>リクエスト</dt><dd class="mono">GET /demo-docs-000001/_search</dd></div></dl>
+            <div class="out" role="region" aria-label="応答の本文" tabindex="0" data-testid="o1-request-output"><pre>{
+  "took": 3,
+  "timed_out": false,
+  "_shards": {
+    "total": 1,
+    "successful": 1,
+    "skipped": 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": {
+      "value": 2,
+      "relation": "eq"
+    },
+    "max_score": 1.3862944,
+    "hits": [
+      {
+        "_index": "demo-docs-000001",
+        "_id": "demo-doc-0001",
+        "_score": 1.3862944,
+        "_source": {
+          "title": "demo-handbook 第 1 章(ダミーの文書)",
+          "path": "/demo/handbook/chapter-1.md",
+          "index_status": "indexed"
+        }
+      },
+      {
+        "_index": "demo-docs-000001",
+        "_id": "demo-doc-0002",
+        "_score": 1.1823215,
+        "_source": {
+          "title": "demo-handbook 第 2 章(ダミーの文書)",
+          "path": "/demo/handbook/chapter-2.md",
+          "index_status": "indexed"
+        }
+      }
+    ]
+  }
+}</pre></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ===== GET・200・テキスト ===== -->
+<div class="state" id="o1v2-request-cat">
+<h3>GET・200・テキスト(_cat。JSON ではない本文はそのまま。桁をそろえた表は横にスクロールできる)</h3>
+<p class="cap t2">本文が JSON として読めないときは、整形せずそのまま出す。折り返さず(桁がずれないため)、領域の中で横にスクロールする。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-cluster">クラスタ状態</button>
+        <button class="tab" role="tab" id="o1v2-tab-r3" aria-selected="true" aria-controls="o1v2-panel-r3" type="button">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-r3" aria-labelledby="o1v2-tab-r3" class="stack">
+        <p class="sr-only" role="status" data-testid="o1-request-live">GET /_cat/indices?v の結果。ステータス 200。</p>
+        <section class="card" aria-labelledby="rq-3"><h2 id="rq-3">リクエスト</h2>
+          <p class="cap t2 reqnote">メソッドは GET と HEAD だけを選べます。リクエストは、Loreley が接続している OpenSearch に送られます。</p>
+          <div data-reqform data-method="GET" data-path="/_cat/indices?v" data-body=""></div>
+        </section>
+        <section class="card res" aria-labelledby="rs-3" data-testid="o1-request-result"><h2 id="rs-3">結果</h2>
+          <div class="resbody">
+            <dl class="resmeta"><div><dt>ステータス</dt><dd><span class="tag tag--success" data-testid="o1-request-status"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>200 成功</span></dd></div><div><dt>リクエスト</dt><dd class="mono">GET /_cat/indices?v</dd></div></dl>
+            <div class="out" role="region" aria-label="応答の本文" tabindex="0" data-testid="o1-request-output"><pre>health status index              uuid                   pri rep docs.count docs.deleted store.size pri.store.size
+green  open   demo-docs-000001   aB3dE5fGhIjKlMnOpQrStU   1   1      12846            0     48.2mb         24.1mb
+green  open   demo-store-jobs    xY7zA1bC2dE3fG4hI5jK6l   1   1       1204           12      3.1mb          1.5mb
+green  open   demo-store-sources mN8oP9qR0sT1uV2wX3yZ4a   1   1          6            0     25.4kb         12.7kb</pre></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ===== HEAD・200 ===== -->
+<div class="state" id="o1v2-request-head">
+<h3>HEAD・200・本文なし(本文欄は無効。入力した内容は残る)</h3>
+<p class="cap t2">メソッドが HEAD のとき、リクエスト本文の欄は無効(入力できない見た目。DS 4.6 の無効の入力欄)になり、理由をヘルプで示す。入力済みの本文は消さず、GET に戻すと使える(送るときだけ除く)。HEAD の応答には本文がないため、本文の領域に「HEAD の応答には本文がありません。」と出す。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-cluster">クラスタ状態</button>
+        <button class="tab" role="tab" id="o1v2-tab-r4" aria-selected="true" aria-controls="o1v2-panel-r4" type="button">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-r4" aria-labelledby="o1v2-tab-r4" class="stack">
+        <p class="sr-only" role="status" data-testid="o1-request-live">HEAD /demo-docs-000001 の結果。ステータス 200。</p>
+        <section class="card" aria-labelledby="rq-4"><h2 id="rq-4">リクエスト</h2>
+          <p class="cap t2 reqnote">メソッドは GET と HEAD だけを選べます。リクエストは、Loreley が接続している OpenSearch に送られます。</p>
+          <div data-reqform data-method="HEAD" data-path="/demo-docs-000001" data-body='{ "query": { "match_all": {} } }'></div>
+        </section>
+        <section class="card res" aria-labelledby="rs-4" data-testid="o1-request-result"><h2 id="rs-4">結果</h2>
+          <div class="resbody">
+            <dl class="resmeta"><div><dt>ステータス</dt><dd><span class="tag tag--success" data-testid="o1-request-status"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>200 成功</span></dd></div><div><dt>リクエスト</dt><dd class="mono">HEAD /demo-docs-000001</dd></div></dl>
+            <div class="out" role="region" aria-label="応答の本文" tabindex="0" data-testid="o1-request-output"><span class="none">HEAD の応答には本文がありません。</span></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ===== OpenSearch の 404 ===== -->
+<div class="state" id="o1v2-request-os404">
+<h3>OpenSearch が 404 を返した(通常の結果として表示する。エラーブロックにしない)</h3>
+<p class="cap t2">OpenSearch の 4xx・5xx は、リクエストの送信は成功しているため、通常の結果として本文まで出す。ステータスのタグは 4xx=warning・5xx=error にして、「OpenSearch が返した応答です」と補足する。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-cluster">クラスタ状態</button>
+        <button class="tab" role="tab" id="o1v2-tab-r5" aria-selected="true" aria-controls="o1v2-panel-r5" type="button">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-r5" aria-labelledby="o1v2-tab-r5" class="stack">
+        <p class="sr-only" role="status" data-testid="o1-request-live">GET /demo-missing-index/_search の結果。ステータス 404。OpenSearch が返した応答です。</p>
+        <section class="card" aria-labelledby="rq-5"><h2 id="rq-5">リクエスト</h2>
+          <p class="cap t2 reqnote">メソッドは GET と HEAD だけを選べます。リクエストは、Loreley が接続している OpenSearch に送られます。</p>
+          <div data-reqform data-method="GET" data-path="/demo-missing-index/_search" data-body=""></div>
+        </section>
+        <section class="card res" aria-labelledby="rs-5" data-testid="o1-request-result"><h2 id="rs-5">結果</h2>
+          <div class="resbody">
+            <dl class="resmeta"><div><dt>ステータス</dt><dd><span class="tag tag--warning" data-testid="o1-request-status"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg>404 クライアントエラー</span></dd></div><div><dt>リクエスト</dt><dd class="mono">GET /demo-missing-index/_search</dd></div></dl>
+            <p class="cap t2">OpenSearch が返した応答です。内容は下の本文で確認できます。</p>
+            <div class="out" role="region" aria-label="応答の本文" tabindex="0" data-testid="o1-request-output"><pre>{
+  "error": {
+    "root_cause": [
+      {
+        "type": "index_not_found_exception",
+        "reason": "no such index [demo-missing-index]",
+        "index": "demo-missing-index"
+      }
+    ],
+    "type": "index_not_found_exception",
+    "reason": "no such index [demo-missing-index]",
+    "index": "demo-missing-index"
+  },
+  "status": 404
+}</pre></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ===== 切り詰め ===== -->
+<div class="state" id="o1v2-request-truncated">
+<h3>切り詰め(応答が 1 MiB を超えた)</h3>
+<p class="cap t2">「先頭 1 MiB だけを表示しています」を、結果のカードの中・本文の直前に warning のアラートで出す(読み上げ順は ステータス → 注意 → 本文)。切り詰めた本文は JSON として閉じていないため、整形せずそのまま出す(この例は途中で切れている)。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-cluster">クラスタ状態</button>
+        <button class="tab" role="tab" id="o1v2-tab-r6" aria-selected="true" aria-controls="o1v2-panel-r6" type="button">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-r6" aria-labelledby="o1v2-tab-r6" class="stack">
+        <p class="sr-only" role="status" data-testid="o1-request-live">GET /demo-docs-000001/_search の結果。ステータス 200。先頭 1 MiB だけを表示しています。</p>
+        <section class="card" aria-labelledby="rq-6"><h2 id="rq-6">リクエスト</h2>
+          <p class="cap t2 reqnote">メソッドは GET と HEAD だけを選べます。リクエストは、Loreley が接続している OpenSearch に送られます。</p>
+          <div data-reqform data-method="GET" data-path="/demo-docs-000001/_search?size=10000" data-body=""></div>
+        </section>
+        <section class="card res" aria-labelledby="rs-6" data-testid="o1-request-result"><h2 id="rs-6">結果</h2>
+          <div class="resbody">
+            <dl class="resmeta"><div><dt>ステータス</dt><dd><span class="tag tag--success" data-testid="o1-request-status"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>200 成功</span></dd></div><div><dt>リクエスト</dt><dd class="mono">GET /demo-docs-000001/_search?size=10000</dd></div></dl>
+            <div class="alert alert--warning" data-testid="o1-request-truncated"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><div class="body"><p>先頭 1 MiB だけを表示しています。切り詰めたため、整形せずそのまま表示しています。</p></div></div>
+            <div class="out" role="region" aria-label="応答の本文" tabindex="0" data-testid="o1-request-output"><pre>{"took":41,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":10000,"relation":"gte"},"max_score":1.0,"hits":[{"_index":"demo-docs-000001","_id":"demo-doc-0001","_score":1.0,"_source":{"title":"demo-handbook 第 1 章(ダミーの文書)","path":"/demo/handbook/chapter-1.md","index_status":"indexed"}},{"_index":"demo-docs-000001","_id":"demo-doc-0002","_score":1.0,"_source":{"title":"demo-handbook 第 2 章(ダミーの文書)","path":"/demo/handbook/chapter-2.md","index_status":"indexed"}},{"_index":"demo-docs-000001","_id":"demo-doc-0003","_score":1.0,"_source":{"title":"demo-handbook 第 3 章(ダミーの文書)","path":"/demo/handbook/chap</pre></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ===== 実行中(初回) ===== -->
+<div class="state" id="o1v2-request-running-first">
+<h3>実行中(初回。前回の結果なし)</h3>
+<p class="cap t2">実行ボタンは「実行中…」にして押せなくする(aria-disabled。フォーカスを失わないため)。理由を、ボタンの左の文(aria-describedby)で示す。結果のカードは、上端に進行バー、本文の位置にスケルトンを出す(aria-busy)。入力欄は変更できる(送信済みの内容は変わらない)。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-cluster">クラスタ状態</button>
+        <button class="tab" role="tab" id="o1v2-tab-r7" aria-selected="true" aria-controls="o1v2-panel-r7" type="button">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-r7" aria-labelledby="o1v2-tab-r7" class="stack">
+        <p class="sr-only" role="status" data-testid="o1-request-live">OpenSearch にリクエストを送信しています</p>
+        <section class="card" aria-labelledby="rq-7"><h2 id="rq-7">リクエスト</h2>
+          <p class="cap t2 reqnote">メソッドは GET と HEAD だけを選べます。リクエストは、Loreley が接続している OpenSearch に送られます。</p>
+          <div data-reqform data-method="GET" data-path="/_cluster/health" data-body="" data-running></div>
+        </section>
+        <section class="card res" aria-labelledby="rs-7" aria-busy="true" data-testid="o1-request-result"><h2 id="rs-7">結果</h2><div class="prog" aria-hidden="true"></div>
+          <div class="resbody"><span class="skel" style="width:30%"></span><span class="skel" style="width:60%"></span><span class="skel" style="width:45%"></span></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ===== 実行中(前回の結果あり) ===== -->
+<div class="state" id="o1v2-request-running">
+<h3>実行中(前回の結果あり)</h3>
+<p class="cap t2">前回の結果は消さず、上端に進行バーだけを出す(DS 4.5「再取得中」と同じ)。結果の「リクエスト」の行が、表示中の結果がどのリクエストのものかを示す(この例は、入力欄が次のリクエスト /_cat/indices?v に書き換わっていて、結果は前の /_cluster/health のまま)。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-cluster">クラスタ状態</button>
+        <button class="tab" role="tab" id="o1v2-tab-r8" aria-selected="true" aria-controls="o1v2-panel-r8" type="button">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-r8" aria-labelledby="o1v2-tab-r8" class="stack">
+        <p class="sr-only" role="status" data-testid="o1-request-live">OpenSearch にリクエストを送信しています</p>
+        <section class="card" aria-labelledby="rq-8"><h2 id="rq-8">リクエスト</h2>
+          <p class="cap t2 reqnote">メソッドは GET と HEAD だけを選べます。リクエストは、Loreley が接続している OpenSearch に送られます。</p>
+          <div data-reqform data-method="GET" data-path="/_cat/indices?v" data-body="" data-running></div>
+        </section>
+        <section class="card res" aria-labelledby="rs-8" aria-busy="true" data-testid="o1-request-result"><h2 id="rs-8">結果</h2><div class="prog" aria-hidden="true"></div>
+          <div class="resbody">
+            <dl class="resmeta"><div><dt>ステータス</dt><dd><span class="tag tag--success" data-testid="o1-request-status"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>200 成功</span></dd></div><div><dt>リクエスト</dt><dd class="mono">GET /_cluster/health</dd></div></dl>
+            <div class="out" role="region" aria-label="応答の本文" tabindex="0" data-testid="o1-request-output"><pre>{
+  "cluster_name": "demo-cluster",
+  "status": "green",
+  "timed_out": false,
+  "number_of_nodes": 2,
+  "number_of_data_nodes": 2,
+  "active_primary_shards": 3,
+  "active_shards": 6,
+  "relocating_shards": 0,
+  "initializing_shards": 0,
+  "unassigned_shards": 0,
+  "active_shards_percent_as_number": 100.0
+}</pre></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ===== 入力エラー ===== -->
+<div class="state" id="o1v2-request-invalid">
+<h3>入力エラー(400 相当。パスが「/」で始まっていない)</h3>
+<p class="cap t2">送信前の確認(画面側)とサーバーの 400 で、同じ見せ方にする(DS 4.6): フォームの上にエラー要約(role="alert"。項目へのリンク付き。フォーカスを移す)、該当の入力欄の枠を赤に、欄の下に「アイコン+文言」。結果のカードは変えない(何も送っていないため。この例は未実行のまま)。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-cluster">クラスタ状態</button>
+        <button class="tab" role="tab" id="o1v2-tab-r9" aria-selected="true" aria-controls="o1v2-panel-r9" type="button">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-r9" aria-labelledby="o1v2-tab-r9" class="stack">
+        <p class="sr-only" role="status" data-testid="o1-request-live"></p>
+        <section class="card" aria-labelledby="rq-9"><h2 id="rq-9">リクエスト</h2>
+          <p class="cap t2 reqnote">メソッドは GET と HEAD だけを選べます。リクエストは、Loreley が接続している OpenSearch に送られます。</p>
+          <div data-reqform data-method="GET" data-path="_cluster/health" data-body="" data-invalid="path-format"></div>
+        </section>
+        <section class="card res" aria-labelledby="rs-9" data-testid="o1-request-result"><h2 id="rs-9">結果</h2>
+          <div class="stateblock" data-testid="o1-request-state-empty"><div class="ill"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg></div><h3>まだリクエストを送信していません</h3><p class="t2">メソッドとパスを入力して「実行」を押すと、OpenSearch の応答(ステータスと本文)がここに表示されます。</p></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ===== 503 ===== -->
+<div class="state" id="o1v2-request-error">
+<h3>エラー(503 相当。OpenSearch に接続できない・応答がない)</h3>
+<p class="cap t2">結果のカードの中に、既存のエラーブロック(DS 4.5。クラスタ状態タブのエラーと同じ部品・同じ構成)を出す。入力欄はそのまま残す。「再試行」のボタンは置かず(上の「実行」と同じ操作になるため)、文言で「もう一度「実行」を押してください」と示す。原因の確認先として、ダッシュボードへの導線を置く(クラスタ状態タブのエラーと同じ)。</p>
+<div class="app" data-shell="opensearch">
+  <div class="main">
+    <div class="pagehead"><div><h1>OpenSearch</h1></div></div>
+    <div class="stack">
+      <div class="tabs" role="tablist" aria-label="OpenSearch の表示">
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button" data-goto="o1v2-cluster">クラスタ状態</button>
+        <button class="tab" role="tab" id="o1v2-tab-r10" aria-selected="true" aria-controls="o1v2-panel-r10" type="button">リクエスト送信</button>
+      </div>
+      <div role="tabpanel" id="o1v2-panel-r10" aria-labelledby="o1v2-tab-r10" class="stack">
+        <p class="sr-only" role="status" data-testid="o1-request-live"></p>
+        <section class="card" aria-labelledby="rq-10"><h2 id="rq-10">リクエスト</h2>
+          <p class="cap t2 reqnote">メソッドは GET と HEAD だけを選べます。リクエストは、Loreley が接続している OpenSearch に送られます。</p>
+          <div data-reqform data-method="GET" data-path="/_cluster/health" data-body=""></div>
+        </section>
+        <section class="card res" aria-labelledby="rs-10" data-testid="o1-request-result"><h2 id="rs-10">結果</h2>
+          <div class="stateblock stateblock--error" role="alert" data-testid="o1-request-state-error"><div class="ill"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg></div><h3>リクエストを送信できません</h3><p class="t2">OpenSearch に接続できなかったか、応答が返りませんでした。入力内容は残っています。しばらくしてから、もう一度「実行」を押してください。解消しない場合は、ダッシュボードで opensearch と api の状態を確認してください。</p><p class="cap t2">試行時刻 2026-12-03 10:49:10 · 接続エラー(ダミー)</p><div class="rowacts"><a class="btn btn--text" href="admin-dashboard-v0.1.html">ダッシュボードを開く</a></div></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+</section>
+</main>
+</div>
+<script>
+/* 画面枠の複製と、狭い画面のナビ開閉(表示用) */
+document.querySelectorAll('[data-shell]').forEach(function(app){
+  var t=document.getElementById('tpl-shell').content.cloneNode(true);
+  var a=t.querySelector('[data-key="'+app.getAttribute('data-shell')+'"]'); if(a) a.setAttribute('aria-current','page');
+  app.insertBefore(t,app.firstChild); app.classList.add('shell-ready');
+});
+function setNav(app,open){
+  app.classList.toggle('nav-open',open);
+  var b=app.querySelector('[data-nav-toggle]');
+  b.setAttribute('aria-expanded',open); b.setAttribute('aria-label',open?'メニューを閉じる':'メニューを開く');
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-nav-toggle]');
+  if(b){ var app=b.closest('.app'); setNav(app,!app.classList.contains('nav-open')); return; }
+  if(e.target.classList&&e.target.classList.contains('nav-open')) setNav(e.target,false);
+  var g=e.target.closest('[data-goto]'); if(g){ location.hash=g.getAttribute('data-goto'); }
+});
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Escape') return;
+  var open=document.querySelector('.app.nav-open'); if(open){ setNav(open,false); open.querySelector('[data-nav-toggle]').focus(); }
+});
+</script>
+<script>
+/* リクエストの入力フォームの複製(表示用)。送信・検証の処理ではない。メソッドを HEAD にすると本文欄が無効になる動きだけが動く。
+   文言は仕様書 opensearch-v0.2.md 2.3・2.5 の案と同じ。 */
+var HELP_GET='入力した文字列をそのまま送ります。GET のときだけ指定できます。リクエスト全体(JSON に包んだ大きさ)が 1 MiB までです。';
+var HELP_HEAD='HEAD ではリクエスト本文を送れないため、入力できません。メソッドを GET にすると入力できます。';
+var n=0;
+document.querySelectorAll('[data-reqform]').forEach(function(h){
+  var id='f'+(++n);
+  h.innerHTML=document.getElementById('tpl-form').innerHTML.replace(/__ID__/g,id);
+  var f=h.querySelector('form'), m=f.querySelector('[data-f="method"]'), p=f.querySelector('[data-f="path"]'), b=f.querySelector('[data-f="body"]'), s=f.querySelector('[data-f="submit"]'), bh=f.querySelector('[data-slot="bodyhelp"]');
+  m.value=h.getAttribute('data-method')||'GET'; p.value=h.getAttribute('data-path')||''; b.value=h.getAttribute('data-body')||'';
+  function sync(){ var head=m.value==='HEAD'; b.disabled=head; bh.textContent=head?HELP_HEAD:HELP_GET; }
+  m.addEventListener('change',sync); sync();
+  f.addEventListener('submit',function(e){ e.preventDefault(); });
+  if(h.hasAttribute('data-running')){
+    s.textContent='実行中…'; s.setAttribute('aria-disabled','true'); s.setAttribute('aria-describedby','fh-'+id);
+    f.querySelector('[data-slot="foothint"]').textContent='OpenSearch に送信しています。完了するまで、もう一度実行することはできません。';
+  }
+  if(h.getAttribute('data-invalid')==='path-format'){
+    var msg='パスは「/」から始めて入力してください(例: /_cluster/health)';
+    p.setAttribute('aria-invalid','true'); p.setAttribute('aria-describedby','ph-'+id+' pe-'+id);
+    f.querySelector('[data-slot="path-err"]').innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><span></span>';
+    f.querySelector('[data-slot="path-err"] span').textContent=msg;
+    f.querySelector('[data-slot="summary"]').innerHTML='<div class="alert alert--error" role="alert" data-testid="o1-request-errors"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><div class="body"><p class="ttl">入力内容を確認してください(1 件)</p><ul class="errlist"><li><a href="#p-'+id+'">パス: '+msg+'</a></li></ul></div></div>';
+  }
+});
+</script>
+</body>
+</html>

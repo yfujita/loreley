@@ -795,6 +795,53 @@ export type NodeEntry = {
 };
 
 /**
+ * OpenSearchRequestBody
+ *
+ * EP-15 の本文。ここで検証するのは形(型・必須・未知の項目)だけ。
+ *
+ * `method` の値・`path` の形式・`HEAD` と `body` の排他は、違反をまとめて返すために
+ * `services` が検証する(B 2.12 の順序。型違いは `type`、値の違反は `unsupported` などになる)。
+ */
+export type OpenSearchRequestBody = {
+    /**
+     * Body
+     */
+    body?: string | null;
+    /**
+     * Method
+     */
+    method: 'GET' | 'HEAD';
+    /**
+     * Path
+     */
+    path: string;
+};
+
+/**
+ * OpenSearchRequestResponse
+ *
+ * EP-15 の応答。OpenSearch の 4xx・5xx も、中継の失敗にせず `status` に入れて返す。
+ */
+export type OpenSearchRequestResponse = {
+    /**
+     * Body
+     */
+    body: string;
+    /**
+     * Content Type
+     */
+    content_type: string | null;
+    /**
+     * Status
+     */
+    status: number;
+    /**
+     * Truncated
+     */
+    truncated: boolean;
+};
+
+/**
  * OversizeDetector
  *
  * 原本サイズ超過の記録の `detected_by`(B 6.1)。
@@ -1570,6 +1617,35 @@ export type GetClusterResponses = {
 };
 
 export type GetClusterResponse = GetClusterResponses[keyof GetClusterResponses];
+
+export type SendOpensearchRequestData = {
+    body: OpenSearchRequestBody;
+    path?: never;
+    query?: never;
+    url: '/opensearch/request';
+};
+
+export type SendOpensearchRequestErrors = {
+    /**
+     * Bad Request. error.code: invalid_request
+     */
+    400: ErrorResponse;
+    /**
+     * Service Unavailable. error.code: unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type SendOpensearchRequestError = SendOpensearchRequestErrors[keyof SendOpensearchRequestErrors];
+
+export type SendOpensearchRequestResponses = {
+    /**
+     * Successful Response
+     */
+    200: OpenSearchRequestResponse;
+};
+
+export type SendOpensearchRequestResponse = SendOpensearchRequestResponses[keyof SendOpensearchRequestResponses];
 
 export type ListSourcesData = {
     body?: never;

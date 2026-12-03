@@ -1,4 +1,4 @@
-"""ローカルの HTTP スタブ(D 7.2)。実 HTTP で `crawler_client`・`probes` を確かめるための偽物。
+"""ローカルの HTTP スタブ(D 7.2)。`crawler_client`・`probes`・`request_relay` を実 HTTP で確かめる。
 
 127.0.0.1 の一時ポートで待ち受け、台本どおりの応答を返す。受けた**生のリクエスト行**(パスの
 エンコードがそのまま見える)・ヘッダ・本文・回数・接続の数を記録する。
@@ -6,9 +6,16 @@
 台本は `enqueue`(1 回分ずつ、順に消費)と `default_reply`(台本が尽きたときの応答)で決める。
 応答の振る舞いは `StubReply` で、遅延・接続を閉じる(応答なし)・本文の途中で切る・リダイレクトなどを
 表せる。接続拒否は、このスタブを止めた後のポート(`closed_port`)で再現する。
+応答は既定で接続を閉じる(`Connection: close`)。接続の使い回しを確かめるときだけ、`keep_alive=True`
+にする(受け付けた接続の数 `connection_count` で、使い回したかが分かる)。`chunked=True` なら、
+`Content-Length` を付けず、チャンク転送(`Transfer-Encoding: chunked`)で本文を送る。
+`local_http_server(tls_context=...)` で、HTTPS のサーバーにできる(TLS の検証の確認用)。
 """
 
+import contextlib
 import socket
+import ssl
+import sys
 import threading
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -28,15 +35,24 @@ class StubReply:
     headers: Mapping[str, str] = field(default_factory=dict)
     delay_seconds: float = 0.0
     mode: ReplyMode = "normal"
+    # True なら、応答の後も接続を開けておく(`normal` のときだけ。本文の長さは正確に宣言する)。
+    keep_alive: bool = False
+    # True なら、`Content-Length` を付けず、本文を 64 KiB ずつのチャンクで送る(`normal` のとき)。
+    chunked: bool = False
 
 
 @dataclass(frozen=True)
 class ReceivedRequest:
     request_line: str  # `POST /jobs/%2E%2E/cancel HTTP/1.1`(生のまま)
     method: str
-    path: str  # リクエスト行のパス(生のまま)
+    # リクエスト行のパス。ただし http.server が、先頭の `//` を `/` に直す(Python 3.12。送信側が
+    # `//` を送ったかは、`request_line` で確かめる)。
+    path: str
     headers: Mapping[str, str]  # 名前は小文字
     body: bytes
+
+
+CHUNK_BYTES = 64 * 1024
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -46,7 +62,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self._handle()
 
-    do_POST = do_PUT = do_DELETE = do_GET
+    do_POST = do_PUT = do_DELETE = do_HEAD = do_GET
 
     def log_message(self, format: str, *args: object) -> None:
         """標準エラーに出さない。"""
@@ -72,11 +88,31 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(reply.status)
         for name, value in reply.headers.items():
             self.send_header(name, value)
-        self.send_header("Content-Length", str(len(reply.body) + _missing_bytes(reply)))
-        self.send_header("Connection", "close")
+        is_chunked = reply.chunked and reply.mode == "normal"
+        if is_chunked:
+            self.send_header("Transfer-Encoding", "chunked")
+        else:
+            self.send_header("Content-Length", str(len(reply.body) + _missing_bytes(reply)))
+        keeps_connection = reply.keep_alive and reply.mode == "normal"
+        if not keeps_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(reply.body)
-        self.close_connection = True
+        self.close_connection = not keeps_connection
+        # HEAD の応答には本文を付けない(`Content-Length` は GET と同じ値を宣言する)。
+        if self.command == "HEAD":
+            return
+        # 受け手が本文を読み切る前に接続を閉じること(上限で読み止めたとき)は、異常ではない。
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            if is_chunked:
+                self._write_chunked(reply.body)
+            else:
+                self.wfile.write(reply.body)
+
+    def _write_chunked(self, body: bytes) -> None:
+        for start in range(0, len(body), CHUNK_BYTES):
+            chunk = body[start : start + CHUNK_BYTES]
+            self.wfile.write(f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n")
+        self.wfile.write(b"0\r\n\r\n")
 
 
 def _missing_bytes(reply: StubReply) -> int:
@@ -87,14 +123,28 @@ def _missing_bytes(reply: StubReply) -> int:
 class _StubServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self) -> None:
+    def __init__(self, tls_context: ssl.SSLContext | None = None) -> None:
         super().__init__(("127.0.0.1", 0), _Handler)
+        self.is_tls = tls_context is not None
+        if tls_context is not None:
+            # ハンドシェイクは、受け付けのスレッドでなく、接続ごとのスレッドで行う(最初の読み取り)。
+            # クライアントが証明書を拒否しても、受け付けのループが止まらない。
+            self.socket = tls_context.wrap_socket(
+                self.socket, server_side=True, do_handshake_on_connect=False
+            )
         self.stopping = threading.Event()
         self._lock = threading.Lock()
         self._requests: list[ReceivedRequest] = []
         self._replies: list[StubReply] = []
         self.default_reply = StubReply()
         self.connection_count = 0
+
+    def handle_error(self, request: object, client_address: object) -> None:
+        # 受け手が接続を閉じること(`keep_alive` の接続・本文を読み切らずに閉じる)、TLS の検証に
+        # 失敗したクライアントがハンドシェイクを打ち切ることは、異常ではない。
+        if isinstance(sys.exc_info()[1], ConnectionResetError | BrokenPipeError | ssl.SSLError):
+            return
+        super().handle_error(request, client_address)  # type: ignore[arg-type]
 
     def get_request(self) -> tuple[socket.socket, tuple[str, int]]:
         accepted = super().get_request()
@@ -128,7 +178,8 @@ class LocalHttpServer:
     @property
     def url(self) -> str:
         host, port = self._server.server_address[:2]
-        return f"http://{host}:{port}"
+        scheme = "https" if self._server.is_tls else "http"
+        return f"{scheme}://{host}:{port}"
 
     @property
     def requests(self) -> list[ReceivedRequest]:
@@ -148,8 +199,8 @@ class LocalHttpServer:
 
 
 @contextmanager
-def local_http_server() -> Iterator[LocalHttpServer]:
-    server = _StubServer()
+def local_http_server(tls_context: ssl.SSLContext | None = None) -> Iterator[LocalHttpServer]:
+    server = _StubServer(tls_context)
     thread = threading.Thread(
         target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
     )

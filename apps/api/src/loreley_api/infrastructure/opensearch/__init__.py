@@ -2,7 +2,8 @@
 
 `admin` が import するのは、`ports` の Protocol と型だけ(R6)。`main.py` は、接続の生成
 (`create_read_connection`・`create_probe_connection`)と Reader の組み立てだけを使う。
-`health_probe` は、EP-13 の死活確認(`cluster.health` の応答の有無)。
+`health_probe` は、EP-13 の死活確認(`cluster.health` の応答の有無)。`request_relay` は、EP-15 の
+GET・HEAD の中継(opensearch-py を通さない別の経路)。
 """
 
 from loreley_api.infrastructure.opensearch.cluster_reader import OpenSearchClusterReader
@@ -11,6 +12,7 @@ from loreley_api.infrastructure.opensearch.connection import (
     ReadOnlyConnection,
     create_probe_connection,
     create_read_connection,
+    resolve_ca_certs,
 )
 from loreley_api.infrastructure.opensearch.counts_reader import OpenSearchCountsReader
 from loreley_api.infrastructure.opensearch.deletions_reader import OpenSearchDeletionsReader
@@ -30,6 +32,10 @@ from loreley_api.infrastructure.opensearch.ports import (
     Page,
     PageRequest,
     RecordResults,
+    RelayedResponse,
+    RelayGuardViolationError,
+    RelayUnavailableError,
+    RequestRelay,
     SearchIndexReader,
     Source,
     SourceJobsSummary,
@@ -37,6 +43,7 @@ from loreley_api.infrastructure.opensearch.ports import (
     StoredRecord,
 )
 from loreley_api.infrastructure.opensearch.readonly_client import ReadOnlyOpenSearch
+from loreley_api.infrastructure.opensearch.request_relay import OpenSearchRequestRelay
 from loreley_api.infrastructure.opensearch.search_index_reader import OpenSearchSearchIndexReader
 from loreley_api.infrastructure.opensearch.sources_reader import OpenSearchSourcesReader
 
@@ -56,6 +63,7 @@ __all__ = [
     "OpenSearchHealthCheck",
     "OpenSearchHealthProbe",
     "OpenSearchJobsReader",
+    "OpenSearchRequestRelay",
     "OpenSearchSearchIndexReader",
     "OpenSearchSourcesReader",
     "Page",
@@ -63,6 +71,10 @@ __all__ = [
     "ReadOnlyConnection",
     "ReadOnlyOpenSearch",
     "RecordResults",
+    "RelayGuardViolationError",
+    "RelayUnavailableError",
+    "RelayedResponse",
+    "RequestRelay",
     "SearchIndexReader",
     "Source",
     "SourceJobsSummary",
@@ -70,4 +82,5 @@ __all__ = [
     "StoredRecord",
     "create_probe_connection",
     "create_read_connection",
+    "resolve_ca_certs",
 ]

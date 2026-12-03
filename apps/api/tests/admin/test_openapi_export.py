@@ -40,7 +40,7 @@ def test_it_writes_a_valid_openapi_json_without_any_network_access(
     written = json.loads(output_path.read_text(encoding="utf-8"))
     assert written["openapi"].startswith("3.")
     assert structure_problems(written) == []
-    assert len(list(iter_operations(written))) == 14  # EP-01〜14
+    assert len(list(iter_operations(written))) == 15  # EP-01〜15
 
 
 def test_two_exports_are_identical_and_the_format_is_stable(tmp_path: Path) -> None:

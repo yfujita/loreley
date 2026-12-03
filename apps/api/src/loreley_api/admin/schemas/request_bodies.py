@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from loreley_api.admin.schemas.opensearch import OpenSearchRequestBody
 from loreley_api.admin.schemas.sources import RegisterSourceBody, StartCrawlBody, UpdateSourceBody
 
 # `json_request_body` で宣言するモデルの全部。追加したら、ここに足す(足し忘れは、
@@ -18,6 +19,7 @@ REQUEST_BODY_MODELS: tuple[type[BaseModel], ...] = (
     RegisterSourceBody,
     UpdateSourceBody,
     StartCrawlBody,
+    OpenSearchRequestBody,
 )
 
 

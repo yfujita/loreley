@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CancelJobData, CancelJobErrors, CancelJobResponses, GetClusterData, GetClusterErrors, GetClusterResponses, GetDashboardData, GetDashboardErrors, GetDashboardResponses, GetJobData, GetJobErrors, GetJobResponses, GetMetaData, GetMetaErrors, GetMetaResponses, GetSourceData, GetSourceErrors, GetSourceResponses, ListDocumentsData, ListDocumentsErrors, ListDocumentsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, RegisterSourceData, RegisterSourceErrors, RegisterSourceResponses, ReleaseLockData, ReleaseLockErrors, ReleaseLockResponses, StartCrawlData, StartCrawlErrors, StartCrawlResponses, StartSourceDeleteData, StartSourceDeleteErrors, StartSourceDeleteResponses, UpdateSourceData, UpdateSourceErrors, UpdateSourceResponses } from './types.gen';
+import type { CancelJobData, CancelJobErrors, CancelJobResponses, GetClusterData, GetClusterErrors, GetClusterResponses, GetDashboardData, GetDashboardErrors, GetDashboardResponses, GetJobData, GetJobErrors, GetJobResponses, GetMetaData, GetMetaErrors, GetMetaResponses, GetSourceData, GetSourceErrors, GetSourceResponses, ListDocumentsData, ListDocumentsErrors, ListDocumentsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, RegisterSourceData, RegisterSourceErrors, RegisterSourceResponses, ReleaseLockData, ReleaseLockErrors, ReleaseLockResponses, SendOpensearchRequestData, SendOpensearchRequestErrors, SendOpensearchRequestResponses, StartCrawlData, StartCrawlErrors, StartCrawlResponses, StartSourceDeleteData, StartSourceDeleteErrors, StartSourceDeleteResponses, UpdateSourceData, UpdateSourceErrors, UpdateSourceResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -47,6 +47,18 @@ export const getMeta = <ThrowOnError extends boolean = false>(options?: Options<
  * Get Cluster
  */
 export const getCluster = <ThrowOnError extends boolean = false>(options?: Options<GetClusterData, ThrowOnError>): RequestResult<GetClusterResponses, GetClusterErrors, ThrowOnError> => (options?.client ?? client).get<GetClusterResponses, GetClusterErrors, ThrowOnError>({ url: '/opensearch/cluster', ...options });
+
+/**
+ * Send Opensearch Request
+ */
+export const sendOpensearchRequest = <ThrowOnError extends boolean = false>(options: Options<SendOpensearchRequestData, ThrowOnError>): RequestResult<SendOpensearchRequestResponses, SendOpensearchRequestErrors, ThrowOnError> => (options.client ?? client).post<SendOpensearchRequestResponses, SendOpensearchRequestErrors, ThrowOnError>({
+    url: '/opensearch/request',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * List Sources

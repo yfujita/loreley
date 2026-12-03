@@ -14,6 +14,9 @@ EXISTENCE_LOOKUP_LIMIT = 100
 # EP-12 が返すインデックスの上限(超過は切り詰め)。
 CLUSTER_INDEX_LIMIT = 1_000
 
+# EP-15 が OpenSearch へ送れるメソッド(大文字小文字を区別する。B 7.2)。
+OPENSEARCH_REQUEST_METHODS = ("GET", "HEAD")
+
 # `loreley-sources` の全件取得の上限(超過は 503)。
 SOURCES_FETCH_LIMIT = 10_000
 

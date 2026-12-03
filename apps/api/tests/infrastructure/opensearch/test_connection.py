@@ -2,7 +2,9 @@
 
 from dataclasses import replace
 
+import certifi
 import pytest
+from opensearchpy import Connection
 
 from loreley_api.infrastructure.opensearch import (
     OpenSearchConnectionConfig,
@@ -10,6 +12,7 @@ from loreley_api.infrastructure.opensearch import (
     connection,
     create_probe_connection,
     create_read_connection,
+    resolve_ca_certs,
 )
 from loreley_api.infrastructure.opensearch.connection import ReadOnlyConnection
 
@@ -122,3 +125,66 @@ def test_creating_a_client_does_not_connect() -> None:
 
     assert isinstance(result.client, ReadOnlyOpenSearch)
     result.close()
+
+
+# --- 検証に使う CA の決め方(読み取り用クライアントと、EP-15 の中継の層で同じ CA にする) ---
+
+
+@pytest.fixture
+def no_ca_environment(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    return monkeypatch
+
+
+def test_an_explicit_ca_path_is_used_before_the_environment_and_certifi(
+    no_ca_environment: pytest.MonkeyPatch,
+) -> None:
+    no_ca_environment.setenv("SSL_CERT_FILE", "/env/file.pem")
+    no_ca_environment.setenv("SSL_CERT_DIR", "/env/dir")
+
+    assert resolve_ca_certs(make_config(ca_certs_path="/explicit/ca.pem")) == "/explicit/ca.pem"
+
+
+def test_ssl_cert_file_is_used_before_ssl_cert_dir_and_certifi(
+    no_ca_environment: pytest.MonkeyPatch,
+) -> None:
+    no_ca_environment.setenv("SSL_CERT_FILE", "/env/file.pem")
+    no_ca_environment.setenv("SSL_CERT_DIR", "/env/dir")
+
+    assert resolve_ca_certs(make_config()) == "/env/file.pem"
+
+
+def test_ssl_cert_dir_is_used_before_certifi(no_ca_environment: pytest.MonkeyPatch) -> None:
+    no_ca_environment.setenv("SSL_CERT_DIR", "/env/dir")
+
+    assert resolve_ca_certs(make_config()) == "/env/dir"
+
+
+def test_certifi_is_used_when_nothing_else_is_given(no_ca_environment: pytest.MonkeyPatch) -> None:
+    assert resolve_ca_certs(make_config()) == certifi.where()
+
+
+@pytest.mark.parametrize("ca_certs_path", ["/explicit/ca.pem", None])
+def test_no_ca_is_given_when_the_certificates_are_not_verified(
+    no_ca_environment: pytest.MonkeyPatch, ca_certs_path: str | None
+) -> None:
+    """opensearch-py も `verify_certs=False` のときは `ca_certs` を渡さない。"""
+    no_ca_environment.setenv("SSL_CERT_DIR", "/env/dir")
+
+    config = make_config(verify_certs=False, ca_certs_path=ca_certs_path)
+
+    assert resolve_ca_certs(config) is None
+
+
+@pytest.mark.parametrize("env_name", ["SSL_CERT_FILE", "SSL_CERT_DIR", None])
+@pytest.mark.parametrize("ca_certs_path", ["/explicit/ca.pem", None])
+def test_the_ca_is_the_one_the_read_client_would_use(
+    no_ca_environment: pytest.MonkeyPatch, env_name: str | None, ca_certs_path: str | None
+) -> None:
+    """opensearch-py は、`ca_certs` が `None` のとき `Connection.default_ca_certs()` を使う。"""
+    if env_name is not None:
+        no_ca_environment.setenv(env_name, f"/env/{env_name}")
+    expected = ca_certs_path if ca_certs_path is not None else Connection.default_ca_certs()
+
+    assert resolve_ca_certs(make_config(ca_certs_path=ca_certs_path)) == expected

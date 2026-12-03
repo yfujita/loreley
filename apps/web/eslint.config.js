@@ -566,6 +566,8 @@ export default defineConfig([
       // verbatimModuleSyntax: `import { type X } from '…'` は副作用 import(`import '…'`)として残る。
       '@typescript-eslint/no-import-type-side-effects': 'error',
       'vue/multi-word-component-names': ['error', { ignores: ['App'] }],
+      // OpenSearch の応答の本文など、外部由来の文字列を HTML として描かない(O1 のリクエスト送信。XSS の入口を作らない)。
+      'vue/no-v-html': 'error',
     },
   },
   ...sourceZones,

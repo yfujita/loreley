@@ -34,6 +34,7 @@ from loreley_api.infrastructure.opensearch import (
     DeletionsReader,
     JobsReader,
     OpenSearchHealthCheck,
+    RequestRelay,
     SearchIndexReader,
     SourcesReader,
 )
@@ -83,6 +84,7 @@ def _build_unconnected_dependencies() -> AdminDependencies:
             http=cast(HttpHealthCheck, unconnected),
             opensearch=cast(OpenSearchHealthCheck, unconnected),
         ),
+        request_relay=cast(RequestRelay, unconnected),
     )
 
 

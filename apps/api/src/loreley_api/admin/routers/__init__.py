@@ -20,6 +20,7 @@ from loreley_api.admin.services.dashboard import DashboardService
 from loreley_api.admin.services.document_review import DocumentReviewService
 from loreley_api.admin.services.job_queries import JobQueryService
 from loreley_api.admin.services.meta import MetaService
+from loreley_api.admin.services.opensearch_request import OpenSearchRequestService
 from loreley_api.admin.services.source_catalog import SourceCatalogService
 from loreley_api.admin.services.source_commands import SourceCommandService
 
@@ -32,6 +33,7 @@ def create_admin_router(
     document_review: DocumentReviewService,
     job_queries: JobQueryService,
     cluster_overview: ClusterOverviewService,
+    opensearch_request: OpenSearchRequestService,
     dashboard: DashboardService,
     meta: MetaService,
 ) -> APIRouter:
@@ -40,7 +42,7 @@ def create_admin_router(
     router.include_router(create_crawl_operations_router(crawl_commands))
     router.include_router(create_documents_router(document_review))
     router.include_router(create_jobs_router(job_queries))
-    router.include_router(create_opensearch_router(cluster_overview))
+    router.include_router(create_opensearch_router(cluster_overview, opensearch_request))
     router.include_router(create_dashboard_router(dashboard))
     router.include_router(create_meta_router(meta))
     return router

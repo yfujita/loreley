@@ -14,6 +14,7 @@ from tests.architecture.dependency_rules import (
     EXTERNAL_LIBRARY_OWNERS,
     FEATURE_PACKAGES,
     INFRASTRUCTURE_MODULES,
+    OPENSEARCH,
     build_allowed,
     dotted_name_of_file,
     find_cycles,
@@ -337,6 +338,9 @@ def test_nobody_may_import_a_library_that_has_no_owner(path: str, statement: str
         ("infrastructure/opensearch/failure.py", "from urllib3 import exceptions"),
         ("infrastructure/opensearch/failure.py", "import urllib3.exceptions"),
         ("infrastructure/opensearch/health_probe.py", "from urllib3.exceptions import HTTPError"),
+        # EP-15 の中継の層は、`urllib3` の本体をファイル単位で import できる。
+        ("infrastructure/opensearch/request_relay.py", "import urllib3"),
+        ("infrastructure/opensearch/request_relay.py", "from urllib3 import PoolManager, Timeout"),
     ],
 )
 def test_the_owner_of_an_external_library_may_import_it(path: str, statement: str) -> None:
@@ -363,6 +367,23 @@ def test_the_owner_of_an_external_library_may_import_it(path: str, statement: st
         ("infrastructure/opensearch/failure.py", "import urllib3", "urllib3"),
         ("infrastructure/opensearch/failure.py", "from urllib3 import PoolManager", "urllib3"),
         ("infrastructure/opensearch/health_probe.py", "from urllib3.util import Retry", "urllib3"),
+        # `request_relay.py` だけが `urllib3` の本体を import できる。`infrastructure.opensearch` の
+        # 他のファイルは、既存のものも含めて拒否される。
+        ("infrastructure/opensearch/readonly_client.py", "import urllib3", "urllib3"),
+        ("infrastructure/opensearch/connection.py", "from urllib3 import PoolManager", "urllib3"),
+        ("infrastructure/opensearch/ports.py", "import urllib3", "urllib3"),
+        ("infrastructure/opensearch/search_index_reader.py", "import urllib3", "urllib3"),
+        ("infrastructure/opensearch/request_relay_helper.py", "import urllib3", "urllib3"),
+        ("infrastructure/opensearch/sub/request_relay.py", "import urllib3", "urllib3"),
+        # 最長一致: `urllib3.exceptions` の所有者は別(2 ファイル)で、`request_relay.py` は含まない。
+        (
+            "infrastructure/opensearch/request_relay.py",
+            "from urllib3.exceptions import HTTPError",
+            "urllib3.exceptions",
+        ),
+        # `urllib3` の本体の許可は、他のモジュールの同名のファイルには広がらない。
+        ("admin/services/request_relay.py", "import urllib3", "urllib3"),
+        ("common/request_relay.py", "import urllib3", "urllib3"),
         # `anyio` は `common/concurrency.py` だけ(`common` 全体ではない)。
         ("common/x.py", "import anyio", "anyio"),
         ("server/app.py", "from anyio import to_thread", "anyio"),
@@ -382,10 +403,23 @@ def test_every_external_library_owner_is_a_known_module_or_file() -> None:
     sources = load_package_sources()
     for library, owners in EXTERNAL_LIBRARY_OWNERS.items():
         assert owners.modules <= set(build_allowed()) | {COMMON}, library
-        # 例外のファイルは、実在するか、これから作るファイル(同じモジュールの中)。
         for owner_file in owners.files:
             assert module_of(dotted_name_of_file(owner_file)) is not None, owner_file
+            assert owner_file in sources, owner_file  # 実在する(名前の変更で許可が空振りしない)
     assert "common/concurrency.py" in sources
+
+
+def test_urllib3_is_allowed_in_the_opensearch_module_only_for_the_request_relay_file() -> (
+    None
+):  # R5
+    owners = EXTERNAL_LIBRARY_OWNERS["urllib3"]
+
+    assert owners.files == {"infrastructure/opensearch/request_relay.py"}
+    assert OPENSEARCH not in owners.modules  # モジュール単位では許さない
+    assert EXTERNAL_LIBRARY_OWNERS["urllib3.exceptions"].files == {
+        "infrastructure/opensearch/failure.py",
+        "infrastructure/opensearch/health_probe.py",
+    }
 
 
 @pytest.mark.parametrize("library", ["fastapi", "starlette"])

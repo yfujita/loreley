@@ -12,7 +12,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from opensearchpy import OpenSearch
+from opensearchpy import Connection, OpenSearch
 
 from loreley_api.infrastructure.opensearch.config import OpenSearchConnectionConfig
 from loreley_api.infrastructure.opensearch.readonly_client import ReadOnlyOpenSearch
@@ -28,6 +28,26 @@ PROBE_POOL_MAXSIZE = 8
 class ReadOnlyConnection:
     client: ReadOnlyOpenSearch
     close: Callable[[], None]
+
+
+def resolve_ca_certs(config: OpenSearchConnectionConfig) -> str | None:
+    """検証に使う CA の証明書ファイルのパスを決める(C 3.8)。検証しないときは `None`。
+
+    明示した `ca_certs_path` を優先し、なければ opensearch-py の既定と同じもの
+    (`SSL_CERT_FILE` → `SSL_CERT_DIR` → certifi)にする。読み取り用クライアントと、EP-15 の
+    中継の層(`urllib3` を直接使う)で、同じ環境で同じ CA を信頼するため(中継だけが検証に失敗して
+    503 になることを避ける)。決め方は opensearch-py の実装を使い、複製しない。
+
+    `verify_certs=False` のときは CA を渡さない(opensearch-py も渡さない)。渡すと、`SSL_CERT_DIR` が
+    ディレクトリを指す環境で、検証しないのにファイルとして読もうとして失敗するため。
+    なお `SSL_CERT_DIR` のディレクトリは、検証するときは opensearch-py でも `ca_certs`(ファイル)
+    として渡されて失敗する(両者で同じ挙動。既存の制約)。
+    """
+    if not config.verify_certs:
+        return None
+    if config.ca_certs_path is not None:
+        return config.ca_certs_path
+    return Connection.default_ca_certs()
 
 
 def create_read_connection(config: OpenSearchConnectionConfig) -> ReadOnlyConnection:

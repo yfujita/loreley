@@ -1,6 +1,6 @@
 """Admin API の OpenAPI(A 5.4・D 4.12(c)。C 11章 15)。
 
-型生成(Hey API)の入力として使える内容かを確かめる: 14 操作の `operationId`・タグ・エラー応答・
+型生成(Hey API)の入力として使える内容かを確かめる: 15 操作の `operationId`・タグ・エラー応答・
 `requestBody`、422 がないこと、構造(参照先がある)。期待値は B の各 EP のエラーの表から書いた。
 """
 
@@ -160,6 +160,17 @@ OPERATIONS: dict[str, ExpectedOperation] = {
         "get_dashboard", "get", "/dashboard", "dashboard", {200}, INVALID_REQUEST
     ),
     "EP-14": ExpectedOperation("get_meta", "get", "/meta", "meta", {200}, INVALID_REQUEST),
+    # OpenSearch への読み取りのリクエスト(GET・HEAD)の中継。EP が POST なのは、メソッド・パス・
+    # 本文を本文で渡すため(書き込みではない)。
+    "EP-15": ExpectedOperation(
+        "send_opensearch_request",
+        "post",
+        "/opensearch/request",
+        "opensearch",
+        {200},
+        INVALID_REQUEST | STORE_UNAVAILABLE,
+        ("OpenSearchRequestBody", True),
+    ),
 }
 ENDPOINTS = list(OPERATIONS)
 
@@ -186,14 +197,14 @@ def declared_codes_of(response: dict[str, Any]) -> set[str]:
     return set(description.split(ERROR_CODE_PREFIX, 1)[1].split(", "))
 
 
-# --- 14 操作がそろう ---
+# --- 15 操作がそろう ---
 
 
-def test_exactly_the_14_operations_of_ep_01_to_ep_14_are_listed(schema: dict[str, Any]) -> None:
+def test_exactly_the_15_operations_of_ep_01_to_ep_15_are_listed(schema: dict[str, Any]) -> None:
     listed = {(method, path) for method, path, _ in iter_operations(schema)}
 
     assert listed == {(expected.method, expected.path) for expected in OPERATIONS.values()}
-    assert len(listed) == 14
+    assert len(listed) == 15
 
 
 @pytest.mark.parametrize("endpoint", ENDPOINTS)
@@ -205,7 +216,7 @@ def test_the_operation_id_is_the_function_name(schema: dict[str, Any], endpoint:
 def test_the_operation_ids_are_unique(schema: dict[str, Any]) -> None:
     operation_ids = [operation["operationId"] for _, _, operation in iter_operations(schema)]
 
-    assert len(operation_ids) == len(set(operation_ids)) == 14
+    assert len(operation_ids) == len(set(operation_ids)) == 15
 
 
 # --- タグ ---
@@ -425,6 +436,37 @@ def test_the_request_body_schemas_are_in_the_components(schema: dict[str, Any]) 
     assert "source_id" not in components["UpdateSourceBody"]["properties"]
     assert components["StartCrawlBody"].get("required") is None  # 2 項目とも既定がある
     assert set(components["StartCrawlBody"]["properties"]) == {"force_delete", "rewrite_mode"}
+
+
+def test_the_request_of_ep_15_has_the_method_enum_and_the_optional_nullable_body(
+    schema: dict[str, Any],
+) -> None:
+    """型生成が、GET・HEAD 以外の method や、`path` の欠けた要求を許さないようにする(B 7.2)。"""
+    request = schema["components"]["schemas"]["OpenSearchRequestBody"]
+
+    assert request["additionalProperties"] is False  # 未知の項目は 400(A 5.1)
+    assert request["required"] == ["method", "path"]
+    assert request["properties"]["method"]["enum"] == ["GET", "HEAD"]
+    assert request["properties"]["method"]["type"] == "string"
+    assert request["properties"]["path"]["type"] == "string"
+    body = request["properties"]["body"]
+    assert {"type": "null"} in body["anyOf"]  # `null` を許す(省略・`null`・`""` は本文なし)
+    assert {"type": "string"} in body["anyOf"]
+    assert "body" not in request["required"]
+
+
+def test_the_response_of_ep_15_requires_the_four_fields_and_allows_a_null_content_type(
+    schema: dict[str, Any],
+) -> None:
+    response = schema["components"]["schemas"]["OpenSearchRequestResponse"]
+
+    assert response["required"] == ["status", "content_type", "body", "truncated"]
+    assert list(response["properties"]) == ["status", "content_type", "body", "truncated"]
+    assert response["properties"]["status"]["type"] == "integer"
+    assert response["properties"]["body"]["type"] == "string"
+    assert response["properties"]["truncated"]["type"] == "boolean"
+    assert {"type": "null"} in response["properties"]["content_type"]["anyOf"]
+    assert {"type": "string"} in response["properties"]["content_type"]["anyOf"]
 
 
 @pytest.mark.parametrize("body", ["RegisterSourceBody", "UpdateSourceBody"])

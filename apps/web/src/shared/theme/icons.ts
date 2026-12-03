@@ -28,6 +28,7 @@ export {
   mdiPlus,
   mdiPlaylistCheck,
   mdiRefresh,
+  mdiSendOutline,
   mdiServer,
   mdiSwapHorizontal,
   mdiTimerSand,

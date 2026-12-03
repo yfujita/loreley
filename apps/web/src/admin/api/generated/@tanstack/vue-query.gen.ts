@@ -3,8 +3,8 @@
 import { queryOptions, type UseMutationOptions } from '@tanstack/vue-query';
 
 import { client } from '../client.gen';
-import { cancelJob, getCluster, getDashboard, getJob, getMeta, getSource, listDocuments, listJobs, listSources, type Options, registerSource, releaseLock, startCrawl, startSourceDelete, updateSource } from '../sdk.gen';
-import type { CancelJobData, CancelJobError, CancelJobResponse2, GetClusterData, GetClusterError, GetClusterResponse, GetDashboardData, GetDashboardError, GetDashboardResponse, GetJobData, GetJobError, GetJobResponse, GetMetaData, GetMetaError, GetMetaResponse, GetSourceData, GetSourceError, GetSourceResponse, ListDocumentsData, ListDocumentsError, ListDocumentsResponse, ListJobsData, ListJobsError, ListJobsResponse, ListSourcesData, ListSourcesError, ListSourcesResponse, RegisterSourceData, RegisterSourceError, RegisterSourceResponse, ReleaseLockData, ReleaseLockError, ReleaseLockResponse2, StartCrawlData, StartCrawlError, StartCrawlResponse, StartSourceDeleteData, StartSourceDeleteError, StartSourceDeleteResponse, UpdateSourceData, UpdateSourceError, UpdateSourceResponse } from '../types.gen';
+import { cancelJob, getCluster, getDashboard, getJob, getMeta, getSource, listDocuments, listJobs, listSources, type Options, registerSource, releaseLock, sendOpensearchRequest, startCrawl, startSourceDelete, updateSource } from '../sdk.gen';
+import type { CancelJobData, CancelJobError, CancelJobResponse2, GetClusterData, GetClusterError, GetClusterResponse, GetDashboardData, GetDashboardError, GetDashboardResponse, GetJobData, GetJobError, GetJobResponse, GetMetaData, GetMetaError, GetMetaResponse, GetSourceData, GetSourceError, GetSourceResponse, ListDocumentsData, ListDocumentsError, ListDocumentsResponse, ListJobsData, ListJobsError, ListJobsResponse, ListSourcesData, ListSourcesError, ListSourcesResponse, RegisterSourceData, RegisterSourceError, RegisterSourceResponse, ReleaseLockData, ReleaseLockError, ReleaseLockResponse2, SendOpensearchRequestData, SendOpensearchRequestError, SendOpensearchRequestResponse, StartCrawlData, StartCrawlError, StartCrawlResponse, StartSourceDeleteData, StartSourceDeleteError, StartSourceDeleteResponse, UpdateSourceData, UpdateSourceError, UpdateSourceResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -145,6 +145,23 @@ export const getClusterOptions = (options?: Options<GetClusterData>) => queryOpt
     },
     queryKey: getClusterQueryKey(options)
 });
+
+/**
+ * Send Opensearch Request
+ */
+export const sendOpensearchRequestMutation = (options?: Partial<Options<SendOpensearchRequestData>>): UseMutationOptions<SendOpensearchRequestResponse, SendOpensearchRequestError, Options<SendOpensearchRequestData>> => {
+    const mutationOptions: UseMutationOptions<SendOpensearchRequestResponse, SendOpensearchRequestError, Options<SendOpensearchRequestData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await sendOpensearchRequest({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
 
 export const listSourcesQueryKey = (options?: Options<ListSourcesData>) => createQueryKey('listSources', options);
 

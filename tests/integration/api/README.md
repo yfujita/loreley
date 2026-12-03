@@ -13,6 +13,7 @@ Admin API の単体テストは、OpenSearch・Crawler・Indexer を fake やロ
 - 実 Crawler への中継(登録・更新・クロール起動・ソース削除・取消・ロック解放)と、実 Crawler・Connector が返す応答の形
 - 実 OpenSearch に対するクエリ(集計・`top_hits`・`mget`・`msearch`・`ids`・並べ替え・`from`/`size`・`cat.*`)の妥当性。OpenSearch を直接読んだ独立計算の期待値と照合する
 - 実行中ジョブがロックを持つ間の状態(EP-02 の `lock`、EP-09 の実行中ジョブ、409 `lock_held`・`lock_in_use`)と、取消・ロック解放
+- EP-15(OpenSearch へのリクエスト送信)が、実 OpenSearch の GET・HEAD の応答(JSON・`_cat` のテキスト・4xx・1 MiB 超の切り詰め・NDJSON の `_msearch`・副作用のある GET)を写し、GET・HEAD 以外とパスの違反が OpenSearch に届かないこと
 - compose が渡す共通変数・索引名・`web` の確認先 URL が api に届き、api が実 `web` の `/admin/` を確認できること
 - Crawler・Indexer・OpenSearch・web の停止中の応答(読み取りの継続・書き込みの失敗・部分失敗・EP-13 の `web` の異常)と、復旧後の動作
 
@@ -40,7 +41,7 @@ Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`d
 リポジトリのルートで、スクリプトを実行する。スタックの起動、起動の待機、pytest、後始末(`down -v` と `data/` の削除)までを行う。
 
 ```sh
-scripts/run-api-integration-test.sh                  # 全シナリオ(24 テスト)
+scripts/run-api-integration-test.sh                  # 全シナリオ(40 テスト)
 scripts/run-api-integration-test.sh --keep           # 終了後もスタックと data/ を残す(デバッグ用)
 scripts/run-api-integration-test.sh -k test_30       # 1 ファイルだけ(ファイル名の語で絞る)
 scripts/run-api-integration-test.sh -k "test_30 or test_40"   # 複数ファイル
@@ -52,7 +53,7 @@ scripts/run-api-integration-test.sh -k "test_30 or test_40"   # 複数ファイ�
 - pytest の既定の引数は `-v -rP`(成功したテストの標準出力も表示する。障害系の観測値 `[observed]` がログに残る)
 - 出力は標準出力と `tests/integration/api/results/pytest-YYYYMMDD-HHMMSS.log` に残る(`.gitignore` 済み)
 - 異常終了したときは、`docker compose ps -a` と各サービスのログの末尾 100 行を表示してから、後始末する
-- 障害系(AIT-90〜93)は、スクリプトが `LORELEY_IT_ALLOW_COMPOSE_CONTROL=1` を渡したときだけ動く。pytest を直接実行したときは skip される(下の「障害系の安全策」)
+- 障害系(AIT-90〜93。AIT-90〜92 は EP-15 の停止中の応答も確認する)は、スクリプトが `LORELEY_IT_ALLOW_COMPOSE_CONTROL=1` を渡したときだけ動く。pytest を直接実行したときは skip される(下の「障害系の安全策」)
 
 #### 終了コード
 
@@ -135,7 +136,7 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)。全部で 26 テスト(AIT-11 のパラメータ 2 件と AIT-93 を含む)。EP-01〜14 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。全部で 40 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。
 
 | ID | ファイル | EP | 何を確認するか |
 | --- | --- | --- | --- |
@@ -154,14 +155,24 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 | AIT-50 | `test_50_cancel_and_lock.py` | 6・7・9・10・2 | 実行待ちのジョブは 200 で取消。実行中のジョブ(終了通知の送信開始後)は 202 で受け付けられ `cancelled`、`cancel_after_finish_notice`・警告 `polling_aborted` が付く。終端のジョブの再取消は 409 `job_already_finished` |
 | AIT-51 | `test_50_cancel_and_lock.py` | 2・6・8 | 孤児ロック(OpenSearch へ直接書き込み)が EP-02 で `orphan`、EP-06 は 409 `lock_held`、EP-08 で解放(`released=true`・`failed_job_id=null`)、再送は `released=false`、解放後のクロールが成功する |
 | AIT-60 | `test_60_source_deletion.py` | 5・7・6・1・2・10・11・8 | 別ソースのクロール実行中にソース削除(EP-05)を起動: 実行待ちの間は EP-02 `held_delete`、EP-06 は 409 `lock_held`、削除ジョブの取消は 409 `job_not_cancellable`、EP-08 は 409 `lock_in_use`。完了後に対象ソースの文書・記録・設定が消え、別ソースは残る。対象ソースの過去のクロールのジョブと削除ジョブは、削除後も EP-10 で読め `loreley-jobs` に残る(スキップ記録の削除は、スキップ記録を作れないため未検証) |
-| AIT-90 | `test_90_component_failures.py` | 全 | Crawler 停止: EP-13 の `crawler` が `abnormal`。EP-03〜08 は 503 `crawler_unreachable`、他の EP は 200。復旧後にクロールが成功する |
-| AIT-91 | `test_90_component_failures.py` | 全 | Indexer 停止: EP-13 の `indexer` が `abnormal`、読み取りの EP は 200。停止中に始めたクロールとソース削除は Crawler 側で `failed`・`failure_reason=indexer_unavailable`(`failure_detail` は「Indexer が応答しない」を含む)になる(部分失敗)。クロールのロックは解放され EP-02 の `last_crawl` がそのジョブになる。削除は `deleting` の状態の見え方を確認する。復旧後の再実行で完了する |
-| AIT-92 | `test_90_component_failures.py` | 全 | OpenSearch 停止: 読み取りの EP は 503 `unavailable`、EP-13 の `opensearch` が `abnormal`、EP-14 と `/healthz` は 200、EP-06 は 503。復旧後に 4 サービスが healthy になり、読み取りとクロールが戻る |
+| AIT-70 | `test_70_opensearch_request.py` | 15 | `GET /`・`GET /_cluster/health` が `status=200`・JSON の `body`・`truncated=false` で返る(OpenSearch への読み取りの中継。EP-15 自体は 200) |
+| AIT-71 | `test_70_opensearch_request.py` | 15 | `HEAD` は、存在する索引が `status=200`・存在しない索引が `status=404` で、どちらも `body` が空(EP-15 は 200)。HEAD の後の GET も壊れない |
+| AIT-72 | `test_70_opensearch_request.py` | 15 | `GET /_cat/indices?v` が `text/plain` で、`body` は JSON でない(`?v` の見出し行つき)。存在しないパスの 404・不正な検索本文の 400 が、503 にならず `status` に入る |
+| AIT-73 | `test_70_opensearch_request.py` | 15 | 本文つきの `GET /loreley-sources/_search`(`size=0`・`terms` 集計)の `aggregations`・`hits.total` が、OpenSearch を直接読んだ結果と一致する(本文が検索として実行される) |
+| AIT-74 | `test_70_opensearch_request.py` | 15 | NDJSON の本文を `Content-Type: application/json` のまま `GET /_msearch` で送ると OpenSearch が受け付ける(`responses` が 2 件)。末尾の改行がないと OpenSearch が 400(AAPI-U-13 の実機確認) |
+| AIT-75 | `test_70_opensearch_request.py` | 15 | `POST`・`PUT`・`DELETE`・小文字 `get` は 400 `invalid_request`(`method`・`unsupported`)で、OpenSearch に届かない(POST・PUT の索引が作られず、DELETE の対象の索引が残る) |
+| AIT-76 | `test_70_opensearch_request.py`(5 テスト) | 15 | `//host`・`@host`・制御文字(改行・DEL)のパスが 400(`path`・`format`)、HEAD に本文は 400(`body`・`exclusive`) |
+| AIT-77 | `test_70_opensearch_request.py` | 15 | 応答が 1 MiB を超えると `truncated=true`・`body` が 1,048,576 バイトで切れ、JSON として閉じない(超過は `GET /_analyze` の `explain` で作る) |
+| AIT-78 | `test_70_opensearch_request.py` | 15 | 副作用のある GET(`/_flush`・`/_refresh`・`/{索引}/_refresh`・`?scroll=1m`)が拒否されず実行される(flush の累計回数が増える。AAPI-U-14・P1)。`/_nodes`・`/_cluster/settings`・`/_snapshot` が読める |
+| AIT-79 | `test_70_opensearch_request.py` | 15 | 日本語の本文(`GET /_analyze`、`standard`)を送り、応答の `tokens[].token` を連結すると元の文字列に戻る(UTF-8 の往復) |
+| AIT-90 | `test_90_component_failures.py` | 全 | Crawler 停止: EP-13 の `crawler` が `abnormal`。EP-03〜08 は 503 `crawler_unreachable`、他の EP(EP-15 を含む)は 200。復旧後にクロールが成功する |
+| AIT-91 | `test_90_component_failures.py` | 全 | Indexer 停止: EP-13 の `indexer` が `abnormal`、読み取りの EP(EP-15 を含む)は 200。停止中に始めたクロールとソース削除は Crawler 側で `failed`・`failure_reason=indexer_unavailable`(`failure_detail` は「Indexer が応答しない」を含む)になる(部分失敗)。クロールのロックは解放され EP-02 の `last_crawl` がそのジョブになる。削除は `deleting` の状態の見え方を確認する。復旧後の再実行で完了する |
+| AIT-92 | `test_90_component_failures.py` | 全 | OpenSearch 停止: 読み取りの EP と EP-15 は 503 `unavailable`(EP-15 の `message` は固定文で、送ったパスを載せない)、EP-13 の `opensearch` が `abnormal`、EP-14 と `/healthz` は 200、EP-06 は 503。復旧後に 4 サービスが healthy になり、読み取り・EP-15 とクロールが戻る |
 | AIT-93 | `test_90_component_failures.py` | 全 | web 停止: EP-13 の `web` だけが `abnormal`(`reason` は `connection_refused` か `name_not_resolved`。実測値を `[observed]` で記録)、他は `normal`。EP-01・09・12・14 と `/healthz` は 200。復旧後に EP-13 の 5 つが `normal` に戻る |
 
 ## テスト設計上の注意
 
-- **データの分離**: `source_id` はテストごとに作る(`it-` で始まり、半角英数字・`-` だけ。フィクスチャ `source_id`)。テストはデータ(OpenSearch 上のソース・文書・記録)を**削除しない**(削除を確認する AIT-60・AIT-91 を除く)。後始末はスタックごと `down -v` で消すことに任せている。**開発用のスタックに向けて実行しない**
+- **データの分離**: `source_id` はテストごとに作る(`it-` で始まり、半角英数字・`-` だけ。フィクスチャ `source_id`)。テストはデータ(OpenSearch 上のソース・文書・記録)を**削除しない**(削除を確認する AIT-60・AIT-91 を除く)。後始末はスタックごと `down -v` で消すことに任せている。EP-15 のテスト(AIT-78)は、データは変えないが、`_flush`・`_refresh` の実行(flush・refresh の回数が増える)と、スクロールのコンテキスト(`?scroll=1m`。1 分で消える)の副作用を起こす。**開発用のスタックに向けて実行しない**
 - **窓への依存(AIT-20・50・60)**: 実行中のジョブを観測・操作できるのは、ジョブがロックを持つ間だけ。Crawler は終了通知の直後に Indexer の削除結果を 1 回読み、その後ポーリング間隔ごとに読むため、ロックを持つ時間はほぼその間隔になる。そこで `compose.test.yaml` で Crawler のポーリング間隔を **10 秒**(Crawler IT は 2 秒)にして、HTTP 数回の操作(1 秒未満)が収まる窓を作っている。Indexer の削除ワーカーの走査間隔は **5 秒**(既定 2 秒、Crawler IT は 1 秒)にしている。これは、Crawler の最初の確認までに Indexer の削除が終わって窓が閉じる競合に備える保険で、実測では削除ワーカーは終了通知の受理で起床し、`crawl_started_at` から削除判定の開始まで 0.4〜1.1 秒だった(走査間隔を待たない)。5 秒にした効果は未検証で、値を変えたときは再検証が要る。クロール 1 回は約 10〜12 秒かかる。操作の前に `running`(AIT-50 は `finish_notice.send_started_at` も)を観測し、窓を見逃したときは、見逃したことが分かるメッセージで失敗する。極端に遅い環境では失敗しうる。値を変えるときは、`compose.test.yaml` のコメントと `support.py` の待ちの定数も確認する
 - **検索で読む EP の反映遅れ**: EP-01・09・11、EP-02 の最終クロール・最終完了時刻(`last_completed_at`)・文書数は、検索で読むので、書き込みの反映が遅れうる。設計(AAA-P-6)は、遅れを**最大約 1 秒と推測**している(`refresh_interval` が既定の 1 秒のはずという推測)。この IT では、少なくとも 1 回の取りこぼし(EP-03 直後の EP-01 でソースが見えない)を観測したが、**最大遅延は測っておらず、`refresh_interval` の設定値も読んでいない**(結果文書 4.4・5.3)。ID 指定で読む EP-10 のジョブ本体とロックは即時。待ちの方針: **確認する値は、読む EP ごとに待ち条件に含める**(間隔 0.3 秒・上限 10 秒でポーリングしてから確認する。アサートの値は曲げない)。AIT-20 の不安定さ(結果文書 4.6 の 4 回目の失敗)は、この条件の不足(`last_completed_at` と文書数を待ち条件に入れていなかった)だった。EP-10 の `latest_for_source`・`rerunnable`(再実行の可否)、EP-02 の `delete_job` は、テストのコメントでは検索の結果から導くとされ、これらも待ち条件に含めている
 - **OpenSearch への直接書き込みは前提作りだけ**: 次の 2 か所に限る。判定は Admin API と実 Crawler の応答で行う。形式は crawler-architecture 3.3・5.1 と `infra/opensearch/schema/jobs.json` に合わせている。**Crawler・Indexer の内部の記録形式に依存する**(形式が変わるとテストが壊れ、変更に気づける)
@@ -200,6 +211,7 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 - `stalled=true`・`lease_expired` などのロック状態、同時実行上限・期限後のスレッド(AAA-U-7・10)、`ClientDisconnect`
 - 入れ子のマウント・`root_path`(BAPI-U-2)、AAPI-U-7(Crawler が書いたスキップ記録の `existence`)、`summary_pending`(LLM 要約の実装後)
 - EP-07 の、終了通知の送信前の実行中取消(`cancel_after_finish_notice=false`。登録途中は `partial=true`)、ソース削除でのスキップ記録の削除(AIT-60)
+- EP-15 の、OpenSearch の認証・TLS を有効にした環境での動作と、権限を絞った OpenSearch ユーザーでの 403(`status` に入ること)(この IT の OpenSearch は認証なし・HTTP)
 
 ## ファイル構成
 

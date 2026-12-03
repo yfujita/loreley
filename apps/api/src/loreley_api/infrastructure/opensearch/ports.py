@@ -8,6 +8,10 @@ Reader の各メソッドは `Ok(値)` か `Failed` を返し、OpenSearch 由�
 
 `mget` を使うメソッド(`get_locks`・`get_jobs`・`get`・`get_result`)は、文書ごとに成否を返す
 (他の文書の結果は使える。C 3.2)。`mget` 全体が失敗したときは、すべての ID が同じ `Failed`。
+
+EP-15 の中継の層(`RequestRelay`)は Reader ではなく、別の経路(`request_relay.py`)。失敗は
+`Ok / Failed` ではなく例外で返す(通信の失敗は `RelayUnavailableError`、呼び出しの不具合は
+`RelayGuardViolationError`。C 3.8)。
 """
 
 from collections.abc import Mapping, Sequence
@@ -211,4 +215,47 @@ class CountsReader(Protocol):
 class ClusterReader(Protocol):
     def read(self) -> Result[ClusterSnapshot]:
         """R-12: `cluster.health` と `cat.*` を逐次に読む。最初の失敗で打ち切る。"""
+        ...
+
+
+# --- EP-15 の中継の層(D 4.8 の 4。C 3.8) ---
+
+
+@dataclass(frozen=True)
+class RelayedResponse:
+    """OpenSearch の応答。4xx・5xx も失敗にせず、そのまま持つ(B 7.2)。"""
+
+    status: int
+    content_type: str | None
+    # 上限(1 MiB)を超えた分は切り詰めてある。UTF-8 として読め(不正なバイトは置換)、HEAD は空。
+    body: str
+    truncated: bool
+
+
+class RelayUnavailableError(Exception):
+    """通信の失敗(接続不可・タイムアウト・応答の読み取り中の切断など)。サービスが 503 にする。
+
+    パス・本文・例外のメッセージ(URL を含みうる)を持たない。
+    """
+
+
+class RelayGuardViolationError(Exception):
+    """送る前の不変条件(メソッドは GET・HEAD、パスは `is_relayable_path`)に違反した。
+
+    入口の検証を通った値では起きない呼び出しの不具合なので、サービスは 503 に写さず、想定外の
+    例外として 500 にする(C の AAA-U-14)。`reason` は固定の値で、パスの値を含まない。
+    """
+
+    def __init__(self, reason: Literal["method", "path"]) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class RequestRelay(Protocol):
+    def get(self, path: str, body: str | None) -> RelayedResponse:
+        """`GET`。`body` が空でなければ本文を付ける(`Content-Type: application/json`)。"""
+        ...
+
+    def head(self, path: str) -> RelayedResponse:
+        """`HEAD`。本文は付けず、応答の本文は読まない(`body` は空)。"""
         ...

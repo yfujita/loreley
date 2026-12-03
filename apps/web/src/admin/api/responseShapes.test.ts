@@ -9,7 +9,7 @@ import {
   releaseLockResponses,
 } from '../../../tests/support/fixtures/jobs'
 import { meta } from '../../../tests/support/fixtures/meta'
-import { opensearch } from '../../../tests/support/fixtures/opensearch'
+import { opensearch, opensearchRequest } from '../../../tests/support/fixtures/opensearch'
 import { savedSettings, sourceDetails, sourceList } from '../../../tests/support/fixtures/sources'
 import { findShapeProblem, RESPONSE_SHAPES } from './responseShapes'
 
@@ -38,6 +38,10 @@ describe('findShapeProblem: 形の合ったフィクスチャ(生成型で satis
     ['GET /opensearch/cluster', opensearch.yellow()],
     ['GET /opensearch/cluster', opensearch.nullIndexValues()],
     ['GET /opensearch/cluster', opensearch.empty()],
+    ['POST /opensearch/request', opensearchRequest.health()],
+    ['POST /opensearch/request', opensearchRequest.head()],
+    ['POST /opensearch/request', opensearchRequest.notFound()],
+    ['POST /opensearch/request', opensearchRequest.truncated()],
     ['GET /dashboard', dashboard.allNormal()],
     ['GET /dashboard', dashboard.abnormal()],
     ['GET /meta', meta.normal()],
@@ -152,6 +156,37 @@ describe('findShapeProblem: 形の合わない応答(表駆動)', () => {
       /truncated/,
     ],
     ['total が NaN 相当(null)', 'GET /jobs', { ...jobList.normal(), total: null }, /total/],
+    // EP-15(O1 のリクエスト送信)
+    [
+      'リクエスト送信の status がない',
+      'POST /opensearch/request',
+      { ...opensearchRequest.health(), status: undefined },
+      /status/,
+    ],
+    [
+      'リクエスト送信の status が文字列',
+      'POST /opensearch/request',
+      { ...opensearchRequest.health(), status: '200' },
+      /status/,
+    ],
+    [
+      'リクエスト送信の body が null',
+      'POST /opensearch/request',
+      { ...opensearchRequest.health(), body: null },
+      /body/,
+    ],
+    [
+      'リクエスト送信の truncated がない',
+      'POST /opensearch/request',
+      { ...opensearchRequest.health(), truncated: undefined },
+      /truncated/,
+    ],
+    [
+      'リクエスト送信の content_type のキーがない',
+      'POST /opensearch/request',
+      { status: 200, body: '', truncated: false },
+      /content_type/,
+    ],
     [
       'cancellable が文字列',
       'GET /jobs',

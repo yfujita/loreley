@@ -4,7 +4,7 @@
   - 接続先・索引名・待ちの上限などの定数
   - `document_id` の**独立実装**(api・Crawler・Indexer のコードは import しない。実装の誤りを
     テストが同じ誤りで見逃さないため)
-  - Admin API の HTTP クライアント(`AdminApi`。14 エンドポイントと `/healthz`)
+  - Admin API の HTTP クライアント(`AdminApi`。15 エンドポイントと `/healthz`)
   - OpenSearch を直接読む検証ヘルパ(`OpenSearchProbe`。書き込みは前提作りの 2 つだけで、
     任意のリクエストを送る口は持たない)
   - 検索対象のディレクトリを `source_id` ごとに作る `SourceDirectory`
@@ -144,6 +144,11 @@ def format_instant(value: datetime) -> str:
 
 
 # --- 応答の検査 ---
+
+
+def observed(label: str, value: object) -> None:
+    """設計が複数の値を許す箇所や実機で初めて分かった値を、結果ログに残す(`-rP` で出る)。"""
+    print(f"[observed] {label}: {value}")
 
 
 def expect_json(response: httpx.Response, expected_status: int) -> Any:
@@ -419,7 +424,7 @@ def wait_for_components_normal(
 
 
 class AdminApi:
-    """Admin API(admin-api 1.1 の EP-01〜14)と `/healthz` のクライアント。応答は検査せずに返す。
+    """Admin API(admin-api 1.1 の EP-01〜15)と `/healthz` のクライアント。応答は検査せずに返す。
 
     クエリは、渡した名前をそのまま送る(未知のクエリの 400 を確認できるよう、ここでは検証しない)。
     """
@@ -486,6 +491,10 @@ class AdminApi:
     def opensearch_cluster(self) -> httpx.Response:
         return self._client.get(f"{ADMIN_API_PREFIX}/opensearch/cluster")
 
+    def opensearch_request(self, body: dict[str, Any]) -> httpx.Response:
+        """EP-15。`body` は検証せずそのまま送る(不正な `method`・`path` の 400 を確認するため)。"""
+        return self._client.post(f"{ADMIN_API_PREFIX}/opensearch/request", json=body)
+
     def dashboard(self) -> httpx.Response:
         return self._client.get(f"{ADMIN_API_PREFIX}/dashboard")
 
@@ -531,6 +540,25 @@ class OpenSearchProbe:
         response = self._http.post(f"/{index}/_search", json={"query": query, "size": size})
         assert response.status_code == 200, f"search {index} failed: {response.text[:300]}"
         return list(response.json()["hits"]["hits"])
+
+    def search_with_body(self, index: str, body: dict[str, Any]) -> dict[str, Any]:
+        """検索の本文をそのまま渡す(集計など。EP-15 の応答との照合用)。応答本文全体を返す。"""
+        self.refresh(index)
+        response = self._http.post(f"/{index}/_search", json=body)
+        assert response.status_code == 200, f"search {index} failed: {response.text[:300]}"
+        return dict(response.json())
+
+    def index_exists(self, index: str) -> bool:
+        """索引があるか(`HEAD /{index}`)。EP-15 が拒否したメソッドの未到達の確認に使う。"""
+        response = self._http.head(f"/{index}")
+        assert response.status_code in (200, 404), f"HEAD {index} failed: {response.status_code}"
+        return response.status_code == 200
+
+    def total_flushes(self) -> int:
+        """全索引の flush の累計回数(`_all/_stats/flush`)。`GET /_flush` の副作用の観測に使う。"""
+        response = self._http.get("/_all/_stats/flush")
+        assert response.status_code == 200, f"stats failed: {response.text[:300]}"
+        return int(response.json()["_all"]["total"]["flush"]["total"])
 
     def count(self, index: str, query: dict[str, Any]) -> int:
         self.refresh(index)
