@@ -393,3 +393,5 @@ scripts/run-api-integration-test.sh --keep -k test_30   # 反復用。終了後�
 ### 12.5 設計書への反映
 
 反映済み(`admin-api-v0.4.md` 3.5・AAPI-P-48、`api-base-design-v0.3.md` HO-70)。この結果として、設計書の変更を要する発見はなかった。
+
+<!-- CI 検証用(マージしない): docs だけの変更で ci-result だけが成功することを確かめる -->
