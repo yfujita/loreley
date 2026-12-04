@@ -7,6 +7,7 @@ C 11章 1(EP 経由)・4・12。入力の検証の順序(A 5.3)と、違反し�
 import json
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,10 +24,11 @@ from tests.admin.write_requests import (
     crawler_accepted_body,
     crawler_source_body,
     register_body,
+    seed_delete_rerun_target,
     update_body,
 )
 from tests.fakes.fake_crawler_client import FakeCrawlerClient
-from tests.fakes.in_memory_readers import InMemoryReaders
+from tests.fakes.in_memory_readers import STORE_UNAVAILABLE, InMemoryReaders
 from tests.secret_assertions import assert_secret_absent
 
 SOURCES = f"{ADMIN_PREFIX}/sources"
@@ -743,6 +745,210 @@ def test_the_lock_conflict_of_a_delete_job_has_no_options_applied_or_requested(
         "existing_job": existing_job,
         "lock_state": "none",
     }
+
+
+# --- EP-05: `rerun_of`(削除の再実行。B 3.5) ---
+
+DELETE_JOB_ID = "delete-job-1"
+DELETE_JOBS = f"{SOURCES}/docs/delete-jobs"
+
+
+def test_a_rerun_of_the_failed_latest_delete_job_of_a_deleting_source_is_accepted(
+    client: TestClient, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID)
+
+    response = client.post(DELETE_JOBS, params={"rerun_of": DELETE_JOB_ID})
+
+    assert response.status_code == 202
+    assert response.json()["job_type"] == "source_delete"
+    assert [(r.operation, r.arguments) for r in crawler.requests] == [
+        ("start_delete_job", {"source_id": "docs"})
+    ]
+
+
+def test_a_rerun_of_a_source_that_is_active_again_is_a_409_without_details_and_not_sent(
+    client: TestClient, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    """Issue #38: 再登録された同じ `source_id` を、古い削除ジョブの再実行で消させない。"""
+    seed_delete_rerun_target(readers, source_status="active", delete_job_id=DELETE_JOB_ID)
+
+    response = client.post(DELETE_JOBS, params={"rerun_of": DELETE_JOB_ID})
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": {
+            "code": "delete_rerun_not_allowed",
+            "message": "the delete job cannot be rerun in the current state",
+            "retryable": False,
+        }
+    }
+    assert crawler.requests == []
+
+
+@pytest.mark.parametrize(
+    ("source_status", "delete_job_id", "delete_job_status", "rerun_of"),
+    [
+        ("deleting", "delete-job-new", "failed", "delete-job-old"),
+        ("deleting", DELETE_JOB_ID, "queued", DELETE_JOB_ID),
+        ("deleting", DELETE_JOB_ID, "running", DELETE_JOB_ID),
+        ("deleting", DELETE_JOB_ID, "succeeded", DELETE_JOB_ID),
+        ("deleting", DELETE_JOB_ID, "unknown-status", DELETE_JOB_ID),
+        ("deleting", None, "failed", DELETE_JOB_ID),
+        ("active", None, "failed", DELETE_JOB_ID),
+    ],
+)
+def test_a_rerun_that_does_not_hold_is_a_409_and_not_sent(
+    client: TestClient,
+    crawler: FakeCrawlerClient,
+    readers: InMemoryReaders,
+    source_status: str,
+    delete_job_id: str | None,
+    delete_job_status: str,
+    rerun_of: str,
+) -> None:
+    seed_delete_rerun_target(
+        readers,
+        source_status=source_status,
+        delete_job_id=delete_job_id,
+        delete_job_status=delete_job_status,
+    )
+
+    response = client.post(DELETE_JOBS, params={"rerun_of": rerun_of})
+
+    assert (response.status_code, response.json()["error"]["code"]) == (
+        409,
+        "delete_rerun_not_allowed",
+    )
+    assert crawler.requests == []
+
+
+def test_a_rerun_of_a_missing_source_is_a_404_and_not_sent(
+    client: TestClient, crawler: FakeCrawlerClient
+) -> None:
+    response = client.post(DELETE_JOBS, params={"rerun_of": DELETE_JOB_ID})
+
+    assert (response.status_code, response.json()["error"]["code"]) == (
+        404,
+        "source_config_not_found",
+    )
+    assert crawler.requests == []
+
+
+@pytest.mark.parametrize("operation", ["sources.get", "jobs.latest_by_source"])
+def test_a_failure_to_read_for_the_validation_is_a_503_unavailable_and_not_sent(
+    client: TestClient, crawler: FakeCrawlerClient, readers: InMemoryReaders, operation: str
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID)
+    readers.behavior.inject(operation, STORE_UNAVAILABLE)
+
+    response = client.post(DELETE_JOBS, params={"rerun_of": DELETE_JOB_ID})
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "unavailable"
+    assert response.json()["error"]["retryable"] is True
+    assert crawler.requests == []
+
+
+def test_a_delete_without_rerun_of_does_not_read_the_stores_even_when_they_fail(
+    client: TestClient, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    readers.behavior.inject("sources.get", STORE_UNAVAILABLE, times=None)
+    readers.behavior.inject("jobs.latest_by_source", STORE_UNAVAILABLE, times=None)
+
+    response = client.post(DELETE_JOBS)
+
+    assert response.status_code == 202
+    assert len(crawler.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "rerun_of",
+    ["", "x" * 257, "あ" * 86, "a\x00b", "a\nb", "a\x7fb"],
+)
+def test_a_malformed_rerun_of_is_a_400_format_and_not_read_or_sent(
+    client: TestClient, crawler: FakeCrawlerClient, readers: InMemoryReaders, rerun_of: str
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID)
+
+    response = client.post(f"{DELETE_JOBS}?rerun_of={quote(rerun_of, safe='')}")
+
+    assert violations_of(response) == [("rerun_of", "format")]
+    assert crawler.requests == []
+    assert readers.behavior.calls == []
+
+
+def test_a_malformed_rerun_of_is_not_echoed_in_the_response(client: TestClient) -> None:
+    response = client.post(f"{DELETE_JOBS}?rerun_of={SENTINEL}%00")
+
+    assert violations_of(response) == [("rerun_of", "format")]
+    assert_secret_absent(SENTINEL, response_text=response.text)
+
+
+@pytest.mark.parametrize("rerun_of", ["j", "x" * 256, "あ" * 85, "a b", "a=b&c"])
+def test_a_rerun_of_that_is_a_valid_job_id_passes_the_format_check(
+    client: TestClient, crawler: FakeCrawlerClient, rerun_of: str
+) -> None:
+    response = client.post(DELETE_JOBS, params={"rerun_of": rerun_of})
+
+    # 形式は通り、設定がないので 404(形式の 400 ではない)。
+    assert response.status_code == 404
+    assert crawler.requests == []
+
+
+def test_an_unknown_query_with_rerun_of_is_a_400_unknown_field_and_not_sent(
+    client: TestClient, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID)
+
+    response = client.post(f"{DELETE_JOBS}?rerun_of={DELETE_JOB_ID}&force=1")
+
+    assert violations_of(response) == [("force", "unknown_field")]
+    assert crawler.requests == []
+    assert readers.behavior.calls == []
+
+
+def test_a_repeated_rerun_of_uses_the_last_value(
+    client: TestClient, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID)
+
+    accepted = client.post(f"{DELETE_JOBS}?rerun_of=delete-job-old&rerun_of={DELETE_JOB_ID}")
+    rejected = client.post(f"{DELETE_JOBS}?rerun_of={DELETE_JOB_ID}&rerun_of=delete-job-old")
+
+    assert (accepted.status_code, rejected.status_code) == (202, 409)
+    assert len(crawler.requests) == 1
+
+
+def test_a_malformed_source_id_is_reported_before_a_malformed_rerun_of(
+    client: TestClient, crawler: FakeCrawlerClient
+) -> None:
+    response = client.post(f"{SOURCES}/-bad/delete-jobs?rerun_of=")
+
+    assert violations_of(response) == [("source_id", "format")]
+    assert crawler.requests == []
+
+
+@pytest.mark.parametrize("crawler_code", ["lock_held", "maintenance_enabled"])
+def test_a_rejection_of_the_crawler_after_a_valid_rerun_keeps_its_mapping(
+    client: TestClient, crawler: FakeCrawlerClient, readers: InMemoryReaders, crawler_code: str
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID)
+    existing_job = {
+        "job_id": "job-1",
+        "job_type": "source_delete",
+        "status": "running",
+        "trigger": "manual",
+        "lease_expires_at": "2026-11-24T00:01:00.000Z",
+    }
+    crawler.behavior.inject(
+        "start_delete_job", CrawlerRejected(409, crawler_code, {"existing_job": existing_job}, None)
+    )
+
+    response = client.post(DELETE_JOBS, params={"rerun_of": DELETE_JOB_ID})
+
+    assert (response.status_code, response.json()["error"]["code"]) == (409, crawler_code)
+    assert len(crawler.requests) == 1
 
 
 # --- 成功の本文が読めない(契約外) ---

@@ -21,6 +21,7 @@ _MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.LOCK_HELD: "the source is locked by another job",
     ErrorCode.LOCK_IN_USE: "the lock is in use and cannot be released",
     ErrorCode.SOURCE_DELETING: "the source is being deleted",
+    ErrorCode.DELETE_RERUN_NOT_ALLOWED: "the delete job cannot be rerun in the current state",
     ErrorCode.MAINTENANCE_ENABLED: "maintenance is enabled",
     ErrorCode.SOURCE_ALREADY_EXISTS: "the source already exists",
     ErrorCode.JOB_NOT_CANCELLABLE: "the job cannot be cancelled",
@@ -84,6 +85,11 @@ def source_config_not_found() -> AdminApiError:
 
 def job_not_found() -> AdminApiError:
     return AdminApiError(ErrorCode.JOB_NOT_FOUND, 404)
+
+
+def delete_rerun_not_allowed() -> AdminApiError:
+    """409: 削除の再実行(EP-05 の `rerun_of`)が成り立たない。Crawler には送らない(B 3.5)。"""
+    return AdminApiError(ErrorCode.DELETE_RERUN_NOT_ALLOWED, 409)
 
 
 def config_invalid(violations: Sequence[FieldViolation], crawler_message: str) -> AdminApiError:

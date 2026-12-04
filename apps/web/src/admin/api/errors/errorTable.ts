@@ -1,7 +1,7 @@
 // エラー変換表(E 6.1・6.3・F 3.3): `code` → 表示先・variant・想定内か。画面は describeError の結果を表示するだけ。
 //
 // OpenAPI では `ErrorBody.code` は string で列挙がない(どの code が返るかは各 EP の説明文にしか出ない)ため、
-// この手書きの表が正本。Admin 固有 14 種(B 2.3)と共通 6 種(A 5.2)を網羅する。
+// この手書きの表が正本。Admin 固有 15 種(B 2.3)と共通 6 種(A 5.2)を網羅する。
 // OpenAPI の説明文との突き合わせは errorTable.contract.test.ts。
 import type { LockState } from '@/admin/api/generated/types.gen'
 
@@ -17,6 +17,7 @@ export const ADMIN_ERROR_CODES = [
   'source_already_exists',
   'job_not_cancellable',
   'job_already_finished',
+  'delete_rerun_not_allowed',
   'crawler_error',
   'crawler_unavailable',
   'crawler_unreachable',
@@ -73,7 +74,7 @@ const UNEXPECTED_WRITE: WriteTreatment = { target: 'alert', variant: 'error', ex
 const EXPECTED_ALERT: WriteTreatment = { target: 'alert', variant: 'error', expected: true }
 
 export const ERROR_TABLE: Readonly<Record<KnownErrorCode, ErrorTableEntry>> = {
-  // ── Admin 固有 14 種
+  // ── Admin 固有 15 種
   config_invalid: {
     scope: 'admin',
     httpStatus: 400,
@@ -115,6 +116,13 @@ export const ERROR_TABLE: Readonly<Record<KnownErrorCode, ErrorTableEntry>> = {
     httpStatus: 409,
     read: 'unexpected',
     write: { target: 'success', variant: 'info', expected: true },
+  },
+  // 削除の再実行(EP-05 の `rerun_of` 指定)が、現在の状態では成り立たない。UI は「状態が変わった。再読み込みを」と案内する。
+  delete_rerun_not_allowed: {
+    scope: 'admin',
+    httpStatus: 409,
+    read: 'unexpected',
+    write: EXPECTED_ALERT,
   },
   crawler_error: { scope: 'admin', httpStatus: 502, read: 'unexpected', write: UNEXPECTED_WRITE },
   crawler_unavailable: {

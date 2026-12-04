@@ -2,10 +2,10 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 状態 | **実施済み**(2026-11-25。23 件。P4 完了時点でクリーンな状態から 2 回連続で全件成功。P5 の修正後も 2 回連続で全件成功。レビュー指摘への対応後も 2 回連続で全件成功(P4 の 2 回を除く 4.6 の 10 回で成功 8 回)。実行中のホストのスリープ(推定)で 1 回失敗、待ちの不足で 1 回失敗した(いずれも原因と対処を 4.6 に記載)。未検証事項は 7 章、申し送り項目別の判定は 4.4)。**2026-12-03 に EP-15(AIT-70〜78)を追加し、39 件で 2 回とも全件成功。2026-12-04 に test-reviewer の指摘を反映し(AIT-79 の追加、AIT-90〜92 への EP-15 の組み込みなど)、全 40 件で成功(457.33 秒。11 章)** |
+| 状態 | **実施済み**(2026-11-25。23 件。P4 完了時点でクリーンな状態から 2 回連続で全件成功。P5 の修正後も 2 回連続で全件成功。レビュー指摘への対応後も 2 回連続で全件成功(P4 の 2 回を除く 4.6 の 10 回で成功 8 回)。実行中のホストのスリープ(推定)で 1 回失敗、待ちの不足で 1 回失敗した(いずれも原因と対処を 4.6 に記載)。未検証事項は 7 章、申し送り項目別の判定は 4.4)。**2026-12-03 に EP-15(AIT-70〜78)を追加し、39 件で 2 回とも全件成功。2026-12-04 に test-reviewer の指摘を反映し(AIT-79 の追加、AIT-90〜92 への EP-15 の組み込みなど)、全 40 件で成功(457.33 秒。11 章)**。**2026-12-04 に削除ジョブの再実行の検証(AIT-61 の追加、AIT-91 の変更)を反映し、全 41 件で成功(467.40 秒。12 章)** |
 | 作成日 | 2026-11-25 |
 | 参照する設計書 | `docs/v0.x/system-design/api/admin/admin-api-v0.1.md`(EP-01〜14、2.5〜2.9、10 章)、`admin-api-architecture-v0.1.md`(AAA-P-6、AAA-U-1〜3・7・10)、`docs/v0.x/system-design/api/api-base-design-v0.1.md`(8 章 compose、9.2 の HO-34・35・40・41・43・44・45)、`docs/v0.x/system-design/crawler/crawler-architecture-v0.4.md`(3.3、5.1、7.5〜7.8、8.1)、`crawler-api-v0.4.md`、`docs/v0.x/system-design/indexer/indexer-architecture-v0.10.md`(9.2・9.3・9.7)。**略号**(テストの docstring や設計書の表記): A=`api-base-design-v0.1.md`、B=`admin-api-v0.1.md`(「B 8.1」は B の 8.1 章)、C=`admin-api-architecture-v0.1.md`、D=`admin-api-module-structure-v0.1.md`、E・F=`docs/v0.x/system-design/ui-admin/frontend/` の `ui-admin-frontend-architecture-v0.1.md`・`ui-admin-frontend-module-structure-v0.1.md`(A は `system-design/api/`、B〜D は `system-design/api/admin/` にある)。4.4 の「0021 B 章」は、作業記録 0021 の B 章(申し送り)で、設計書 B とは別 |
-| 関連 | `tests/integration/api/README.md`(実行・シナリオ一覧)、`deploy/compose/README.md`(起動・公開範囲の注意)、`docs/v0.x/test-results/crawler-integration.md`・`indexer-integration.md`(同種の記録)、`agent_tasks/20261125_create_it_for_admin_api/`(作業の経緯。0004〜0008 が各フェーズの一次記録)、`agent_tasks/20261123_implement_admin_api/0021-task-review-and-handoff.md` の B 章(申し送り元)・`0018`(手動スモーク) |
+| 関連 | `tests/integration/api/README.md`(実行・シナリオ一覧)、`deploy/compose/README.md`(起動・公開範囲の注意)、`docs/v0.x/test-results/crawler-integration.md`・`indexer-integration.md`(同種の記録)、`agent_tasks/20261125_create_it_for_admin_api/`(作業の経緯。0004〜0008 が各フェーズの一次記録)、`agent_tasks/20261123_implement_admin_api/0021-task-review-and-handoff.md` の B 章(申し送り元)・`0018`(手動スモーク)、`agent_tasks/20261202_validate_delete_rerun_in_admin_api/`(12 章の作業の経緯。0007・0009 が一次記録) |
 
 ## 1. 目的
 
@@ -346,3 +346,50 @@ scripts/run-api-integration-test.sh --keep -k test_30   # 反復用。終了後�
 ### 11.5 設計書への反映
 
 この結果は、B 7.2・11.4(AAPI-U-13・14 を確認済み)、C 3.8・12.4(AAA-U-12・13)、A の BAPI-U-7・U-8、UI 仕様 `ui-design/admin/opensearch-v0.2.md` 9 章に反映した(2026-12-03。フェーズ 7)。2026-12-04 の追加分(AIT-92 の EP-15 の 503 など)は、B の AAPI-P-46 と C の AAA-P-47 に反映した。認証・TLS 有効環境と、権限を絞った環境の 403 は、設計書でも未確認のままである。
+
+## 12. 削除ジョブの再実行の検証(EP-05 の `rerun_of`。AIT-61 の追加と AIT-91 の変更。2026-12-04)
+
+タスク `20261202_validate_delete_rerun_in_admin_api` で、Issue #38(失敗した古い削除ジョブの再実行で、再登録された同じ `source_id` のデータソースを削除できてしまう)の対策として、Admin API が EP-05 `POST /sources/{source_id}/delete-jobs` の任意クエリ `rerun_of`(削除ジョブ ID)を検証するようにした(設計: `admin-api-v0.4.md` 3.5、`api-base-design-v0.3.md` HO-70)。1〜11 章の結果は変えず、追記する。**4.3 の AIT-91 の記述は、`rerun_of` なしで再実行していた旧挙動のまま**で、書き換えない。変更点は 12.2 に記録する。シナリオの一覧は `tests/integration/api/README.md`。
+
+| 項目 | 内容 |
+| --- | --- |
+| 実施日・実施者 | 2026-12-04。Claude Code(メインエージェント)。ユーザーの指示のもとで実施 |
+| 実行方法 | `scripts/run-api-integration-test.sh`。実行前にポート 9200・8000・8001 が空いていることを確認した。実行後、コンテナ・ポートの残りはなかった |
+| 実行回数 | 次の 12.1 の 2 回のみ。連続成功の回数は主張しない |
+
+### 12.1 全件実行の結果
+
+| 実行 | 結果 |
+| --- | --- |
+| (a) `-k "test_60 or test_90"` | **6 passed**(237.87 秒) |
+| (b) 全体 | **41 passed**(467.40 秒。collected 41) |
+
+41 件は、11 章の 40 件に AIT-61 の 1 件を足した数で、`tests/integration/api/README.md` のテスト数も 40 から 41 に更新した。
+
+### 12.2 シナリオ別の結果(いずれも passed)
+
+| ID | 結果(テストが検査していること) |
+| --- | --- |
+| AIT-61(新規。`test_60_source_deletion.py`) | md 1 件をクロールし、EP-05 で削除して完了(`succeeded`・ロック解放)を待つ。EP-02 が 404 になる。同じ `source_id` を再登録する(201)。古い削除ジョブの ID を `rerun_of` に付けて EP-05 を呼ぶと **409 `delete_rerun_not_allowed`**(`retryable=false`、`details` なし)。そのあと、EP-02 が `status=active`・`lock.state=none`、`loreley-sources` の設定が `active` のまま、ロック文書なし、`source_delete` のジョブ記録が最初の 1 件のまま(Crawler に送られていない) |
+| AIT-91(変更。`test_90_component_failures.py`) | 復旧後の削除の再実行を、`rerun_of` 付きに変えた。まず誤った ID(最初のクロールのジョブ ID)で EP-05 を呼ぶと 409 `delete_rerun_not_allowed`。`deleting` のまま、ロックなし、`source_delete` のジョブ記録は失敗した 1 件のまま。そのあと失敗した削除ジョブの ID を `rerun_of` に付けて再実行すると 202 で、完了まで確認した。クロールの再実行(EP-06)の確認は従来どおり |
+
+追加した support: `AdminApi.start_source_delete(source_id, rerun_of=None)`(`tests/integration/api/support.py`)。`None` なら従来どおりクエリを付けない。
+
+### 12.3 結合テスト以外の実機の追加確認(AIT ではない。出典: 作業記録 0007・0009)
+
+専用の compose スタック `loreley-ui-review`(web → 実 api → 実 Crawler。Indexer は停止)での確認。結合テストのスタック(`loreley-it`)とは別である。
+
+- API(状態を変えない呼び出し): 誤った `rerun_of` は 409、空の `rerun_of` は 400 `invalid_request`(`rerun_of`・`format`)、未知のクエリは 400 `unknown_field`。いずれも状態は変わらなかった。
+- Web UI(web-ui-reviewer が実ブラウザで確認): 競合の 409 の表示、S1・J2 の再実行が 202、J2 の precheck(別の削除ジョブがあるときは何も送らない)。
+
+### 12.4 未検証・留意
+
+- `rerun_of` 指定時の検証で読み取りに失敗した場合(OpenSearch 停止中の 503 `unavailable`)は、結合テストでも実機でも未確認。単体テストだけで確認している。
+- AIT-61 は、再登録のあとにクロールまでは回さない。対象は「409 になり、再登録したソースが `active` のまま残る」ことまで。
+- `deleting` のときに別の削除ジョブの ID を指定するケースの実機シナリオは、AIT-91 の誤った ID(クロールのジョブ ID)だけ。「再登録、再削除の失敗、古い削除ジョブの ID」という流れの実機シナリオはない。
+- `tests/integration/api/README.md` 冒頭の確認状況(23 passed の記述)は、本タスクの前から古く、今回も更新していない。
+- 実機の値で設計と食い違ったものはない。4.3 の旧 AIT-91 の記述との違いは、仕様変更(`rerun_of` の導入)による。
+
+### 12.5 設計書への反映
+
+反映済み(`admin-api-v0.4.md` 3.5・AAPI-P-48、`api-base-design-v0.3.md` HO-70)。この結果として、設計書の変更を要する発見はなかった。

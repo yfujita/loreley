@@ -20,6 +20,7 @@ import SourceDeleteRerunDialog from './SourceDeleteRerunDialog.vue'
 
 const stub = useFetchStub()
 const DELETE_ROUTE = 'POST /sources/demo-handbook/delete-jobs'
+const TARGET = { sourceId: 'demo-handbook', jobId: 'job-del' }
 
 const dialog = (testid: string) => document.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
 const isOpen = (testid: string) => dialog(testid)?.classList.contains('v-overlay--active') === true
@@ -79,6 +80,18 @@ describe('SourceDeleteDialog(DLG-2。admin-view 7.8)', () => {
     expect(dialog('dlg-source-delete')?.textContent).toContain('識別子が一致しました')
   })
 
+  it('実行すると rerun_of を付けずに送る(初回の削除。サーバーは再実行の検証をしない)', async () => {
+    stub.routes({ [DELETE_ROUTE]: jsonResponse(jobAccepted.sourceDelete(), 202) })
+    await openDelete()
+    await typeIdentifier('demo-handbook')
+
+    button('dlg-source-delete', 'データソースを削除')?.click()
+    await flushPromises()
+
+    expect(stub.requests).toHaveLength(1)
+    expect(stub.requests[0]?.search).toBe('')
+  })
+
   it('Enter での送信も、一致するまで行わない(一致後は送る)', async () => {
     stub.routes({ [DELETE_ROUTE]: jsonResponse(jobAccepted.sourceDelete(), 202) })
     await openDelete()
@@ -101,12 +114,13 @@ describe('SourceDeleteRerunDialog(削除の再実行。jobs 2.10)', () => {
 
   async function openRerunAndRun(response: ReturnType<typeof jsonResponse>) {
     stub.routes({ [DELETE_ROUTE]: response })
-    const { wrapper } = await mountInLayout(SourceDeleteRerunDialog, { routes: ROUTE_STUBS })
-    wrapper.findComponent(SourceDeleteRerunDialog).vm.open('demo-handbook')
+    const mounted = await mountInLayout(SourceDeleteRerunDialog, { routes: ROUTE_STUBS })
+    mounted.wrapper.findComponent(SourceDeleteRerunDialog).vm.open(TARGET)
     await flushPromises()
     expect(dialog(testid)?.querySelector('.confirm-dialog__band')).toBeNull()
     button(testid, '削除を再実行')?.click()
     await flushPromises()
+    return mounted
   }
 
   it('結果不明(通信断): 「操作が実行されたか確認できません」を出し、実行ボタンを外す。送るのは 1 回だけ', async () => {
@@ -118,6 +132,48 @@ describe('SourceDeleteRerunDialog(削除の再実行。jobs 2.10)', () => {
     expect(button(testid, '削除を再実行')).toBeUndefined()
     expect(button(testid, '閉じる')).toBeDefined()
     expect(stub.requests).toHaveLength(1)
+  })
+
+  it('実行すると、再実行する削除ジョブの ID を rerun_of で送る(S1・S2 は確認を取り直さず、そのまま送る)', async () => {
+    await openRerunAndRun(jsonResponse(jobAccepted.sourceDelete(), 202))
+
+    expect(stub.requests).toHaveLength(1)
+    expect(stub.requests[0]?.method).toBe('POST')
+    expect(stub.requests[0]?.pathname).toBe('/api/admin/v1/sources/demo-handbook/delete-jobs')
+    expect(stub.requests[0]?.search).toBe('?rerun_of=job-del')
+    expect(isOpen(testid)).toBe(false)
+  })
+
+  it('409 delete_rerun_not_allowed: 状態が変わった旨と「再読み込み」だけを出す。実行ボタン・再試行は外す', async () => {
+    const { wrapper } = await openRerunAndRun(apiErrorResponse(409, 'delete_rerun_not_allowed'))
+
+    const alert = dialog(testid)?.querySelector('[role="alert"]')
+    expect(alert?.textContent).toContain('削除を受け付けられませんでした: 状態が変わっています')
+    expect(alert?.textContent).toContain(
+      'データソースの状態が変わったため、この削除ジョブは再実行できません。再読み込みして、最新の状態を確認してください。',
+    )
+    expect(alert?.textContent).toContain('削除は実行されていません。')
+    expect(alert?.textContent).not.toContain('code:')
+    expect(
+      [...(alert?.querySelectorAll('button, a') ?? [])].map((e) => e.textContent?.trim()),
+    ).toEqual(['再読み込み'])
+    expect(isOpen(testid)).toBe(true)
+    expect(button(testid, '削除を再実行')).toBeUndefined()
+    expect(button(testid, '再試行')).toBeUndefined()
+    expect(button(testid, '閉じる')).toBeDefined()
+    expect(stub.requests).toHaveLength(1)
+
+    button(testid, '再読み込み')?.click()
+    await flushPromises()
+    expect(wrapper.findComponent(SourceDeleteRerunDialog).emitted('reload')).toHaveLength(1)
+  })
+
+  it('503 unavailable(状態を読めない): 削除は実行されていない一時的な障害として、「再試行」で送り直せる', async () => {
+    await openRerunAndRun(apiErrorResponse(503, 'unavailable', { retryable: true }))
+
+    expect(dialog(testid)?.querySelector('[role="alert"]')).not.toBeNull()
+    expect(dialog(testid)?.textContent).not.toContain('状態が変わっています')
+    expect(button(testid, '再試行')).toBeDefined()
   })
 
   it.each([
@@ -140,9 +196,7 @@ describe('SourceDeleteRerunDialog: J2 から開いたときの実行直前の再
   async function openFromJ2(fetchLatestSource: (id: string) => Promise<SourceDetailResponse>) {
     stub.routes({ [DELETE_ROUTE]: jsonResponse(jobAccepted.sourceDelete(), 202) })
     const { wrapper } = await mountInLayout(SourceDeleteRerunDialog, { routes: ROUTE_STUBS })
-    wrapper
-      .findComponent(SourceDeleteRerunDialog)
-      .vm.open('demo-handbook', { jobId: 'job-del', fetchLatestSource })
+    wrapper.findComponent(SourceDeleteRerunDialog).vm.open(TARGET, fetchLatestSource)
     await flushPromises()
     button(testid, '削除を再実行')?.click()
     await flushPromises()
@@ -156,7 +210,30 @@ describe('SourceDeleteRerunDialog: J2 から開いたときの実行直前の再
     expect(fetchLatestSource).toHaveBeenCalledTimes(1)
     expect(fetchLatestSource).toHaveBeenCalledWith('demo-handbook')
     expect(stub.requests).toHaveLength(1)
+    expect(stub.requests[0]?.search).toBe('?rerun_of=job-del')
     expect(isOpen(testid)).toBe(false)
+  })
+
+  it('precheck を通ったあとで状態が変わり、サーバーが 409: 取り直しは 1 回だけ。送ったあとの 409 として「再読み込み」だけを出す', async () => {
+    const fetchLatestSource = vi.fn(async () => sourceDetails.deletingFailed('job-del'))
+    stub.routes({ [DELETE_ROUTE]: apiErrorResponse(409, 'delete_rerun_not_allowed') })
+    const { wrapper } = await mountInLayout(SourceDeleteRerunDialog, { routes: ROUTE_STUBS })
+    wrapper.findComponent(SourceDeleteRerunDialog).vm.open(TARGET, fetchLatestSource)
+    await flushPromises()
+
+    button(testid, '削除を再実行')?.click()
+    await flushPromises()
+
+    expect(fetchLatestSource).toHaveBeenCalledTimes(1)
+    expect(stub.requests).toHaveLength(1)
+    expect(stub.requests[0]?.search).toBe('?rerun_of=job-del')
+    expect(alertText()).toContain('削除を受け付けられませんでした: 状態が変わっています')
+    expect(alertText()).toContain('削除は実行されていません。')
+    expect(alertText()).not.toContain('何も送っていません')
+    expect(button(testid, '再読み込み')).toBeDefined()
+    expect(button(testid, '削除を再実行')).toBeUndefined()
+    expect(button(testid, '再試行')).toBeUndefined()
+    expect(isOpen(testid)).toBe(true)
   })
 
   it.each([
@@ -231,10 +308,10 @@ describe('SourceDeleteRerunDialog: J2 から開いたときの実行直前の再
     const fetchLatestSource = vi.fn(async () => sourceDetails.normal())
     const { wrapper } = await mountInLayout(SourceDeleteRerunDialog, { routes: ROUTE_STUBS })
     const vm = wrapper.findComponent(SourceDeleteRerunDialog).vm
-    vm.open('demo-handbook', { jobId: 'job-del', fetchLatestSource })
+    vm.open(TARGET, fetchLatestSource)
     await flushPromises()
 
-    vm.open('demo-handbook')
+    vm.open(TARGET)
     await flushPromises()
     button(testid, '削除を再実行')?.click()
     await flushPromises()

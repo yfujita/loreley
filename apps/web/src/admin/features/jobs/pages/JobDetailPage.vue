@@ -97,10 +97,10 @@ function onAction(actionId: string): void {
       })
       return
     case JOB_ACTION_ID.deleteRerun:
-      deleteRerunDialog.value?.open(current.source_id, {
-        jobId: current.job_id,
+      deleteRerunDialog.value?.open(
+        { sourceId: current.source_id, jobId: current.job_id },
         fetchLatestSource,
-      })
+      )
       return
   }
 }

@@ -16,6 +16,7 @@ from loreley_api.admin.base.errors import (
     crawler_error,
     crawler_response_lost,
     crawler_unreachable,
+    delete_rerun_not_allowed,
     invalid_request,
     job_not_found,
     source_config_not_found,
@@ -35,6 +36,7 @@ def test_the_codes_are_the_ones_in_the_specification() -> None:
         "lock_held",
         "lock_in_use",
         "source_deleting",
+        "delete_rerun_not_allowed",
         "maintenance_enabled",
         "source_already_exists",
         "job_not_cancellable",
@@ -98,12 +100,25 @@ def test_an_admin_api_error_is_an_api_error_with_a_fixed_message() -> None:
     assert error.details is None
 
 
+def test_a_delete_rerun_not_allowed_is_a_409_with_a_fixed_message_and_no_details() -> None:
+    error = delete_rerun_not_allowed()
+
+    assert (error.status_code, error.code, error.message) == (
+        409,
+        "delete_rerun_not_allowed",
+        "the delete job cannot be rerun in the current state",
+    )
+    assert error.retryable is False
+    assert error.details is None
+
+
 def test_every_error_code_used_by_a_generator_has_a_message() -> None:
     for error in (
         invalid_request(),
         unavailable(),
         source_config_not_found(),
         job_not_found(),
+        delete_rerun_not_allowed(),
         config_invalid([], "message"),
         crawler_error(),
         crawler_unreachable(),

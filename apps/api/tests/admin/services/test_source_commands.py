@@ -11,11 +11,16 @@ from loreley_api.admin.base.errors import AdminApiError
 from loreley_api.admin.schemas.sources import RegisterSourceBody, UpdateSourceBody
 from loreley_api.admin.services.source_commands import SourceCommandService
 from loreley_api.infrastructure.crawler_client import CrawlerRejected, CrawlerSucceeded
-from tests.admin.factories import make_admin_dependencies
-from tests.admin.write_requests import crawler_source_body, register_body, update_body
+from tests.admin.factories import make_admin_dependencies, seed_job
+from tests.admin.write_requests import (
+    crawler_source_body,
+    register_body,
+    seed_delete_rerun_target,
+    update_body,
+)
 from tests.fakes.clock import FixedClock
 from tests.fakes.fake_crawler_client import FakeCrawlerClient
-from tests.fakes.in_memory_readers import InMemoryReaders
+from tests.fakes.in_memory_readers import STORE_UNAVAILABLE, InMemoryReaders
 from tests.fakes.inline_runner import InlineRunner
 
 pytestmark = pytest.mark.anyio
@@ -226,3 +231,206 @@ async def test_a_delete_job_has_no_options_and_the_lock_conflict_has_no_requeste
     )
     assert raised.value.details is not None
     assert set(raised.value.details) == {"existing_job", "lock_state"}
+
+
+# --- EP-05: `rerun_of`(削除の再実行の検証。B 3.5) ---
+
+DELETE_JOB_ID = "delete-job-1"
+
+
+def assert_rejected_without_relay(
+    raised: pytest.ExceptionInfo[AdminApiError], crawler: Any
+) -> None:
+    """検証で止まった要求は、Crawler に送らない(誤削除を防ぐ本体)。"""
+    assert crawler.requests == []
+    assert raised.value.details is None
+
+
+async def test_a_delete_without_rerun_of_is_relayed_without_reading_the_stores(
+    service: SourceCommandService, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    # 設定もジョブもない(読んでいれば 404 になる)状態でも、従来どおり中継する。
+    accepted = await service.start_delete("docs")
+
+    assert accepted.job_type.value == "source_delete"
+    assert [(r.operation, r.arguments) for r in crawler.requests] == [
+        ("start_delete_job", {"source_id": "docs"})
+    ]
+    assert readers.behavior.calls_of("sources.get") == []
+    assert readers.behavior.calls_of("jobs.latest_by_source") == []
+
+
+async def test_a_rerun_of_the_failed_latest_delete_job_of_a_deleting_source_is_relayed_once(
+    service: SourceCommandService, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID)
+
+    accepted = await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert accepted.job_type.value == "source_delete"
+    # `rerun_of` は Crawler に渡さない(送る内容は `rerun_of` の有無で変わらない)。
+    assert [(r.operation, r.arguments) for r in crawler.requests] == [
+        ("start_delete_job", {"source_id": "docs"})
+    ]
+
+
+async def test_the_validation_reads_the_source_and_the_latest_job_of_the_path_source_only(
+    service: SourceCommandService, readers: InMemoryReaders
+) -> None:
+    seed_delete_rerun_target(readers, "docs", delete_job_id=DELETE_JOB_ID)
+    seed_delete_rerun_target(readers, "other", delete_job_id="other-delete-job")
+
+    await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert [call.key for call in readers.behavior.calls_of("sources.get")] == ["docs"]
+    assert [call.key for call in readers.behavior.calls_of("jobs.latest_by_source")] == ["docs"]
+
+
+async def test_a_rerun_of_a_source_that_was_registered_again_is_rejected_and_not_relayed(
+    service: SourceCommandService, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    """Issue #38: 古い削除ジョブ(`failed`)が残ったまま、同じ ID で `active` に再登録された。"""
+    seed_delete_rerun_target(readers, source_status="active", delete_job_id=DELETE_JOB_ID)
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert (raised.value.status_code, raised.value.code) == (409, "delete_rerun_not_allowed")
+    assert_rejected_without_relay(raised, crawler)
+    # 状態が `deleting` でなければ、削除ジョブは読まない。
+    assert readers.behavior.calls_of("jobs.latest_by_source") == []
+
+
+@pytest.mark.parametrize("source_status", ["paused", 1, None])
+async def test_a_rerun_of_a_source_with_an_unreadable_status_is_rejected_and_not_relayed(
+    service: SourceCommandService,
+    crawler: FakeCrawlerClient,
+    readers: InMemoryReaders,
+    source_status: Any,
+) -> None:
+    seed_delete_rerun_target(readers, source_status=source_status, delete_job_id=DELETE_JOB_ID)
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert raised.value.code == "delete_rerun_not_allowed"
+    assert_rejected_without_relay(raised, crawler)
+
+
+async def test_a_rerun_of_an_older_delete_job_is_rejected_and_not_relayed(
+    service: SourceCommandService, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    """再登録 → 再削除で、最新の削除ジョブが別のものになった(古い ID を指定した)。"""
+    seed_delete_rerun_target(readers, delete_job_id="delete-job-new", delete_job_status="failed")
+    seed_job(
+        readers, "delete-job-old", "docs", status="failed", job_type="source_delete", queued_at=-500
+    )
+    readers.refresh_search()
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.start_delete("docs", "delete-job-old")
+
+    assert raised.value.code == "delete_rerun_not_allowed"
+    assert_rejected_without_relay(raised, crawler)
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "succeeded", "cancelled", "unknown", 7])
+async def test_a_rerun_of_a_delete_job_that_is_not_failed_is_rejected_and_not_relayed(
+    service: SourceCommandService, crawler: FakeCrawlerClient, readers: InMemoryReaders, status: Any
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID, delete_job_status=status)
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert raised.value.code == "delete_rerun_not_allowed"
+    assert_rejected_without_relay(raised, crawler)
+
+
+async def test_a_rerun_without_any_delete_job_is_rejected_and_not_relayed(
+    service: SourceCommandService, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=None)
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert raised.value.code == "delete_rerun_not_allowed"
+    assert_rejected_without_relay(raised, crawler)
+
+
+async def test_a_crawl_job_of_the_same_id_is_not_a_delete_job_and_is_rejected(
+    service: SourceCommandService, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=None)
+    seed_job(readers, DELETE_JOB_ID, "docs", status="failed", job_type="crawl")
+    readers.refresh_search()
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert raised.value.code == "delete_rerun_not_allowed"
+    assert_rejected_without_relay(raised, crawler)
+
+
+async def test_a_rerun_of_a_missing_source_is_a_404_and_not_relayed(
+    service: SourceCommandService, crawler: FakeCrawlerClient
+) -> None:
+    with pytest.raises(AdminApiError) as raised:
+        await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert (raised.value.status_code, raised.value.code) == (404, "source_config_not_found")
+    assert crawler.requests == []
+
+
+async def test_a_failure_to_read_the_source_is_a_503_and_not_relayed(
+    service: SourceCommandService, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID)
+    readers.behavior.inject("sources.get", STORE_UNAVAILABLE)
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert (raised.value.status_code, raised.value.code) == (503, "unavailable")
+    assert raised.value.retryable is True
+    assert crawler.requests == []
+    assert readers.behavior.calls_of("jobs.latest_by_source") == []
+
+
+async def test_a_failure_to_read_the_latest_job_is_a_503_and_not_relayed(
+    service: SourceCommandService, crawler: FakeCrawlerClient, readers: InMemoryReaders
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID)
+    readers.behavior.inject("jobs.latest_by_source", STORE_UNAVAILABLE)
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert (raised.value.status_code, raised.value.code) == (503, "unavailable")
+    assert raised.value.retryable is True
+    assert crawler.requests == []
+
+
+@pytest.mark.parametrize(
+    ("crawler_code", "crawler_status"), [("lock_held", 409), ("maintenance_enabled", 409)]
+)
+async def test_a_rejection_of_the_crawler_after_the_validation_is_mapped_as_before(
+    service: SourceCommandService,
+    crawler: FakeCrawlerClient,
+    readers: InMemoryReaders,
+    crawler_code: str,
+    crawler_status: int,
+) -> None:
+    seed_delete_rerun_target(readers, delete_job_id=DELETE_JOB_ID)
+    crawler.behavior.inject(
+        "start_delete_job",
+        CrawlerRejected(crawler_status, crawler_code, {"existing_job": {"job_id": "j"}}, None),
+    )
+
+    with pytest.raises(AdminApiError) as raised:
+        await service.start_delete("docs", DELETE_JOB_ID)
+
+    assert (raised.value.status_code, raised.value.code) == (crawler_status, crawler_code)
+    # 検証は通ったので、Crawler には 1 回送っている。
+    assert len(crawler.requests) == 1

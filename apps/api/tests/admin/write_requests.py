@@ -92,3 +92,28 @@ def seed_lock(readers: InMemoryReaders, state: str, source_id: str = "docs") -> 
             readers.put_lock(source_id, job_id="no-such-job", acquired_at=at(-10))
         case _:
             raise ValueError(f"unknown lock state: {state}")
+
+
+def seed_delete_rerun_target(
+    readers: InMemoryReaders,
+    source_id: str = "docs",
+    *,
+    source_status: str = "deleting",
+    delete_job_id: str | None = "delete-job-1",
+    delete_job_status: str = "failed",
+) -> None:
+    """EP-05 の `rerun_of` の検証が読む状態(設定と最新の削除ジョブ)を用意する。
+
+    `delete_job_id=None` なら削除ジョブを置かない。ジョブは検索(R-3)から見えるようにする。
+    """
+    readers.put_source(source_id, status=source_status)
+    if delete_job_id is not None:
+        seed_job(
+            readers,
+            delete_job_id,
+            source_id,
+            status=delete_job_status,
+            job_type="source_delete",
+            queued_at=-100,
+        )
+    readers.refresh_search()

@@ -458,8 +458,15 @@ class AdminApi:
     def update_source(self, source_id: str, body: dict[str, Any]) -> httpx.Response:
         return self._client.put(f"{ADMIN_API_PREFIX}/sources/{source_id}", json=body)
 
-    def start_source_delete(self, source_id: str) -> httpx.Response:
-        return self._client.post(f"{ADMIN_API_PREFIX}/sources/{source_id}/delete-jobs")
+    def start_source_delete(self, source_id: str, rerun_of: str | None = None) -> httpx.Response:
+        """`rerun_of` は削除の再実行のとき、再実行する(失敗した)削除ジョブの ID を渡す(B 3.5)。
+
+        None なら初回の削除で、クエリを付けない(`rerun_of` ありと違い、状態は検証されない)。
+        """
+        params = None if rerun_of is None else {"rerun_of": rerun_of}
+        return self._client.post(
+            f"{ADMIN_API_PREFIX}/sources/{source_id}/delete-jobs", params=params
+        )
 
     # --- クロール操作(EP-06〜08) ---
 

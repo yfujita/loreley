@@ -10,7 +10,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response
 
 from loreley_api.admin.base.codes import ApiTag, ErrorCode
-from loreley_api.admin.routers.request_input import SourceIdPath, read_body_as, reject_any_query
+from loreley_api.admin.routers.request_input import (
+    SourceIdPath,
+    read_body_as,
+    read_rerun_of,
+    reject_any_query,
+    reject_unknown_query,
+)
 from loreley_api.admin.schemas.common import JobAccepted, SourceSettings
 from loreley_api.admin.schemas.errors import CRAWLER_RELAY_ERROR_CODES, error_responses
 from loreley_api.admin.schemas.request_bodies import json_request_body
@@ -25,6 +31,8 @@ from loreley_api.admin.services.source_commands import SourceCommandService
 
 read_register_body = read_body_as(RegisterSourceBody)
 read_update_body = read_body_as(UpdateSourceBody)
+# EP-05 の任意クエリは `rerun_of`(削除ジョブ ID)だけ。
+reject_unknown_delete_query = reject_unknown_query({"rerun_of"})
 
 
 def create_sources_router(
@@ -100,15 +108,18 @@ def create_sources_router(
         tags=[ApiTag.SOURCES],
         responses=error_responses(
             ErrorCode.SOURCE_CONFIG_NOT_FOUND,
+            ErrorCode.DELETE_RERUN_NOT_ALLOWED,
             ErrorCode.MAINTENANCE_ENABLED,
             ErrorCode.LOCK_HELD,
+            ErrorCode.UNAVAILABLE,
             *CRAWLER_RELAY_ERROR_CODES,
         ),
     )
     async def start_source_delete(
         source_id: SourceIdPath,
-        _query: Annotated[None, Depends(reject_any_query)],
+        _query: Annotated[None, Depends(reject_unknown_delete_query)],
+        rerun_of: Annotated[str | None, Depends(read_rerun_of)],
     ) -> JobAccepted:
-        return await source_commands.start_delete(source_id)
+        return await source_commands.start_delete(source_id, rerun_of)
 
     return router

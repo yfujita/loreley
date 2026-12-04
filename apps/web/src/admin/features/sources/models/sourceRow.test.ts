@@ -49,6 +49,22 @@ describe('toSourceRow(S1 の行。F 3.9)', () => {
     })
   })
 
+  it('deleteJobId: 削除ジョブがあれば job_id(「削除を再実行」が rerun_of で送る)。ない・取得できない行は null', () => {
+    const [running, failed] = sourceList.deleting().items.map(toSourceRow)
+    const unavailable = toSourceRow(
+      sourceListItem({
+        status: 'deleting',
+        delete_job: null,
+        unavailable: { delete_job: 'store_unavailable' },
+      }),
+    )
+
+    expect(running?.deleteJobId).toBe('job-del-1')
+    expect(failed?.deleteJobId).toBe('job-del-2')
+    expect(unavailable.deleteJobId).toBeNull()
+    expect(toSourceRow(sourceListItem()).deleteJobId).toBeNull()
+  })
+
   it('削除ジョブの状態を取得できない削除中の行は、再実行を出さず、取得できない旨を補足にする', () => {
     const row = toSourceRow(
       sourceListItem({

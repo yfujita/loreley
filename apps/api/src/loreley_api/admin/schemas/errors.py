@@ -78,6 +78,7 @@ STATUS_OF_CODE: dict[ErrorCode, int] = {
     ErrorCode.LOCK_HELD: 409,
     ErrorCode.LOCK_IN_USE: 409,
     ErrorCode.SOURCE_DELETING: 409,
+    ErrorCode.DELETE_RERUN_NOT_ALLOWED: 409,
     ErrorCode.MAINTENANCE_ENABLED: 409,
     ErrorCode.SOURCE_ALREADY_EXISTS: 409,
     ErrorCode.JOB_NOT_CANCELLABLE: 409,

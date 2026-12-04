@@ -32,7 +32,7 @@
 
 ## 3. 提供する API
 
-ベースパスは `/api/admin/v1`。仕様(リクエスト・レスポンス・エラー)は `docs/v0.x/system-design/api/admin/admin-api-v0.2.md`(1.1 が一覧)を参照。
+ベースパスは `/api/admin/v1`。仕様(リクエスト・レスポンス・エラー)は `docs/v0.x/system-design/api/admin/admin-api-v0.4.md`(1.1 が一覧)を参照。
 
 | EP | メソッドとパス | 用途 |
 | --- | --- | --- |
@@ -40,7 +40,7 @@
 | EP-02 | `GET /sources/{source_id}` | データソース詳細 |
 | EP-03 | `POST /sources` | データソース登録 |
 | EP-04 | `PUT /sources/{source_id}` | データソース更新(全置換) |
-| EP-05 | `POST /sources/{source_id}/delete-jobs` | データソース削除ジョブの起動・再実行 |
+| EP-05 | `POST /sources/{source_id}/delete-jobs` | データソース削除ジョブの起動・再実行(再実行は任意クエリ `rerun_of` に削除ジョブ ID を指定する。指定時だけ、対象が `deleting` で最新の削除ジョブが指定と一致し `failed` であることを検証し、満たさなければ 409 `delete_rerun_not_allowed`。指定なしは検証しない) |
 | EP-06 | `POST /sources/{source_id}/crawl-jobs` | クロールの手動起動 |
 | EP-07 | `POST /jobs/{job_id}/cancel` | ジョブの取消 |
 | EP-08 | `DELETE /sources/{source_id}/lock` | ロック解放 |

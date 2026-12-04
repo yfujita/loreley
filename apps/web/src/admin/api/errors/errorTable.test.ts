@@ -23,7 +23,7 @@ type Expected = {
 }
 
 const EXPECTED: Record<KnownErrorCode, Expected> = {
-  // Admin 固有 14 種(B 2.3)
+  // Admin 固有 15 種(B 2.3)
   config_invalid: row('admin', 400, 'unexpected', 'field', 'error', true),
   source_config_not_found: row('admin', 404, 'not-found', 'alert', 'error', true),
   job_not_found: row('admin', 404, 'not-found', 'alert', 'error', true),
@@ -34,6 +34,7 @@ const EXPECTED: Record<KnownErrorCode, Expected> = {
   source_already_exists: row('admin', 409, 'unexpected', 'field', 'error', true),
   job_not_cancellable: row('admin', 409, 'unexpected', 'alert', 'error', false),
   job_already_finished: row('admin', 409, 'unexpected', 'success', 'info', true),
+  delete_rerun_not_allowed: row('admin', 409, 'unexpected', 'alert', 'error', true),
   crawler_error: row('admin', 502, 'unexpected', 'alert', 'error', false),
   crawler_unavailable: row('admin', 503, 'unexpected', 'alert', 'error', true),
   crawler_unreachable: row('admin', 503, 'unexpected', 'alert', 'error', true),
@@ -59,16 +60,16 @@ function row(
   return { scope, httpStatus, read, writeTarget, writeVariant, writeExpected, outcomeUnknown }
 }
 
-describe('エラー変換表の網羅(Admin 固有 14 種 + 共通 6 種)', () => {
-  it('code は 14 + 6 = 20 種で、重複がない', () => {
+describe('エラー変換表の網羅(Admin 固有 15 種 + 共通 6 種)', () => {
+  it('code は 15 + 6 = 21 種で、重複がない', () => {
     const all = [...ADMIN_ERROR_CODES, ...COMMON_ERROR_CODES]
 
-    expect(ADMIN_ERROR_CODES).toHaveLength(14)
+    expect(ADMIN_ERROR_CODES).toHaveLength(15)
     expect(COMMON_ERROR_CODES).toHaveLength(6)
-    expect(new Set(all).size).toBe(20)
+    expect(new Set(all).size).toBe(21)
   })
 
-  it('表のキーは 20 種の code と過不足なく一致する(code を足すとテストが落ちる)', () => {
+  it('表のキーは 21 種の code と過不足なく一致する(code を足すとテストが落ちる)', () => {
     expect(Object.keys(ERROR_TABLE).sort()).toEqual(
       [...ADMIN_ERROR_CODES, ...COMMON_ERROR_CODES].sort(),
     )

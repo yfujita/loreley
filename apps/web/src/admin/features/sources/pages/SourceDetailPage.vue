@@ -121,7 +121,9 @@ function onAction(actionId: string): void {
       })
       return
     case SOURCE_ACTION_ID.deleteRerun:
-      rerunDialog.value?.open(sourceId.value)
+      // 削除ジョブの ID がなければ、何を再実行するのか決められないので開かない。
+      if (deleteJobId.value === null) return
+      rerunDialog.value?.open({ sourceId: sourceId.value, jobId: deleteJobId.value })
       return
   }
 }

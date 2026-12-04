@@ -810,6 +810,37 @@ test.describe('DLG-2 データソースの削除と削除の再実行', () => {
     await expect(dlg).toBeHidden()
     await expect(snackbar(page)).toContainText('削除の再実行を受け付けました')
     expect(api.callCount('POST /sources/source-deleting-failed/delete-jobs')).toBe(1)
+    // 行に出ている削除ジョブの ID を rerun_of で送る(サーバーが「この削除ジョブの再実行か」を確かめる)
+    const sent = api.requests.find((r) => r.method === 'POST')
+    expect(sent?.searchParams.get('rerun_of')).toBe('job-del-2')
+  })
+
+  test('削除の再実行(S1): 状態が変わっていて 409 のとき、開いたまま理由を出す。「再読み込み」で一覧を取り直す', async ({
+    page,
+  }) => {
+    const api = await openSources(page, {
+      'GET /sources': jsonResponse(sourceList.deleting()),
+      'POST /sources/source-deleting-failed/delete-jobs': apiErrorResponse(
+        409,
+        'delete_rerun_not_allowed',
+      ),
+    })
+    await page.getByRole('button', { name: /削除を再実行/ }).click()
+    const dlg = dialog(page, 'dlg-source-delete-rerun')
+    await dlg.getByRole('button', { name: '削除を再実行' }).click()
+
+    const alert = dlg.getByRole('alert')
+    await expect(alert).toContainText('削除を受け付けられませんでした: 状態が変わっています')
+    await expect(alert).toContainText('この削除ジョブは再実行できません')
+    await expect(alert).toContainText('削除は実行されていません。')
+    await expect(dlg.getByRole('button', { name: '削除を再実行' })).toHaveCount(0)
+    await expect(dlg.getByRole('button', { name: '再試行' })).toHaveCount(0)
+    expect(api.callCount('GET /sources')).toBe(1)
+
+    await alert.getByRole('button', { name: '再読み込み' }).click()
+
+    await expect.poll(() => api.callCount('GET /sources')).toBe(2)
+    expect(api.callCount('POST /sources/source-deleting-failed/delete-jobs')).toBe(1)
   })
 })
 
@@ -1006,6 +1037,39 @@ test.describe('S2 データソース詳細', () => {
     await dlg.getByRole('button', { name: '削除を再実行' }).click()
 
     await expect(dlg).toBeHidden()
+    expect(api.callCount(DELETE_JOBS)).toBe(1)
+    // S2 に出ている削除ジョブの ID(`delete_job.job_id`)を rerun_of で送る
+    const sent = api.requests.find((r) => r.method === 'POST')
+    expect(sent?.searchParams.get('rerun_of')).toBe('job-del-2')
+  })
+
+  test('削除の再実行: 再登録などで状態が変わっていて 409 のとき、開いたまま理由を出す。「再読み込み」で最新の状態になる', async ({
+    page,
+  }) => {
+    const api = await openDetail(page, {
+      // 2 回目(再読み込み)は、再登録されたデータソース
+      [DETAIL]: [
+        jsonResponse(sourceDetails.deletingFailed()),
+        jsonResponse(sourceDetails.normal()),
+      ],
+      [DELETE_JOBS]: apiErrorResponse(409, 'delete_rerun_not_allowed'),
+    })
+    await page.getByRole('button', { name: '削除を再実行' }).click()
+    const dlg = dialog(page, 'dlg-source-delete-rerun')
+    await dlg.getByRole('button', { name: '削除を再実行' }).click()
+
+    const alert = dlg.getByRole('alert')
+    await expect(alert).toContainText('削除を受け付けられませんでした: 状態が変わっています')
+    await expect(alert).toContainText('削除は実行されていません。')
+    await expect(dlg.getByRole('button', { name: '削除を再実行' })).toHaveCount(0)
+
+    await alert.getByRole('button', { name: '再読み込み' }).click()
+
+    await expect.poll(() => api.callCount(DETAIL)).toBe(2)
+    await dlg.getByRole('button', { name: '閉じる' }).click()
+    await expect(dlg).toBeHidden()
+    await expect(page.getByRole('heading', { level: 1 })).not.toContainText('削除中')
+    await expect(page.getByRole('button', { name: '削除を再実行' })).toHaveCount(0)
     expect(api.callCount(DELETE_JOBS)).toBe(1)
   })
 })
