@@ -89,6 +89,8 @@ EXPOSE 8000
 # 120 秒を超えうる。`--start-period` は 120 秒にしているが、起動が遅い環境では伸ばす。
 # この間の失敗は unhealthy に数えない(成功すれば即 healthy)。タイムアウト設定を伸ばしたときも、
 # あわせて伸ばす。
+# 実測(1 台の開発用 Mac。Docker VM は CPU 2・メモリ約 3.8 GiB)では、`docker restart` 後の
+# healthy 表示は interval 15 秒の分だけ遅れて約 16 秒後だった。
 # curl は slim イメージにないので、標準ライブラリの urllib で確認する。HTTP 200 以外(503 を含む)は
 # 例外になり、終了コード 1(unhealthy)になる。ポートは設定に追従し、プロキシの環境変数は使わない。
 # ホストは `127.0.0.1` 固定。`LORELEY_INDEXER_HTTP_HOST` を特定の IP や IPv6 に変えるときは、

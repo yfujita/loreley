@@ -43,8 +43,9 @@ docker run --restart unless-stopped \
 - イメージは Python 3.12(slim。ベースイメージはタグとダイジェストで固定。運用は `Dockerfile` の冒頭のコメント)で、依存は `uv.lock` から入れる(dev 依存は含まない)。**非 root(uid 10001)** で動く。ビルドツールは最終イメージに含まれない
 - コンテナでは `LORELEY_INDEXER_HTTP_HOST=0.0.0.0` が設定済み(既定の `127.0.0.1` では外から届かない)。`LORELEY_INDEXER_HTTP_PORT` を変えたら、公開するポートも合わせる
 - 接続先・認証情報などの設定は、イメージに焼き込まず実行時に環境変数で渡す(Docker の secrets や `_FILE` 形式は読めない)。環境変数は `docker inspect` で見えるので、その権限を絞る
-- `HEALTHCHECK` は `GET /healthz`(間隔 15 秒、タイムアウト 5 秒、再試行 3 回)。起動時の整理が終わるまで 503 で、uvicorn も接続を受け付けないため、`--start-period` を **120 秒**にしている。OpenSearch の 1 リクエストは最大 `OS_REQUEST_TIMEOUT_SECONDS` ×(1 + `OS_TRANSPORT_MAX_RETRIES`)= 既定 30 × 3 = 90 秒かかり、起動時の整理は複数のリクエストなので、OpenSearch の遅延が続くと 120 秒を超えうる。起動が遅い環境や、タイムアウト設定を伸ばしたときは、`--start-period` も伸ばす
+- `HEALTHCHECK` は `GET /healthz`(間隔 15 秒、タイムアウト 5 秒、再試行 3 回)。起動時の整理が終わるまで 503 で、uvicorn も接続を受け付けないため、`--start-period` を **120 秒**にしている。OpenSearch の 1 リクエストは最大 `OS_REQUEST_TIMEOUT_SECONDS` ×(1 + `OS_TRANSPORT_MAX_RETRIES`)= 既定 30 × 3 = 90 秒かかり、起動時の整理は複数のリクエストなので、OpenSearch の遅延が続くと 120 秒を超えうる。起動が遅い環境や、タイムアウト設定を伸ばしたときは、`--start-period` も伸ばす。実測(1 台の開発用 Mac。Docker VM は CPU 2・メモリ約 3.8 GiB)では、`docker restart` 後の healthy 表示は interval の分だけ遅れて約 16 秒後だった
 - `HEALTHCHECK` のホストは `127.0.0.1` 固定。`HTTP_HOST` を特定の IP や IPv6 に変えるなら、`HEALTHCHECK` も合わせる
+- **クロール中に Indexer を再起動・停止しない**: Crawler の再試行(待ち合計約 3 秒)が Indexer の再起動(停止から受付再開まで約 4〜5 秒)より先に尽き、ジョブが約 3〜5 秒後に `failed`(`indexer_unavailable`)になる(実測。失敗したらクロールを再実行する。Indexer 専用の再試行は #71)
 - 停止は SIGTERM(`docker stop`)。停止の挙動は 5 章。猶予は **30 秒以上**にする(Docker の既定 10 秒では、実行中の削除バッチの完了待ちが足りないことがある)
 
 ### 開発
@@ -66,7 +67,7 @@ uv lock --check              # uv.lock が pyproject.toml と一致している�
 
 起動時の設定エラーは、`invalid settings: opensearch_url: missing; http_port: less_than_equal` のように、**フィールド名と検証の種別だけ**を標準エラー出力に出して終了する(終了コード 1。最大 10 件)。値は、秘密値(`OPENSEARCH_PASSWORD` など)の漏洩を防ぐため出さない。設定どうしの整合条件の違反は、フィールド名の代わりに `settings: raw_bytes_above_batch_bytes` のように検証名が出る。
 
-**数値の既定値は設計書で未決のため仮値**(arch 15.7、K39)。実測して決める前提で、無制限のリトライ・メモリ使用にならないよう、すべて上限を設けている。上限を超える値は設定できない。整数の項目の下限は、特記がなければ 1(秒などの小数は 0 より大きい値)。
+**数値の既定値は設計書で未決のため仮値**(arch 15.7、K39)。実測して決める前提で、無制限のリトライ・メモリ使用にならないよう、すべて上限を設けている。上限を超える値は設定できない。整数の項目の下限は、特記がなければ 1(秒などの小数は 0 より大きい値)。 ただし OpenSearch のタイムアウト・再試行の既定値と、compose の停止猶予は、2026-12 の見直しで実測・計算により確認済み(`indexer-architecture-v0.11.md` の 15.8)。
 
 ### 必須・接続
 
