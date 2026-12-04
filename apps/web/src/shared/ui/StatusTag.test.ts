@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { mountInLayout } from '../../../tests/support/mount'
+import { mountInLayout } from '../../../tests/support/admin/mount'
 import StatusTag from './StatusTag.vue'
 
 afterEach(() => vi.restoreAllMocks())

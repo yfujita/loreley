@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest'
 
 import { getJobOptions, getSourceOptions } from '@/admin/api'
 
-import { jsonResponse } from '../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../tests/support/fetchStub'
-import { jobDetails } from '../../../tests/support/fixtures/jobs'
-import { sourceDetails } from '../../../tests/support/fixtures/sources'
-import { createTestQueryClient } from '../../../tests/support/queryTesting'
+import { jsonResponse } from '../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../tests/support/admin/fetchStub'
+import { jobDetails } from '../../../tests/support/admin/fixtures/jobs'
+import { sourceDetails } from '../../../tests/support/admin/fixtures/sources'
+import { createTestQueryClient } from '../../../tests/support/shared/queryTesting'
 import { keys } from './keys'
 import { withKey } from './withKey'
 

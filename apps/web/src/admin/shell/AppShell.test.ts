@@ -6,10 +6,10 @@ import { navGroups } from '@/admin/router/navGroups'
 import { routes } from '@/admin/router/routes'
 import { useSnackbar } from '@/shared/ui/useSnackbar'
 
-import { jsonResponse } from '../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../tests/support/fetchStub'
-import { meta } from '../../../tests/support/fixtures/meta'
-import { mountInLayout } from '../../../tests/support/mount'
+import { jsonResponse } from '../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../tests/support/admin/fetchStub'
+import { meta } from '../../../tests/support/admin/fixtures/meta'
+import { mountInLayout } from '../../../tests/support/admin/mount'
 import AppShell from './AppShell.vue'
 
 const stub = useFetchStub()

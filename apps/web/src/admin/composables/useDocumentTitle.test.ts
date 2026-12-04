@@ -1,7 +1,7 @@
 import { nextTick, ref } from 'vue'
 import { describe, expect, it } from 'vitest'
 
-import { runComposable } from '../../../tests/support/composableTesting'
+import { runComposable } from '../../../tests/support/admin/composableTesting'
 import { APP_TITLE, formatDocumentTitle, useDocumentTitle } from './useDocumentTitle'
 
 describe('formatDocumentTitle(DS 5.3: 「title - Loreley 管理」)', () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ComponentId, ComponentStatus, DashboardResponse } from '@/admin/api'
 
-import { component, dashboard } from '../../../../../tests/support/fixtures/dashboard'
+import { component, dashboard } from '../../../../../tests/support/admin/fixtures/dashboard'
 import { buildDashboardViewModel } from './dashboardViewModel'
 
 const FRESH = { stale: false, lastSuccessAt: null } as const

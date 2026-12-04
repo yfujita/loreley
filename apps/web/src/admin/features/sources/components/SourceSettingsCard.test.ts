@@ -1,9 +1,9 @@
 // S2 の設定値カード: 説明は改行を保って、HTML として解釈せずに表示する(sources v0.2 1.1・1.2)。
 import { describe, expect, it } from 'vitest'
 
-import { sourceDetail, sourceDetails } from '../../../../../tests/support/fixtures/sources'
-import { mountInLayout } from '../../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { sourceDetail, sourceDetails } from '../../../../../tests/support/admin/fixtures/sources'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../../tests/support/admin/routeStubs'
 import { buildSourceSettingsRows } from '../models/settingsView'
 import SourceSettingsCard from './SourceSettingsCard.vue'
 

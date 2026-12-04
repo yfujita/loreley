@@ -1,13 +1,13 @@
 // J1 の表(jobs 1.3): 列の省略はカードの幅で決める(920px 未満で「データソース」「種別・起動」「終了」を隠し、ジョブ ID の下に補足行。
-// 720px 未満で「取消」をアイコンのみ)。実ブラウザの幅(1145〜1215px で操作列が見切れないこと)は tests/e2e/jobs.spec.ts。
+// 720px 未満で「取消」をアイコンのみ)。実ブラウザの幅(1145〜1215px で操作列が見切れないこと)は tests/e2e/admin/jobs/。
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
-import { jobListItem } from '../../../../../tests/support/fixtures/jobs'
-import { mountInLayout } from '../../../../../tests/support/mount'
-import { useResizeObserverStub } from '../../../../../tests/support/resizeObserverStub'
-import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { jobListItem } from '../../../../../tests/support/admin/fixtures/jobs'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
+import { useResizeObserverStub } from '../../../../../tests/support/shared/resizeObserverStub'
+import { ROUTE_STUBS } from '../../../../../tests/support/admin/routeStubs'
 
 import { toJobRow } from '@/admin/features/jobs/models/jobRow'
 import JobsTable from './JobsTable.vue'

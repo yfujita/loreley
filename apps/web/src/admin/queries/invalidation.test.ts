@@ -9,12 +9,20 @@ import {
   jsonResponse,
   networkErrorResponse,
   nginxHtmlResponse,
-} from '../../../tests/support/apiErrors'
-import { runComposable } from '../../../tests/support/composableTesting'
-import { useFetchStub } from '../../../tests/support/fetchStub'
-import { jobAccepted, jobDetails, releaseLockResponses } from '../../../tests/support/fixtures/jobs'
-import { savedSettings, sourceDetails, sourceList } from '../../../tests/support/fixtures/sources'
-import { createTestQueryClient } from '../../../tests/support/queryTesting'
+} from '../../../tests/support/admin/apiErrors'
+import { runComposable } from '../../../tests/support/admin/composableTesting'
+import { useFetchStub } from '../../../tests/support/admin/fetchStub'
+import {
+  jobAccepted,
+  jobDetails,
+  releaseLockResponses,
+} from '../../../tests/support/admin/fixtures/jobs'
+import {
+  savedSettings,
+  sourceDetails,
+  sourceList,
+} from '../../../tests/support/admin/fixtures/sources'
+import { createTestQueryClient } from '../../../tests/support/shared/queryTesting'
 import { QueryObserver } from '@tanstack/vue-query'
 
 import { discardSourceQueries, INVALIDATION_TABLE, invalidateAfter } from './invalidation'

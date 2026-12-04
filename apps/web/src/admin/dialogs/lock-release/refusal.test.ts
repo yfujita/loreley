@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { describeError } from '@/admin/api'
 import type { ApiError } from '@/shared/api/apiError'
 
-import { existingJob } from '../../../../tests/support/fixtures/jobs'
+import { existingJob } from '../../../../tests/support/admin/fixtures/jobs'
 import { lockReleaseFailure, nothingToReleaseNotice } from './refusal'
 
 function release(error: ApiError) {

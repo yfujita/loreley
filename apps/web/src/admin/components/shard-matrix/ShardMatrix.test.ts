@@ -6,9 +6,9 @@ import { defineComponent, h, nextTick, reactive } from 'vue'
 import type { ShardEntry } from '@/admin/api'
 import { buildMatrixModel } from '@/admin/features/opensearch/models/matrixModel'
 
-import { opensearch } from '../../../../tests/support/fixtures/opensearch'
-import { mountInLayout } from '../../../../tests/support/mount'
-import { useResizeObserverStub } from '../../../../tests/support/resizeObserverStub'
+import { opensearch } from '../../../../tests/support/admin/fixtures/opensearch'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
+import { useResizeObserverStub } from '../../../../tests/support/shared/resizeObserverStub'
 import ShardMatrix from './ShardMatrix.vue'
 import type { MatrixModel } from './types'
 

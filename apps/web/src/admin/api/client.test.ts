@@ -23,14 +23,14 @@ import {
   hangResponse,
   jsonResponse,
   type MockResponse,
-} from '../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../tests/support/fetchStub'
-import { dashboard } from '../../../tests/support/fixtures/dashboard'
-import { jobAccepted } from '../../../tests/support/fixtures/jobs'
-import { meta } from '../../../tests/support/fixtures/meta'
-import { opensearch } from '../../../tests/support/fixtures/opensearch'
-import { savedSettings } from '../../../tests/support/fixtures/sources'
-import { createTestQueryClient, runMutation } from '../../../tests/support/queryTesting'
+} from '../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../tests/support/admin/fetchStub'
+import { dashboard } from '../../../tests/support/admin/fixtures/dashboard'
+import { jobAccepted } from '../../../tests/support/admin/fixtures/jobs'
+import { meta } from '../../../tests/support/admin/fixtures/meta'
+import { opensearch } from '../../../tests/support/admin/fixtures/opensearch'
+import { savedSettings } from '../../../tests/support/admin/fixtures/sources'
+import { createTestQueryClient, runMutation } from '../../../tests/support/shared/queryTesting'
 import { fetchWithTimeout, READ_TIMEOUT_MS, WRITE_TIMEOUT_MS } from './client'
 // setup(tests/support/setup.ts)が configureApiClient() を呼んだ client そのもの。
 import { client as setupClient } from './generated/client.gen'

@@ -1,6 +1,6 @@
 // J1 のページ(jobs 1 章)。実際の Query・生成クライアント・Router を通し、`fetch` だけを差し替える(E 10.1)。
 // 前回データの表示中の取消の無効化(E 5.6・10.1)・URL の条件との同期・絞り込みの空の出し分けを確かめる。
-// 列の省略(カード幅)・ダイアログ・ページングの実ブラウザでの挙動は tests/e2e/jobs.spec.ts。
+// 列の省略(カード幅)・ダイアログ・ページングの実ブラウザでの挙動は tests/e2e/admin/jobs/。
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { RouteRecordRaw } from 'vue-router'
@@ -9,11 +9,11 @@ import FilterBar from '@/admin/components/filter-bar/FilterBar.vue'
 import JobsListPage from '@/admin/features/jobs/pages/JobsListPage.vue'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 
-import { jsonResponse, type MockResponse } from '../../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../../tests/support/fetchStub'
-import { jobList, jobListItem } from '../../../../../tests/support/fixtures/jobs'
-import { sourceList } from '../../../../../tests/support/fixtures/sources'
-import { mountInLayout } from '../../../../../tests/support/mount'
+import { jsonResponse, type MockResponse } from '../../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
+import { jobList, jobListItem } from '../../../../../tests/support/admin/fixtures/jobs'
+import { sourceList } from '../../../../../tests/support/admin/fixtures/sources'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
 
 const stub = useFetchStub()
 

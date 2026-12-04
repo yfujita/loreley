@@ -7,13 +7,13 @@ import {
   jsonResponse,
   lockRefusals,
   networkErrorResponse,
-} from '../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../tests/support/fetchStub'
-import { jobAccepted } from '../../../../tests/support/fixtures/jobs'
-import { sourceDetails } from '../../../../tests/support/fixtures/sources'
+} from '../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../tests/support/admin/fetchStub'
+import { jobAccepted } from '../../../../tests/support/admin/fixtures/jobs'
+import { sourceDetails } from '../../../../tests/support/admin/fixtures/sources'
 import type { SourceDetailResponse } from '@/admin/api'
-import { mountInLayout } from '../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../tests/support/routeStubs'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../tests/support/admin/routeStubs'
 
 import SourceDeleteDialog from './SourceDeleteDialog.vue'
 import SourceDeleteRerunDialog from './SourceDeleteRerunDialog.vue'
@@ -108,7 +108,7 @@ describe('SourceDeleteDialog(DLG-2。admin-view 7.8)', () => {
   })
 })
 
-// 受付(202)・フォーカスは tests/e2e/sources.spec.ts。ここは、失敗のときに実行ボタンが消える(再実行・再送を出さない)ことを守る。
+// 受付(202)・フォーカスは tests/e2e/admin/sources/。ここは、失敗のときに実行ボタンが消える(再実行・再送を出さない)ことを守る。
 describe('SourceDeleteRerunDialog(削除の再実行。jobs 2.10)', () => {
   const testid = 'dlg-source-delete-rerun'
 

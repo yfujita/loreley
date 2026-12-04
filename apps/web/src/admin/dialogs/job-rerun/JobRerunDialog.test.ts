@@ -1,17 +1,17 @@
 // DLG-4 の主要な振る舞い: 引き継ぐ指定の提示(読み取り専用・null は「記録なし」)・水準と確認・送る本文(null は false)・
-// 成功で新しいジョブの J2 へ移動・拒否。フォーカス・結果不明の見え方などの実ブラウザの挙動は tests/e2e/jobs.spec.ts、
+// 成功で新しいジョブの J2 へ移動・拒否。フォーカス・結果不明の見え方などの実ブラウザの挙動は tests/e2e/admin/jobs/、
 // 拒否の組み立ては refusal.test.ts、水準の決定は rerunOptions.test.ts が担う(重複して持たない)。
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
-import { lockRefusals } from '../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../tests/support/fetchStub'
+import { lockRefusals } from '../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../tests/support/admin/fetchStub'
 import type { JobDetailResponse } from '@/admin/api'
 
-import { jobAccepted, jobDetails } from '../../../../tests/support/fixtures/jobs'
-import { mountInLayout } from '../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../tests/support/routeStubs'
-import { jsonResponse } from '../../../../tests/support/apiErrors'
+import { jobAccepted, jobDetails } from '../../../../tests/support/admin/fixtures/jobs'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../tests/support/admin/routeStubs'
+import { jsonResponse } from '../../../../tests/support/admin/apiErrors'
 
 import JobRerunDialog, { type JobRerunTarget } from './JobRerunDialog.vue'
 

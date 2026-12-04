@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 
-import { mountInLayout } from '../../../../tests/support/mount'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
 import ConfirmCheck from './ConfirmCheck.vue'
 
 async function mountCheck(props: { disabled?: boolean } = {}) {

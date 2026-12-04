@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { opensearch } from '../../../../../tests/support/fixtures/opensearch'
+import { opensearch } from '../../../../../tests/support/admin/fixtures/opensearch'
 import { findUnassignedPrimaries, formatShardNumbers } from './clusterNotices'
 
 describe('findUnassignedPrimaries(red のアラートの元)', () => {

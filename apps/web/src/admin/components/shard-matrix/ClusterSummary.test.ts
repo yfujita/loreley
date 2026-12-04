@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ClusterSummary } from '@/admin/api'
 
-import { mountInLayout } from '../../../../tests/support/mount'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
 import ClusterSummaryView from './ClusterSummary.vue'
 
 const CLUSTER: ClusterSummary = {

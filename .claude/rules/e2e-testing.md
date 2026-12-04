@@ -1,0 +1,58 @@
+---
+paths:
+  - "apps/web/**"
+---
+
+# E2E テストの実行ルール(Admin View)
+
+`apps/web` の Playwright E2E を、変更範囲に応じた部分実行で行うためのルール。正本は `apps/web/README.md` の「テスト」と「E2E の実行範囲」(構成・コマンド・変更箇所と実行範囲の表)。ここは要点とエージェント向けの手順だけを書く。
+
+## 方針
+
+- 全件(`npm run test:e2e`。約18分、過去の計測)は通常作業では実行しない。変更範囲に対応する部分だけを実行する。
+- マージ前の全件実行は CI(GitHub Actions。Issue #56。導入予定)に任せる方針。`task-workflow.md` の完了チェックリストの対象ではない。CI での全件実行の方針は #56 で検討する。
+- CI の導入前は、影響範囲を限定できない変更(共通基盤。README の表の「全件」の行)のときだけ、エージェントも全件を実行する。それ以外は全件を実行せず、迷ったらユーザーに確認する。
+- 表にない変更も、依存関係から範囲を判断する。表にないことを「E2E 不要」と解釈しない。複数の条件に該当するときは、範囲の和集合を実行する。`*.test.ts` や Vitest 専用ファイルだけの変更は、他の条件より優先して E2E 不要。迷ったら 1 段広い範囲(機能 → `admin/`)にする。`admin/` でも足りないと思うときは、全件を実行せず、ユーザーに確認する。
+
+## 構成
+
+- `tests/e2e/admin/<機能>/`: 画面・機能ごと(smoke・shell・dashboard・sources・jobs・documents・opensearch・cross-cutting・api-client)
+- `tests/e2e/infrastructure/`: E2E の基盤そのものの確認(API モック・未モックの検出・タイムゾーン)。Admin API のモックの確認を含み、`tests/support/admin/`(blankPage・apiErrors・mockApi・fixtures)を使う
+- `tests/support/admin/`: Admin 固有。`shared/`: アプリ固有の実装・型・フィクスチャに依存しない共通基盤(現時点の実行環境の設定値は許容)。直下: Vitest の setup と依存ルールのテスト
+
+## コマンド(`apps/web` で実行)
+
+```sh
+npx playwright test tests/e2e/admin/jobs/                       # 機能
+npx playwright test tests/e2e/admin/jobs/jobDetail.spec.ts      # spec
+npx playwright test tests/e2e/admin/jobs/jobDetail.spec.ts:<行番号> # 1 テスト(file:line)
+npx playwright test tests/e2e/admin/ -g "題名の一部"             # 題名で絞り込み
+npx playwright test tests/e2e/admin/                            # アプリ全体(Admin View)
+npm run test:e2e                                                # 全件
+```
+
+実行前に、同じ引数に `--list` を付けて、選択された件数を確かめる。行番号は `--list` の出力の `file:line` で確かめる。`-g` は一致するテストすべてが対象なので、1 件だけにしたいときは `file:line` か一意な題名を使う。
+
+## 変更箇所と実行範囲
+
+README の「E2E の実行範囲」の表に従う(表はここに複製しない)。下は**抜粋**で、表にない行(queries・api・shell/router・dialogs・lib など)は、必ず README の「E2E の実行範囲」の表を読む。
+
+- `src/admin/features/<機能>/**` → その機能のディレクトリ。画面の見た目・構造・ダイアログを変える場合は `admin/cross-cutting/` も(全画面 × 全状態の横スクロールとフォーカスを確かめる)。ジョブ詳細(J2)の登録結果のリンクは `admin/documents/documentsFromJobDetail.spec.ts` も
+- `src/admin/components|templates|composables` → 使っている機能 + `admin/cross-cutting/`。特定できなければ `admin/` 全体
+- `tests/support/admin/` の fixtures・`mockApi.ts`・`apiErrors.ts` → `admin/` 全体 + `infrastructure/`。`screenCases.ts` → `admin/cross-cutting/`
+- `tests/e2e/infrastructure/**`・`blankPage.ts` → `infrastructure/`(`blankPage.ts` はそれを使う spec も)
+- `src/shared/**`・`src/main.ts`・`src/admin/app/**`・`tests/support/shared/` の E2E で使うファイル(`e2eTest.ts`・`unmockedApi.ts`・`e2eServer.ts`・`browser.ts`・`layout.ts`)・`playwright.config.ts`・`tests/e2e/globalSetup.ts`・`vite.config.ts`・依存(`package.json`) → 全件
+- `src/admin/api/**`(`generated/`・`responseShapes.ts`・`index.ts` を含む)・`openapi/` の生成物 → `admin/` 全体
+- Vitest だけの変更(`*.test.ts`、Vitest 専用の support。`queryTesting.ts`・`resizeObserverStub.ts`・`unmockedApi.test.ts`、`tests/support/admin/` の `mount.ts`・`composableTesting.ts`・`fetchStub.ts`・`routeStubs.ts`・`viewStates.ts`・`sourceFormPages.ts` を含む) → E2E 不要(`npm run test`)
+
+## 実行上の注意
+
+- 同時に実行するのは 1 本だけ。ポート 15173 は固定で、既存サーバーを再利用しない。使用中なら止めずに、使用元を確かめてユーザーに報告する。
+- E2E は Docker を使わない。結合テスト(`tests/integration/`。9200・8000・8001)とは別物で、他のコンテナは止めない。
+- test-reviewer の変異確認中は、E2E も結合テストも回さない。
+- 作業記録には、実行した範囲・コマンド・件数・結果と、範囲を選んだ理由(全件を省いた理由、E2E を不要または限定と判断した理由)を書く。
+
+## 置き場の規則
+
+- 新しい spec は `tests/e2e/admin/<機能>/` に置く。画面をまたぐ確認は `cross-cutting/`、E2E の基盤の確認は `infrastructure/` に置く。
+- 機能内の複数の spec が使うヘルパーは `<機能>Helpers.ts`(`*.spec.ts` にしない)に置く。機能をまたぐものは `tests/support/admin/`、アプリに依存しないものは `tests/support/shared/` に置く。

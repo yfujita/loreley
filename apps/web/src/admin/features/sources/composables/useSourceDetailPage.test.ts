@@ -2,12 +2,12 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { runComposable } from '../../../../../tests/support/composableTesting'
-import { apiErrorResponse, jsonResponse } from '../../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../../tests/support/fetchStub'
-import { meta } from '../../../../../tests/support/fixtures/meta'
-import { sourceDetails } from '../../../../../tests/support/fixtures/sources'
-import { EMPTY_ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { runComposable } from '../../../../../tests/support/admin/composableTesting'
+import { apiErrorResponse, jsonResponse } from '../../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
+import { meta } from '../../../../../tests/support/admin/fixtures/meta'
+import { sourceDetails } from '../../../../../tests/support/admin/fixtures/sources'
+import { EMPTY_ROUTE_STUBS } from '../../../../../tests/support/admin/routeStubs'
 
 import { useSourceDetailPage } from './useSourceDetailPage'
 

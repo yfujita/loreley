@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { CountTabCount } from '@/admin/components/count-tabs/countTabs'
 
-import { mountInLayout } from '../../../../../tests/support/mount'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
 import SourceDocumentCount from './SourceDocumentCount.vue'
 
 async function mountCount(count: CountTabCount) {

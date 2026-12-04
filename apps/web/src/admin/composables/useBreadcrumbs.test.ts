@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-rout
 import { routes } from '@/admin/router/routes'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 
-import { runComposable } from '../../../tests/support/composableTesting'
+import { runComposable } from '../../../tests/support/admin/composableTesting'
 import { buildBreadcrumbs, useBreadcrumbs } from './useBreadcrumbs'
 
 async function breadcrumbsAt(path: string) {

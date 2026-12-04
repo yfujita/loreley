@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest'
 
 import { lockStateView } from '@/admin/lib/lockStateView'
 
-import { existingJob } from '../../../../../tests/support/fixtures/jobs'
-import { lock } from '../../../../../tests/support/fixtures/sources'
-import { mountInLayout } from '../../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { existingJob } from '../../../../../tests/support/admin/fixtures/jobs'
+import { lock } from '../../../../../tests/support/admin/fixtures/sources'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../../tests/support/admin/routeStubs'
 import LockStateCard from './LockStateCard.vue'
 
 async function cardText(state: Parameters<typeof lock>[0], job: ReturnType<typeof existingJob>) {

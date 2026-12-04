@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { jobBrief } from '../../../../../tests/support/fixtures/jobs'
+import { jobBrief } from '../../../../../tests/support/admin/fixtures/jobs'
 import type { CellState } from '@/admin/lib/unavailable'
 import type { JobBrief } from '@/admin/api'
 

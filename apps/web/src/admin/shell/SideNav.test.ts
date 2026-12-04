@@ -8,10 +8,10 @@ import {
   apiErrorResponse,
   jsonResponse,
   networkErrorResponse,
-} from '../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../tests/support/fetchStub'
-import { meta } from '../../../tests/support/fixtures/meta'
-import { mountInLayout } from '../../../tests/support/mount'
+} from '../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../tests/support/admin/fetchStub'
+import { meta } from '../../../tests/support/admin/fixtures/meta'
+import { mountInLayout } from '../../../tests/support/admin/mount'
 import SideNav from './SideNav.vue'
 
 const stub = useFetchStub()

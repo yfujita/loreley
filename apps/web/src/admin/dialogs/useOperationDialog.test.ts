@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { useSnackbar } from '@/shared/ui/useSnackbar'
 import type { ApiError } from '@/shared/api/apiError'
 
-import { runComposable } from '../../../tests/support/composableTesting'
+import { runComposable } from '../../../tests/support/admin/composableTesting'
 import { stateChangedFailure } from './operationFailure'
 import { useOperationDialog } from './useOperationDialog'
 

@@ -7,7 +7,7 @@ import {
   oversizeDocument,
   skippedDocument,
   summaryPendingDocument,
-} from '../../../../../tests/support/fixtures/documents'
+} from '../../../../../tests/support/admin/fixtures/documents'
 import {
   toExtractFailedRow,
   toOversizeRow,

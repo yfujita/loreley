@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Deletion } from '@/admin/api'
 
-import { jobDetails } from '../../../../../tests/support/fixtures/jobs'
+import { jobDetails } from '../../../../../tests/support/admin/fixtures/jobs'
 import { deletionView } from './deletionView'
 
 function deletion(overrides: Partial<Deletion> = {}): Deletion {

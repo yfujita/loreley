@@ -9,9 +9,9 @@ import {
   jsonResponse,
   networkErrorResponse,
   nginxHtmlResponse,
-} from '../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../tests/support/fetchStub'
-import { runMutation } from '../../../tests/support/queryTesting'
+} from '../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../tests/support/admin/fetchStub'
+import { runMutation } from '../../../tests/support/shared/queryTesting'
 import { createAppQueryClient, shouldRetryRead } from './queryClient'
 
 describe('shouldRetryRead(読み取りの再試行は 1 回だけ。E 5.4・6.5)', () => {

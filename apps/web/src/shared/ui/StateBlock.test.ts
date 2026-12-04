@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { mountInLayout } from '../../../tests/support/mount'
+import { mountInLayout } from '../../../tests/support/admin/mount'
 import StateBlock from './StateBlock.vue'
 
 describe('StateBlock(DS 4.5)', () => {

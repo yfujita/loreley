@@ -2,10 +2,10 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 
-import { jsonResponse } from '../../../tests/support/apiErrors'
-import { runComposable } from '../../../tests/support/composableTesting'
-import { useFetchStub } from '../../../tests/support/fetchStub'
-import { dashboard } from '../../../tests/support/fixtures/dashboard'
+import { jsonResponse } from '../../../tests/support/admin/apiErrors'
+import { runComposable } from '../../../tests/support/admin/composableTesting'
+import { useFetchStub } from '../../../tests/support/admin/fetchStub'
+import { dashboard } from '../../../tests/support/admin/fixtures/dashboard'
 import { useDashboardQuery } from './dashboard'
 
 const stub = useFetchStub()

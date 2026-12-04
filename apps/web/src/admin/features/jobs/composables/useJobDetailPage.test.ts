@@ -2,12 +2,12 @@
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
-import { apiErrorResponse, jsonResponse } from '../../../../../tests/support/apiErrors'
-import { runComposable } from '../../../../../tests/support/composableTesting'
-import { useFetchStub } from '../../../../../tests/support/fetchStub'
-import { jobDetails } from '../../../../../tests/support/fixtures/jobs'
-import { sourceDetails } from '../../../../../tests/support/fixtures/sources'
-import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { apiErrorResponse, jsonResponse } from '../../../../../tests/support/admin/apiErrors'
+import { runComposable } from '../../../../../tests/support/admin/composableTesting'
+import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
+import { jobDetails } from '../../../../../tests/support/admin/fixtures/jobs'
+import { sourceDetails } from '../../../../../tests/support/admin/fixtures/sources'
+import { ROUTE_STUBS } from '../../../../../tests/support/admin/routeStubs'
 
 import { useJobDetailPage } from './useJobDetailPage'
 

@@ -10,11 +10,11 @@ import {
   jsonResponse,
   networkErrorResponse,
   nginxHtmlResponse,
-} from '../../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../../tests/support/fetchStub'
-import { meta } from '../../../../../tests/support/fixtures/meta'
-import { savedSettings } from '../../../../../tests/support/fixtures/sources'
-import { fill, mountSourceFormPage } from '../../../../../tests/support/sourceFormPages'
+} from '../../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
+import { meta } from '../../../../../tests/support/admin/fixtures/meta'
+import { savedSettings } from '../../../../../tests/support/admin/fixtures/sources'
+import { fill, mountSourceFormPage } from '../../../../../tests/support/admin/sourceFormPages'
 
 const stub = useFetchStub()
 const POST: `POST /sources` = 'POST /sources'

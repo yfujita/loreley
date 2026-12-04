@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { documents } from '../../../tests/support/fixtures/documents'
-import { jobBrief, jobDetails } from '../../../tests/support/fixtures/jobs'
-import { sourceDetail, sourceListItem } from '../../../tests/support/fixtures/sources'
+import { documents } from '../../../tests/support/admin/fixtures/documents'
+import { jobBrief, jobDetails } from '../../../tests/support/admin/fixtures/jobs'
+import { sourceDetail, sourceListItem } from '../../../tests/support/admin/fixtures/sources'
 import {
   EXPECTED_FIELDS,
   expectedFor,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { jobList, jobListItem } from '../../../../../tests/support/fixtures/jobs'
+import { jobList, jobListItem } from '../../../../../tests/support/admin/fixtures/jobs'
 import { CANCEL_BLOCKED_WHILE_REFRESHING, JOB_ROW_ACTION_ID, toJobRow } from './jobRow'
 
 const ENABLED = { cancelBlockedReason: null }

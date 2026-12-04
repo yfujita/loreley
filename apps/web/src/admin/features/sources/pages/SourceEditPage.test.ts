@@ -11,16 +11,16 @@ import {
   fieldErrorsResponse,
   jsonResponse,
   networkErrorResponse,
-} from '../../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../../tests/support/fetchStub'
-import { meta } from '../../../../../tests/support/fixtures/meta'
+} from '../../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
+import { meta } from '../../../../../tests/support/admin/fixtures/meta'
 import {
   FILE_SYSTEM_CONFIG,
   savedSettings,
   sourceDetail,
   sourceDetails,
-} from '../../../../../tests/support/fixtures/sources'
-import { fill, mountSourceFormPage } from '../../../../../tests/support/sourceFormPages'
+} from '../../../../../tests/support/admin/fixtures/sources'
+import { fill, mountSourceFormPage } from '../../../../../tests/support/admin/sourceFormPages'
 
 const stub = useFetchStub()
 const GET_A = 'GET /sources/source-a'

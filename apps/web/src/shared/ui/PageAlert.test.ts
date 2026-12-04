@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { mountInLayout } from '../../../tests/support/mount'
+import { mountInLayout } from '../../../tests/support/admin/mount'
 import PageAlert from './PageAlert.vue'
 
 describe('PageAlert(DS 4.7)', () => {

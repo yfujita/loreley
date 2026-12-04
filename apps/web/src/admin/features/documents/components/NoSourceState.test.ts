@@ -1,8 +1,8 @@
 // データソースを選んでいないときの表示: 未選択(選択肢のリスト)と登録 0 件。
 import { describe, expect, it } from 'vitest'
 
-import { mountInLayout } from '../../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../../tests/support/admin/routeStubs'
 import type { SourceOption } from '../models/sourceOptions'
 import NoSourceState from './NoSourceState.vue'
 

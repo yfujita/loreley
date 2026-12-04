@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { sourceListItem } from '../../../../../tests/support/fixtures/sources'
+import { sourceListItem } from '../../../../../tests/support/admin/fixtures/sources'
 import {
   onlySelectableSource,
   sourceOptionTitle,

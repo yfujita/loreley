@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { existingJob } from '../../../tests/support/fixtures/jobs'
+import { existingJob } from '../../../tests/support/admin/fixtures/jobs'
 import { canLinkToJob } from './existingJob'
 
 describe('canLinkToJob(「ジョブを表示」(J2)へ導けるか。FARC-P-35)', () => {

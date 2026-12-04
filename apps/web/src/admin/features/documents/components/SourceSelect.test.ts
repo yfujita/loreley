@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 
-import { mountInLayout } from '../../../../../tests/support/mount'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
 import type { SourceOption } from '../models/sourceOptions'
 import SourceSelect from './SourceSelect.vue'
 
