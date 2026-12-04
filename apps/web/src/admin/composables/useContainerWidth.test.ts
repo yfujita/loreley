@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 
-import { mountInLayout } from '../../../tests/support/mount'
+import { mountInLayout } from '../../../tests/support/admin/mount'
 import { useContainerWidth } from './useContainerWidth'
 
 type ObserverRecord = {

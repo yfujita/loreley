@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 
-import { dashboard } from '../../../../tests/support/fixtures/dashboard'
+import { dashboard } from '../../../../tests/support/admin/fixtures/dashboard'
 import { dashboardComponents } from './dashboardComponents'
 
 describe('dashboardComponents(dashboard 3.2)', () => {

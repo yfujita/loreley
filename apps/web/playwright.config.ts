@@ -1,8 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
 
-import { E2E_BASE_URL, E2E_PORT } from './tests/support/e2eServer'
+import { E2E_BASE_URL, E2E_PORT } from './tests/support/shared/e2eServer'
 
-// E2E 専用のポート(tests/support/e2eServer.ts)。(設計 E 10.2 は 5173・reuseExistingServer: !CI。
+// E2E 専用のポート(tests/support/shared/e2eServer.ts)。(設計 E 10.2 は 5173・reuseExistingServer: !CI。
 // 起動中の dev サーバーを使うと、転送先が実環境のまま モックの漏れが実 API に届くため、専用ポート・再利用なしに変えた。)
 
 export default defineConfig({

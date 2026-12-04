@@ -2,7 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 
-import { mountInLayout } from '../../../../tests/support/mount'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
 import PatternListInput from './PatternListInput.vue'
 
 type Props = Partial<InstanceType<typeof PatternListInput>['$props']>

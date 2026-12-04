@@ -1,7 +1,7 @@
 // J2 の操作の出し分けの表(jobs 2.3・E 6.7)。状態の組合せごとに、出す操作・無効の理由・補足・主操作を固定する。
 import { describe, expect, it } from 'vitest'
 
-import { jobDetails } from '../../../../tests/support/fixtures/jobs'
+import { jobDetails } from '../../../../tests/support/admin/fixtures/jobs'
 import { RERUN_STALLED_REASON, RERUN_SUPERSEDED_REASON } from '@/admin/lib/rerunBlockedReason'
 
 import {

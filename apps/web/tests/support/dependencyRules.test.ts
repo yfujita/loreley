@@ -655,7 +655,7 @@ const SAMPLES: Sample[] = [
   {
     title: 'テストは ../ の相対 import をしてよい(許される)',
     path: 'src/admin/lib/sample.test.ts',
-    code: importing('../../../tests/support/fetchStub'),
+    code: importing('../../../tests/support/admin/fetchStub'),
   },
 
   // ── 動的 import・import.meta.glob(FMOD-P-17: すべて同期 import)
@@ -993,8 +993,8 @@ describe('ゾーンの所属', () => {
     ['src/main.ts', 'main'],
     ['src/admin/lib/viewState.test.ts', 'tests'],
     ['src/admin/api/errors/errorTable.contract.test.ts', 'tests'],
-    ['tests/support/mount.ts', 'tests'],
-    ['tests/e2e/shell.spec.ts', 'tests'],
+    ['tests/support/admin/mount.ts', 'tests'],
+    ['tests/e2e/admin/shell/shell.spec.ts', 'tests'],
     ['src/admin/foo/sample.ts', 'unclassified'],
     ['src/admin/features/sample.ts', 'unclassified'],
     ['src/admin/lib/Sample.vue', 'unclassified'],

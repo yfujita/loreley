@@ -6,11 +6,11 @@ import {
   apiErrorResponse,
   jsonResponse,
   networkErrorResponse,
-} from '../../../tests/support/apiErrors'
-import { runComposable } from '../../../tests/support/composableTesting'
-import { useFetchStub } from '../../../tests/support/fetchStub'
-import { jobDetails, jobList } from '../../../tests/support/fixtures/jobs'
-import { createTestQueryClient } from '../../../tests/support/queryTesting'
+} from '../../../tests/support/admin/apiErrors'
+import { runComposable } from '../../../tests/support/admin/composableTesting'
+import { useFetchStub } from '../../../tests/support/admin/fetchStub'
+import { jobDetails, jobList } from '../../../tests/support/admin/fixtures/jobs'
+import { createTestQueryClient } from '../../../tests/support/shared/queryTesting'
 import { keys } from './keys'
 import { useFetchLatestJob, useJobDetailQuery, useJobsListQuery } from './jobs'
 import type { JobsQuery } from './params'

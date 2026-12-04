@@ -3,7 +3,7 @@ import { defineComponent, h } from 'vue'
 
 import type { ActionSpec } from '@/admin/lib/actions'
 
-import { mountInLayout } from '../../../../tests/support/mount'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
 import RowActions from './RowActions.vue'
 
 const action = (overrides: Partial<ActionSpec> & Pick<ActionSpec, 'id' | 'label'>): ActionSpec => ({

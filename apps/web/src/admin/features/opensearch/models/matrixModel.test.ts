@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { IndexEntry } from '@/admin/api'
 
-import { opensearch } from '../../../../../tests/support/fixtures/opensearch'
+import { opensearch } from '../../../../../tests/support/admin/fixtures/opensearch'
 import { buildMatrixModel } from './matrixModel'
 
 function modelOf(response: ReturnType<typeof opensearch.many>, indices?: readonly IndexEntry[]) {

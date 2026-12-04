@@ -3,7 +3,7 @@ import { h, nextTick, reactive } from 'vue'
 
 import type { ClusterStatus } from '@/admin/lib/clusterValues'
 
-import { mountInLayout } from '../../../../tests/support/mount'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
 import IndexFilter from './IndexFilter.vue'
 
 type Props = {

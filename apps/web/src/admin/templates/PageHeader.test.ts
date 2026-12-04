@@ -4,7 +4,7 @@ import { defineComponent, h, provide, ref } from 'vue'
 import type { ActionSpec } from '@/admin/lib/actions'
 import { breadcrumbsKey, type BreadcrumbItem } from '@/admin/lib/injectionKeys'
 
-import { mountInLayout } from '../../../tests/support/mount'
+import { mountInLayout } from '../../../tests/support/admin/mount'
 import PageHeader from './PageHeader.vue'
 
 const ROUTES = [{ path: '/:p(.*)*', component: { render: () => null } }]

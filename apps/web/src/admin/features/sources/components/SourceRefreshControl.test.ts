@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 
-import { mountInLayout } from '../../../../../tests/support/mount'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
 import SourceRefreshControl from './SourceRefreshControl.vue'
 
 // ローカル時刻の 2026-11-21 10:44:30(表示はブラウザのローカル時刻)

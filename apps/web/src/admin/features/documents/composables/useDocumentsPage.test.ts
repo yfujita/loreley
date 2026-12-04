@@ -5,22 +5,22 @@ import { describe, expect, it } from 'vitest'
 
 import type { DocumentListResponse } from '@/admin/api'
 
-import { apiErrorResponse, jsonResponse } from '../../../../../tests/support/apiErrors'
-import { runComposable } from '../../../../../tests/support/composableTesting'
-import { useFetchStub } from '../../../../../tests/support/fetchStub'
+import { apiErrorResponse, jsonResponse } from '../../../../../tests/support/admin/apiErrors'
+import { runComposable } from '../../../../../tests/support/admin/composableTesting'
+import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
 import {
   documentListOf,
   documents,
   manyDocuments,
   skippedDocument,
-} from '../../../../../tests/support/fixtures/documents'
+} from '../../../../../tests/support/admin/fixtures/documents'
 import {
   sourceList,
   sourceListItem,
   sourceListOf,
-} from '../../../../../tests/support/fixtures/sources'
-import { createTestQueryClient } from '../../../../../tests/support/queryTesting'
-import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+} from '../../../../../tests/support/admin/fixtures/sources'
+import { createTestQueryClient } from '../../../../../tests/support/shared/queryTesting'
+import { ROUTE_STUBS } from '../../../../../tests/support/admin/routeStubs'
 import { keys } from '@/admin/queries/keys'
 
 import { useDocumentsPage } from './useDocumentsPage'

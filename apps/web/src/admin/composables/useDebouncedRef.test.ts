@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 
-import { runComposable } from '../../../tests/support/composableTesting'
+import { runComposable } from '../../../tests/support/admin/composableTesting'
 import { useDebouncedRef } from './useDebouncedRef'
 
 describe('useDebouncedRef', () => {

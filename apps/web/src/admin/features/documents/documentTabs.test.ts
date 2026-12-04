@@ -10,7 +10,7 @@ import {
   oversizeDocument,
   skippedDocument,
   summaryPendingDocument,
-} from '../../../../tests/support/fixtures/documents'
+} from '../../../../tests/support/admin/fixtures/documents'
 import {
   DEFAULT_DOCUMENT_TAB,
   DOCUMENT_TABS,

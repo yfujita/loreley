@@ -3,10 +3,10 @@ import { defineComponent, h, nextTick, ref, type FunctionalComponent } from 'vue
 
 import type { ViewState } from '@/admin/lib/viewState'
 
-import { mountInLayout } from '../../../tests/support/mount'
+import { mountInLayout } from '../../../tests/support/admin/mount'
 import type { StateTexts } from './types'
 import ViewStateBody from './ViewStateBody.vue'
-import { viewStates } from '../../../tests/support/viewStates'
+import { viewStates } from '../../../tests/support/admin/viewStates'
 
 async function mountBody(
   viewState: ViewState,

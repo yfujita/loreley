@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { mountInLayout } from '../../../../tests/support/mount'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
 import WarningList, { type WarningItem } from './WarningList.vue'
 
 describe('WarningList(DS 4.11)', () => {

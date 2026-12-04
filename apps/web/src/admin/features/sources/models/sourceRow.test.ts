@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { jobBrief } from '../../../../../tests/support/fixtures/jobs'
-import { sourceList, sourceListItem } from '../../../../../tests/support/fixtures/sources'
+import { jobBrief } from '../../../../../tests/support/admin/fixtures/jobs'
+import { sourceList, sourceListItem } from '../../../../../tests/support/admin/fixtures/sources'
 
 import { toSourceRow } from './sourceRow'
 

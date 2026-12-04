@@ -1,13 +1,13 @@
 // X1 の文書の表: タブごとの行型・列の定義から描く。幅(viewport)ごとの列の省略(DS 4.3・documents 10 章)と、各セルの表示。
-// 実ブラウザの幅・並べ替え・ページングは tests/e2e/documents.spec.ts。
+// 実ブラウザの幅・並べ替え・ページングは tests/e2e/admin/documents/。
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { DocumentTab } from '@/admin/api'
 
-import { documents } from '../../../../../tests/support/fixtures/documents'
-import { mountInLayout } from '../../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { documents } from '../../../../../tests/support/admin/fixtures/documents'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../../tests/support/admin/routeStubs'
 import { DOCUMENT_COLUMNS } from '../columns'
 import { documentTabByApiTab } from '../documentTabs'
 import DocumentsTable from './DocumentsTable.vue'

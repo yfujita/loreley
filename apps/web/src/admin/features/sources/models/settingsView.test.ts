@@ -4,7 +4,7 @@ import {
   FILE_SYSTEM_CONFIG,
   sourceDetail,
   sourceDetails,
-} from '../../../../../tests/support/fixtures/sources'
+} from '../../../../../tests/support/admin/fixtures/sources'
 
 import { buildSourceSettingsRows, PATTERN_PREVIEW_COUNT, type SettingRow } from './settingsView'
 

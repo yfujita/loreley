@@ -1,9 +1,9 @@
 // S1「最終クロール」列のセル: 「開始」と日時の間の空白(admin-view 7.3)。
 import { describe, expect, it } from 'vitest'
 
-import { jobBrief } from '../../../../../tests/support/fixtures/jobs'
-import { sourceListItem } from '../../../../../tests/support/fixtures/sources'
-import { mountInLayout } from '../../../../../tests/support/mount'
+import { jobBrief } from '../../../../../tests/support/admin/fixtures/jobs'
+import { sourceListItem } from '../../../../../tests/support/admin/fixtures/sources'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
 import type { SourceRow } from '@/admin/features/sources/models/sourceRow'
 import { toSourceRow } from '@/admin/features/sources/models/sourceRow'
 import type { LastCrawlView } from '@/admin/features/sources/models/lastCrawl'

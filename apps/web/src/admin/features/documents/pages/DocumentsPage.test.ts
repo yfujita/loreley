@@ -1,17 +1,17 @@
 // X1 のページ: 実際の Query・生成クライアント・Router を通し、`fetch` だけを差し替える(E 10.1)。
 // タブ・パネルの関連づけ、タブごとの独立したエラー、404 でタブ・件数を残さない(0013 4 章)、未選択の状態、タブ移動時のスクロール。
-// 列の省略(幅)・並べ替え・ページングの実ブラウザでの挙動は tests/e2e/documents.spec.ts。
+// 列の省略(幅)・並べ替え・ページングの実ブラウザでの挙動は tests/e2e/admin/documents/。
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { RouteRecordRaw } from 'vue-router'
 
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 
-import { apiErrorResponse, jsonResponse } from '../../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../../tests/support/fetchStub'
-import { documents } from '../../../../../tests/support/fixtures/documents'
-import { sourceList } from '../../../../../tests/support/fixtures/sources'
-import { mountInLayout } from '../../../../../tests/support/mount'
+import { apiErrorResponse, jsonResponse } from '../../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
+import { documents } from '../../../../../tests/support/admin/fixtures/documents'
+import { sourceList } from '../../../../../tests/support/admin/fixtures/sources'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
 import DocumentsPage from './DocumentsPage.vue'
 
 const stub = useFetchStub()

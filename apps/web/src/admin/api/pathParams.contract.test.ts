@@ -13,12 +13,12 @@ import {
   updateSourceMutation,
 } from '@/admin/api'
 
-import { jsonResponse } from '../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../tests/support/fetchStub'
-import { documents } from '../../../tests/support/fixtures/documents'
-import { jobDetails } from '../../../tests/support/fixtures/jobs'
-import { sourceDetails } from '../../../tests/support/fixtures/sources'
-import { createTestQueryClient, runMutation } from '../../../tests/support/queryTesting'
+import { jsonResponse } from '../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../tests/support/admin/fetchStub'
+import { documents } from '../../../tests/support/admin/fixtures/documents'
+import { jobDetails } from '../../../tests/support/admin/fixtures/jobs'
+import { sourceDetails } from '../../../tests/support/admin/fixtures/sources'
+import { createTestQueryClient, runMutation } from '../../../tests/support/shared/queryTesting'
 
 const API = '/api/admin/v1'
 

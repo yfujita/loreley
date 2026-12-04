@@ -4,13 +4,13 @@ import type { Component } from 'vue'
 
 import type { CellState } from '@/admin/lib/unavailable'
 
-import { mountInLayout } from '../../../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../../../tests/support/routeStubs'
+import { mountInLayout } from '../../../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../../../tests/support/admin/routeStubs'
 import {
   extractFailedDocument,
   oversizeDocument,
   skippedDocument,
-} from '../../../../../../tests/support/fixtures/documents'
+} from '../../../../../../tests/support/admin/fixtures/documents'
 import { toExtractFailedRow, toOversizeRow, toSkippedRow } from '../../models/documentRows'
 import ByteSizeCell from './ByteSizeCell.vue'
 import DateCell from './DateCell.vue'

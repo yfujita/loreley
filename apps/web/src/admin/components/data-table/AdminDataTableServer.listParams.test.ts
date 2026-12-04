@@ -7,7 +7,7 @@ import type { LocationQuery } from 'vue-router'
 
 import { useListParams, type ListParamsDefinition } from '@/admin/composables/useListParams'
 
-import { mountInLayout } from '../../../../tests/support/mount'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
 import AdminDataTableServer from './AdminDataTableServer.vue'
 import type { AdminColumn, AdminSort } from './tableModel'
 

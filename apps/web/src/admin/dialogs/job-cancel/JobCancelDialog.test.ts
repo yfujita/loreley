@@ -1,16 +1,16 @@
 // DLG-3 の主要な振る舞い: 実行待ち・実行中の説明、200・202 の通知、409 job_already_finished(成功扱い)、拒否の「閉じる」。
-// フォーカスの閉じ込め・復帰・結果不明の見え方など、実ブラウザの挙動は tests/e2e/jobs.spec.ts、
+// フォーカスの閉じ込め・復帰・結果不明の見え方など、実ブラウザの挙動は tests/e2e/admin/jobs/、
 // 拒否の組み立ては refusal.test.ts が担う(重複して持たない)。
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import { useSnackbar } from '@/shared/ui/useSnackbar'
 
-import { apiErrorResponse, jsonResponse } from '../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../tests/support/fetchStub'
-import { cancelJobResponses } from '../../../../tests/support/fixtures/jobs'
-import { mountInLayout } from '../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../tests/support/routeStubs'
+import { apiErrorResponse, jsonResponse } from '../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../tests/support/admin/fetchStub'
+import { cancelJobResponses } from '../../../../tests/support/admin/fixtures/jobs'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../tests/support/admin/routeStubs'
 
 import JobCancelDialog, { type JobCancelTarget } from './JobCancelDialog.vue'
 

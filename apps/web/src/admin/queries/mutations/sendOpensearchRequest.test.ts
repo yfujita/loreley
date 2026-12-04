@@ -11,11 +11,11 @@ import {
   jsonResponse,
   networkErrorResponse,
   nginxHtmlResponse,
-} from '../../../../tests/support/apiErrors'
-import { runComposable } from '../../../../tests/support/composableTesting'
-import { useFetchStub } from '../../../../tests/support/fetchStub'
-import { opensearchRequest } from '../../../../tests/support/fixtures/opensearch'
-import { createTestQueryClient } from '../../../../tests/support/queryTesting'
+} from '../../../../tests/support/admin/apiErrors'
+import { runComposable } from '../../../../tests/support/admin/composableTesting'
+import { useFetchStub } from '../../../../tests/support/admin/fetchStub'
+import { opensearchRequest } from '../../../../tests/support/admin/fixtures/opensearch'
+import { createTestQueryClient } from '../../../../tests/support/shared/queryTesting'
 import { WRITE_TIMEOUT_MS } from '../../api/client'
 import { useSendOpensearchRequestMutation } from './sendOpensearchRequest'
 

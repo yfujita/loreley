@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { jobDetails } from '../../../../../tests/support/fixtures/jobs'
+import { jobDetails } from '../../../../../tests/support/admin/fixtures/jobs'
 import { cancelAfterFinishNoticeAlert, jobAlertView } from './jobAlerts'
 
 const OFFERED = { rerunOffered: true }

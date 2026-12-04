@@ -3,7 +3,7 @@ import { ref } from 'vue'
 
 import type { ActionSpec } from '@/admin/lib/actions'
 
-import { runComposable } from '../../../tests/support/composableTesting'
+import { runComposable } from '../../../tests/support/admin/composableTesting'
 import { useActionMenu } from './useActionMenu'
 
 function action(id: string, disabledReason: string | null = null): ActionSpec {

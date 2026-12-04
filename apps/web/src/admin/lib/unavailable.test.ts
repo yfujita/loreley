@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import type { Unavailable } from '@/admin/api'
 
-import { documents } from '../../../tests/support/fixtures/documents'
-import { jobList } from '../../../tests/support/fixtures/jobs'
-import { sourceDetails, sourceList } from '../../../tests/support/fixtures/sources'
+import { documents } from '../../../tests/support/admin/fixtures/documents'
+import { jobList } from '../../../tests/support/admin/fixtures/jobs'
+import { sourceDetails, sourceList } from '../../../tests/support/admin/fixtures/sources'
 import {
   cellState,
   rowCell,

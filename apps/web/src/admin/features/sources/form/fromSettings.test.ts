@@ -4,7 +4,7 @@ import {
   FILE_SYSTEM_CONFIG,
   sourceDetail,
   sourceDetails,
-} from '../../../../../tests/support/fixtures/sources'
+} from '../../../../../tests/support/admin/fixtures/sources'
 import { fromSettings, roundedNoticeText, UNREADABLE_FIELD_LABELS } from './fromSettings'
 
 function ok(result: ReturnType<typeof fromSettings>) {

@@ -1,10 +1,10 @@
 // DLG-5(要確認・警告つき): 確認チェック・variant ごとの警告枠。released=true/false・lock_in_use・結果不明は
-// tests/e2e/sources.spec.ts、失敗の組み立ては refusal.test.ts が担う(重複して持たない)。
+// tests/e2e/admin/sources/、失敗の組み立ては refusal.test.ts が担う(重複して持たない)。
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
-import { mountInLayout } from '../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../tests/support/routeStubs'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../tests/support/admin/routeStubs'
 
 import LockReleaseDialog, { type LockReleaseTarget } from './LockReleaseDialog.vue'
 

@@ -4,12 +4,12 @@ import { defineComponent, h, type Component } from 'vue'
 
 import type { ViewState } from '@/admin/lib/viewState'
 
-import { mountInLayout } from '../../../tests/support/mount'
+import { mountInLayout } from '../../../tests/support/admin/mount'
 import DashboardPage from './DashboardPage.vue'
 import DetailPage from './DetailPage.vue'
 import FormPage from './FormPage.vue'
 import ListPage from './ListPage.vue'
-import { viewStates } from '../../../tests/support/viewStates'
+import { viewStates } from '../../../tests/support/admin/viewStates'
 
 const ROUTES = [{ path: '/:p(.*)*', component: { render: () => null } }]
 

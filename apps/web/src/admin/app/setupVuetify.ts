@@ -9,7 +9,7 @@ import { displayOptions } from '@/shared/theme/display'
 import { iconOptions } from '@/shared/theme/icons'
 import { DEFAULT_THEME_NAME, lightTheme } from '@/shared/theme/tokens'
 
-/** `VuetifyOptions` は本番とテスト(`tests/support/mount.ts`)で共有する。 */
+/** `VuetifyOptions` は本番とテスト(`tests/support/admin/mount.ts`)で共有する。 */
 export const vuetifyOptions: VuetifyOptions = {
   // 既定は `system` で、OS がダークだと別配色になる。ライトだけを定義し、明示する(DS 3.1)。
   theme: { defaultTheme: DEFAULT_THEME_NAME, themes: { [DEFAULT_THEME_NAME]: lightTheme } },

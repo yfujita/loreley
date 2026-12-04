@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest'
 
 import type { Registration } from '@/admin/api'
 
-import { registration } from '../../../../../tests/support/fixtures/jobs'
-import { mountInLayout } from '../../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../../tests/support/routeStubs'
+import { registration } from '../../../../../tests/support/admin/fixtures/jobs'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../../tests/support/admin/routeStubs'
 
 import RegistrationCard from './RegistrationCard.vue'
 

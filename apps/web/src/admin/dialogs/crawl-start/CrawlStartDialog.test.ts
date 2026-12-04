@@ -1,12 +1,12 @@
 // DLG-1 の主要な状態(管理操作の安全性): 起動オプションと水準・送る本文・受付・拒否・結果不明。
-// フォーカスの閉じ込め・復帰など、実ブラウザの挙動は E2E(tests/e2e/sources.spec.ts)。
+// フォーカスの閉じ込め・復帰など、実ブラウザの挙動は E2E(tests/e2e/admin/sources/)。
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
-import { apiErrorResponse, lockRefusals } from '../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../tests/support/fetchStub'
-import { mountInLayout } from '../../../../tests/support/mount'
-import { ROUTE_STUBS } from '../../../../tests/support/routeStubs'
+import { apiErrorResponse, lockRefusals } from '../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../tests/support/admin/fetchStub'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
+import { ROUTE_STUBS } from '../../../../tests/support/admin/routeStubs'
 
 import CrawlStartDialog from './CrawlStartDialog.vue'
 
@@ -32,7 +32,7 @@ async function check(label: string) {
   await flushPromises()
 }
 
-// DLG-1 のダイアログ固有の振る舞い。受付・拒否(lock_held・メンテナンス)・結果不明・フォーカスは tests/e2e/sources.spec.ts、
+// DLG-1 のダイアログ固有の振る舞い。受付・拒否(lock_held・メンテナンス)・結果不明・フォーカスは tests/e2e/admin/sources/、
 // 拒否の組み立ては refusal.test.ts、水準・色・確認は crawlOptions.test.ts が担う(重複して持たない)。
 describe('CrawlStartDialog(DLG-1)', () => {
   it('オプションをオフにすると確認も外れ、オンにし直すとまた確認が要る', async () => {

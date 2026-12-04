@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { h } from 'vue'
 
-import { mountInLayout } from '../../../../tests/support/mount'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
 import KeyValueList, { type KeyValueItem } from './KeyValueList.vue'
 
 const ITEMS: KeyValueItem[] = [

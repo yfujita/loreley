@@ -9,10 +9,10 @@ import {
   apiErrorResponse,
   jsonResponse,
   type MockResponse,
-} from '../../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../../tests/support/fetchStub'
-import { dashboard } from '../../../../../tests/support/fixtures/dashboard'
-import { mountInLayout } from '../../../../../tests/support/mount'
+} from '../../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
+import { dashboard } from '../../../../../tests/support/admin/fixtures/dashboard'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
 
 const stub = useFetchStub()
 

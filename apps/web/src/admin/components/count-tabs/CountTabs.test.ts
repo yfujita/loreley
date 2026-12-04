@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 
-import { mountInLayout } from '../../../../tests/support/mount'
+import { mountInLayout } from '../../../../tests/support/admin/mount'
 import CountTabs from './CountTabs.vue'
 import { tabId, tabPanelId, type CountTabItem } from './countTabs'
 

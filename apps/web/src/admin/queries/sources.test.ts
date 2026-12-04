@@ -2,11 +2,11 @@ import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 
-import { apiErrorResponse, jsonResponse } from '../../../tests/support/apiErrors'
-import { runComposable } from '../../../tests/support/composableTesting'
-import { useFetchStub } from '../../../tests/support/fetchStub'
-import { sourceDetails, sourceList } from '../../../tests/support/fixtures/sources'
-import { createTestQueryClient } from '../../../tests/support/queryTesting'
+import { apiErrorResponse, jsonResponse } from '../../../tests/support/admin/apiErrors'
+import { runComposable } from '../../../tests/support/admin/composableTesting'
+import { useFetchStub } from '../../../tests/support/admin/fetchStub'
+import { sourceDetails, sourceList } from '../../../tests/support/admin/fixtures/sources'
+import { createTestQueryClient } from '../../../tests/support/shared/queryTesting'
 import { keys } from './keys'
 import {
   useFetchLatestSource,

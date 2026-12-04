@@ -6,10 +6,10 @@ import { VDataTableServer, VDialog, VNavigationDrawer } from 'vuetify/components
 
 import { getMetaOptions } from '@/admin/api'
 
-import { jsonResponse } from './apiErrors'
-import { useFetchStub } from './fetchStub'
-import { mountInLayout } from './mount'
-import { createTestQueryClient } from './queryTesting'
+import { jsonResponse } from './admin/apiErrors'
+import { useFetchStub } from './admin/fetchStub'
+import { mountInLayout } from './admin/mount'
+import { createTestQueryClient } from './shared/queryTesting'
 
 describe('jsdom 上の Vuetify', () => {
   it('VDataTableServer がマウントでき、@update:options が初期に 1 回発火する', async () => {

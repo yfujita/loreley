@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest'
 
-import { dashboard } from '../../../tests/support/fixtures/dashboard'
-import { documents } from '../../../tests/support/fixtures/documents'
+import { dashboard } from '../../../tests/support/admin/fixtures/dashboard'
+import { documents } from '../../../tests/support/admin/fixtures/documents'
 import {
   jobAccepted,
   jobDetails,
   jobList,
   releaseLockResponses,
-} from '../../../tests/support/fixtures/jobs'
-import { meta } from '../../../tests/support/fixtures/meta'
-import { opensearch, opensearchRequest } from '../../../tests/support/fixtures/opensearch'
-import { savedSettings, sourceDetails, sourceList } from '../../../tests/support/fixtures/sources'
+} from '../../../tests/support/admin/fixtures/jobs'
+import { meta } from '../../../tests/support/admin/fixtures/meta'
+import { opensearch, opensearchRequest } from '../../../tests/support/admin/fixtures/opensearch'
+import {
+  savedSettings,
+  sourceDetails,
+  sourceList,
+} from '../../../tests/support/admin/fixtures/sources'
 import { findShapeProblem, RESPONSE_SHAPES } from './responseShapes'
 
 const shape = (key: string) => RESPONSE_SHAPES[key]!

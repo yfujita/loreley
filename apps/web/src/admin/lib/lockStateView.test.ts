@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import type { LockState } from '@/admin/api'
 
-import { existingJob } from '../../../tests/support/fixtures/jobs'
-import { lock } from '../../../tests/support/fixtures/sources'
+import { existingJob } from '../../../tests/support/admin/fixtures/jobs'
+import { lock } from '../../../tests/support/admin/fixtures/sources'
 import { lockStateView } from './lockStateView'
 
 const ALL_STATES: LockState[] = [

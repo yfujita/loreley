@@ -2,11 +2,11 @@
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
-import { jsonResponse, networkErrorResponse } from '../../../../../tests/support/apiErrors'
-import { runComposable } from '../../../../../tests/support/composableTesting'
-import { useFetchStub } from '../../../../../tests/support/fetchStub'
-import { opensearchRequest } from '../../../../../tests/support/fixtures/opensearch'
-import { createTestQueryClient } from '../../../../../tests/support/queryTesting'
+import { jsonResponse, networkErrorResponse } from '../../../../../tests/support/admin/apiErrors'
+import { runComposable } from '../../../../../tests/support/admin/composableTesting'
+import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
+import { opensearchRequest } from '../../../../../tests/support/admin/fixtures/opensearch'
+import { createTestQueryClient } from '../../../../../tests/support/shared/queryTesting'
 import { useOpenSearchRequest } from './useOpenSearchRequest'
 
 const stub = useFetchStub()

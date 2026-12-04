@@ -11,9 +11,9 @@ import {
   networkErrorResponse,
   nginxHtmlResponse,
   type MockResponse,
-} from '../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../tests/support/fetchStub'
-import { createTestQueryClient } from '../../../../tests/support/queryTesting'
+} from '../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../tests/support/admin/fetchStub'
+import { createTestQueryClient } from '../../../../tests/support/shared/queryTesting'
 import { InvalidPathParamError } from '../pathParams'
 import { isAbortError, isTimeoutError, toApiError } from './toApiError'
 

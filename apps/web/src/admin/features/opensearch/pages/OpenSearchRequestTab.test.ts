@@ -16,11 +16,14 @@ import {
   networkErrorResponse,
   nginxHtmlResponse,
   type MockResponse,
-} from '../../../../../tests/support/apiErrors'
-import { useFetchStub, type Responder } from '../../../../../tests/support/fetchStub'
-import { opensearch, opensearchRequest } from '../../../../../tests/support/fixtures/opensearch'
-import { mountInLayout } from '../../../../../tests/support/mount'
-import { useResizeObserverStub } from '../../../../../tests/support/resizeObserverStub'
+} from '../../../../../tests/support/admin/apiErrors'
+import { useFetchStub, type Responder } from '../../../../../tests/support/admin/fetchStub'
+import {
+  opensearch,
+  opensearchRequest,
+} from '../../../../../tests/support/admin/fixtures/opensearch'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
+import { useResizeObserverStub } from '../../../../../tests/support/shared/resizeObserverStub'
 
 const stub = useFetchStub()
 useResizeObserverStub()

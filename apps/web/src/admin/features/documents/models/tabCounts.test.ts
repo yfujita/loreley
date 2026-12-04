@@ -1,7 +1,7 @@
 // タブ名の件数と登録文書数(AF-15)。取得失敗は「—」(最上位の unavailable。topCell)。
 import { describe, expect, it } from 'vitest'
 
-import { documentListOf, documents } from '../../../../../tests/support/fixtures/documents'
+import { documentListOf, documents } from '../../../../../tests/support/admin/fixtures/documents'
 import { LOADING_COUNTS, toDocumentsCounts, UNAVAILABLE_COUNTS } from './tabCounts'
 
 describe('toDocumentsCounts', () => {

@@ -11,11 +11,11 @@ import {
   apiErrorResponse,
   jsonResponse,
   type MockResponse,
-} from '../../../../../tests/support/apiErrors'
-import { useFetchStub } from '../../../../../tests/support/fetchStub'
-import { opensearch } from '../../../../../tests/support/fixtures/opensearch'
-import { mountInLayout } from '../../../../../tests/support/mount'
-import { useResizeObserverStub } from '../../../../../tests/support/resizeObserverStub'
+} from '../../../../../tests/support/admin/apiErrors'
+import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
+import { opensearch } from '../../../../../tests/support/admin/fixtures/opensearch'
+import { mountInLayout } from '../../../../../tests/support/admin/mount'
+import { useResizeObserverStub } from '../../../../../tests/support/shared/resizeObserverStub'
 
 const stub = useFetchStub()
 const observers = useResizeObserverStub()

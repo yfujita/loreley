@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { describeError } from '@/admin/api'
 import type { ApiError } from '@/shared/api/apiError'
 
-import { existingJob, SENTINEL_LEASE_EXPIRES_AT } from '../../../../tests/support/fixtures/jobs'
+import {
+  existingJob,
+  SENTINEL_LEASE_EXPIRES_AT,
+} from '../../../../tests/support/admin/fixtures/jobs'
 import { jobRerunFailure } from './refusal'
 
 function rerun(error: ApiError, options = { forceDelete: true, rewriteMode: false }) {

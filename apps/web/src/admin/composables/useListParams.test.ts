@@ -2,7 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import type { LocationQuery, RouteRecordRaw, Router } from 'vue-router'
 
-import { runComposable } from '../../../tests/support/composableTesting'
+import { runComposable } from '../../../tests/support/admin/composableTesting'
 import { firstQueryString, useListParams, type ListParamsDefinition } from './useListParams'
 
 type Params = {
