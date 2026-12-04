@@ -10,8 +10,9 @@ paths:
 ## 方針
 
 - 全件(`npm run test:e2e`。約18分、過去の計測)は通常作業では実行しない。変更範囲に対応する部分だけを実行する。
-- マージ前の全件実行は CI(GitHub Actions。Issue #56。導入予定)に任せる方針。`task-workflow.md` の完了チェックリストの対象ではない。CI での全件実行の方針は #56 で検討する。
-- CI の導入前は、影響範囲を限定できない変更(共通基盤。README の表の「全件」の行)のときだけ、エージェントも全件を実行する。それ以外は全件を実行せず、迷ったらユーザーに確認する。
+- 全件は CI(GitHub Actions)が担う。Web を変更した PR(`.md` だけの変更を除く。詳細はルート `README.md` の「CI」)、定期実行(毎日 2:15 JST)、手動実行で全件(4 シャード)が実行される。
+- 影響範囲を限定できない変更(共通基盤。README の表の「全件」の行)は、ローカルでは `admin/` 全体と `infrastructure/` を実行し、全件は PR の CI(`ci-result`)で確かめる。エージェントはローカルで全件を実行しない。PR の CI の確認は `task-workflow.md` の完了チェックリストにある。
+- ローカルで全件を実行したいときは、実行せず、ユーザーに確認する。
 - 表にない変更も、依存関係から範囲を判断する。表にないことを「E2E 不要」と解釈しない。複数の条件に該当するときは、範囲の和集合を実行する。`*.test.ts` や Vitest 専用ファイルだけの変更は、他の条件より優先して E2E 不要。迷ったら 1 段広い範囲(機能 → `admin/`)にする。`admin/` でも足りないと思うときは、全件を実行せず、ユーザーに確認する。
 
 ## 構成
@@ -41,7 +42,7 @@ README の「E2E の実行範囲」の表に従う(表はここに複製しな�
 - `src/admin/components|templates|composables` → 使っている機能 + `admin/cross-cutting/`。特定できなければ `admin/` 全体
 - `tests/support/admin/` の fixtures・`mockApi.ts`・`apiErrors.ts` → `admin/` 全体 + `infrastructure/`。`screenCases.ts` → `admin/cross-cutting/`
 - `tests/e2e/infrastructure/**`・`blankPage.ts` → `infrastructure/`(`blankPage.ts` はそれを使う spec も)
-- `src/shared/**`・`src/main.ts`・`src/admin/app/**`・`tests/support/shared/` の E2E で使うファイル(`e2eTest.ts`・`unmockedApi.ts`・`e2eServer.ts`・`browser.ts`・`layout.ts`)・`playwright.config.ts`・`tests/e2e/globalSetup.ts`・`vite.config.ts`・依存(`package.json`・`package-lock.json`) → 全件
+- `src/shared/**`・`src/main.ts`・`src/admin/app/**`・`tests/support/shared/` の E2E で使うファイル(`e2eTest.ts`・`unmockedApi.ts`・`e2eServer.ts`・`browser.ts`・`layout.ts`)・`playwright.config.ts`・`tests/e2e/globalSetup.ts`・`vite.config.ts`・依存(`package.json`・`package-lock.json`) → ローカルは `admin/` 全体 + `infrastructure/`(全件は PR の CI で確かめる)
 - `src/admin/api/**`(`generated/`・`responseShapes.ts`・`index.ts` を含む)・`openapi/` の生成物 → `admin/` 全体
 - Vitest だけの変更(`*.test.ts`、Vitest 専用の support。`queryTesting.ts`・`resizeObserverStub.ts`・`unmockedApi.test.ts`、`tests/support/admin/` の `mount.ts`・`composableTesting.ts`・`fetchStub.ts`・`routeStubs.ts`・`viewStates.ts`・`sourceFormPages.ts` を含む) → E2E 不要(`npm run test`)
 

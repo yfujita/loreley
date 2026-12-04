@@ -1,0 +1,334 @@
+# CI(Issue #56)。変更箇所に応じてテストを選んで実行し、`ci-result` ジョブ 1 つを品質ゲートにする。
+# 依存関係の表(どの変更でどのジョブを実行するか)の正本は .github/scripts/ci_changes.py。
+# schedule・workflow_dispatch は変更検知をせず、全件を実行する。
+#
+# - トリガーに paths フィルタを付けない。付けると、ドキュメントだけの PR で必須チェックが報告されなくなる。
+# - 必須チェックは `ci-result`。ジョブ名を変えると Ruleset の設定が壊れる。
+# - `pull_request_target` は使わない。権限は contents: read だけにする。
+name: CI
+
+on:
+  # ブランチを絞り込まない。機能ブランチを base にした検証用 PR でも CI を動かすため。
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # 2:15 JST。毎時 0 分は定期実行が集中するので、ずらしている。
+    - cron: "15 17 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同じ PR の古い実行だけをキャンセルする。main への push・定期実行・手動実行は run_id ごとの独立した
+# グループにする。github.ref で共有すると、待機中の実行が新しい実行に置き換えられ、夜間の全件実行が失われうる。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      python_components: ${{ steps.detect.outputs.python_components }}
+      it_components: ${{ steps.detect.outputs.it_components }}
+      web: ${{ steps.detect.outputs.web }}
+      openapi: ${{ steps.detect.outputs.openapi }}
+      e2e: ${{ steps.detect.outputs.e2e }}
+      ci_scripts: ${{ steps.detect.outputs.ci_scripts }}
+      all: ${{ steps.detect.outputs.all }}
+      reason: ${{ steps.detect.outputs.reason }}
+    steps:
+      # 比較基準のコミット(PR の base、push の before)を取得するため、全履歴を取る。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 変更箇所から実行するジョブを決める
+        id: detect
+        run: python3 .github/scripts/ci_changes.py
+
+  ci-scripts:
+    name: ci-scripts
+    needs: changes
+    if: ${{ needs.changes.outputs.ci_scripts == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: CI スクリプトの単体テスト
+        run: python3 -m unittest discover -s .github/scripts
+
+  python:
+    name: python (${{ matrix.component }})
+    needs: changes
+    if: ${{ needs.changes.outputs.python_components != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      # 1 つが失敗しても、ほかのコンポーネントの結果を最後まで取る。
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(needs.changes.outputs.python_components) }}
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.component }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # uv の版は、IT のイメージビルド(apps/*/Dockerfile の UV_VERSION)と揃える。
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          enable-cache: true
+          cache-dependency-glob: apps/${{ matrix.component }}/uv.lock
+      - name: 依存関係をインストール(uv.lock と一致していること)
+        run: uv sync --locked
+      - name: lint
+        run: uv run ruff check
+      - name: format
+        run: uv run ruff format --check
+      - name: 単体テスト
+        env:
+          # Linux 専用のテストが、環境の都合で黙って skip されないよう、skip でなく失敗にする(crawler のみ)。
+          LORELEY_REQUIRE_LINUX_NAMES: ${{ matrix.component == 'crawler' && '1' || '' }}
+        run: uv run pytest -rs
+
+  web:
+    name: web
+    needs: changes
+    if: ${{ needs.changes.outputs.web == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - name: lint
+        run: npm run lint
+      - name: format
+        run: npm run format:check
+      # build は typecheck(vue-tsc)を含む。
+      - name: typecheck とビルド
+        run: npm run build
+      - name: 単体テスト
+        run: npm test
+
+  openapi:
+    name: openapi
+    needs: changes
+    if: ${{ needs.changes.outputs.openapi == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+      # gen:api:check は apps/api の Python 環境(uv)で OpenAPI を書き出す。
+      - name: apps/api の依存関係をインストール
+        working-directory: apps/api
+        run: uv sync --locked
+      - name: apps/web の依存関係をインストール
+        working-directory: apps/web
+        run: npm ci
+      - name: OpenAPI と生成コードが最新であること
+        working-directory: apps/web
+        run: npm run gen:api:check
+
+  e2e:
+    name: e2e (shard ${{ matrix.shard }})
+    needs: changes
+    if: ${{ needs.changes.outputs.e2e == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      # 1 つのシャードが失敗しても、ほかのシャードと blob を最後まで取る(e2e-report が全シャードを結合する)。
+      fail-fast: false
+      matrix:
+        # シャード数を変えるときは、この配列と e2e-report の E2E_EXPECTED_SHARDS の 2 か所を変える。
+        # --shard の分母は strategy.job-total(この配列の要素数)から取る。
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - name: Playwright の版を調べる
+        id: playwright-version
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Playwright のブラウザのキャッシュ
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+      - name: ブラウザと OS の依存パッケージをインストール
+        if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
+        run: npx playwright install --with-deps chromium
+      # ブラウザがキャッシュにあっても、OS の依存パッケージ(apt)は毎回要る。
+      - name: OS の依存パッケージをインストール
+        if: ${{ steps.playwright-cache.outputs.cache-hit == 'true' }}
+        run: npx playwright install-deps chromium
+      - name: E2E(シャード ${{ matrix.shard }} / ${{ strategy.job-total }})
+        run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      # テストの成否にかかわらず blob を残す(e2e-report が結合する)。
+      # 再実行(re-run)でも同じ名前で上書きできるよう、overwrite を指定する。
+      - name: blob レポートをアップロード
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blob-report-shard-${{ matrix.shard }}
+          path: apps/web/blob-report
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  e2e-report:
+    name: e2e-report
+    needs: [changes, e2e]
+    # E2E が必要なときだけ実行する。e2e が失敗・スキップでも、取得できた blob を結合して欠損を検知する。
+    if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      flaky_count: ${{ steps.summary.outputs.flaky_count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: apps/web の依存関係をインストール
+        working-directory: apps/web
+        run: npm ci
+      - name: 全シャードの blob をダウンロード
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: blob-report-shard-*
+          merge-multiple: true
+          path: apps/web/all-blob-reports
+      # 欠けたシャードがあっても、取得できた分は結合して残す(欠損は次の summary ステップで失敗にする)。
+      - name: blob を結合して HTML と JSON を作る
+        if: ${{ hashFiles('apps/web/all-blob-reports/*.zip') != '' }}
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+          PLAYWRIGHT_HTML_OPEN: never
+          PLAYWRIGHT_JSON_OUTPUT_FILE: merged-report/results.json
+        run: npx playwright merge-reports --reporter=html,json all-blob-reports
+      - name: 件数の集計と欠損の検知
+        id: summary
+        if: ${{ !cancelled() }}
+        env:
+          E2E_BLOB_DIR: apps/web/all-blob-reports
+          E2E_REPORT_JSON: apps/web/merged-report/results.json
+          # e2e ジョブの matrix.shard の数と一致させる。
+          E2E_EXPECTED_SHARDS: "4"
+        run: python3 .github/scripts/ci_e2e_report.py
+      # 失敗・flaky・欠損のときだけ保存する(Trace を含む)。
+      - name: HTML レポートをアップロード
+        if: ${{ !cancelled() && steps.summary.outputs.upload_html == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+
+  it:
+    name: it (${{ matrix.component }})
+    needs: changes
+    if: ${{ needs.changes.outputs.it_components != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      # 1 つのコンポーネントが失敗しても、ほかの IT を最後まで実行する。
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(needs.changes.outputs.it_components) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # OpenSearch は vm.max_map_count が低いと起動に失敗する。
+      - name: vm.max_map_count を引き上げる
+        run: sudo sysctl -w vm.max_map_count=262144
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          enable-cache: true
+          cache-dependency-glob: tests/integration/${{ matrix.component }}/uv.lock
+      # スクリプトは失敗時に、終了処理(down -v)の前に compose ps -a と各サービスのログの末尾 100 行を
+      # 標準出力へ出す。tee でファイルにも保存して、成果物で調べられるようにする。
+      - name: 結合テスト
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          set -o pipefail
+          "scripts/run-${COMPONENT}-integration-test.sh" 2>&1 | tee "it-${COMPONENT}.log"
+      # タイムアウトや手動のキャンセルでも診断情報を残すため、failure() に加えて cancelled() も対象にする。
+      - name: 失敗時のログをアップロード
+        if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: it-${{ matrix.component }}-logs
+          path: |
+            it-${{ matrix.component }}.log
+            tests/integration/${{ matrix.component }}/results/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+
+  # 品質ゲート(Ruleset の必須チェック)。ジョブ名 `ci-result` を変えない。
+  # needs には、上のすべてのジョブを入れる(.github/scripts/ci_result.py の EXPECTED_JOBS と一致させる)。
+  ci-result:
+    name: ci-result
+    needs: [changes, ci-scripts, python, web, openapi, e2e, e2e-report, it]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: 各ジョブの結果を集約して判定する
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 .github/scripts/ci_result.py

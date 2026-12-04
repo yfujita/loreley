@@ -26,6 +26,7 @@ CrawlerとIndexerは別コンテナで、メッセージブローカーを介さ
 - UIデザイン仕様: `docs/v0.x/ui-design/`(仕様書・ワイヤーフレーム・静的HTMLモック(`mockups/`)。版番号が最大のファイルが最新。Web UI実装時の参照先。`web-ui-designer` が作成・更新する)
 - タスク管理: `agent_tasks/`(新規タスクは `scripts/new-task.sh` で作成する)
 - 作業ワークフロー: `.claude/rules/task-workflow.md`
+- CI: ワークフローは `.github/workflows/ci.yml`、変更検知と結果集約のスクリプトは `.github/scripts/`、運用はルート `README.md` の「CI」。依存関係の表(どの変更でどのテストを実行するか)の正本は `.github/scripts/ci_changes.py`(変えるときは README の表も更新する)
 - 監査ログ: Hooks(`.claude/settings.json`)が `.claude/hooks/audit.py` で実行イベントを `agent_tasks/{タスク名}/audit/events.jsonl` に自動記録する(gitignore対象。タスク未特定時は `.claude/audit/events.jsonl`)
 
 ## 開発ルール
@@ -33,3 +34,4 @@ CrawlerとIndexerは別コンテナで、メッセージブローカーを介さ
 - 既存の設計・実装との整合性を優先する。プロダクト設計・システム設計の決定事項と矛盾する実装をしない
 - 要件にない機能を追加しない
 - 変更に対応する検証(ビルド・テスト・リントなど)を実施する
+- `main` への直接 push は禁止し(Ruleset をユーザーが設定して有効にする。手順はルート `README.md` の「CI」)、変更はすべて PR 経由にする。必須チェックは CI の集約ジョブ `ci-result`(名前を変えない)。CI があっても、ローカルでの変更に対応する検証は省かない

@@ -36,7 +36,7 @@ npm run gen:api:check   # 生成物が最新かの検査
 
 ### 品質ゲートの実行順
 
-変更後は次の順で通す(短時間で終わるものを先に、E2E を最後に置く)。`build` は `typecheck` を含む。最後は全件ではなく**変更範囲に応じた E2E**(下の「E2E の実行範囲」)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。マージ前の全件実行は CI(Issue #56。導入予定)に任せる方針で、通常の作業では行わない。
+変更後は次の順で通す(短時間で終わるものを先に、E2E を最後に置く)。`build` は `typecheck` を含む。最後は全件ではなく**変更範囲に応じた E2E**(下の「E2E の実行範囲」)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。全件の E2E は CI が担う(Web を変更した PR、定期実行、手動実行。[ルート README の「CI」](../../README.md#ci))ので、ローカルでは通常行わない。
 
 前提: `uv`(`gen:api:check` が `apps/api` の Python 環境で OpenAPI を書き出す)/ `npx playwright install chromium`(E2E の初回。下の「テスト」)/ ポート 15173 が空いていること(E2E は専用ポート固定で、使用中だと起動に失敗する)。
 
@@ -58,7 +58,7 @@ npx playwright test tests/e2e/admin/jobs/    # 変更範囲に応じた E2E(例�
 ## テスト
 
 - **Vitest**(`npm run test`): jsdom 環境、タイムゾーンは `Asia/Tokyo`。`src/**/*.test.ts` と `tests/support/**/*.test.ts` が対象。単体・コンポーネント・契約(コミット済みの OpenAPI と手書きの応答の型の表の整合)のテスト。絞り込みは `npm run test -- src/admin/router`、`npm run test -- -t "テスト名の一部"`。
-- **Playwright**(`npm run test:e2e`): Chromium のみ。**API はすべてモック**(`tests/support/admin/mockApi.ts`)し、モックしていない `/api/` への要求は失敗として報告する。dev サーバーを E2E 専用ポート 15173 で自動起動する(`playwright.config.ts`・`tests/support/shared/e2eServer.ts`。手動確認用の 5173 のサーバーは再利用しない。転送先も届かない値にしてある)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。通常は変更範囲だけを実行する(下の「E2E の実行範囲」)。
+- **Playwright**(`npm run test:e2e`): Chromium のみ。**API はすべてモック**(`tests/support/admin/mockApi.ts`)し、モックしていない `/api/` への要求は失敗として報告する。dev サーバーを E2E 専用ポート 15173 で自動起動する(`playwright.config.ts`・`tests/support/shared/e2eServer.ts`。手動確認用の 5173 のサーバーは再利用しない。転送先も届かない値にしてある)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。通常は変更範囲だけを実行する(下の「E2E の実行範囲」)。CI(`CI` 環境変数あり)のときだけ、`playwright.config.ts` が `retries: 2`(リトライで成功したテストは flaky として集計)と blob reporter を使う。ローカルは、失敗を隠さないよう、リトライなし・`list` reporter。
 
 spec の置き場(`tests/e2e/`。`globalSetup.ts` は直下で、dev サーバーの暖機):
 
@@ -95,7 +95,9 @@ npx playwright test tests/e2e/infrastructure/ --list             # 実行せず�
 
 ## E2E の実行範囲
 
-E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対応する範囲だけを実行する。全件の実行は CI(GitHub Actions。Issue #56。導入予定)に任せる方針。CI の導入前は、共通基盤の変更(表の「全件」の行)だけ全件を実行する。それ以外は全件を実行せず、迷ったらユーザーに確認する。CI での全件実行の方針は #56 で検討する。
+E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対応する範囲だけを実行する。全件の実行は CI(GitHub Actions)が担う。Web を変更した PR(`apps/web/**`。`.md` だけの変更を除く。`.github/**` など、影響範囲を限定できない変更も全件になる)、定期実行(毎日 2:15 JST)、手動実行で、全件を 4 シャードに分けて実行する。詳細は[ルート README の「CI」](../../README.md#ci)。
+
+ローカルでは、共通基盤の変更(表の「全件」の行。影響範囲を限定できない変更)でも全件は実行せず、`admin/` 全体と `infrastructure/` を実行して、全件は PR の CI(`ci-result`)で確かめる(`.claude/rules/e2e-testing.md` の方針)。全件をローカルで実行したいとき、範囲に迷うときは、ユーザーに確認する。
 
 原則:
 
@@ -121,7 +123,7 @@ E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対
 | `tests/support/admin/screenCases.ts`                                                                                                                                                                                                                                                                                                            | `admin/cross-cutting/`(`crossCutting.spec.ts` だけが使う)                                                                                                                                                                                                                           |
 | `tests/support/admin/fixtures/**`・`mockApi.ts`・`apiErrors.ts`                                                                                                                                                                                                                                                                                 | `admin/` 全体 + `infrastructure/`(fixtures は Vitest も)                                                                                                                                                                                                                            |
 | `tests/support/admin/` のその他のヘルパー                                                                                                                                                                                                                                                                                                       | そのヘルパーを使う spec(特定できなければ機能ディレクトリ → `admin/` 全体)                                                                                                                                                                                                           |
-| **全件**: `src/shared/**`・`src/main.ts`・`src/admin/app/**`・`tests/support/shared/` の E2E で使うファイル(`e2eTest.ts`・`unmockedApi.ts`・`e2eServer.ts`・`browser.ts`・`layout.ts`)・`playwright.config.ts`・`tests/e2e/globalSetup.ts`・`vite.config.ts`・`package.json`・`package-lock.json`(依存)                                         | 全件(`npm run test:e2e`)                                                                                                                                                                                                                                                            |
+| **全件**: `src/shared/**`・`src/main.ts`・`src/admin/app/**`・`tests/support/shared/` の E2E で使うファイル(`e2eTest.ts`・`unmockedApi.ts`・`e2eServer.ts`・`browser.ts`・`layout.ts`)・`playwright.config.ts`・`tests/e2e/globalSetup.ts`・`vite.config.ts`・`package.json`・`package-lock.json`(依存)                                         | ローカル: `admin/` 全体 + `infrastructure/`(全件は PR の CI で確かめる)                                                                                                                                                                                                             |
 | Vitest だけの変更(`*.test.ts`、Vitest 用の support。`tests/support/shared/` の `queryTesting.ts`・`resizeObserverStub.ts`・`unmockedApi.test.ts` と、`tests/support/admin/` の `mount.ts`・`composableTesting.ts`・`fetchStub.ts`・`routeStubs.ts`・`viewStates.ts`・`sourceFormPages.ts` を含む。E2E から使われていないことは grep で確認する) | E2E は不要(`npm run test`)                                                                                                                                                                                                                                                          |
 
 実行上の注意:
