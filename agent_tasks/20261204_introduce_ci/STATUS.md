@@ -5,7 +5,7 @@
 - 状態: done
 - 現在工程: 完了(完了条件 #1〜#15 をすべて確認。初回の定期実行も成功)
 - 最終更新: 2026-12-05
-- 最新作業記録: 0015-scheduled-run-and-done.md
+- 最新作業記録: 0016-update-module-structure-note.md
 
 ## 現在の状況
 
@@ -30,8 +30,8 @@
 ## 未解決事項
 
 - 完了条件 #1〜#15 はすべて確認済み(`0014`、`0015`)。未達なし
-- `docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.5.md:18` の古い記述(「CI での全件実行の方針は #56 で検討する」)。新版を作るかはユーザー判断
-- CODEOWNERS を導入するかは、ユーザー判断(任意。単独運用では推奨しない)
+- (解消)`ui-admin-frontend-module-structure-v0.5.md` の古い記述は、v0.5 を直接修正して更新した(`0016`)
+- (解消)CODEOWNERS は導入しない(ユーザー判断。`0016`)
 - 実 Runner で未確認の点(`0011`・`0013`): 失敗ジョブだけの再実行、IT の timeout 時のログ保存、必須チェックが Pending のままになる経路、通知の宛先、Bypass の名称、候補検索、skip キーワード
 - README の依存関係の表と `ci_changes.py` の同期は人手のまま
 - シャード数(4)・timeout は変更不要と判断。定期実行の実績が貯まったら見直す(全件 4 回で壁時計 8 分 04 秒〜8 分 37 秒)
@@ -39,6 +39,4 @@
 
 ## ユーザー判断待ち
 
-完了を妨げない 2 件:
-- `ui-admin-frontend-module-structure-v0.5.md:18` の古い記述に、新版を作るか
-- CODEOWNERS を導入するか(任意)
+- なし
