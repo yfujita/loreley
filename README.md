@@ -78,6 +78,7 @@ GitHub Actions(`.github/workflows/ci.yml`)で、テスト・品質検査を自�
 | `schedule`(毎日 2:15 JST。cron `15 17 * * *`) | 全件 |
 | `workflow_dispatch`(手動) | 全件 |
 
+- `pull_request` の判定は、PR の base ブランチ(通常は `main`)との差分で行う。PR に `.github/**` の変更を含む間は、後続の push が `.md` だけでも全件になる。差分が空の PR は、テストを実行せず(`changes` と `ci-result` だけが動き)、`ci-result` が成功する。
 - 判定は `changes` ジョブ(`ci_changes.py`)が行う。判定に失敗したとき(git の失敗、比較基準を取得できない、未対応のイベントなど)も全件を実行する。判定の理由は、`ci-result` の Step Summary の「変更検知の判定理由」に出る。
 - トリガーに `paths` フィルタは付けない。付けると、ドキュメントだけの PR で必須チェックが報告されず、マージできなくなる。
 - Runner は `ubuntu-24.04`、uv は 0.13.7(`apps/*/Dockerfile` の `UV_VERSION` と同じ)、Node は `apps/web/.nvmrc` の版。
@@ -191,7 +192,7 @@ E2E のシャード数は `ci.yml` の次の **2 か所**にあり、一致さ�
 
 ローカルと Runner は環境が違うので、CI との差のすべてが並列化の効果ではない。
 
-CI の実測値(2026-12-04、PR #63 の全件実行 1 回。環境のばらつきがあるので目安):
+CI の実測値(2026-12-04、PR #63 の全件実行 run 47287816206。環境のばらつきがあるので目安。壁時計は run の開始から終了まで):
 
 | 指標 | 値 |
 | --- | --- |
@@ -200,7 +201,9 @@ CI の実測値(2026-12-04、PR #63 の全件実行 1 回。環境のばらつ�
 | E2E の各シャード(1〜4) | 3 分 12 秒 / 4 分 08 秒 / 4 分 04 秒 / 4 分 08 秒(ジョブ全体。Playwright の実行は 2.5〜3.4 分) |
 | IT(indexer・crawler・api) | 1 分 22 秒 / 1 分 43 秒 / 7 分 47 秒 |
 
-全体の時間は、最も長い api の IT(7 分 47 秒)で決まる。E2E は 4 シャードで 4 分前後に収まり、シャード間の偏りも小さいので、シャード数は変えていない。
+同じ全件実行の別の 2 回(2026-12-04): `main` への push(run 47348516208)は壁時計 8 分 23 秒・ジョブの合計 34 分 29 秒、手動実行(run 47352520657)は壁時計 8 分 37 秒・ジョブの合計 35 分 36 秒。E2E の最長シャードは 5 分 11〜12 秒、api の IT は 7 分 59 秒〜8 分 04 秒。3 回の壁時計は 8 分 04 秒〜8 分 37 秒に収まる。
+
+全体の時間は、最も長い api の IT(3 回で 7 分 47 秒〜8 分 04 秒)で決まる。E2E の最長シャードは 3 回で 4 分 08 秒〜5 分 12 秒で、IT(api)より短く、全体の時間を決めていない。シャード間の差は 3 回で 56〜100 秒だった。IT(api)を短縮できるまでは、E2E のシャードを増やしても全体は短くならないので、シャード数は 4 のままにしている。
 
 ### Ruleset の設定(ユーザーが手動で行う)
 
@@ -209,16 +212,19 @@ CI の実測値(2026-12-04、PR #63 の全件実行 1 回。環境のばらつ�
 1. **Require status checks to pass**: 必須チェックに `ci-result` を追加し、チェックの提供元(source)を **GitHub Actions** に限定する(同名のチェックを別のアプリが報告して、ゲートを通せないようにするため)。そのチェックが一度も実行されていないと、候補の検索に出ないことがある。出ないときは、先に PR で CI を 1 回実行するか、名前 `ci-result` を直接入力する。
    - 「Require branches to be up to date before merging」は任意(ユーザーが決める)。有効にすると、base が進むたびに CI の再実行が要る。
 2. **Require a pull request before merging**: `main` への直接 push を禁止し、PR を必須にする。
-3. **Bypass list** は原則として空にする。入れた人(管理者など)には、「直接 push の禁止」が効かなくなる。入れる場合は、バイパスのモード(Always allow と For pull requests only がある)を選べるので、直接 push の禁止を保つなら For pull requests only にする。緊急時は、バイパスではなく、必須チェックを外す手順(「緊急時の無効化とロールバック」の節)を使う。
+3. **Bypass list** は原則として空にする。入れた対象(ロール・チームなど)には、「直接 push の禁止」が効かなくなる。入れる場合は、バイパスのモード(Always allow と For pull requests only がある)を選べるので、直接 push の禁止を保つなら For pull requests only にする。緊急時は、バイパスではなく、必須チェックを外す手順(「緊急時の無効化とロールバック」の節)を使う。
 4. (推奨。所有者が複数いるときだけ)**`.github/**` を変更する PR は、レビューを必須にする**。`CODEOWNERS` に `.github/` の所有者を書き、Ruleset の「Require a pull request before merging」の中にある「Require review from Code Owners」を有効にする。理由: CI は `pull_request` で動くので、PR 自身が `ci.yml` や `ci_result.py` を書き換えると、`ci-result` を無条件に成功させられる。レビューなしでマージできると、品質ゲートが形だけになる。
    - 注意: GitHub では、PR の作成者は自分の PR を承認できない。コードオーナーがユーザー 1 人だけだと、`.github/` を変更する PR を自分では承認できず、マージできなくなる(バイパスすれば回避できるが、形だけになる)。単独で運用するときは、この項目を設定しない(または自分を Bypass list に For pull requests only で入れる)。
    - **`CODEOWNERS` ファイルは、このタスクでは追加していない**(任意の運用。導入するかはユーザーが決める)。
+
+現在の設定(2026-12-04 に確認): Ruleset `protect_main`(Active、Bypass なし)。必須チェック `ci-result`(GitHub Actions)、base との同期(strict)は有効、PR 必須(必要な承認数は 0。単独運用のため)、削除禁止・force push 禁止。
 
 設定後の確認(読み取りだけ):
 
 ```sh
 gh api repos/{owner}/{repo}/rulesets        # 一覧。enforcement が active であること
 gh api repos/{owner}/{repo}/rulesets/<id>   # 詳細。ルールの内容
+gh api repos/{owner}/{repo}/rules/branches/main   # main に実際に効いているルール
 ```
 
 詳細で、`ci-result` が必須チェックとして入っていること(提供元の `integration_id` を含む)と、PR 必須のルールがあることを確かめる。
@@ -227,7 +233,7 @@ gh api repos/{owner}/{repo}/rulesets/<id>   # 詳細。ルールの内容
 
 必須チェックが報告されない PR は、マージできない。次の場合に起きる。
 
-- 最後(HEAD)のコミットのメッセージに、CI をスキップする指定がある。キーワードは `[skip ci]`・`[ci skip]`・`[no ci]`・`[skip actions]`・`[actions skip]`、またはトレーラー `skip-checks: true`。対象は `push` と `pull_request` のイベントで、PR では HEAD コミットのメッセージが見られる。コミットメッセージを直して push し直す。squash マージのメッセージにこれらが混ざると、`main` への push の実行もスキップされる。
+- 最後(HEAD)のコミットのメッセージに、CI をスキップする指定がある。キーワードは `[skip ci]`・`[ci skip]`・`[no ci]`・`[skip actions]`・`[actions skip]`、またはトレーラー `skip-checks: true`。対象は `push` と `pull_request` のイベントで、PR では HEAD コミットのメッセージが見られる。コミットメッセージを直して push し直す(GitHub のドキュメントによる。実 Runner では未確認)。squash マージのメッセージにこれらが混ざると、`main` への push の実行もスキップされる。
 - PR に `main` とのコンフリクトがある。`pull_request` の実行は merge ref を使うので、コンフリクトがあると実行されない。解消して push する。
 - 将来、merge queue を有効にする場合は、`ci.yml` に `merge_group` トリガーの追加が必要(今はない)。加えて、`ci_changes.py` は `merge_group` を未対応のイベントとして全件に倒す動きになる。トリガーを確かめる単体テスト(`test_ci_workflow.py`)も更新する。
 
@@ -244,7 +250,7 @@ gh api repos/{owner}/{repo}/rulesets/<id>   # 詳細。ルールの内容
 
 - **緊急時の無効化**: `gh workflow disable ci.yml` で CI の実行を止める。無効にすると `ci-result` が報告されず、必須チェックが待機中(Pending)のまま残り、PR をマージできなくなる(ワークフローの挙動からの推論。実際の挙動は、導入後の実 Runner での検証で確かめる)。マージするには、先にユーザーが Ruleset の必須チェック `ci-result`(または Ruleset 全体)を一時的に外す。
   - 復旧: `gh workflow enable ci.yml` で戻し、必須チェックも戻す。無効化中に作られた・更新された PR には `ci-result` の実行がないので、空コミットの push か、PR の close / reopen で CI を再実行する(これも推論。実 Runner での確認の対象)。
-- **ロールバック**(CI の導入 PR の revert): revert の PR は `ci.yml` を削除するので、その PR では `ci-result` が報告されない(同じく推論。導入後の検証で確かめる)。次の順に行う。
+- **ロールバック**(CI の導入コミットの revert。導入 PR #63 は squash マージの `eeb5a9e` で、README・`CLAUDE.md`・`.claude/rules/` の変更も同じコミットに含まれるので、revert するとそれらも戻る。CI 以外を残したいときは、`ci.yml` と `.github/scripts/` だけを削除する PR にする): revert の PR は `ci.yml` を削除するので、その PR では `ci-result` が報告されない(同じく推論。導入後の検証で確かめる)。次の順に行う。
   1. ユーザーが、Ruleset の必須チェック `ci-result`(または Ruleset 全体)を一時的に外す。
   2. CI の導入 PR を revert する PR を出し、マージする。
   3. revert 後は `ci-result` が報告されないので、Ruleset から `ci-result` を削除したままにする(PR 必須・直接 push の禁止は、残してよい)。
