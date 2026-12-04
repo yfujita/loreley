@@ -49,12 +49,12 @@ describe('errorTable ↔ OpenAPI の description', () => {
   // 説明文の書式が変わったとき、収集の検査が it の失敗(名前つき)として現れるよう、it の中で収集する。
   const collect = () => collectCodesFromDescriptions()
 
-  it('OpenAPI の説明文に出る code は、Admin 固有 14 種 + invalid_request・unavailable の計 16 種', () => {
+  it('OpenAPI の説明文に出る code は、Admin 固有 15 種 + invalid_request・unavailable の計 17 種', () => {
     const codesInOpenApi = collect()
     expect([...codesInOpenApi.keys()].sort()).toEqual(
       [...ADMIN_ERROR_CODES, 'invalid_request', 'unavailable'].sort(),
     )
-    expect(codesInOpenApi.size).toBe(16)
+    expect(codesInOpenApi.size).toBe(17)
   })
 
   it('(1) OpenAPI に出る code は、すべて errorTable にある', () => {
@@ -64,7 +64,7 @@ describe('errorTable ↔ OpenAPI の description', () => {
     }
   })
 
-  it('(2) errorTable の Admin 固有 14 種は、OpenAPI のどれかの説明文に出る', () => {
+  it('(2) errorTable の Admin 固有 15 種は、OpenAPI のどれかの説明文に出る', () => {
     const codesInOpenApi = collect()
     for (const code of ADMIN_ERROR_CODES) {
       expect(codesInOpenApi.has(code), `${code} が OpenAPI の説明文にない`).toBe(true)
@@ -88,6 +88,9 @@ describe('errorTable ↔ OpenAPI の description', () => {
     const codesInOpenApi = collect()
     expect([...(codesInOpenApi.get('lock_held') ?? [])].sort()).toEqual([
       'start_crawl',
+      'start_source_delete',
+    ])
+    expect([...(codesInOpenApi.get('delete_rerun_not_allowed') ?? [])]).toEqual([
       'start_source_delete',
     ])
     expect([...(codesInOpenApi.get('lock_in_use') ?? [])]).toEqual(['release_lock'])

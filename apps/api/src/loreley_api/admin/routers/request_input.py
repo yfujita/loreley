@@ -85,6 +85,13 @@ def reject_unknown_query(allowed_names: Collection[str]) -> Callable[[Request], 
 reject_any_query = reject_unknown_query(frozenset())
 
 
+async def read_rerun_of(rerun_of: Annotated[str | None, Query()] = None) -> str | None:
+    """EP-05 の任意クエリ `rerun_of`(削除ジョブの ID)。空文字列も形式の違反(B 2.12)。"""
+    if rerun_of is not None and not _is_valid_job_id(rerun_of):
+        raise invalid_request([FieldViolation("rerun_of", Reason.FORMAT)])
+    return rerun_of
+
+
 @dataclass(frozen=True)
 class PageParams:
     page: int

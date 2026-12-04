@@ -71,7 +71,9 @@ function onRowAction(actionId: string, row: SourceRow): void {
       deleteDialog.value?.open({ sourceId: row.sourceId, documentCount: row.documentCount })
       return
     case SOURCE_ACTION_ID.deleteRerun:
-      rerunDialog.value?.open(row.sourceId)
+      // 削除ジョブの ID がなければ、何を再実行するのか決められないので開かない(失敗した削除ジョブがある行にだけ操作が出る)。
+      if (row.deleteJobId === null) return
+      rerunDialog.value?.open({ sourceId: row.sourceId, jobId: row.deleteJobId })
       return
   }
 }

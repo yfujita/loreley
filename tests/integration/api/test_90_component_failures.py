@@ -7,7 +7,8 @@
       - AIT-90: Crawler 停止。EP-03〜08 が 503 `crawler_unreachable`、EP-13 の `crawler` が `abnormal`、
         それ以外の EP は通常どおり。復旧後にクロールが成功する
       - AIT-91: Indexer 停止。api の読み取り・操作には影響がなく、停止中に始めたクロール・ソース削除が
-        Crawler の側で失敗する(部分失敗)。復旧後の再実行で完了する
+        Crawler の側で失敗する(部分失敗)。復旧後の再実行で完了する(ソース削除の再実行は、失敗した削除
+        ジョブの ID を `rerun_of` に付けて行い、誤った ID は拒否される)
       - AIT-92: OpenSearch 停止。読み取りの EP が 503 `unavailable`、EP-13 の `opensearch` が
         `abnormal`、EP-06 が 503。復旧後に読み取りとクロールが戻る
       - AIT-93: web 停止。api が `web` の `/admin/` を確認できず EP-13 の `web` だけが `abnormal`
@@ -17,6 +18,7 @@
 
 参照する設計書の章:
     - admin-api-v0.1.md 2.3(エラー code)、2.6(Crawler 写像)、8.1(EP-13)、10.1・10.2(失敗時の振る舞い)
+    - admin-api-v0.4.md 3.5(EP-05 の `rerun_of` と 409 `delete_rerun_not_allowed`。AIT-91 の再実行)
     - api-base-design-v0.1.md 9 章の HO-55(EP-13 の `web` 判定は `web` の `/admin/` への HTTP 確認)
     - crawler-architecture-v0.4.md 7.8(Indexer のエラー別の扱い)、8.1・8.3(ソース削除の順と再実行)
     - crawler-architecture-v0.4.md 5.8(起動時の回復)
@@ -225,8 +227,10 @@ def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_u
     Indexer が止まっている間も、api の読み取りと操作は影響を受けず(EP-13 の `indexer` だけが
     `abnormal`)、止まっている間に始めたクロール・ソース削除は Crawler の側で終端(失敗)になること。
     失敗したソース削除は `status=deleting` を残し、起動・更新が 409 `source_deleting` になること。
-    Indexer を戻した後、ソース削除の再実行(EP-05)・クロールの再実行(EP-06)が成功し、失敗していた古い
-    クロールのジョブが再実行できない(`superseded`)に変わること。
+    Indexer を戻した後、失敗した削除ジョブの ID と違う ID を `rerun_of` に付けたソース削除の再実行(EP-05)は
+    409 `delete_rerun_not_allowed` で拒否され(削除は始まらない)、正しい ID を付けたソース削除の再実行(EP-05)・
+    クロールの再実行(EP-06)が成功し、失敗していた古いクロールのジョブが再実行できない(`superseded`)に
+    変わること。
 
     【前提と手順】
     前提: 登録済みの 2 つのソース。C(クロール用。md 1 件。未クロール)と D(削除用。md 2 件をクロール済み)。
@@ -236,7 +240,10 @@ def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_u
       3. (a) C のクロール(EP-06)を起動し、終端まで待つ。EP-10・02 を読む。
       4. (b) D の削除(EP-05)を起動し、終端まで待つ。EP-01・02・04・06・03(同じ内容)・11 を呼ぶ。
       5. Indexer を起動し直し(区間を抜ける)、healthy を待つ。
-      6. (c) D の削除(EP-05)と C のクロール(EP-06)を再び起動し、終端まで待つ。EP-02・11・01・10 を読む。
+      6. (c) D の削除(EP-05)を、失敗した削除ジョブとは別のジョブ(D の最初のクロール)の ID を `rerun_of` に
+         付けて呼ぶ。EP-02 と、OpenSearch の D のロック・削除ジョブの記録を読む。
+      7. (c) D の削除(EP-05)を、失敗した削除ジョブの ID を `rerun_of` に付けて呼ぶ。C のクロール(EP-06)を
+         再び起動し、終端まで待つ。EP-02・11・01・10 を読む。
 
     【期待する結果とその根拠】
     - 手順 2: EP-13 は `indexer` が `abnormal`(`reason` は `connection_refused` か `name_not_resolved`)、
@@ -252,7 +259,10 @@ def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_u
       `status=deleting`・`delete_job` が失敗したジョブ、EP-02 の `lock.state=none`(ロックは解放済み)。EP-04・06 は
       409 `source_deleting`、同じ内容の EP-03 は 409 `source_already_exists`(`details.status=deleting`。
       B 3.3)、EP-11 は 200。
-    - 手順 6(c): どちらも `succeeded`。D は EP-02・11 が 404、EP-01 の行・文書・設定がなくなる(8.3 の
+    - 手順 6(c): 409 `delete_rerun_not_allowed`(最新の削除ジョブの ID と一致しない。B 3.5)。Crawler には
+      送られず、D は `deleting` のまま、ロックはなく、削除ジョブの記録は手順 4 の 1 件のまま。
+    - 手順 7(c): 削除(正しい `rerun_of`)は 202 で受け付けられる(`deleting`・最新の削除ジョブが `failed`。B 3.5)。
+      削除・クロールとも `succeeded`。D は EP-02・11 が 404、EP-01 の行・文書・設定がなくなる(8.3 の
       再実行)。C は文書 1 件。手順 3 の失敗ジョブは `rerunnable=false`・`rerun_blocked_reason=superseded`
       (最新の `crawl` ではなくなった。B 2.9)。
 
@@ -429,8 +439,33 @@ def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_u
     # 5. 復旧
     wait_for_components_normal(api, ("crawler", "indexer", "opensearch", "api"))
 
-    # 6. (c) 再実行
-    retried_delete_id = expect_json(api.start_source_delete(delete_source.source_id), 202)["job_id"]
+    # 6. (c) 失敗した削除ジョブと違う ID での再実行は、Crawler に送られず拒否される
+    expect_error(
+        api.start_source_delete(delete_source.source_id, rerun_of=first_delete_crawl["job_id"]),
+        409,
+        "delete_rerun_not_allowed",
+        expected_retryable=False,
+    )
+    still_deleting = expect_json(api.get_source(delete_source.source_id), 200)
+    assert still_deleting["status"] == "deleting", f"D must stay deleting: {still_deleting}"
+    assert still_deleting["lock"]["state"] == "none", (
+        f"the refused rerun must not take the lock: {still_deleting['lock']}"
+    )
+    assert opensearch.fetch_lock(delete_source.source_id) is None, "no lock may be created"
+    delete_job_ids = [
+        record["_id"]
+        for record in opensearch.job_records_of(delete_source.source_id)
+        if record["_source"]["job_type"] == "source_delete"
+    ]
+    assert delete_job_ids == [delete_job_id], (
+        f"the refused rerun must not reach the Crawler (only the failed deletion job exists): "
+        f"{delete_job_ids}"
+    )
+
+    # 7. (c) 失敗した削除ジョブの ID を付けた再実行と、クロールの再実行
+    retried_delete_id = expect_json(
+        api.start_source_delete(delete_source.source_id, rerun_of=delete_job_id), 202
+    )["job_id"]
     rerun_crawl_id = expect_json(api.start_crawl(crawl_source.source_id), 202)["job_id"]
     retried_delete = wait_for_job_terminal(api, retried_delete_id)
     rerun_crawl = wait_for_job_terminal(api, rerun_crawl_id)

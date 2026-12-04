@@ -93,8 +93,12 @@ OPERATIONS: dict[str, ExpectedOperation] = {
         "sources",
         {202},
         INVALID_REQUEST
-        | {404: {"source_config_not_found"}, 409: {"maintenance_enabled", "lock_held"}}
-        | CRAWLER_FAILURES,
+        | {
+            404: {"source_config_not_found"},
+            409: {"delete_rerun_not_allowed", "maintenance_enabled", "lock_held"},
+        }
+        # `rerun_of` 指定時の検証の読み取りの失敗(`unavailable`)も 503。
+        | (CRAWLER_FAILURES | {503: CRAWLER_FAILURES[503] | {"unavailable"}}),
     ),
     "EP-06": ExpectedOperation(
         "start_crawl",
@@ -558,6 +562,18 @@ def test_the_other_query_parameters_are_not_changed(schema: dict[str, Any]) -> N
     assert jobs["source_id"]["required"] is False
     assert set(jobs) == {"page", "items_per_page", "sort", "source_id", "status"}
     assert set(documents) == {"tab", "page", "items_per_page", "sort"}
+
+
+def test_the_delete_job_has_only_the_optional_rerun_of_query(schema: dict[str, Any]) -> None:
+    """EP-05 の `rerun_of` は任意の文字列(形式は実行時に検証し、型は FastAPI の生成のまま)。"""
+    parameters = query_parameters_of(schema, "EP-05")
+
+    assert set(parameters) == {"rerun_of"}
+    assert parameters["rerun_of"]["required"] is False
+    assert parameters["rerun_of"]["schema"] == {
+        "anyOf": [{"type": "string"}, {"type": "null"}],
+        "title": "Rerun Of",
+    }
 
 
 def test_the_enum_and_required_are_added_to_no_other_operation(schema: dict[str, Any]) -> None:

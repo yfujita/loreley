@@ -99,7 +99,13 @@ def build_admin_dependencies(
             runner=runner,
             clock=clock,
         ),
-        source_commands=SourceCommandService(crawler=crawler, relay=relay),
+        source_commands=SourceCommandService(
+            crawler=crawler,
+            relay=relay,
+            sources=readers.sources,
+            jobs=readers.jobs,
+            runner=runner,
+        ),
         crawl_commands=CrawlCommandService(crawler=crawler, relay=relay),
         document_review=DocumentReviewService(
             sources=readers.sources,

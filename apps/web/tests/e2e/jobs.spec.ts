@@ -2104,6 +2104,9 @@ test.describe('J2 からの DLG-5(リース切れ版)と削除の再実行', () 
     await expect(snackbar(page)).toContainText('削除の再実行を受け付けました')
     await expect.poll(() => api.callCount(delKey)).toBe(2)
     expect(api.callCount('POST /sources/demo-handbook/delete-jobs')).toBe(1)
+    // 再実行する削除ジョブ(この J2 のジョブ)の ID を rerun_of で送る
+    const sent = api.requests.find((r) => r.method === 'POST')
+    expect(sent?.searchParams.get('rerun_of')).toBe('job-del')
     // 送る前に、現在のデータソースを取り直している(開いたときの 1 回に加えて、実行直前の 1 回)
     const requested = api.requests.map((r) => `${r.method} ${r.path}`)
     const beforePost = requested.slice(
@@ -2230,6 +2233,31 @@ test.describe('J2: 操作の実行直前に最新の状態を確かめる(開い
         )
       })
     }
+
+    test('確認のあとに状態が変わった(EP-05 が 409): 理由を出し、「再読み込み」で J2 を取り直す。再試行は出さない', async ({
+      page,
+    }) => {
+      const delKey = jobDetailKey('job-del')
+      const api = await openJob(page, 'job-del', jobDetails.sourceDeleteFailed(), {
+        [SOURCE_KEY]: jsonResponse(sourceDetails.deletingFailed('job-del')),
+        [DELETE]: apiErrorResponse(409, 'delete_rerun_not_allowed'),
+      })
+      await headerAction(page, '削除を再実行').click()
+      const dlg = dialog(page, dlgId)
+      await dlg.getByRole('button', { name: '削除を再実行', exact: true }).click()
+
+      const alert = dlg.getByRole('alert')
+      await expect(alert).toContainText('削除を受け付けられませんでした: 状態が変わっています')
+      await expect(alert).toContainText('削除は実行されていません。')
+      await expect(dlg.getByRole('button', { name: '削除を再実行', exact: true })).toHaveCount(0)
+      await expect(dlg.getByRole('button', { name: '再試行' })).toHaveCount(0)
+      expect(api.callCount(DELETE)).toBe(1)
+      expect(api.callCount(delKey)).toBe(1)
+
+      await alert.getByRole('button', { name: '再読み込み' }).click()
+
+      await expect.poll(() => api.callCount(delKey)).toBe(2)
+    })
 
     test('ダイアログを開いたあとにデータソースが削除された(404): 送らず、削除済みの旨。画面も追従する', async ({
       page,

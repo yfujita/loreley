@@ -34,6 +34,8 @@ export type SourceRow = {
   lastCrawl: LastCrawlView
   /** 削除中の行の補足 */
   deletion: RowDeletion | null
+  /** 削除ジョブの ID(「削除を再実行」が `rerun_of` で送る)。取得できない行・削除ジョブがない行は null */
+  deleteJobId: string | null
   actions: readonly ActionSpec[]
   primaryActionId: SourceActionId | null
 }
@@ -69,6 +71,7 @@ export function toSourceRow(item: SourceListItem): SourceRow {
       rowCell(item, UNAVAILABLE_PATH.sourceRow.lastCrawl, item.last_crawl, { expected: false }),
     ),
     deletion: isDeleting ? deletionNote(deleteJob, deleteJobFailed, actions) : null,
+    deleteJobId: deleteJob.kind === 'value' ? deleteJob.value.job_id : null,
     actions,
     primaryActionId: rowPrimaryActionId(actionState),
   }

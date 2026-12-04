@@ -12,8 +12,18 @@ from functools import partial
 
 from loreley_api.admin.base.codes import Reason
 from loreley_api.admin.base.constants import DESCRIPTION_MAX_CHARS
-from loreley_api.admin.base.errors import FieldViolation, crawler_error, invalid_request
+from loreley_api.admin.base.errors import (
+    FieldViolation,
+    crawler_error,
+    delete_rerun_not_allowed,
+    invalid_request,
+    source_config_not_found,
+    unavailable,
+)
 from loreley_api.admin.crawler_mapping import CrawlerOperation, TtlField
+from loreley_api.admin.derivation.delete_rerun import is_rerunnable_delete_job
+from loreley_api.admin.derivation.job_view import read_job_brief
+from loreley_api.admin.derivation.rerun import SourceCondition, source_condition_of
 from loreley_api.admin.derivation.units import (
     InvalidValue,
     percent_to_ratio,
@@ -25,7 +35,10 @@ from loreley_api.admin.schemas.common import JobAccepted, SourceSettings
 from loreley_api.admin.schemas.sources import RegisterSourceBody, UpdateSourceBody
 from loreley_api.admin.services.crawler_relay import CrawlerRelay, WithStatus
 from loreley_api.admin.services.crawler_responses import to_job_accepted, to_source_settings
+from loreley_api.common.concurrency import CATEGORY_OPENSEARCH, BlockingRunner
+from loreley_api.common.results import Failed
 from loreley_api.infrastructure.crawler_client import CrawlerClient, CrawlerSourceSettings
+from loreley_api.infrastructure.opensearch import JobsReader, SourcesReader
 
 
 @dataclass(frozen=True)
@@ -36,9 +49,20 @@ class _ValidSettings:
 
 
 class SourceCommandService:
-    def __init__(self, *, crawler: CrawlerClient, relay: CrawlerRelay) -> None:
+    def __init__(
+        self,
+        *,
+        crawler: CrawlerClient,
+        relay: CrawlerRelay,
+        sources: SourcesReader,
+        jobs: JobsReader,
+        runner: BlockingRunner,
+    ) -> None:
         self._crawler = crawler
         self._relay = relay
+        self._sources = sources
+        self._jobs = jobs
+        self._runner = runner
 
     async def register(self, body: RegisterSourceBody) -> WithStatus[SourceSettings]:
         """EP-03。201(新規)または 200(同じ内容がすでに登録されていた)。"""
@@ -62,8 +86,13 @@ class SourceCommandService:
         )
         return WithStatus(succeeded.status, _source_settings_of(succeeded.body))
 
-    async def start_delete(self, source_id: str) -> JobAccepted:
-        """EP-05。ソース削除ジョブの起動(取り消せない削除。確認は画面)。"""
+    async def start_delete(self, source_id: str, rerun_of: str | None = None) -> JobAccepted:
+        """EP-05。ソース削除ジョブの起動(取り消せない削除。確認は画面)。
+
+        `rerun_of`(削除の再実行)を指定したときだけ、Crawler に送る前に状態を検証する(B 3.5)。
+        """
+        if rerun_of is not None:
+            await self._verify_delete_rerun(source_id, rerun_of)
         succeeded = await self._relay.send(
             CrawlerOperation.START_DELETE_JOB,
             partial(self._crawler.start_delete_job, source_id),
@@ -73,6 +102,41 @@ class SourceCommandService:
         if accepted is None:
             raise crawler_error()  # 受け付けたかもしれない(B 10.2)
         return accepted
+
+    async def _verify_delete_rerun(self, source_id: str, rerun_of: str) -> None:
+        """データソースが `deleting` で、最新の削除ジョブが `rerun_of` かつ `failed` であること。
+
+        古い削除ジョブから再実行して、再登録された同じ `source_id` のデータソースを消さないため
+        (Issue #38)。満たさなければ 409、読み取りの失敗は 503(どちらも Crawler に送らない)。
+        設定は `mget`(実時間)で読むので、再登録は確実に検出できる。最新の削除ジョブは検索で、
+        反映が最大約 1 秒遅れる。その隙間は Crawler のロック(409 `lock_held`)に任せる(B 3.5)。
+        """
+        found = await self._runner.run(
+            CATEGORY_OPENSEARCH, self._sources.get, source_id, ["status"]
+        )
+        if isinstance(found, Failed):
+            raise unavailable()
+        if found.value is None:
+            raise source_config_not_found()
+        if source_condition_of(found.value.source) is not SourceCondition.DELETING:
+            raise delete_rerun_not_allowed()
+
+        summaries = await self._runner.run(
+            CATEGORY_OPENSEARCH, self._jobs.latest_by_source, [source_id]
+        )
+        if isinstance(summaries, Failed):
+            raise unavailable()
+        summary = summaries.value.get(source_id)
+        latest_delete = summary.latest_source_delete if summary is not None else None
+        if latest_delete is None:
+            raise delete_rerun_not_allowed()
+        latest_delete_job = read_job_brief(latest_delete.record_id, latest_delete.source)
+        if not is_rerunnable_delete_job(
+            rerun_of=rerun_of,
+            latest_delete_job_id=latest_delete_job.job_id,
+            latest_delete_status=latest_delete_job.status,
+        ):
+            raise delete_rerun_not_allowed()
 
 
 def _source_settings_of(crawler_body: dict[str, object]) -> SourceSettings:

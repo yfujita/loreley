@@ -1867,7 +1867,12 @@ export type StartSourceDeleteData = {
          */
         source_id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Rerun Of
+         */
+        rerun_of?: string | null;
+    };
     url: '/sources/{source_id}/delete-jobs';
 };
 
@@ -1881,7 +1886,7 @@ export type StartSourceDeleteErrors = {
      */
     404: ErrorResponse;
     /**
-     * Conflict. error.code: maintenance_enabled, lock_held
+     * Conflict. error.code: delete_rerun_not_allowed, maintenance_enabled, lock_held
      */
     409: ErrorResponse;
     /**
@@ -1889,7 +1894,7 @@ export type StartSourceDeleteErrors = {
      */
     502: ErrorResponse;
     /**
-     * Service Unavailable. error.code: crawler_unavailable, crawler_unreachable
+     * Service Unavailable. error.code: unavailable, crawler_unavailable, crawler_unreachable
      */
     503: ErrorResponse;
     /**

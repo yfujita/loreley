@@ -2,6 +2,7 @@
 import { describeError, type ErrorDescription, type SourceDetailResponse } from '@/admin/api'
 import {
   commonFailure,
+  refusalFailure,
   stateChangedFailure,
   stateUnverifiedFailure,
   type OperationFailure,
@@ -21,6 +22,28 @@ export function sourceDeleteFailure(
     noun: 'データソースの削除',
     maintenanceText:
       'メンテナンスが終わるまで削除を受け付けられません。メンテナンスの解除は運用者が行います。解除後にもう一度実行してください。',
+  })
+}
+
+/**
+ * 削除の再実行(EP-05 の `rerun_of` 指定)の失敗。409 `delete_rerun_not_allowed` は、送ったあとに状態が変わっていた
+ * (再登録された、別の削除ジョブが始まった、など)ことを示す。削除は実行されていないので、再読み込みで最新の状態を確認させる。
+ * ほかの失敗は DLG-2 と同じ扱い。
+ */
+export function deleteRerunFailure(
+  description: ErrorDescription,
+  context: { sourceId: string },
+): OperationFailure {
+  if (description.diagnostic.code !== 'delete_rerun_not_allowed') {
+    return sourceDeleteFailure(description, context)
+  }
+  return refusalFailure({
+    title: `${HEADLINE}: 状態が変わっています`,
+    paragraphs: [
+      'データソースの状態が変わったため、この削除ジョブは再実行できません。再読み込みして、最新の状態を確認してください。',
+      '削除は実行されていません。',
+    ],
+    actions: [{ kind: 'reload', label: '再読み込み' }],
   })
 }
 

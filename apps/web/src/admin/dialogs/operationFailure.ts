@@ -120,6 +120,21 @@ export function isRefusedFailure(failure: OperationFailure | null): boolean {
 
 const plain = (text: string): FailureParagraph => ({ strong: null, text })
 
+/** サーバーが拒否した(再試行しても変わらない)ときの、文面と次の行動だけを決める表示。実行ボタンを外して「閉じる」だけにする。 */
+export function refusalFailure(content: {
+  title: string
+  paragraphs: readonly string[]
+  actions?: readonly FailureAction[]
+}): OperationFailure {
+  return failure({
+    variant: 'error',
+    title: content.title,
+    paragraphs: content.paragraphs.map(plain),
+    actions: content.actions ?? [],
+    canRetry: false,
+  })
+}
+
 /**
  * 実行直前の再確認(最新の状態の取得)で、状態が画面と変わっていて**送らなかった**ときの表示。
  * 開き直す前の状態では実行できないので、実行ボタンを外して「閉じる」だけにする(画面は最新の状態に追従済み)。

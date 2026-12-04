@@ -14,6 +14,7 @@ class ErrorCode(StrEnum):
     LOCK_HELD = "lock_held"
     LOCK_IN_USE = "lock_in_use"
     SOURCE_DELETING = "source_deleting"
+    DELETE_RERUN_NOT_ALLOWED = "delete_rerun_not_allowed"
     MAINTENANCE_ENABLED = "maintenance_enabled"
     SOURCE_ALREADY_EXISTS = "source_already_exists"
     JOB_NOT_CANCELLABLE = "job_not_cancellable"

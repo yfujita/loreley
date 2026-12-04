@@ -1,4 +1,4 @@
-"""AIT-60: データソースの削除(EP-05 と、実行待ち・完了後の EP-01・02・06・07・08・10・11)。
+"""AIT-60・AIT-61: データソースの削除(EP-05 と、実行待ち・完了後の EP-01・02・06・07・08・10・11)。
 
 目的:
     別のソースのクロールが実行中のときに起動したソース削除ジョブ(EP-05)について、実行待ちの間の
@@ -6,13 +6,16 @@
     記録・設定が実際に消え、他のソースは残ることを確かめる。
     単体テストでは、実 Crawler が行うソース削除(Indexer の文書削除 → スキップ・原本サイズ超過記録の
     削除 → 削除記録の削除 → 設定の削除 → ロックの削除)の結果を確認できない。
+    もう 1 つ、削除の完了後に同じ `source_id` で再登録したデータソースに対して、古い削除ジョブの ID を
+    `rerun_of` に付けて EP-05 を呼んでも、拒否されて再登録したデータソースが残ることを確かめる(AIT-61)。
 
 参照する設計書の章:
     - admin-api-v0.1.md 2.3・2.7(`lock_held`・`job_not_cancellable`)、2.9(`held_delete`)、
       3.1・3.2(EP-01・02)、3.5(EP-05)、4.2・4.3(EP-07・08)、5.2(EP-10)、6.1(EP-11)
+    - admin-api-v0.4.md 3.5(EP-05 の `rerun_of` と 409 `delete_rerun_not_allowed`。AIT-61)
     - crawler-architecture-v0.4.md 8.1(ソース削除の手順)
 
-扱うシナリオ: AIT-60
+扱うシナリオ: AIT-60、AIT-61
 
 窓について:
     Job Runner は直列なので、別のソース Z のクロールが実行中(ロックを持つ約 10 秒)の間に起動した削除
@@ -29,6 +32,7 @@ from support import (
     SourceDirectory,
     expect_error,
     expect_json,
+    register_source,
     run_crawl,
     wait_for_job_running,
     wait_for_job_terminal,
@@ -213,3 +217,77 @@ def test_source_delete_queued_behind_a_running_crawl_removes_only_that_source(
         what="EP-02 counting Z's documents",
     )
     assert bystander_detail["status"] == "active", f"Z must stay active: {bystander_detail}"
+
+
+def test_delete_rerun_of_a_finished_deletion_is_refused_and_keeps_the_reregistered_source(
+    api: AdminApi,
+    opensearch: OpenSearchProbe,
+    registered_source: SourceDirectory,
+) -> None:
+    """【何を確認するか】(AIT-61)
+    ソース削除が完了した後、同じ `source_id` で登録し直したデータソースに対して、古い削除ジョブの ID を
+    `rerun_of` に付けた EP-05 が 409 `delete_rerun_not_allowed`(`details` なし)で拒否され、Crawler に
+    送られず(削除ジョブは増えない)、再登録したデータソースが `active` のまま残ること。
+
+    【前提と手順】
+    前提: 登録済みのソース S(md 1 件をクロール済み)。
+    手順:
+      1. EP-05 で S の削除を起動し(202)、`succeeded` とロックの解放を待つ。EP-02 が 404 になる。
+      2. 同じ `source_id`・同じ設定で EP-03 により登録し直す(201)。
+      3. 手順 1 の削除ジョブの ID を `rerun_of` に付けて EP-05 を呼ぶ。
+      4. EP-02 と、OpenSearch の S の設定・ロック・ジョブ記録を読む。
+
+    【期待する結果とその根拠】
+    - 手順 3: 409 `delete_rerun_not_allowed`(`retryable=false`、`details` なし)。再登録後の S は
+      `deleting` ではないので、Admin API が Crawler への中継の前に拒否する(B 3.5・2.3)。
+    - 手順 4: EP-02 は 200 で `status=active`、`lock.state=none`。`loreley-sources` に S の設定が `active` で
+      残り、ロック文書はなく、S の `source_delete` のジョブ記録は手順 1 の 1 件のまま(Crawler に届いていれば
+      202 になり、削除ジョブが増える)。
+
+    【単体テストでは確認できず実機で確認する点】
+    実 Crawler・実 OpenSearch での、削除完了後の再登録と、`rerun_of` 付きの EP-05 の拒否(Crawler が
+    ソースを削除しないこと)。正しい ID の再実行が 202 になるケースは AIT-91 が確認する。
+    """
+    source = registered_source
+    source.write("only.md", b"# only\n\ntext of only\n")
+    run_crawl(api, opensearch, source.source_id)
+
+    # 1. 削除を完了させる
+    delete_job_id = expect_json(api.start_source_delete(source.source_id), 202)["job_id"]
+    delete_job = wait_for_job_terminal(api, delete_job_id)
+    wait_for_lock_released(opensearch, source.source_id)
+    assert delete_job["status"] == "succeeded", (
+        f"the deletion must succeed: {delete_job['status']} {delete_job['failure_reason']} "
+        f"{delete_job['failure_detail']}"
+    )
+    expect_error(api.get_source(source.source_id), 404, "source_config_not_found")
+
+    # 2. 同じ source_id で登録し直す
+    register_source(api, source)
+
+    # 3. 古い削除ジョブの ID での再実行は拒否される
+    refused = expect_error(
+        api.start_source_delete(source.source_id, rerun_of=delete_job_id),
+        409,
+        "delete_rerun_not_allowed",
+        expected_retryable=False,
+    )
+    assert "details" not in refused, f"the refusal must carry no details: {refused}"
+
+    # 4. 再登録したデータソースは残り、削除は始まっていない
+    detail = expect_json(api.get_source(source.source_id), 200)
+    assert detail["status"] == "active", f"the re-registered source must stay active: {detail}"
+    assert detail["lock"]["state"] == "none", f"no job may hold the lock: {detail['lock']}"
+    stored = opensearch.fetch_source_config(source.source_id)
+    assert stored is not None, "the re-registered source's settings must stay"
+    assert stored["status"] == "active", f"the stored status must stay active: {stored}"
+    assert opensearch.fetch_lock(source.source_id) is None, "no lock may be created"
+    delete_job_ids = [
+        record["_id"]
+        for record in opensearch.job_records_of(source.source_id)
+        if record["_source"]["job_type"] == "source_delete"
+    ]
+    assert delete_job_ids == [delete_job_id], (
+        f"the refused rerun must not reach the Crawler (only the first deletion job exists): "
+        f"{delete_job_ids}"
+    )

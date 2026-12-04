@@ -3943,6 +3943,22 @@
               "title": "Source Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "rerun_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rerun Of"
+            }
           }
         ],
         "responses": {
@@ -3984,7 +4000,7 @@
                 }
               }
             },
-            "description": "Conflict. error.code: maintenance_enabled, lock_held"
+            "description": "Conflict. error.code: delete_rerun_not_allowed, maintenance_enabled, lock_held"
           },
           "502": {
             "content": {
@@ -4004,7 +4020,7 @@
                 }
               }
             },
-            "description": "Service Unavailable. error.code: crawler_unavailable, crawler_unreachable"
+            "description": "Service Unavailable. error.code: unavailable, crawler_unavailable, crawler_unreachable"
           },
           "504": {
             "content": {
