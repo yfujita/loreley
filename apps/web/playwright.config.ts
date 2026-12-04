@@ -15,6 +15,11 @@ export default defineConfig({
   timeout: 60_000,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
+  // CI のときだけ、失敗を 2 回までやり直す。やり直して成功したテストは flaky として集計される(.github/workflows/ci.yml の e2e-report)。
+  // ローカルでは、失敗を隠さないよう、やり直さない。
+  retries: process.env.CI ? 2 : 0,
+  // CI はシャードごとに blob を出し、e2e-report ジョブが結合して HTML・JSON にする。ローカルは従来の既定(list)のまま。
+  reporter: process.env.CI ? [['blob'], ['list']] : 'list',
   use: {
     // 末尾のスラッシュが要る。遷移は先頭にスラッシュのない相対パス(`goto('sources')`)で書く。
     baseURL: E2E_BASE_URL,

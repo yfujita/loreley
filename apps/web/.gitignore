@@ -5,3 +5,6 @@ vite.config.ts.timestamp-*
 # Playwright の出力
 test-results/
 playwright-report/
+
+# CI(CI=1)の blob reporter の出力
+blob-report/

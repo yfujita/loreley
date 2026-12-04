@@ -19,3 +19,6 @@ tests/integration/*/data/
 .obsidian/
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+
+# CI の判定スクリプト(.github/scripts/)のテスト実行で出る
+.github/scripts/__pycache__/
