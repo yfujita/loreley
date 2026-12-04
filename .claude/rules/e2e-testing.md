@@ -41,7 +41,7 @@ README の「E2E の実行範囲」の表に従う(表はここに複製しな�
 - `src/admin/components|templates|composables` → 使っている機能 + `admin/cross-cutting/`。特定できなければ `admin/` 全体
 - `tests/support/admin/` の fixtures・`mockApi.ts`・`apiErrors.ts` → `admin/` 全体 + `infrastructure/`。`screenCases.ts` → `admin/cross-cutting/`
 - `tests/e2e/infrastructure/**`・`blankPage.ts` → `infrastructure/`(`blankPage.ts` はそれを使う spec も)
-- `src/shared/**`・`src/main.ts`・`src/admin/app/**`・`tests/support/shared/` の E2E で使うファイル(`e2eTest.ts`・`unmockedApi.ts`・`e2eServer.ts`・`browser.ts`・`layout.ts`)・`playwright.config.ts`・`tests/e2e/globalSetup.ts`・`vite.config.ts`・依存(`package.json`) → 全件
+- `src/shared/**`・`src/main.ts`・`src/admin/app/**`・`tests/support/shared/` の E2E で使うファイル(`e2eTest.ts`・`unmockedApi.ts`・`e2eServer.ts`・`browser.ts`・`layout.ts`)・`playwright.config.ts`・`tests/e2e/globalSetup.ts`・`vite.config.ts`・依存(`package.json`・`package-lock.json`) → 全件
 - `src/admin/api/**`(`generated/`・`responseShapes.ts`・`index.ts` を含む)・`openapi/` の生成物 → `admin/` 全体
 - Vitest だけの変更(`*.test.ts`、Vitest 専用の support。`queryTesting.ts`・`resizeObserverStub.ts`・`unmockedApi.test.ts`、`tests/support/admin/` の `mount.ts`・`composableTesting.ts`・`fetchStub.ts`・`routeStubs.ts`・`viewStates.ts`・`sourceFormPages.ts` を含む) → E2E 不要(`npm run test`)
 
