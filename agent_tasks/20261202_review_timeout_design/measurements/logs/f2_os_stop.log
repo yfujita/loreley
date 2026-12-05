@@ -1,0 +1,13 @@
+## F2: OpenSearch を docker stop(接続拒否型)
+opensearch docker stop = 1.4s
+GET /sources  503 0.106328s  {"error":{"code":"unavailable","message":"the data store is unavailable","retryable":true}}
+GET /jobs  503 0.031022s  {"error":{"code":"unavailable","message":"the data store is unavailable","retryable":true}}
+GET /sources/src1  503 0.032701s  {"error":{"code":"unavailable","message":"the data store is unavailable","retryable":true}}
+GET /opensearch/cluster  503 0.036989s  {"error":{"code":"unavailable","message":"the data store is unavailable","retryable":true}}
+GET /dashboard  200 0.032139s  [('crawler', 'normal', None), ('indexer', 'normal', None), ('opensearch', 'abnormal', 'name_not_resolved')]
+EP-06 (OS stopped) 503 2.945189s  {"error":{"code":"crawler_unavailable","message":"the crawler is unavailable","retryable":true}}
+EP-03 register (OS stopped) 503 2.944196s  {"error":{"code":"crawler_unavailable","message":"the crawler is unavailable","retryable":true}}
+opensearch start -> healthy = 62.6s
+/loreley-timeout-measure-indexer-1 healthy restarts=0
+/loreley-timeout-measure-crawler-1 healthy restarts=0
+/loreley-timeout-measure-api-1 healthy restarts=0

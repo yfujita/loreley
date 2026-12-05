@@ -1,0 +1,29 @@
+## F7: クロール中に Indexer を 100 秒 pause
+job job-20261204T225100Z-07fc5884 started 22:51:00
+indexer paused at 22:51:20
+indexer unpaused at 22:53:01
+22:53:01 running None 2026-12-04T22:51:00.722Z None
+22:53:11 running None 2026-12-04T22:51:00.722Z None
+22:53:22 running None 2026-12-04T22:51:00.722Z None
+22:53:32 running None 2026-12-04T22:51:00.722Z None
+22:53:42 running None 2026-12-04T22:51:00.722Z None
+22:53:53 running None 2026-12-04T22:51:00.722Z None
+22:54:03 running None 2026-12-04T22:51:00.722Z None
+22:54:13 running None 2026-12-04T22:51:00.722Z None
+22:54:24 running None 2026-12-04T22:51:00.722Z None
+22:54:34 running None 2026-12-04T22:51:00.722Z None
+22:54:44 running None 2026-12-04T22:51:00.722Z None
+22:54:54 running None 2026-12-04T22:51:00.722Z None
+22:55:05 running None 2026-12-04T22:51:00.722Z None
+22:55:15 running None 2026-12-04T22:51:00.722Z None
+22:55:25 running None 2026-12-04T22:51:00.722Z None
+22:55:36 running None 2026-12-04T22:51:00.722Z None
+22:55:46 running None 2026-12-04T22:51:00.722Z None
+22:55:56 running None 2026-12-04T22:51:00.722Z None
+22:56:07 running None 2026-12-04T22:51:00.722Z None
+22:56:17 running None 2026-12-04T22:51:00.722Z None
+22:56:27 succeeded None 2026-12-04T22:51:00.722Z 2026-12-04T22:56:18.800Z
+--- crawler log
+2026-12-04 22:56:18,808 INFO loreley_crawler.crawl.executor crawl ended: job_id=job-20261204T225100Z-07fc5884 outcome=succeeded
+--- indexer access (slow ones >20s)
+2026-12-04 22:53:02,875 INFO loreley_indexer.api.access POST /sources/{source_id}/last-seen 200 106835.2ms

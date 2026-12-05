@@ -1,0 +1,24 @@
+### indexer run 1: restart command=1.4s, healthy 15.7s after command returned
+  dash t=   0.1s code=200 dt=0.059s crawler=normal indexer=normal opensearch=normal
+  dash t=   2.3s code=200 dt=0.099s crawler=normal indexer=abnormal opensearch=normal
+  dash t=   5.5s code=200 dt=0.051s crawler=normal indexer=normal opensearch=normal
+### indexer run 2: restart command=1.5s, healthy 15.9s after command returned
+  dash t=   0.0s code=200 dt=0.031s crawler=normal indexer=normal opensearch=normal
+  dash t=   2.2s code=200 dt=0.017s crawler=normal indexer=abnormal opensearch=normal
+  dash t=   5.9s code=200 dt=0.071s crawler=normal indexer=normal opensearch=normal
+### indexer run 3: restart command=1.4s, healthy 15.9s after command returned
+  dash t=   0.0s code=200 dt=0.025s crawler=normal indexer=normal opensearch=normal
+  dash t=   2.2s code=200 dt=0.021s crawler=normal indexer=abnormal opensearch=normal
+  dash t=   5.4s code=200 dt=0.055s crawler=normal indexer=normal opensearch=normal
+### api run 1: restart command=1.8s, healthy 17.1s after command returned
+  dash t=   0.1s code=200 dt=0.061s crawler=normal indexer=normal opensearch=normal
+  dash t=   3.8s code=502 dt=1.032s 
+  dash t=   5.4s code=200 dt=0.077s crawler=normal indexer=normal opensearch=normal
+### api run 2: restart command=1.3s, healthy 15.8s after command returned
+  dash t=   0.0s code=200 dt=0.026s crawler=normal indexer=normal opensearch=normal
+  dash t=   2.1s code=502 dt=0.006s 
+  dash t=   4.8s code=200 dt=0.091s crawler=normal indexer=normal opensearch=normal
+### api run 3: restart command=1.4s, healthy 15.7s after command returned
+  dash t=   0.0s code=200 dt=0.023s crawler=normal indexer=normal opensearch=normal
+  dash t=   2.1s code=502 dt=0.005s 
+  dash t=   5.3s code=200 dt=0.089s crawler=normal indexer=normal opensearch=normal

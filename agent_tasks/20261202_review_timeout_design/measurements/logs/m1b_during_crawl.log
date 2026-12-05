@@ -1,0 +1,20 @@
+## M1b: クロール中(src1 再クロール)の各 EP
+job job-20261204T230203Z-6c011984
+EP-01 GET /sources (crawl中)        n=5 codes=[] median=0.154 max=0.907 min=0.038  all=0.038 0.099 0.154 0.249 0.907
+   codes: 200 200 200 200 200
+EP-02 GET /sources/src1 (crawl中)   n=5 codes=[] median=0.071 max=0.184 min=0.046  all=0.046 0.070 0.071 0.120 0.184
+   codes: 200 200 200 200 200
+EP-09 GET /jobs p100x100 (crawl中)  n=5 codes=[] median=0.212 max=0.250 min=0.164  all=0.164 0.165 0.212 0.238 0.250
+   codes: 200 200 200 200 200
+EP-10 GET /jobs/{running}          n=5 codes=[] median=0.056 max=0.084 min=0.036  all=0.036 0.038 0.056 0.076 0.084
+   codes: 200 200 200 200 200
+EP-12 GET /opensearch/cluster (crawl中) n=5 codes=[] median=0.080 max=0.672 min=0.044  all=0.044 0.054 0.080 0.127 0.672
+   codes: 200 200 200 200 200
+EP-13 GET /dashboard (crawl中)      n=5 codes=[] median=0.032 max=0.052 min=0.032  all=0.032 0.032 0.032 0.039 0.052
+   codes: 200 200 200 200 200
+EP-06 POST crawl-jobs src1 (409 lock_held) n=5 codes=[] median=0.057 max=0.060 min=0.044  all=0.044 0.054 0.057 0.057 0.060
+   codes: 409 409 409 409 409
+EP-08 DELETE lock src1 (in use)    n=1 codes=[] median=0.029 max=0.029 min=0.029  all=0.029
+   codes: 409
+--- indexer access during crawl
+72

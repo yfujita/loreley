@@ -18,7 +18,9 @@ from dataclasses import dataclass
 import anyio
 from anyio import CapacityLimiter, to_thread
 
-# 同時実行の上限(仮値。設定にしない。C 8.1)。
+# 同時実行の上限(設定にしない。C 8.1)。単一管理者の通常利用を前提に妥当と判断した値で、
+# 負荷試験はしていない。放棄したスレッドはこの上限の外に残りうる(複数のリクエストが重なった
+# ときの総数は保証しない)。
 CATEGORY_OPENSEARCH = "opensearch"
 CATEGORY_CRAWLER = "crawler"
 CATEGORY_PROBE = "probe"

@@ -1,4 +1,5 @@
-"""`jobs` 直下(受付・解放・回復・Job Runner)の設定。値は仮値で、設定可能(`config.py` が詰める)。
+"""`jobs` 直下(受付・解放・回復・Job Runner)の設定。値は設定可能(`config.py` が詰める。
+確認状況は `JobsSettings` と各項目の説明を参照)。
 
 `owner` は、実行している Crawler の安定した ID(architecture 5.1・CA-P-3。再起動の前後で同じ値)。
 ロック文書とジョブ記録の `owner` に書き、起動時の回復が「自分のもの」を見分けるのに使う。
@@ -15,7 +16,8 @@ OWNER_MAX_BYTES = 256
 
 @dataclass(frozen=True)
 class JobsSettings:
-    """既定値は architecture 11章の仮値。空欄の項目(走査間隔)は実装者の仮値(5 秒)。
+    """既定値は architecture 11章の値(計算と実測で確認した。受付途中の猶予 60 秒は暫定維持)。
+    空欄の項目(走査間隔)は実装者の値(5 秒)。
 
     - `runner_scan_interval_seconds`: Job Runner が、起床通知を取りこぼしたときにも `queued` を
       見つけるための走査間隔(CM-U-6)
