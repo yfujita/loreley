@@ -1,4 +1,4 @@
-"""登録の受理条件の照会(arch 9.5、`loreley-deletions-v0.9.md` 4.1。K23)。
+"""登録の受理条件の照会(arch 9.5、`loreley-deletions-v0.10.md` 4.1。K23)。
 
 バッチ登録と `last_seen_at` の部分更新が、書き込みの前にリクエストの先頭で 1 回呼ぶ。
 `deletion_result` の読み方を 1 か所にするため、判定は lifecycle が持つ(M-6)。

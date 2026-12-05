@@ -15,8 +15,8 @@
     入力検証の全パターン・通信の失敗(503)の全分岐・パスの再検査は単体テストに任せ、ここでは再検証しない。
 
 参照する設計書の章:
-    - admin-api-v0.3.md 7.2(EP-15。前提 P1)、2.12(検証の順序)
-    - admin-api-architecture-v0.3.md 2.3 (6)(読み取り専用の保証)、3.8(中継の層)、12.4(AAA-U-11〜15)
+    - admin-api-v0.6.md 7.2(EP-15。前提 P1)、2.12(検証の順序)
+    - admin-api-architecture-v0.6.md 2.3 (6)(読み取り専用の保証)、3.8(中継の層)、12.4(AAA-U-11〜15)
 
 扱うシナリオ: AIT-70(JSON の GET)、AIT-71(HEAD)、AIT-72(`_cat` のテキストと OpenSearch の 4xx)、
 AIT-73(本文つきの GET)、AIT-74(NDJSON)、AIT-75(GET・HEAD 以外が届かない)、AIT-76(入口の検証)、

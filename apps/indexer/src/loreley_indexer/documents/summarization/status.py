@@ -1,4 +1,4 @@
-"""要約の状態値(`search-index-v0.9.md` 2.3)。"""
+"""要約の状態値(`search-index-v0.10.md` 2.3)。"""
 
 from enum import StrEnum
 

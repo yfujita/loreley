@@ -1,4 +1,4 @@
-"""`loreley-deletions` の記録のモデルと直列化(arch 9.4、`loreley-deletions-v0.9.md`)。
+"""`loreley-deletions` の記録のモデルと直列化(arch 9.4、`loreley-deletions-v0.10.md`)。
 
 記録は 2 種類。どちらも同じ索引に置き、`record_type` で区別する(仮定義。plan 0002 §3.1)。
 - `deletion-{source_id}`: ソースごとの現行世代

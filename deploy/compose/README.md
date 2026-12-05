@@ -107,7 +107,7 @@ docker compose down -v                # 停止してデータ(名前付きボリ
 
 ## `api` サービス
 
-- **起動順**: `opensearch` が healthy、`opensearch-init` が正常終了してから起動する。**`crawler`・`indexer`・`web` は待たない**。落ちていても、api は起動して、その異常を状態として返す(設計書 `api-base-design-v0.1.md` 8 章)。`restart: unless-stopped`
+- **起動順**: `opensearch` が healthy、`opensearch-init` が正常終了してから起動する。**`crawler`・`indexer`・`web` は待たない**。落ちていても、api は起動して、その異常を状態として返す(設計書 `api-base-design-v0.6.md` 8 章)。`restart: unless-stopped`
 - **healthcheck**: イメージの `HEALTHCHECK`(`GET /healthz`、`start-period` 10 秒)をそのまま使う。`/healthz` は OpenSearch・Crawler・Indexer に接続せず、api 自身が受け付けを始めていれば 200 を返す
 - **接続先**: OpenSearch・Crawler・Indexer・web へは、内部ネットワークのサービス名(`http://opensearch:9200`・`http://crawler:8001`・`http://indexer:8000`・`http://web:80`)で接続する。api が Crawler を呼ぶので、Crawler をホストに公開する必要はない。`web` へは `LORELEY_API_WEB_URL`(`http://web:80`)の `/admin/` の 200 で死活を確認する(EP-13)
 - **索引名**: `sources`・`jobs` は Crawler と、`deletions` は Indexer と同じ変数から渡す(上の表)。検索インデックスは、エイリアスを渡す。実体名(`opensearch-init` の `SEARCH_INDEX_NAME`)は渡さない。再インデックスでエイリアスを付け替えたあとに、古い索引を読まないため
@@ -115,7 +115,7 @@ docker compose down -v                # 停止してデータ(名前付きボリ
 - **`LORELEY_API_OPENAPI_ENABLED` は渡さない**: 既定(無効)のまま。`/api/admin/v1/openapi.json` は公開されない(結合テストの AIT-01 で 404 を確認)
 - **検索対象のディレクトリは mount しない**: `:ro` で mount するのは `crawler` だけ
 - **`web` を止めると `abnormal` になる**: `web` を止めると、api の Dashboard(EP-13)で `web` が `abnormal` になる(実機確認済み。`reason` は `name_not_resolved`)。起動すると `normal` に戻る。api 自身は影響を受けない
-- **起動直後の見え方**(設計書 `api-base-design-v0.1.md` の 6 章・9.2 の HO-45)
+- **起動直後の見え方**(設計書 `api-base-design-v0.6.md` の 6 章・9.2 の HO-45)
   - 設計書の記述(Crawler・Indexer を `restart` したときの見え方と、OpenSearch が停滞したときの Crawler の見え方は実測で確認した。OpenSearch が停滞したときの Indexer の見え方は**実機未確認**): Indexer は起動時の整理が終わるまで接続を拒否するように見え、Crawler は起動時の回復が終わるまで接続できない(OpenSearch が正常なら約 3 秒で受付を再開する。OpenSearch が停滞したままだと回復は約 93 秒で失敗し、約 100 秒周期で再起動を繰り返す。`--start-period` 180 秒は unhealthy に数えない猶予で、不通時間の上限ではない。OpenSearch の停滞が続くあいだは不通が続く)。このあいだ、api の状態確認ではその 2 つが異常に見え、Crawler への操作は 503 になりうる。回復すれば自動で応じる(再起動は要らない)。結合テストはすべてのサービスが healthy になってから始めるので、この起動直後の見え方は確認していない
   - 実機確認したこと: Crawler・Indexer を停止している間も、読み取りの API は OpenSearch だけで応答する(Admin API の結合テストの AIT-90・91。この compose での確認。結果は [admin-api-integration.md](../../docs/v0.x/test-results/admin-api-integration.md))
 - **ホストに公開しない**: `compose.yaml` の `api` に `ports` はない。ホストの `127.0.0.1:8080` にはつながらず、利用者は `web`(`/api/`)経由で使う。`/healthz` などをホストから確認するときは `docker compose exec api python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8080/healthz').read())"` でコンテナ内から確認する。結合テストだけが、`tests/integration/api/compose.test.yaml` で `127.0.0.1:${API_HOST_PORT:-8080}` に publish する(`API_HOST_PORT` はこの上書き用で、本番用の compose にはない)
@@ -140,7 +140,7 @@ docker compose down -v                # 停止してデータ(名前付きボリ
 - api(Admin API)にも認証・認可がない。クロールの起動(強制削除モードを含む)、データソース削除ジョブの起動、取消、ロック解放、データソース設定の登録・更新まで呼べる。api はホストに公開せず、`web`(`127.0.0.1:8090` の `/api/`)が中継するので、**`web` が同じ操作の入口になる**。`web` を `127.0.0.1` 以外(社内ネットワークなど)へ公開すると、到達できる全員がこれらの破壊的操作を実行できる(HO-40)。データソース設定の `connector_config.root` には、Crawler のコンテナから見える任意のパスを指定できる(読めるのは、Crawler の `:ro` の mount と、コンテナ内で読める範囲)
 - **ブラウザ経由の書き込み要求への保護がない**(HO-41。設計書でリスクとして受け入れ済み): 同じホストで動くブラウザが悪意あるウェブページを開くと、そのページから `127.0.0.1:8090` の `/api/` への本文なしの POST(ソース削除ジョブの起動、クロールの起動、取消)を送られうる。DNS rebinding なら、ほかの API も対象になる。`Origin` 検査などの緩和は MVP では入れていない。信頼できる利用者だけが使う検証環境で、`web` を使うホストのブラウザで、信頼できないページを開かないこと。将来の認証の設計で再検討する
 - OpenSearch・Indexer・web のホスト側ポートは `.env` で変えられるが、バインド先は常に `127.0.0.1`。`ports` を `0.0.0.0` や、ホストを省いた書き方に変えない
-- **Crawler は、この compose ではホストに公開しない**(設計書 `crawler-architecture-v0.4.md` 10 章のとおり)。`127.0.0.1` への公開でも、認証・認可の代わりにならない。ホスト上の任意のプロセスが、FileSystem Connector の `connector_config.root` に `/data/documents` 以外のコンテナ内のパスを登録して、Crawler の実行ユーザーが読める(対象の拡張子の)ファイルを OpenSearch に索引できてしまうため。ホストの結合テスト(pytest)だけは、`tests/integration/crawler/compose.test.yaml` が `127.0.0.1:8001` に publish する(`CRAWLER_HOST_PORT` でホスト側のポート番号だけ変えられる)。Admin API(`api`)のように内部ネットワークから呼ぶ側は、サービス名(`http://crawler:8001`)で呼ぶので、Crawler の publish は不要(`api` はそうしている。`api` 自身もホストに公開せず、`web` が中継する)。将来は、Connector が許可するルートディレクトリを制限する仕組みが望ましい(未対応)
+- **Crawler は、この compose ではホストに公開しない**(設計書 `crawler-architecture-v0.6.md` 10 章のとおり)。`127.0.0.1` への公開でも、認証・認可の代わりにならない。ホスト上の任意のプロセスが、FileSystem Connector の `connector_config.root` に `/data/documents` 以外のコンテナ内のパスを登録して、Crawler の実行ユーザーが読める(対象の拡張子の)ファイルを OpenSearch に索引できてしまうため。ホストの結合テスト(pytest)だけは、`tests/integration/crawler/compose.test.yaml` が `127.0.0.1:8001` に publish する(`CRAWLER_HOST_PORT` でホスト側のポート番号だけ変えられる)。Admin API(`api`)のように内部ネットワークから呼ぶ側は、サービス名(`http://crawler:8001`)で呼ぶので、Crawler の publish は不要(`api` はそうしている。`api` 自身もホストに公開せず、`web` が中継する)。将来は、Connector が許可するルートディレクトリを制限する仕組みが望ましい(未対応)
 - コンテナ間は、compose の内部ネットワークでサービス名(`http://opensearch:9200`)で通信する。ホストへの publish は、利用者がブラウザで `web` を開き、開発者が `curl` などで確認するためのもの
 - 他のホストから使う必要が出たら、認証付きのリバースプロキシなどを前に置く(MVP の対象外)
 
@@ -156,9 +156,9 @@ docker compose down -v                # 停止してデータ(名前付きボリ
 ## `loreley-deletions` のマッピングは仮定義、`loreley-jobs`・`loreley-sources` は Crawler に合わせて定義
 
 - `infra/opensearch/schema/deletions.json`: 設計書(loreley-deletions v0.10)は、マッピング全体を未決(U-2)とし、Indexer が実装で前提とする項目だけを置いている。Indexer が書く項目(`records.py` の `to_body()` の全キー)を `dynamic: strict` で定義した仮定義であり、設計確定時に置き換える。
-- `infra/opensearch/schema/jobs.json`: Indexer が読む 4 項目(`owner`・`job_id`・`lease_expires_at`・`enabled`。型は変えていない)に、Crawler が絞り込み・並べ替えに使う項目(`record_type`・`source_id`・`status`・`queued_at` など。`crawler-architecture-v0.4.md` 3.1 のマッピング案)を足して**拡張した**。`dynamic: false` のまま(未定義の項目は索引せず保存する)。`settings_snapshot`・`finish_notice`・`registration`・`deletion_summary`・`warnings` は索引しない object。Crawler の結合テスト(13 件)と Indexer の結合テスト(40 件)が、この定義で通ることを確認した。
+- `infra/opensearch/schema/jobs.json`: Indexer が読む 4 項目(`owner`・`job_id`・`lease_expires_at`・`enabled`。型は変えていない)に、Crawler が絞り込み・並べ替えに使う項目(`record_type`・`source_id`・`status`・`queued_at` など。`crawler-architecture-v0.6.md` 3.1 のマッピング案)を足して**拡張した**。`dynamic: false` のまま(未定義の項目は索引せず保存する)。`settings_snapshot`・`finish_notice`・`registration`・`deletion_summary`・`warnings` は索引しない object。Crawler の結合テスト(13 件)と Indexer の結合テスト(40 件)が、この定義で通ることを確認した。
   - 制約: `enabled` は boolean、`lease_expires_at` は date で定義しているため、型に合わない値の文書(例: `enabled` が真偽値でない)は OpenSearch が書き込みを拒否する。Indexer の fail-closed 分岐(不正なロック文書の扱い)は、この環境では実機で再現できない。
-- `infra/opensearch/schema/sources.json`(新設): `loreley-sources`(データソース設定。Crawler だけが書く)を `dynamic: strict` で定義した(項目は `crawler-architecture-v0.4.md` 3.1・3.2。`connector_config` は索引しない object)。定義にない項目の書き込みは OpenSearch が拒否する。`opensearch-init` が `SOURCES_INDEX_NAME` の名前で作る。
+- `infra/opensearch/schema/sources.json`(新設): `loreley-sources`(データソース設定。Crawler だけが書く)を `dynamic: strict` で定義した(項目は `crawler-architecture-v0.6.md` 3.1・3.2。`connector_config` は索引しない object)。定義にない項目の書き込みは OpenSearch が拒否する。`opensearch-init` が `SOURCES_INDEX_NAME` の名前で作る。
 - **既存のボリュームでも、`loreley-jobs` の拡張は init が `PUT _mapping` で足す**(`loreley-sources` は、無ければ作る)。拡張前の定義の索引で、足す前は `status` の検索が 0 件、足した後は 1 件になることと、再実行しても結果が変わらないことを実機で確認した。結合テスト `test_01_startup.py` に、旧定義の索引を使うテストを 1 件置いている。
 
 ## トラブルシュート

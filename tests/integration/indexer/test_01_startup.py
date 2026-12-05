@@ -7,7 +7,7 @@
 
 参照する設計書の章:
     - indexer-api-v0.10.md 1 章(`GET /healthz`。起動時の整理が終わるまでは受け付けない)
-    - indexer-architecture-v0.10.md 9.8(起動時の整理)、12 章(起動順)
+    - indexer-architecture-v0.11.md 9.8(起動時の整理)、12 章(起動順)
     - search-index-v0.10.md 4.1(マッピング。`dynamic: strict`)、5.2(エイリアス経由)
     - loreley-deletions-v0.10.md 7 章(`dynamic: strict`、`record_type`・`status`・`source_id` は keyword)
     - apps/indexer/README.md 5 章(起動順)、6 章(仮定義。`loreley-jobs`)

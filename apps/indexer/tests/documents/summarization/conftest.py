@@ -141,7 +141,7 @@ def signal_when_a_taker_waits(queue: SummaryRequestQueue) -> threading.Event:
 
 
 def pending_source(document_id: str, **overrides: Any) -> dict[str, Any]:
-    """要約が `pending` の登録済み文書(`search-index-v0.9.md` の項目)。"""
+    """要約が `pending` の登録済み文書(`search-index-v0.10.md` の項目)。"""
     base: dict[str, Any] = {
         "document_id": document_id,
         "source_id": "src-docs",

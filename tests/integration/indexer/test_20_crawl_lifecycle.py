@@ -9,7 +9,7 @@
 参照する設計書の章:
     - indexer-api-v0.10.md 3.4(エラー形式)、3.6(日時の正規化)、4.1(開始通知)、
       4.2(`last-seen`)、4.4(終了通知)、4.5(Status API)
-    - indexer-architecture-v0.10.md 3.3(日時)、5 章(`last_seen_at` の Update)、9.4(`loreley-deletions` の
+    - indexer-architecture-v0.11.md 3.3(日時)、5 章(`last_seen_at` の Update)、9.4(`loreley-deletions` の
       記録と設定スナップショット)、9.5(開始通知・終了通知・Status API の受理)、U-31(6)(7)(9)
     - loreley-deletions-v0.10.md(記録の項目)
 

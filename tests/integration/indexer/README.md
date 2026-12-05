@@ -126,7 +126,7 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・api の�
 
 ## シナリオ一覧
 
-全シナリオは、設計書と実装の理解を実 OpenSearch で確かめるもの。各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【fake では確認できず実機で確認する点】がある。表の「設計書」は、期待値の根拠にした章(api = `indexer-api-v0.10.md`、arch = `indexer-architecture-v0.10.md`)。
+全シナリオは、設計書と実装の理解を実 OpenSearch で確かめるもの。各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【fake では確認できず実機で確認する点】がある。表の「設計書」は、期待値の根拠にした章(api = `indexer-api-v0.10.md`、arch = `indexer-architecture-v0.11.md`)。
 
 | ID | ファイル | 何を確認するか | 設計書 |
 | --- | --- | --- | --- |

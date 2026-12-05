@@ -7,8 +7,8 @@
     実際に読めることの確認でもある。
 
 参照する設計書の章:
-    - crawler-architecture-v0.4.md 7.9(メンテナンスフラグの読み取り。fail-closed)、4.3(受付の手順 2)
-    - crawler-api-v0.4.md 4.1(クロール起動。409 `maintenance_enabled`)
+    - crawler-architecture-v0.6.md 7.9(メンテナンスフラグの読み取り。fail-closed)、4.3(受付の手順 2)
+    - crawler-api-v0.6.md 4.1(クロール起動。409 `maintenance_enabled`)
     - apps/crawler/README.md 6 章(メンテナンスフラグ。形式: `loreley-jobs` の ID `maintenance`)
 
 扱うシナリオ: CIT-50

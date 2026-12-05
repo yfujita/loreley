@@ -12,8 +12,8 @@
     `unavailable` の全分岐は単体テストで済んでおり、ここでは再検証しない。
 
 参照する設計書の章:
-    - admin-api-v0.1.md 2.1(ページング・同順位)、3.1(EP-01)、5.1・5.2(EP-09・10)、7.1(EP-12)
-    - admin-api-architecture-v0.1.md の AAA-U-1(`terms` の `size`・`top_hits` の実機確認)
+    - admin-api-v0.6.md 2.1(ページング・同順位)、3.1(EP-01)、5.1・5.2(EP-09・10)、7.1(EP-12)
+    - admin-api-architecture-v0.6.md の AAA-U-1(`terms` の `size`・`top_hits` の実機確認)
 
 扱うシナリオ: AIT-30(EP-01 の全行照合)、AIT-31(EP-09・10)、AIT-32(EP-12)
 

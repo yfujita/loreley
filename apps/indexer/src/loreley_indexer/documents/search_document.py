@@ -1,4 +1,4 @@
-"""検索インデックスの文書の組み立てと、変更の判定(arch 4.3、5章、`search-index-v0.9.md` 2.4)。
+"""検索インデックスの文書の組み立てと、変更の判定(arch 4.3、5章、`search-index-v0.10.md` 2.4)。
 
 値のない項目は書かない(`None` を書かない)。`dynamic: strict` のため、定義にない項目は書かない
 (`fetched_at`・`metadata`・`acl`・`extractor_version` は MVP では書かない)。

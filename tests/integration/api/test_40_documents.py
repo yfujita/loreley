@@ -13,11 +13,11 @@
     ここでは再検証しない。
 
 参照する設計書の章:
-    - admin-api-v0.1.md 2.1(ページング・同順位)、3.1(EP-01 の文書数)、5.2(EP-10 の登録件数)、
+    - admin-api-v0.6.md 2.1(ページング・同順位)、3.1(EP-01 の文書数)、5.2(EP-10 の登録件数)、
       6.1(EP-11)
-    - crawler-architecture-v0.4.md 3.3.3・3.3.4(スキップ記録・原本サイズ超過記録)、6.5(原本サイズ超過)、
+    - crawler-architecture-v0.6.md 3.3.3・3.3.4(スキップ記録・原本サイズ超過記録)、6.5(原本サイズ超過)、
       7.7(登録結果の集計)
-    - indexer-architecture-v0.10.md(抽出失敗は `index_status=extract_failed` として登録する)
+    - indexer-architecture-v0.11.md(抽出失敗は `index_status=extract_failed` として登録する)
 
 扱うシナリオ: AIT-40(件数・ページング・並び順)、AIT-41(`existence`)
 

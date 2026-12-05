@@ -9,11 +9,11 @@
       - CIT-23: 原本サイズ超過だったファイルを削除して再クロールすると、その記録が整理される
 
 参照する設計書の章:
-    - crawler-architecture-v0.4.md 4.5(ジョブの実行)、5.1(ロック)、6.4・6.5(スキップ・原本サイズ超過)、
+    - crawler-architecture-v0.6.md 4.5(ジョブの実行)、5.1(ロック)、6.4・6.5(スキップ・原本サイズ超過)、
       7.4〜7.7(Indexer への要請、終了通知、削除結果のポーリング、登録結果)
-    - crawler-api-v0.4.md 4.1(クロール起動)
+    - crawler-api-v0.6.md 4.1(クロール起動)
     - connector-file-system-v0.3.md(列挙の対象: 既定の拡張子、隠しファイルは対象外)
-    - indexer-architecture-v0.10.md 9.6(件数照合 `enumerated_count == N_seen + E_missing`)
+    - indexer-architecture-v0.11.md 9.6(件数照合 `enumerated_count == N_seen + E_missing`)
     - apps/crawler/README.md 8 章(実 Indexer が必要な項目: バッチ応答の `document_id` の照合、件数照合の独立検証)
 
 扱うシナリオ: CIT-20(列挙〜件数照合)、CIT-21(原本サイズ超過)、CIT-22(ロックの実体)、CIT-23(原本サイズ超過記録の整理)

@@ -11,7 +11,7 @@
     (compose.test.yaml で 1 秒間隔)だけで、Status を 0.5 秒間隔・上限 30 秒でポーリングする。
 
 参照する設計書の章:
-    - indexer-architecture-v0.10.md 9.2(期限による削除)、9.3(割合ルール。T・D の定義)、
+    - indexer-architecture-v0.11.md 9.2(期限による削除)、9.3(割合ルール。T・D の定義)、
       9.6(件数照合 `enumerated_count == N_seen + E_missing`)、9.7(削除判定の順序)、
       9.8(削除の実行。`search_after`、バッチ、TTL の再確認)、K31・K35(ID 一覧の保存と削除)、U-31(12)
     - indexer-api-v0.10.md 4.4(終了通知・件数照合)、4.5(Status API)、4.9(原本サイズ超過)
