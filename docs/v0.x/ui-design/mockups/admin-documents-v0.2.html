@@ -7,7 +7,7 @@
 <!--
   Admin View G3 文書の確認(X1)の静的モック。実装コードではない。
   - 仕様の正: docs/v0.x/ui-design/admin/documents-v0.1.md・documents-v0.2.md と design-system-v0.1.md・design-system-v0.2.md。値が食い違う場合は仕様書を正とする。
-  - v0.2(2026-12-05。実装への追従): v0.1 のモックから変えたのは次の 3 点だけ。(1) 空状態(#x1-empty・#x1-summary-empty)に最終更新と「更新」ボタンを足した(documents-v0.2.md 8・9 章)。(2) 空状態のアイコンをチェック(円)から info(円に i)にした(8 章)。(3) 幅 839px 以下の積み表示で、値を右揃えにした(10 章。ラベルは左)。ほかは v0.1 のまま。
+  - v0.2(2026-12-05。実装への追従): v0.1 のモックから変えたのは、題名・版の表記・サイドバーの自己リンク・#x1-empty の注記(v0.2 の説明)を除くと、次の 3 点だけ。(1) 空状態(#x1-empty・#x1-summary-empty)に最終更新と「更新」ボタンを足した(documents-v0.2.md 8・9 章)。(2) 空状態のアイコンをチェック(円)から info(円に i)にした(8 章)。(3) 幅 839px 以下の積み表示で、値を右揃えにした(10 章。ラベルは左)。ほかは v0.1 のまま。
   - 1ファイル完結・外部通信なし・外部フォントなし。ダミーデータのみ(識別子は demo-*、パスは dummy。実在しない)。
   - トークンは design-system-v0.1.html と同じ値。
   - JavaScript は 2 つだけ: (1) 画面枠(サイドバー・上部バー)の複製(状態ごとの繰り返しを避ける表示用)、(2) 狭い画面のナビ開閉(スクリム・Esc でも閉じる)。
@@ -486,7 +486,7 @@ button,input,select{font:inherit;color:inherit}
         <button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button">要約未生成<span class="n">0</span></button>
       </div>
       <div role="tabpanel" id="p-5" aria-labelledby="t-5-1" data-testid="x1-state-empty">
-        <div class="stateblock"><div class="ill"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg></div><h3>スキップされた文書はありません</h3><p class="t2">直近のクロールで、取得や登録に失敗してスキップした文書はありません。</p><p class="cap t2">この一覧は直近のクロールの結果です。</p><div class="rowacts" data-testid="x1-empty-actions"><span class="cap t2">最終更新 2026-11-21 10:48:03</span><button class="btn btn--outlined btn--sm" type="button" data-testid="x1-refresh-empty"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div></div>
+        <div class="stateblock"><div class="ill"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg></div><h3>スキップされた文書はありません</h3><p class="t2">直近のクロールで、取得や登録に失敗してスキップした文書はありません。</p><p class="cap t2">この一覧は直近のクロールの結果です。</p><div class="rowacts"><span class="cap t2">最終更新 2026-11-21 10:48:03</span><button class="btn btn--outlined btn--sm" type="button" data-testid="x1-refresh-empty"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div></div>
       </div>
     </section>
   </div>
@@ -512,7 +512,7 @@ button,input,select{font:inherit;color:inherit}
         <button class="tab" role="tab" aria-selected="true" aria-controls="p-6" id="t-6-4" type="button">要約未生成<span class="n">0</span></button>
       </div>
       <div role="tabpanel" id="p-6" aria-labelledby="t-6-4">
-        <div class="stateblock"><div class="ill"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg></div><h3>要約が未生成の文書はありません</h3><p class="t2">要約を有効にしていて、まだ生成されていない文書が、ここに表示されます。要約は既定で無効のため、無効のときも 0 件になります。</p><div class="rowacts" data-testid="x1-empty-actions"><span class="cap t2">最終更新 2026-11-21 10:48:03</span><button class="btn btn--outlined btn--sm" type="button" data-testid="x1-refresh-empty"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div></div>
+        <div class="stateblock"><div class="ill"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg></div><h3>要約が未生成の文書はありません</h3><p class="t2">要約を有効にしていて、まだ生成されていない文書が、ここに表示されます。要約は既定で無効のため、無効のときも 0 件になります。</p><div class="rowacts"><span class="cap t2">最終更新 2026-11-21 10:48:03</span><button class="btn btn--outlined btn--sm" type="button" data-testid="x1-refresh-empty"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div></div>
       </div>
     </section>
   </div>
