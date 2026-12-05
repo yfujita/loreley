@@ -7,7 +7,7 @@
 - 版(v0.2): v0.2(ドラフト。v0.1 を書き直して再構成した。ゲート4・5(2026-11-26)の承認と、P7 のレビュー指摘(0011)への対応を反映済み。再レビュー済み(作業記録 0013)。実装はスコープ外で、実装時確認事項(FARC-U)と前提タスク(A・B+C)が残る)
 - 更新日: 2026-12-05(v0.5 も 2026-12-05、v0.4 は 2026-12-04、v0.3 は 2026-12-02、v0.2 は 2026-11-26)
 - 前版: v0.5(`ui-admin-frontend-architecture-v0.5.md`。変更しない)。v0.5 の前版は v0.4(`ui-admin-frontend-architecture-v0.4.md`。変更しない)。v0.4 の前版は v0.3(`ui-admin-frontend-architecture-v0.3.md`。変更しない)。v0.3 の前版は v0.2(`ui-admin-frontend-architecture-v0.2.md`。変更しない)、その前版は v0.1(`ui-admin-frontend-architecture-v0.1.md`。変更しない。承認済みの方針は中身を保って v0.2 に引き継いだ)
-- 位置づけ: Admin View(管理者向け Web UI)の**フロントエンドの技術構成**を定める。技術スタックとバージョン固定、ビルド・配信(`web` コンテナ(Nginx)での配信を含む)、アプリの組み立て(シェル・route `meta`・ガード)、データ取得層(型生成・API クライアント・TanStack Vue Query)、エラー処理の UI 対応、フォームと検証、状態管理、テスト方針、静的解析を書く。見た目・部品・画面ごとの仕様は DS と画面仕様、API の中身は A・B と**実装・OpenAPI**が正本で、本書は**参照して合わせる**。ディレクトリ・モジュール分割・画面×モジュールの対応は F(`ui-admin-frontend-module-structure-v0.6.md`。同じ Issue #39 のフェーズで v0.7 に改版される)が正本。
+- 位置づけ: Admin View(管理者向け Web UI)の**フロントエンドの技術構成**を定める。技術スタックとバージョン固定、ビルド・配信(`web` コンテナ(Nginx)での配信を含む)、アプリの組み立て(シェル・route `meta`・ガード)、データ取得層(型生成・API クライアント・TanStack Vue Query)、エラー処理の UI 対応、フォームと検証、状態管理、テスト方針、静的解析を書く。見た目・部品・画面ごとの仕様は DS と画面仕様、API の中身は A・B と**実装・OpenAPI**が正本で、本書は**参照して合わせる**。ディレクトリ・モジュール分割・画面×モジュールの対応は F(`ui-admin-frontend-module-structure-v0.7.md`。本書と同じ Issue #39 のフェーズで改版した対)が正本。
 - **本書だけで実装を始められる**ように書いた。v0.1 を読む必要はない(経緯・履歴は次節に要約した)。前提タスク A・B+C(本書 12.8)は完了済みで、v0.6 で、それに依存するとしていた箇所を完了後の記述に直した(v0.5 以前の依存の記述は、当時の記録として 12.7・12.8 に残した)。
 - 本書は **Admin View のフロントエンド設計タスク(`20261126_create_admin_ui_system_design`)の成果物**で、SD・PD・DS・画面仕様・機能設計・A・B・C・D・crawler / indexer 設計を変更しない。既存設計と食い違う点・追従改訂が要る点は `I-n`(12.5)に挙げ、申し送りは A の 9章(HO)に集約する。A に追加した HO は 9.2.11 の HO-52〜68 で、本書の項目との対応は 12.8 にある。v0.4 の O1 の追加(EP-15)に対する追従は、A v0.2 の HO-69(9.2.12)が本書と F の改版として求めている。
 - 出典の `0003`〜`0007`・`0012` は、本タスクの作業記録(`agent_tasks/20261126_create_admin_ui_system_design/`)の番号(0003 配信方式の変更の指示、0004 実 OpenAPI との照合・版確認、0005 技術検証、0006 変更点一覧、0007 ゲート4 の承認、0012 ゲート5 の承認)。他のタスクの記録は、タスク名を付けて書く(例: `implement_admin_api` の 0017)。
@@ -173,8 +173,8 @@ ID 体系: `FARC-K-n` / `FARC-P-n` / `FARC-U-n`(本書。欠番は欠番のま�
 | B | `system-design/api/admin/admin-api-v0.5.md`(本書の作成時点の最新。B の改版は別フェーズで行う) | EP・DTO・Admin 固有 code の正本。**v0.3 で EP-15(`POST /opensearch/request`。7.2)を追加(実装済み。2026-12-03)**。**実装・OpenAPI と食い違う箇所は実装・OpenAPI が正**(12.7)。B は v0.5(Issue #13)で、Crawler のタイムアウト・再送の根拠(9.1)を改訂した(EP・DTO・code は v0.4 から変更なし)。実装・OpenAPI との差は、B を改訂せず、HO で申し送る |
 | C・D | `system-design/api/admin/admin-api-architecture-v0.5.md`、`admin-api-module-structure-v0.3.md` | Admin API の内部設計(導出・環境変数・モジュール構成)。本書は結果としての EP・code だけを使う。`web` の死活は、`api` が `{WEB_URL}/admin/` を HTTP で確認する方式に置き換わった(3.6。C v0.5 で反映済み)。B 8.1・10.2 の `web` の記述は、B の改版で直す(HO-71 で申し送り) |
 | 実装・OpenAPI | `apps/api/`(OpenAPI は `uv run python -m loreley_api.admin.openapi_export <出力>` で書き出す) | EP・項目名・型・null 許容・列挙・code の最終的な正。照合の結果は 12.7 |
-| F | `system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.6.md`(F の改版(v0.7)が同じ Issue #39 のフェーズで続く) | ディレクトリ・モジュール・画面×モジュール |
-| v0.1 | `ui-admin-frontend-architecture-v0.1.md`・`ui-admin-frontend-module-structure-v0.1.md` | 前版。変更しない。本書が置き換えるので、実装は本書と F v0.3 に従う |
+| F | `system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.7.md`(本書 v0.6 と同じ Issue #39 のフェーズで改版した対。前版 v0.6 は変更していない) | ディレクトリ・モジュール・画面×モジュール |
+| v0.1 | `ui-admin-frontend-architecture-v0.1.md`・`ui-admin-frontend-module-structure-v0.1.md` | 前版。変更しない。本書が置き換えるので、実装は本書と最新の F(v0.7)に従う |
 
 ---
 

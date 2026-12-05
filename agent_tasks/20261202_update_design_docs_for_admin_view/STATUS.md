@@ -5,7 +5,7 @@
 - 状態: in_progress
 - 現在工程: PR-1(PR #81)マージ済み → PR-2(フェーズ 3: E v0.6・F v0.7・機能設計 v0.4)実施中
 - 最終更新: 2026-12-05
-- 最新作業記録: 0011-pr1-merged-and-25-decision.md
+- 最新作業記録: 0013-phase3-e-review-and-f-v0.7.md
 
 ## 現在の状況
 
@@ -13,7 +13,7 @@ PR-1(フェーズ 0〜2。UI 設計: DS v0.2・admin-view v0.3・画面仕様 5 
 
 ## 次のアクション
 
-1. E v0.6(`document-writer`)→ F v0.7(同。E のあと)→ 機能設計 v0.4(メインエージェント)→ 検証(`diff -u`・古い語句の grep)→ `document-reviewer`(Important 後は再レビュー)→ 作業記録 → PR-2(マージはユーザー)
+1. E v0.6・F v0.7・機能設計 v0.4 は作成・レビュー対応済み(0012・0013)。修正差分を `document-reviewer` で再確認 → 指摘対応 → PR-2(マージはユーザー)
 2. PR-2 のマージ後に main から分岐して PR-3(フェーズ 4: C v0.6・D v0.4・B v0.6・A v0.6)。D v0.4 にファイル表のずれと AAM-U-9(0004)。最終の対応表。`task-reviewer`
 3. 0011 の 3 章の追加の事実(E 6.7 の `truncated`、`featureFlag` と DS 5.3)を使う
 
