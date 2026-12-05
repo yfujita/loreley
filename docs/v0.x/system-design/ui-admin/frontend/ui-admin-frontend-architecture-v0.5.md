@@ -138,7 +138,7 @@ ID 体系: `FARC-K-n` / `FARC-P-n` / `FARC-U-n`(本書。欠番は欠番のま�
 | B | `system-design/api/admin/admin-api-v0.5.md` | EP・DTO・Admin 固有 code の正本。**v0.3 で EP-15(`POST /opensearch/request`。7.2)を追加(実装済み。2026-12-03)**。**実装・OpenAPI と食い違う箇所は実装・OpenAPI が正**(12.7)。B は改訂せず、HO で申し送る |
 | C・D | `system-design/api/admin/admin-api-architecture-v0.4.md`、`admin-api-module-structure-v0.2.md`(いずれも EP-15 の中継と読み取り専用の保証の改訂を含む版) | Admin API の内部設計(導出・環境変数・モジュール構成)。本書は結果としての EP・code だけを使う。`web` の死活を `index.html` の存在で判定する前提(`web_dist.py`)は、前提タスク C で `HttpHealthCheck` に変わる(3.6)。B 8.1・10.2 の `web` の記述も同様に読み替える(HO で申し送る) |
 | 実装・OpenAPI | `apps/api/`(OpenAPI は `uv run python -m loreley_api.admin.openapi_export <出力>` で書き出す) | EP・項目名・型・null 許容・列挙・code の最終的な正。照合の結果は 12.7 |
-| F | `system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.4.md` | ディレクトリ・モジュール・画面×モジュール |
+| F | `system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.4.md`(F の v0.5 がある。本改訂では追従していない) | ディレクトリ・モジュール・画面×モジュール |
 | v0.1 | `ui-admin-frontend-architecture-v0.1.md`・`ui-admin-frontend-module-structure-v0.1.md` | 前版。変更しない。本書が置き換えるので、実装は本書と F v0.3 に従う |
 
 ---
