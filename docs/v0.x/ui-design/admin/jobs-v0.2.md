@@ -120,7 +120,7 @@ v0.1 の表を、次の行で置き換える・足す。
 | `external_id_collision` | 取得元の文書名を確認してください。 | 同じ |
 | `enumeration_too_large` | データソースの範囲を見直してください。 | 同じ |
 | `skip_limit_exceeded` | 文書の確認で原因を解消してから、再実行してください。(「文書の確認」) | 文書の確認で原因を解消してください。(「文書の確認」) |
-| `conflict_unresolved`・`lock_lost`・`crawler_restart`・`lock_released` | 再実行してください。(`lock_released` のジョブの J2 には、この error アラートは出ない。2.6 の info アラートを出す。`jobAlerts.ts:136-138`) | 案内なし |
+| `conflict_unresolved`・`lock_lost`・`crawler_restart`・`lock_released` | 再実行してください。(`lock_released` のジョブの J2 には、この error アラートは出ない。2.6 の info アラートを出す。`jobAlerts.ts:135`。`lockReleasedAlert` は :83) | 案内なし |
 | `document_id_mismatch` | 管理者に連絡してください。 | 同じ |
 | `maintenance` | メンテナンスの解除後に、再実行してください。 | 案内なし |
 | `finish_notice_failed` | 削除結果を確認してください。 | 同じ |
