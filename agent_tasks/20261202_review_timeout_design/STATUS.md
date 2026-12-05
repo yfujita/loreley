@@ -3,7 +3,7 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: PR #73 作成済み・CI 待ち・task-reviewer 対応済み
+- 現在工程: PR #73 の CI 成功(896f15e)・ユーザーの確認待ち
 - 最終更新: 2026-12-05
 - 最新作業記録: 0015-recheck-fixes.md
 
@@ -25,10 +25,10 @@
 
 ## 次のアクション
 
-1. PR #73 の CI `ci-result` を確認する(失敗なら `README.md` の「CI」の手順で原因を調べる)
+1. (済)PR #73 の `ci-result` は成功(最新コミット 896f15e)
 2. (済)document-reviewer の再確認の指摘は修正済み(0015)。修正後の push の CI も確認する
 3. ユーザーの回答(下の「ユーザー判断待ち」)を得る。PR のマージはユーザー
-4. 完了時: 完了の作業記録、STATUS を done に、スクラッチパッドの測定データを削除
+4. ユーザーの回答とマージの後: 完了の作業記録、STATUS を done に、スクラッチパッドの測定データ(`/private/tmp/claude-501/s/668456636000/scratchpad/` の measure・tools・rv・issues)を削除
 
 ## 未解決事項
 
