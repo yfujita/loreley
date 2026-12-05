@@ -3,25 +3,28 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: PR 作成
+- 現在工程: マージ待ち
 - 最終更新: 2026-12-06
-- 最新作業記録: 0007-rereview-and-fixes.md
+- 最新作業記録: 0008-task-review-and-pr.md
 
 ## 現在の状況
 
-プラン(0002)をユーザーが承認した(2026-12-06)。ブランチ `docs/issue-49-pd-sd-opensearch-request` を作成済み(開始時点の main は 498390a2f1a3173134f33449a06047e8da0b40c3。レビューの比較基準)。フェーズ 1(PD v0.21。0003)・フェーズ 2(SD v0.10。0004)は完了。フェーズ 3(API 基本設計 v0.7)・フェーズ 4(版参照の確認。0005)も完了。document-reviewer の 1 回目のレビュー指摘(Important 1 件)に対応済み(0006)。再レビューは Critical・Important なしで、Suggestion 3 件・Nitpick 1 件にも対応済み(0007)。
+プラン(0002)に沿って、PD v0.21・SD v0.10・API 基本設計 v0.7 を作成し、document-reviewer(再レビューで Critical・Important なし)と task-reviewer の指摘に対応した(0003〜0008)。ブランチ `docs/issue-49-pd-sd-opensearch-request`、PR #90(`closes #49`)を作成済み。開始時点の main は 498390a2f1a3173134f33449a06047e8da0b40c3。task-reviewer の指摘で、docs の外の `api-base-design-v0.6.md` 参照 5 か所(README・テストの docstring)を v0.7 に直した(ユーザー確認済み。0008)。PR #90 の `ci-result` は成功済みで、この追加分の push 後に再確認する。
 
 ## 次のアクション
 
-1. コミットして PR を作り、`ci-result` の成功を確認する(マージはユーザー)
-2. task-reviewer でタスク全体を確認する
+1. push 後に PR #90 の `ci-result` を確認する
+2. ユーザーが PR #90 をマージする(エージェントはマージしない)
+3. マージ後、状態を `done` にする
 
 ## 未解決事項
 
-- docs 内の旧版参照(B・C・D・E・F・機能設計・画面仕様)は各文書の次の改訂で追従(0002 の P8・P9)
-- HO-6 の残り(AF-18、AF-3 `rewrite_mode`)は別タスク
-- SD §12.5 の中継経路の一覧は未決のまま(P4)
+- docs 内の旧版参照(B・C・D・E・F・機能設計・画面仕様・crawler・indexer 系)は、各文書の次の改訂で追従する
+- 機能設計 v0.4 の 6.1・AF-U-2 は古いまま。機能設計の次の改訂で追従する
+- HO-6 の残り(AF-18 Loreley ダッシュボード、AF-3 `rewrite_mode` の画面指定)は別タスク
+- SD §12.5 は未決のまま(中継経路の一覧、起動順・healthcheck の定義)。突合の旧方針(§3.6 ほか)と HO-2〜4 も SD v0.10 では変えていない
+- `/healthz` の 2xx だけの判定(BAPI-P-13)は承認済みの案で、確定ではない
 
 ## ユーザー判断待ち
 
-- なし
+- PR #90 のマージ

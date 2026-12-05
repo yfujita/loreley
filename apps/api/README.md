@@ -1,6 +1,6 @@
 # Loreley API
 
-`api` コンポーネント。現在は **Admin API**(管理画面向け。ベースパス `/api/admin/v1`)を提供する。Search API・MCP Server は未実装で、同じ土台に載せる予定。設計は `docs/v0.x/system-design/api/` を正とする(`api-base-design-v0.6.md` が共通の設計、`admin/` が Admin API の仕様書・アーキテクチャ・モジュール構成)。本書は起動・設定・安全上の注意・テストの要点をまとめる。
+`api` コンポーネント。現在は **Admin API**(管理画面向け。ベースパス `/api/admin/v1`)を提供する。Search API・MCP Server は未実装で、同じ土台に載せる予定。設計は `docs/v0.x/system-design/api/` を正とする(`api-base-design-v0.7.md` が共通の設計、`admin/` が Admin API の仕様書・アーキテクチャ・モジュール構成)。本書は起動・設定・安全上の注意・テストの要点をまとめる。
 
 実装と設計書(特に `admin/admin-api-module-structure-v0.1.md`)に細部の差がある場合は、差分と設計書の追従改訂の申し送りが `agent_tasks/20261123_implement_admin_api/` の作業記録にある。追従改訂が済むまでは実装を正とする。
 
