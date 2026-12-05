@@ -117,7 +117,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【fake では確認できず実機で確認する点】がある。表の「設計書」は、期待値の根拠にした章(arch = `crawler-architecture-v0.4.md`、api = `crawler-api-v0.4.md`、FS = `connector/connector-file-system-v0.3.md`、Indexer arch = `indexer-architecture-v0.10.md`)。全部で 17 テスト。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【fake では確認できず実機で確認する点】がある。表の「設計書」は、期待値の根拠にした章(arch = `crawler-architecture-v0.6.md`、api = `crawler-api-v0.6.md`、FS = `connector/connector-file-system-v0.3.md`、Indexer arch = `indexer-architecture-v0.11.md`)。全部で 17 テスト。
 
 | ID | ファイル | テスト関数 | 何を確認するか | 設計書 |
 | --- | --- | --- | --- | --- |

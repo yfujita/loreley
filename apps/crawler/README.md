@@ -1,6 +1,6 @@
 # Loreley Crawler
 
-社内ドキュメントのデータソースを巡回し、Indexer に登録を依頼するコンポーネント。ジョブ・ロック・リースの管理、削除(ソース削除ジョブを含む)の起動と結果の確認、定期起動を担う。設計は `docs/v0.x/system-design/crawler/` の最新版(`crawler-architecture-v0.4.md`(以下 arch)、`crawler-api-v0.4.md`(以下 api)、`crawler-module-structure-v0.5.md`(以下 module)、`crawler-design-decisions-v0.4.md`、Connector は `connector/` の interface・file-system・web の v0.3)を正とし、本書は起動・設定・運用の要点をまとめる。
+社内ドキュメントのデータソースを巡回し、Indexer に登録を依頼するコンポーネント。ジョブ・ロック・リースの管理、削除(ソース削除ジョブを含む)の起動と結果の確認、定期起動を担う。設計は `docs/v0.x/system-design/crawler/` の最新版(`crawler-architecture-v0.6.md`(以下 arch)、`crawler-api-v0.6.md`(以下 api)、`crawler-module-structure-v0.7.md`(以下 module)、`crawler-design-decisions-v0.5.md`、Connector は `connector/` の interface・file-system・web の v0.3)を正とし、本書は起動・設定・運用の要点をまとめる。
 
 **設計書の位置づけ**: これらの設計書は、2026-11-16 にユーザーが現行版全体を承認した(`-P-` は**承認済みの案**。案を変えるにはユーザー判断が要る)。ただし「確定」(`-K-` の ID)は従来どおりユーザー回答・既承認文書の引用だけで、承認は確定への格上げでも仮値の確定でもない。承認の対象は decisions v0.3 の4章の10件(と CM-U-4・CA-U-3)を含み、それ以外の未決(`-U-`)は未決のまま(例: CA-U-18 実機確認、arch U-24 フラグの書き込み手段)。実装で決めた内容は設計書の新版に反映済みで、承認の対象ではない(各設計書の冒頭参照)。ID の接頭辞は、`CA-`=arch、`CAPI-`=api、`CM-`=module、`CFS-`=FileSystem Connector 設計書、`CI-`=Connector interface 設計書。本書で「案」と書いた挙動は承認済みの案を指す。未決と書いた挙動は変わりうる。
 
@@ -188,7 +188,7 @@ Indexer のリクエストの上限(超えるとリクエスト全体が 400 に
 
 ## 5. API
 
-契約の詳細(項目・条件・冪等性・エラー)は api(`crawler-api-v0.4.md`)を参照。**パスとメソッドは設計書の承認済みの案**(CAPI-P)のとおり(エンドポイントの追加・変更は設計書の改版が先)。ヘルスチェック用の API を**置くこと自体はユーザー確定**(CAPI-K-9)。パス・応答の形は承認済みの案(CAPI-P-19・27)。
+契約の詳細(項目・条件・冪等性・エラー)は api(`crawler-api-v0.6.md`)を参照。**パスとメソッドは設計書の承認済みの案**(CAPI-P)のとおり(エンドポイントの追加・変更は設計書の改版が先)。ヘルスチェック用の API を**置くこと自体はユーザー確定**(CAPI-K-9)。パス・応答の形は承認済みの案(CAPI-P-19・27)。
 
 | API | メソッドとパス | 成功時の応答 |
 | --- | --- | --- |

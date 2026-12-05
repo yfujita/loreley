@@ -12,11 +12,11 @@
     実際のロック文書の削除を確認できない。
 
 参照する設計書の章:
-    - admin-api-v0.1.md 2.7(`lock_held`)、2.9(`lock_state`・`cancel_after_finish_notice`)、
+    - admin-api-v0.6.md 2.7(`lock_held`)、2.9(`lock_state`・`cancel_after_finish_notice`)、
       4.2・4.3(EP-07・08)、5.1・5.2(EP-09・10)
-    - crawler-architecture-v0.4.md 4.7(取り消し)、5.1(ロック文書の形式)、5.5(解放)、
+    - crawler-architecture-v0.6.md 4.7(取り消し)、5.1(ロック文書の形式)、5.5(解放)、
       7.5・7.6(終了通知・確認結果の区分)
-    - crawler-api-v0.4.md 4.1〜4.3
+    - crawler-api-v0.6.md 4.1〜4.3
 
 扱うシナリオ: AIT-50(取消)、AIT-51(孤児ロックの解放)
 

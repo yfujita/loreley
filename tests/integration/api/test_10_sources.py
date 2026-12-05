@@ -12,9 +12,9 @@
     ここでは再検証しない。
 
 参照する設計書の章:
-    - admin-api-v0.1.md 2.5(`config_invalid` の分解)、2.8(単位の変換)、2.9(`lock_state`)、
+    - admin-api-v0.6.md 2.5(`config_invalid` の分解)、2.8(単位の変換)、2.9(`lock_state`)、
       3.1〜3.5(EP-01〜05)、4.1・4.3(EP-06・08)、6.1(EP-11)
-    - crawler-api-v0.4.md 4.1(404)、4.3(ロック解放)、4.4(設定の登録・更新)
+    - crawler-api-v0.6.md 4.1(404)、4.3(ロック解放)、4.4(設定の登録・更新)
     - connector-file-system-v0.3.md 2 章(`connector_config` の違反の固定文)
 
 扱うシナリオ: AIT-10(登録・更新・一覧・詳細)、AIT-11(`config_invalid`)、AIT-12(未登録のソース)

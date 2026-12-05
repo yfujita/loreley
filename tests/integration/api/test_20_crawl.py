@@ -11,10 +11,10 @@
     実時間での TTL の経過を確認できない。
 
 参照する設計書の章:
-    - admin-api-v0.1.md 2.7(`lock_held`)、2.9(`lock_state`・導出フラグ)、3.1・3.2(EP-01・02)、
+    - admin-api-v0.6.md 2.7(`lock_held`)、2.9(`lock_state`・導出フラグ)、3.1・3.2(EP-01・02)、
       3.5(EP-05)、4.1・4.3(EP-06・08)、5.1・5.2(EP-09・10)
-    - crawler-architecture-v0.4.md 4.5(ジョブの実行)、5.1(ロック)、7.5〜7.7(終了通知・削除結果の確認)
-    - indexer-architecture-v0.10.md 9.2(強制削除モード)、9.3(割合ルール)、9.7(削除判定の順序)
+    - crawler-architecture-v0.6.md 4.5(ジョブの実行)、5.1(ロック)、7.5〜7.7(終了通知・削除結果の確認)
+    - indexer-architecture-v0.11.md 9.2(強制削除モード)、9.3(割合ルール)、9.7(削除判定の順序)
 
 扱うシナリオ: AIT-20(実行中と完了後の状態)、AIT-21(`force_delete`・`rewrite_mode` の中継)
 

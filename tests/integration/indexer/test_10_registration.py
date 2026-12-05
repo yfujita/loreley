@@ -9,7 +9,7 @@
 参照する設計書の章:
     - indexer-api-v0.10.md 3.2(受理条件・ロック所有確認・部分結果)、3.6(日時の正規化)、
       4.2(`last-seen`)、4.3(バッチ登録の手順 (a)(b)(c)・応答)、4.9(原本サイズ超過)
-    - indexer-architecture-v0.10.md 4.2(抽出・正規化)、4.3(全件処理の手順)、5 章(書き込み種別)、
+    - indexer-architecture-v0.11.md 4.2(抽出・正規化)、4.3(全件処理の手順)、5 章(書き込み種別)、
       K27(変更なしは PUT しない・`last_seen_at` を補う Update)、K30(抽出失敗)、K65(サイズ超過)
     - search-index-v0.10.md 4.1(マッピング)
     - apps/indexer/README.md 6 章(仮定義: ロック文書、サイズ)

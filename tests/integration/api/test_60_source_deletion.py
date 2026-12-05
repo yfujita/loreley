@@ -10,10 +10,10 @@
     `rerun_of` に付けて EP-05 を呼んでも、拒否されて再登録したデータソースが残ることを確かめる(AIT-61)。
 
 参照する設計書の章:
-    - admin-api-v0.1.md 2.3・2.7(`lock_held`・`job_not_cancellable`)、2.9(`held_delete`)、
+    - admin-api-v0.6.md 2.3・2.7(`lock_held`・`job_not_cancellable`)、2.9(`held_delete`)、
       3.1・3.2(EP-01・02)、3.5(EP-05)、4.2・4.3(EP-07・08)、5.2(EP-10)、6.1(EP-11)
-    - admin-api-v0.4.md 3.5(EP-05 の `rerun_of` と 409 `delete_rerun_not_allowed`。AIT-61)
-    - crawler-architecture-v0.4.md 8.1(ソース削除の手順)
+    - admin-api-v0.6.md 3.5(EP-05 の `rerun_of` と 409 `delete_rerun_not_allowed`。AIT-61)
+    - crawler-architecture-v0.6.md 8.1(ソース削除の手順)
 
 扱うシナリオ: AIT-60、AIT-61
 

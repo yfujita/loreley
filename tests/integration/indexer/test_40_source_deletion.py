@@ -10,7 +10,7 @@
 
 参照する設計書の章:
     - indexer-api-v0.10.md 3.2(`lock` の運び方。DELETE も JSON ボディ)、4.6〜4.8(ソース削除 1〜3)
-    - indexer-architecture-v0.10.md 9.14(データソースの削除)、K20・K28(`delete_by_query` と
+    - indexer-architecture-v0.11.md 9.14(データソースの削除)、K20・K28(`delete_by_query` と
       実行前 refresh・完了後 `_count`)、K60・K61(`lock` の所有確認)、U-31(5)(11)
     - apps/indexer/README.md 6 章(DELETE は `lock` を JSON ボディで運ぶ)
 

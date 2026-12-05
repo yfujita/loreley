@@ -1,6 +1,6 @@
 // ESLint(flat config)。整形は Prettier だけが行うので、衝突する規則は eslint-config-prettier で無効にする。
 //
-// 依存ルール R1〜R17(docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.2.md 6 章)は
+// 依存ルール R1〜R17(docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.7.md 6 章)は
 // `no-restricted-imports`・`no-restricted-globals`・`no-restricted-properties`・`no-restricted-syntax` で表す。
 //
 // flat config では、同じ規則を設定するブロックが複数あると、後のブロックのオプションが前のブロックを

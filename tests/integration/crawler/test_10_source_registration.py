@@ -7,8 +7,8 @@
     検出できない。
 
 参照する設計書の章:
-    - crawler-api-v0.4.md 3.3(エラー形式)、4.1(クロール起動。404)、4.4.2(設定の登録。201・200)
-    - crawler-architecture-v0.4.md 3.1・3.2(`loreley-sources` の項目)
+    - crawler-api-v0.6.md 3.3(エラー形式)、4.1(クロール起動。404)、4.4.2(設定の登録。201・200)
+    - crawler-architecture-v0.6.md 3.1・3.2(`loreley-sources` の項目)
     - connector-file-system-v0.3.md 2 章(`connector_config`。未知の項目は `config_invalid`)
     - apps/crawler/README.md 5 章(API)、9 章(`loreley-sources` の索引定義)
 

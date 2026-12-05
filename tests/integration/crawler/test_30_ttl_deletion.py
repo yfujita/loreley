@@ -7,8 +7,8 @@
     Crawler は終了通知(列挙の完了と件数)を送って結果を確認するだけ(README 1 章)。
 
 参照する設計書の章:
-    - crawler-architecture-v0.4.md 4.6(`last-seen` → 取得 → バッチ登録)、7.5(終了通知)、7.6(削除結果の確認)
-    - indexer-architecture-v0.10.md 9.3(分母 D)、9.6(件数照合)、9.7(削除判定の順序)、
+    - crawler-architecture-v0.6.md 4.6(`last-seen` → 取得 → バッチ登録)、7.5(終了通知)、7.6(削除結果の確認)
+    - indexer-architecture-v0.11.md 9.3(分母 D)、9.6(件数照合)、9.7(削除判定の順序)、
       9.8(割合ルール `ratio_threshold`・`min_delete_count`)
 
 扱うシナリオ: CIT-30

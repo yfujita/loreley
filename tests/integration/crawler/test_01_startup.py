@@ -7,8 +7,8 @@
     起動順を確認できない。
 
 参照する設計書の章:
-    - crawler-api-v0.4.md 4.7(`GET /healthz`。契約外の運用 API)
-    - crawler-architecture-v0.4.md 3.1(`loreley-sources`・`loreley-jobs` のマッピング案)、
+    - crawler-api-v0.6.md 4.7(`GET /healthz`。契約外の運用 API)
+    - crawler-architecture-v0.6.md 3.1(`loreley-sources`・`loreley-jobs` のマッピング案)、
       5.8(起動時の回復)、10 章(起動順)
     - apps/crawler/README.md 3 章(Docker)、6 章(起動順。回復が終わるまで接続できない)、9 章(infra の前提作業)
 
