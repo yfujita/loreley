@@ -3,9 +3,9 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: フェーズ 0 完了 → フェーズ 1(DS・admin-view)へ
+- 現在工程: フェーズ 1 完了 → document-reviewer へ
 - 最終更新: 2026-12-05
-- 最新作業記録: 0005-phase0-mapping-table.md
+- 最新作業記録: 0006-phase1-ds-and-admin-view.md
 
 ## 現在の状況
 
@@ -13,7 +13,7 @@
 
 ## 次のアクション
 
-1. フェーズ 1(DS v0.2・admin-view v0.3。`web-ui-designer`。開始前に `ls` で UI 設計の最大版と節・行を再確認し、実装の文言を grep し直す)→ レビュー
+1. フェーズ 1 のレビュー(`document-reviewer`。0006 の 4 章の範囲外の追記を含む)→ 指摘対応
 2. フェーズ 2(画面仕様とモック)→ レビュー → PR-1
 3. PR-2(フェーズ 3)は PR-1 のマージ後、PR-3(フェーズ 4)は PR-2 のマージ後
 
