@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 状態 | **実施済み**(2026-11-16。13 件すべて成功。2026-11-18 の PR レビュー対応でテストを 1 件足し、最終版は 14 件成功。8 章。権限エラー・`skip` 記録・並行・運用系などは**未実施**。未実施・未確認の一覧は 6 章、項目別の判定は 4.3) |
+| 状態 | **実施済み**(2026-11-16。13 件すべて成功。2026-11-18 の PR レビュー対応でテストを 1 件足し、最終版は 14 件成功。8 章。**2026-12-02 にデータソースの説明(`description`)の 3 件を足し、17 件すべて成功(10 章。記録が後になった追記)**。権限エラー・`skip` 記録・並行・運用系などは**未実施**。未実施・未確認の一覧は 6 章、項目別の判定は 4.3) |
 | 作成日 | 2026-11-16 |
 | 参照する設計書 | `docs/v0.x/system-design/crawler/crawler-architecture-v0.4.md`(3.1、4.5、5.1、6.4・6.5、7.5〜7.9、8.1、10、12)、`crawler-api-v0.4.md`(3.3、4.1、4.4.2、4.6、4.7)、`connector/connector-file-system-v0.3.md`、`docs/v0.x/system-design/indexer/indexer-architecture-v0.10.md`(9.6 の件数照合) |
 | 関連 | `tests/integration/crawler/README.md`(実行・シナリオ一覧)、`deploy/compose/README.md`(起動)、`apps/crawler/README.md` 8 章(fake だけでは検証できないこと)、`docs/v0.x/test-results/indexer-integration.md`(9 章に Indexer の回帰確認を追記)、`agent_tasks/20261116_create_it_for_crawler/`(作業の経緯。レビューの指摘と対応は 0008・0009) |
@@ -271,3 +271,36 @@ PR #3 のレビューの指摘 1〜3 に対応した(指摘 4 のインデック
 - Linux ホストは未確認のまま
 - Crawler の実スタックでの INT・TERM は行っていない(共通の関数は、Indexer の実スタックで TERM、偽の `docker` で INT・TERM を確認した)
 - 既知のリスク: ロックの `mkdir` が成功してから `lock_acquired` を立てるまでの間にシグナルを受けると、ロックが残る(残った場合は手動で解除する)
+
+## 10. データソースの説明(`description`)の追加(#11。2026-12-02 の実行の記録。追記は 2026-12-06)
+
+タスク `20261202_add_datasource_description`(GitHub Issue #11、PR #44。マージコミット `6d39d7a`、2026-12-03)で、データソース設定に任意の説明(`description`)を追加し、Crawler の結合テストを 3 件足した。**この章は、当時の作業記録(0008・0011)に書かれていた実行結果を、後から(2026-12-06。Issue #48)このファイルに写したもの**で、今回は再実行していない。1〜9 章の結果は変えず、追記する。設計: `crawler-architecture-v0.5.md` 3.1・3.2・12 章の #44、`crawler-api-v0.5.md`(いずれも当時の版)。
+
+### 10.1 追加したテスト(`6d39d7a` の差分と `--collect-only` で確認。14 件 → 17 件)
+
+| テスト | 内容(作業記録 0008) |
+| --- | --- |
+| `test_01_startup.py::test_init_adds_the_description_field_to_an_existing_sources_index` | `description` がなく `strict` のテスト専用索引で、(1) 説明つきの書き込みが 400 で拒否される、(2) `init-indices.sh` を再実行、(3) `description` が `text`・`index: false` で足され、`strict` のまま、既存項目の型は不変、説明つきの書き込みが 201、未定義の項目は 400、旧文書が読める。後始末で索引を削除 |
+| `test_10_source_registration.py::test_register_source_with_a_description_is_stored_and_compared_on_resend` | 説明つきの登録と再送(同内容は 200、説明だけ違う・省略は 409) |
+| `test_10_source_registration.py::test_update_source_replaces_the_description_and_a_same_update_is_unchanged` | 更新(足す・同じなら Unchanged・変える・null・省略=全置換) |
+
+既存の `test_01_startup.py` には、`loreley-sources` のマッピング(`text`・`index: false`)の検査も足した。`support.py` に `CrawlerApi.update_source`・`update_settings` を追加した。
+
+### 10.2 全件実行の結果
+
+| 実行 | 結果 | ログ |
+| --- | --- | --- |
+| `code-implementer` の実行(2026-12-02) | **17 passed in 38.08s** | `tests/integration/crawler/results/pytest-20261202-142105.log` |
+| メインエージェントの再実行(2026-12-02。作業記録 0008・0011 の記載) | **17 passed in 40.24s**、終了コード 0。実行後に `loreley-it` のコンテナ・ボリュームは残っていない | `pytest-20261202-143715.log` |
+
+(同じ日のログに、17 passed in 38.40s の `pytest-20261202-143453.log` もあるが、作業記録に記載がなく、どの実行かは確かめていない。)ログは `.gitignore` の対象で、リポジトリには含まれない(手元にある)。
+
+環境の注意: 作業記録 0008 は、`code-implementer` の初回の起動が、別プロセスの Playwright E2E による過負荷(ロードアベレージ 400〜500)で OpenSearch が healthy にならず、2 回失敗したと書いている。負荷が下がってから成功し、テストの不具合ではない。**Crawler の IT と API の IT のどちらの失敗かは、作業記録に書かれておらず、失敗した pytest のログは `results/` に残っていない**ので、特定しない。
+
+### 10.3 未検証・留意
+
+- 孤立サロゲートを Admin API から実 Crawler まで通す結合テストは追加していない(単体テストで Crawler の `format` と Admin API の写像を個別に確認。作業記録 0009)
+- 旧文書(`description` のキーがない)を Crawler・EP-02 の経路で読む結合テストは追加していない(単体テストで補完。同上)
+- 設計書の `crawler-architecture-v0.5.md` 12 章の #44 の (e)「Crawler の登録・更新が 500 になる」は、400 拒否からの導出で、実機では確認していない
+- この章の実行は 2026-12-02 の記録で、今の `main` での再実行ではない(再実行しない方針は Issue #48 のユーザー回答 Q3。2026-12-06)
+- 出典: `agent_tasks/_archive/20261202_add_datasource_description/` の 0008・0011

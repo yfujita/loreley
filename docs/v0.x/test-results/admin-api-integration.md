@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 状態 | **実施済み**(2026-11-25。23 件。P4 完了時点でクリーンな状態から 2 回連続で全件成功。P5 の修正後も 2 回連続で全件成功。レビュー指摘への対応後も 2 回連続で全件成功(P4 の 2 回を除く 4.6 の 10 回で成功 8 回)。実行中のホストのスリープ(推定)で 1 回失敗、待ちの不足で 1 回失敗した(いずれも原因と対処を 4.6 に記載)。未検証事項は 7 章、申し送り項目別の判定は 4.4)。**2026-12-03 に EP-15(AIT-70〜78)を追加し、39 件で 2 回とも全件成功。2026-12-04 に test-reviewer の指摘を反映し(AIT-79 の追加、AIT-90〜92 への EP-15 の組み込みなど)、全 40 件で成功(457.33 秒。11 章)**。**2026-12-04 に削除ジョブの再実行の検証(AIT-61 の追加、AIT-91 の変更)を反映し、全 41 件で成功(467.40 秒。12 章)** |
+| 状態 | **実施済み**(2026-11-25。23 件。P4 完了時点でクリーンな状態から 2 回連続で全件成功。P5 の修正後も 2 回連続で全件成功。レビュー指摘への対応後も 2 回連続で全件成功(P4 の 2 回を除く 4.6 の 10 回で成功 8 回)。実行中のホストのスリープ(推定)で 1 回失敗、待ちの不足で 1 回失敗した(いずれも原因と対処を 4.6 に記載)。未検証事項は 7 章、申し送り項目別の判定は 4.4)。**2026-12-03 に EP-15(AIT-70〜78)を追加し、39 件で 2 回とも全件成功。2026-12-04 に test-reviewer の指摘を反映し(AIT-79 の追加、AIT-90〜92 への EP-15 の組み込みなど)、全 40 件で成功(457.33 秒。11 章)**。**2026-12-04 に削除ジョブの再実行の検証(AIT-61 の追加、AIT-91 の変更)を反映し、全 41 件で成功(467.40 秒。12 章)**。**11 章の「既存分 26 件」に含まれる、データソースの説明(`description`)の 2 件(2026-12-02。#11)の記録は 13 章(追記が後になった)** |
 | 作成日 | 2026-11-25 |
 | 参照する設計書 | `docs/v0.x/system-design/api/admin/admin-api-v0.1.md`(EP-01〜14、2.5〜2.9、10 章)、`admin-api-architecture-v0.1.md`(AAA-P-6、AAA-U-1〜3・7・10)、`docs/v0.x/system-design/api/api-base-design-v0.1.md`(8 章 compose、9.2 の HO-34・35・40・41・43・44・45)、`docs/v0.x/system-design/crawler/crawler-architecture-v0.4.md`(3.3、5.1、7.5〜7.8、8.1)、`crawler-api-v0.4.md`、`docs/v0.x/system-design/indexer/indexer-architecture-v0.10.md`(9.2・9.3・9.7)。**略号**(テストの docstring や設計書の表記): A=`api-base-design-v0.1.md`、B=`admin-api-v0.1.md`(「B 8.1」は B の 8.1 章)、C=`admin-api-architecture-v0.1.md`、D=`admin-api-module-structure-v0.1.md`、E・F=`docs/v0.x/system-design/ui-admin/frontend/` の `ui-admin-frontend-architecture-v0.1.md`・`ui-admin-frontend-module-structure-v0.1.md`(A は `system-design/api/`、B〜D は `system-design/api/admin/` にある)。4.4 の「0021 B 章」は、作業記録 0021 の B 章(申し送り)で、設計書 B とは別 |
 | 関連 | `tests/integration/api/README.md`(実行・シナリオ一覧)、`deploy/compose/README.md`(起動・公開範囲の注意)、`docs/v0.x/test-results/crawler-integration.md`・`indexer-integration.md`(同種の記録)、`agent_tasks/20261125_create_it_for_admin_api/`(作業の経緯。0004〜0008 が各フェーズの一次記録)、`agent_tasks/20261123_implement_admin_api/0021-task-review-and-handoff.md` の B 章(申し送り元)・`0018`(手動スモーク)、`agent_tasks/20261202_validate_delete_rerun_in_admin_api/`(12 章の作業の経緯。0007・0009 が一次記録) |
@@ -393,3 +393,31 @@ scripts/run-api-integration-test.sh --keep -k test_30   # 反復用。終了後�
 ### 12.5 設計書への反映
 
 反映済み(`admin-api-v0.4.md` 3.5・AAPI-P-48、`api-base-design-v0.3.md` HO-70)。この結果として、設計書の変更を要する発見はなかった。
+
+## 13. データソースの説明(`description`)の追加(#11。2026-12-02。追記は 2026-12-06)
+
+タスク `20261202_add_datasource_description`(GitHub Issue #11、PR #44。マージコミット `6d39d7a`、2026-12-03)で、データソース設定に任意の説明(`description`)を追加し、Admin API の結合テストを `test_10_sources.py` に足した。**この章は、当時の作業記録(0008・0011)の実行結果を、後から(2026-12-06。Issue #48)このファイルに写したもの**で、今回は再実行していない。1〜12 章の結果は変えず、追記する。
+
+**時系列の注意**: #11 の実行(2026-12-02)は、EP-15 の追加(11 章。基準コミット `6d39d7a`。2026-12-03〜04)より**前**で、11.1 の「残り 26 テストは既存分(1〜10 章)」の 26 件に含まれる。つまり 11.1 の 26 件は、1〜10 章に記録した件数(23 件)ではなく、#11 を含む `6d39d7a` 時点の件数である。`pytest --collect-only` では、`6d39d7a` の親コミットで 24 件、`6d39d7a` で 26 件(#11 で **+2**)。親コミットの 24 件と 1〜10 章の記録(23 件)の差 1 件は、PR #26(2026-11-27。`web` コンテナの追加と EP-13 の `web` 判定の置き換え)が `test_90_component_failures.py` に足した AIT-93(`test_web_down_marks_only_the_web_component_abnormal_and_recovers`)で、1〜10 章(2026-11-25 時点)には記録がない(git の差分と `def test_` の数で確認した。API のログの末尾にも AIT-93 が出る)。
+
+### 13.1 追加したテスト(`6d39d7a` の差分と `--collect-only` で確認)
+
+| テスト | 内容(作業記録 0008) |
+| --- | --- |
+| `test_description_is_normalized_stored_and_read_back_by_ep02_to_ep04` | 説明の正規化(全角空白・改行の前後を除去、中の改行は保持)と、EP-03・EP-02・保存値の一致。空白だけ・空・省略・null は null。EP-01 に `description` は出ない |
+| `test_description_over_the_limit_is_rejected_and_the_limit_counts_code_points` | 絵文字(U+1F600)で 1,001 文字は EP-03・EP-04 とも 400 `range`、1,000 文字は通る(上限をコードポイントで数える) |
+
+### 13.2 全件実行の結果
+
+| 実行 | 結果 | ログ |
+| --- | --- | --- |
+| `code-implementer` の実行(2026-12-02) | **26 passed in 456.44s(0:07:36)** | `tests/integration/api/results/pytest-20261202-142504.log` |
+| メインエージェントの再実行(2026-12-02。作業記録 0008・0011 の記載) | **26 passed in 580.41s(0:09:40)**、終了コード 0。実行後に `loreley-it` のコンテナ・ボリュームは残っていない | `pytest-20261202-144042.log` |
+
+ログは `.gitignore` の対象で、リポジトリには含まれない(手元にある)。環境の注意は、`crawler-integration.md` の 10.2 を参照(初回の起動の失敗が Crawler の IT と API の IT のどちらのものかは、作業記録に書かれていない)。
+
+### 13.3 未検証・留意
+
+- 孤立サロゲートを Admin API から実 Crawler まで通す結合テストは追加していない(作業記録 0009)
+- この章の実行は 2026-12-02 の記録で、今の `main` での再実行ではない(Issue #48 のユーザー回答 Q3。2026-12-06)
+- 出典: `agent_tasks/_archive/20261202_add_datasource_description/` の 0008・0011
