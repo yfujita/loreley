@@ -1,0 +1,11 @@
+## F1: OpenSearch を docker pause(読み取りタイムアウト型)
+paused at 22:44:23
+GET /sources  503 10.007941s  {"error":{"code":"unavailable","message":"the data store is unavailable","retryable":true}}
+GET /jobs  503 10.013879s  {"error":{"code":"unavailable","message":"the data store is unavailable","retryable":true}}
+GET /sources/src1  503 10.009111s  {"error":{"code":"unavailable","message":"the data store is unavailable","retryable":true}}
+GET /opensearch/cluster  503 10.011910s  {"error":{"code":"unavailable","message":"the data store is unavailable","retryable":true}}
+GET /dashboard  200 3.025397s  [('crawler', 'normal', None), ('indexer', 'normal', None), ('opensearch', 'undetermined', 'timeout')]
+api threads (just after dashboard): 5
+api threads (+3s): 5
+POST /opensearch/request  503 10.017820s  {"error":{"code":"unavailable","message":"the data store is unavailable","retryable":true}}
+unpaused at 22:45:21

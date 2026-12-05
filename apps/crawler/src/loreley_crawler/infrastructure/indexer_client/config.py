@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 @dataclass(frozen=True)
 class ApiTimeouts:
-    """API ごとの応答待ちのタイムアウト(秒)。既定値は architecture 11章の仮値。
+    """API ごとの応答待ちのタイムアウト(秒)。既定値は architecture 11章の値(計算と実測で確認済み)。
 
     ソース削除 1(discard)は実行中の削除バッチの完了を待つので長く、ソース削除 2 は
     `delete_by_query` を再実行して消し切るので、さらに長い(Indexer の設定に依存する。
@@ -32,8 +32,9 @@ class ApiTimeouts:
 class IndexerClientConfig:
     """`base_url` は `http://indexer:8000` のような接続先(パスを含めない)。
 
-    `connect_timeout_seconds` は接続の確立のタイムアウトで、API に共通(仮値。architecture 11章に
-    値はない)。接続できない Indexer(起動前など)で、リトライの待ちを長引かせないために短くする。
+    `connect_timeout_seconds` は接続の確立のタイムアウトで、API に共通(architecture 11章に
+    値はなく、実装の値)。接続できない Indexer(起動前など)で、リトライの待ちを長引かせない
+    ために短くする。
     """
 
     base_url: str

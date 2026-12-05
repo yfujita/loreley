@@ -1,0 +1,16 @@
+## M9-a: クロール中に indexer を docker stop
+indexer docker stop (クロール中) = 1.5s
+job: running None None stalled= False
+job(+6s): failed indexer_unavailable 2026-12-04T22:42:55.406Z stalled= False
+indexer health=healthy
+## M9-b: クロール中に crawler を docker stop
+job before stop: running None None stalled= False
+crawler docker stop (クロール中) = 6.1s
+crawler exit=0
+dashboard during crawler stop:
+200 0.057621 [('crawler', 'abnormal')]
+EP-06 on p1 while crawler stopped:
+503 0.018159
+job as seen by api (crawler stopped): running None None stalled= False
+job after crawler restart: failed crawler_restart 2026-12-04T22:43:43.660Z stalled= False
+2026-12-04 22:43:43,725 INFO __main__ startup recovery finished: failed_jobs=1 deleted_locks=1 kept_locks=0

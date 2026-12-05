@@ -1,0 +1,10 @@
+## M10: src1(10,000 文書)のソース削除
+{"count":10005,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0}}
+EP-05 202 0.036655
+delete job job-20261204T230531Z-47cf2a12: succeeded None 2026-12-04T23:05:31.664Z 2026-12-04T23:05:33.275Z (elapsed 6s)
+documents after:
+{"count":5,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0}}
+--- indexer access for delete APIs
+2026-12-04 23:05:31,695 INFO loreley_indexer.api.access POST /sources/{source_id}/deletions:discard 200 11.2ms
+2026-12-04 23:05:33,188 INFO loreley_indexer.api.access DELETE /sources/{source_id}/documents 200 1487.6ms
+2026-12-04 23:05:33,266 INFO loreley_indexer.api.access DELETE /sources/{source_id}/deletion-records 200 49.5ms

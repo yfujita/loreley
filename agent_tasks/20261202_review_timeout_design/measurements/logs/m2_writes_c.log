@@ -1,0 +1,16 @@
+## EP-05 delete-jobs x5 (t1..t5, 各回完了を待つ)
+t1 202 0.038523
+   job-20261204T223200Z-68f20691 -> succeeded
+   elapsed 3s
+t2 202 0.043367
+   job-20261204T223203Z-107c8279 -> succeeded
+   elapsed 0s
+t3 202 0.036363
+   job-20261204T223203Z-b2ecd5ea -> succeeded
+   elapsed 0s
+t4 202 0.041152
+   job-20261204T223204Z-2d35161d -> succeeded
+   elapsed 3s
+t5 202 0.083404
+   job-20261204T223207Z-2b4e085b -> succeeded
+   elapsed 0s

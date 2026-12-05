@@ -1,0 +1,17 @@
+## ジョブ記録 10,001 件の状態
+EP-01 GET /sources                 n=5 codes=[] median=0.032 max=0.087 min=0.028  all=0.028 0.030 0.032 0.035 0.087
+   codes: 200 200 200 200 200
+EP-02 GET /sources/src1            n=5 codes=[] median=0.036 max=0.039 min=0.034  all=0.034 0.036 0.036 0.036 0.039
+   codes: 200 200 200 200 200
+EP-09 GET /jobs (p1,25)            n=5 codes=[] median=0.027 max=0.036 min=0.019  all=0.019 0.026 0.027 0.029 0.036
+   codes: 200 200 200 200 200
+EP-09 GET /jobs (p100,ipp100=窓10000) n=5 codes=[] median=0.055 max=0.085 min=0.045  all=0.045 0.049 0.055 0.063 0.085
+   codes: 200 200 200 200 200
+EP-09 GET /jobs (p101=窓超え)         n=1 codes=[] median=0.009 max=0.009 min=0.009  all=0.009
+   codes: 400
+EP-10 GET /jobs/job-syn-00000      n=5 codes=[] median=0.027 max=0.039 min=0.022  all=0.022 0.022 0.027 0.027 0.039
+   codes: 200 200 200 200 200
+EP-10 GET /jobs/{実在 crawl}         n=5 codes=[] median=0.030 max=0.033 min=0.027  all=0.027 0.027 0.030 0.032 0.033
+   codes: 200 200 200 200 200
+EP-13 GET /dashboard               n=5 codes=[] median=0.027 max=0.035 min=0.020  all=0.020 0.020 0.027 0.028 0.035
+   codes: 200 200 200 200 200

@@ -9,7 +9,7 @@ import { toApiError } from '@/admin/api/errors/toApiError'
 import { assertValidPathParams } from '@/admin/api/pathParams'
 import { findShapeProblem, RESPONSE_SHAPES, ResponseShapeError } from '@/admin/api/responseShapes'
 
-/** 読み取り(GET)のタイムアウト。`api` 側の OpenSearch の最悪の待ち時間より先に切らない仮値(FARC-U-16)。 */
+/** 読み取り(GET)のタイムアウト。通常の最大(実測 約 0.9 秒)の約 50 倍。OpenSearch が応答しないとき(実測)は `api` が 10 秒で 503 を返す(E 5.3)。 */
 export const READ_TIMEOUT_MS = 45_000
 /** 書き込みのタイムアウト。`api` が Crawler を待って返す 504(約 63 秒)より後、Nginx の `proxy_read_timeout`(90 秒以上)以内(E 5.3)。 */
 export const WRITE_TIMEOUT_MS = 90_000

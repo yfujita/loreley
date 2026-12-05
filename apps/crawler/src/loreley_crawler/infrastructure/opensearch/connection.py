@@ -18,9 +18,10 @@ from urllib.parse import urlsplit
 
 from opensearchpy import OpenSearch
 
-# 通常の読み書きの仮値。Indexer の `os_request_timeout_seconds` と同じ。
+# 通常の読み書きの値(architecture 11章。計算と実測で確認済み)。
+# Indexer の `os_request_timeout_seconds` と同じ。
 DEFAULT_STORE_REQUEST_TIMEOUT_SECONDS = 30.0
-# ハートビート間隔(100 秒)より十分短い仮値(architecture 11章の「再試行間隔」の下に収める)。
+# ハートビート間隔(100 秒)より十分短い値(architecture 11章の「再試行間隔」の下に収める)。
 DEFAULT_HEARTBEAT_REQUEST_TIMEOUT_SECONDS = 10.0
 
 

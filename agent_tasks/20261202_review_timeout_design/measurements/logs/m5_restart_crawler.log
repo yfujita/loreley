@@ -1,0 +1,51 @@
+### crawler run 1: restart command=1.6s, healthy 16.3s after command returned
+  dash t=   0.1s code=200 dt=0.053s crawler=normal indexer=normal opensearch=normal
+  dash t=   2.3s code=200 dt=0.114s crawler=abnormal indexer=normal opensearch=normal
+  dash t=   6.6s code=200 dt=0.045s crawler=normal indexer=normal opensearch=normal
+  EP-06 t+0.3s -> 503 0.023s {"error":{"code":"crawler_unreachable","message":"the crawle
+  EP-06 t+1.7s -> 503 0.019s {"error":{"code":"crawler_unreachable","message":"the crawle
+  EP-06 t+3.1s -> 202 0.102s accepted
+  EP-06 t+4.4s -> 409 0.059s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+5.7s -> 409 0.04s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+7.1s -> 409 0.04s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+8.4s -> 409 0.04s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+9.7s -> 202 0.035s accepted
+  EP-06 t+11.0s -> 409 0.034s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+12.3s -> 409 0.032s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+13.6s -> 409 0.037s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+14.9s -> 409 0.048s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+16.3s -> 202 0.036s accepted
+### crawler run 2: restart command=1.4s, healthy 16.1s after command returned
+  dash t=   0.0s code=200 dt=0.042s crawler=normal indexer=normal opensearch=normal
+  dash t=   2.2s code=200 dt=0.022s crawler=abnormal indexer=normal opensearch=normal
+  dash t=   5.4s code=200 dt=0.057s crawler=normal indexer=normal opensearch=normal
+  EP-06 t+0.3s -> 503 0.014s {"error":{"code":"crawler_unreachable","message":"the crawle
+  EP-06 t+1.6s -> 503 0.012s {"error":{"code":"crawler_unreachable","message":"the crawle
+  EP-06 t+2.9s -> 202 0.04s accepted
+  EP-06 t+4.2s -> 409 0.035s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+5.5s -> 409 0.034s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+6.8s -> 409 0.04s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+8.1s -> 409 0.046s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+9.5s -> 202 0.075s accepted
+  EP-06 t+10.8s -> 409 0.037s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+12.1s -> 409 0.059s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+13.5s -> 409 0.032s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+14.8s -> 409 0.038s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+16.1s -> 202 0.046s accepted
+### crawler run 3: restart command=1.3s, healthy 16.1s after command returned
+  dash t=   0.0s code=200 dt=0.032s crawler=normal indexer=normal opensearch=normal
+  dash t=   3.2s code=200 dt=1.075s crawler=abnormal indexer=normal opensearch=normal
+  dash t=   5.4s code=200 dt=0.053s crawler=normal indexer=normal opensearch=normal
+  EP-06 t+0.3s -> 503 0.017s {"error":{"code":"crawler_unreachable","message":"the crawle
+  EP-06 t+1.6s -> 503 0.018s {"error":{"code":"crawler_unreachable","message":"the crawle
+  EP-06 t+2.9s -> 202 0.051s accepted
+  EP-06 t+4.3s -> 409 0.04s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+5.6s -> 409 0.033s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+6.9s -> 409 0.05s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+8.2s -> 409 0.041s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+9.6s -> 202 0.058s accepted
+  EP-06 t+10.9s -> 409 0.036s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+12.2s -> 409 0.04s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+13.5s -> 409 0.042s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+14.8s -> 409 0.036s {"error":{"code":"lock_held","message":"the source is locked
+  EP-06 t+16.1s -> 202 0.038s accepted

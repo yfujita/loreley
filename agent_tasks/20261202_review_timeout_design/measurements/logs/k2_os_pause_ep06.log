@@ -1,0 +1,18 @@
+## K2 実測: OpenSearch を docker pause したまま EP-06 (p1)
+p1 jobs before: 10 job-20261204T224656Z-b31fa615
+OS paused at 22:47:19
+EP-06 (OS paused): 504 59.954405s  {"error":{"code":"crawler_response_lost","message":"the response from the crawler was lost","retryable":false,"details":{"outcome_unknown":true}}}
+OS unpaused at 22:48:19
+crawler log (admission related) :
+2026-12-04 22:46:56,337 INFO loreley_crawler.api.access POST /sources/{source_id}/crawl-jobs 202 56.5ms
+2026-12-04 22:46:56,384 INFO loreley_crawler.crawl.executor crawl started: job_id=job-20261204T224656Z-b31fa615 source_id=p1
+2026-12-04 22:46:56,485 INFO loreley_crawler.connectors.filesystem.enumeration file system enumeration completed: source_id=p1 directories=2 documents=5 ignored(hidden=0 symlink=0 other_kind=0 excluded=0 not_included=0 broken_symlink=0 outs
+2026-12-04 22:47:01,875 INFO loreley_crawler.crawl.executor crawl ended: job_id=job-20261204T224656Z-b31fa615 outcome=succeeded
+2026-12-04 22:48:19,675 INFO loreley_crawler.api.access POST /sources/{source_id}/crawl-jobs 202 60338.0ms
+2026-12-04 22:48:19,722 INFO loreley_crawler.crawl.executor crawl started: job_id=job-20261204T224819Z-3a5089fc source_id=p1
+2026-12-04 22:48:19,818 INFO loreley_crawler.connectors.filesystem.enumeration file system enumeration completed: source_id=p1 directories=2 documents=5 ignored(hidden=0 symlink=0 other_kind=0 excluded=0 not_included=0 broken_symlink=0 outs
+2026-12-04 22:48:25,106 INFO loreley_crawler.crawl.executor crawl ended: job_id=job-20261204T224819Z-3a5089fc outcome=succeeded
+job-20261204T224819Z-3a5089fc succeeded 2026-12-04T22:48:19.665Z
+job-20261204T224656Z-b31fa615 succeeded 2026-12-04T22:46:56.328Z
+job-20261204T223340Z-ee153169 succeeded 2026-12-04T22:33:40.453Z
+p1 lock: {'state': 'none', 'job': None, 'acquired_at': None}

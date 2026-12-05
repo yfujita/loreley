@@ -107,7 +107,7 @@ uv lock --check              # uv.lock が pyproject.toml と一致している�
 
 **必須は 3 つ**: `OWNER`・`OPENSEARCH_URL`・`INDEXER_URL`。未設定だと、`invalid settings: LORELEY_CRAWLER_OWNER: missing; ...` のように、**環境変数名と検証の種別だけ**を標準エラー出力に出して終了する(終了コード 1)。値は、秘密値(`OPENSEARCH_PASSWORD` など)の漏洩を防ぐため出さない。
 
-**数値の既定値は設計書で未決のため仮値**(arch 11章。ジッタの割合 0.2、HTTP の待ち受け `127.0.0.1:8001`、Store 層・ハートビート専用のタイムアウト、停止の待ちなど、設計書にない仮値も含む)。実測して決める前提で、無制限のリトライにならないよう、リトライは必ず有限にしている。
+**時間・回数の既定値(リトライ・タイムアウト・猶予・ハートビート・Indexer API 別のタイムアウトなど)は、2026-12 の見直しで、計算と実測により確認した**(arch 11章。1 台の開発用 Mac での通常時の桁の確認。値は変えていない)。ただし、共通のリトライ(#71)と受付途中の猶予 60 秒(#70)は、構造的な問題が別 Issue に残るので**暫定維持**である。Scheduler の判定周期(30 秒)は未確認で、現行値を維持している。件数・容量の上限、ジッタの割合 0.2、HTTP の待ち受け `127.0.0.1:8001` などは、設計書にない仮値のままである。無制限のリトライにならないよう、リトライは必ず有限にしている。クロール中に Indexer を再起動・停止すると、Crawler の再試行(待ち合計約 3 秒)が先に尽きてジョブが `failed`(`indexer_unavailable`)になる(失敗したら Indexer が healthy になってからクロールを再実行する。Indexer 専用の再試行は #71)。
 
 ### 必須・接続・HTTP・ログ
 
@@ -234,7 +234,7 @@ curl -X POST "http://<crawler>/sources" -H 'Content-Type: application/json' -d '
 
 起動順(module 5.7。arch 10章): 設定の読み込みと整合性検査 → ログの設定 → 未設定の Indexer 上限の警告 → OpenSearch のクライアントの作成(接続はしない)→ 組み立て → **起動時の回復**(arch 5.8。前回の `running` ジョブを `failed`(`crawler_restart`)にし、不要なロックを削除する)→ Job Runner → Scheduler → HTTP の受け付け(uvicorn)。
 
-- **回復が終わるまで、`/healthz` を含めて、どの API にも接続できない**(接続拒否に見える)。回復は OpenSearch への読み書きで、OpenSearch の応答が遅いと、1 回のリクエストが最大 `OS_STORE_REQUEST_TIMEOUT_SECONDS` × `RETRY_MAX_ATTEMPTS` + 待ち = 既定 30 × 3 + 約 3 = 約 93 秒かかる。`HEALTHCHECK` の `--start-period` は、これを踏まえて 180 秒にしている(最悪のリクエスト約 2 回分(約 186 秒)に近い値。仮値で、実測ではない)。Compose などで独自のヘルスチェックを設定するときも、同じ考え方で猶予を取る
+- **回復が終わるまで、`/healthz` を含めて、どの API にも接続できない**(接続拒否に見える)。回復は OpenSearch への読み書きで、OpenSearch の応答が遅いと、1 回のリクエストが最大 `OS_STORE_REQUEST_TIMEOUT_SECONDS` × `RETRY_MAX_ATTEMPTS` + 待ち = 既定 30 × 3 + 約 3 = 約 93 秒かかる(読み取りタイムアウト型の障害を仮定した計算値で、保証された上限ではない)。`HEALTHCHECK` の `--start-period` は、これを踏まえて 180 秒にしている(回復の失敗の周期(約 93 秒)より長く、最小の 2 操作の最悪(約 186 秒)に近い値。不通時間の上限ではない)。Compose などで独自のヘルスチェックを設定するときも、同じ考え方で猶予を取る
 - 設定エラー・整合性検査の違反・OpenSearch に接続できない・回復の失敗は、**HTTP を開く前に**、トレースバックを標準エラー出力に出して終了コード非 0 で終了する(メッセージに値・秘密は含まない)。再起動ポリシーに任せる
 
 ### 停止(SIGTERM)
@@ -355,7 +355,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 **実コンテナ・実 compose**
 
-- **実 OpenSearch・実 Indexer に接続し、実行中のジョブがある状態での `docker stop`**: 所要時間と、猶予(`stop_grace_period`)を超えて SIGKILL されたときの挙動(uvicorn の `timeout_graceful_shutdown`・join の上限は仮値): **未実施**。PID 1 の Linux コンテナでの SIGTERM は、fake のバックエンド・実 uvicorn で終了コード 0 を確認済み(6 章)
+- **実 OpenSearch・実 Indexer に接続し、実行中のジョブがある状態での `docker stop`**: 猶予(`stop_grace_period`)を超えて SIGKILL されたときの挙動: **未実施**。所要時間は実測した(2026-12。10,000 件のクロール中の `docker stop` が約 6 秒で終了コード 0。1 台の開発用 Mac)。PID 1 の Linux コンテナでの SIGTERM は、fake のバックエンド・実 uvicorn で終了コード 0 を確認済み(6 章)
 - **`/healthz` が `healthy` になること**: **確認**。実 OpenSearch・実 Indexer に接続して回復が終わり、`HEALTHCHECK` が `healthy` になった(compose で `interval` と `start_period` だけ上書きしても、イメージの `test` は保持される)
 - 起動時の回復(`running` → `failed(crawler_restart)`、孤児ロックの削除)、ロック解放 API・取り消し API、定期起動(Scheduler)、10,001 件超の走査: 結合テストの対象外で**未実施**
 

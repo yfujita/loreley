@@ -1,0 +1,41 @@
+## F6: OpenSearch を pause したまま Crawler を restart
+OS paused at 22:56:41
+crawler restarted at 22:56:43
+t+0s running=true health=starting restarts=0 exit=0 dash=200 crawler=['abnormal']
+t+13s running=true health=starting restarts=0 exit=0 dash=200 crawler=['abnormal']
+t+26s running=true health=starting restarts=0 exit=0 dash=200 crawler=['abnormal']
+t+39s running=true health=starting restarts=0 exit=0 dash=200 crawler=['abnormal']
+t+51s running=true health=starting restarts=0 exit=0 dash=200 crawler=['abnormal']
+t+64s running=true health=starting restarts=0 exit=0 dash=200 crawler=['abnormal']
+t+77s running=true health=starting restarts=0 exit=0 dash=200 crawler=['abnormal']
+t+90s running=true health=starting restarts=0 exit=0 dash=200 crawler=['abnormal']
+t+103s running=true health=starting restarts=1 exit=0 dash=200 crawler=['abnormal']
+t+116s running=true health=starting restarts=1 exit=0 dash=200 crawler=['abnormal']
+t+128s running=true health=starting restarts=1 exit=0 dash=200 crawler=['abnormal']
+t+141s running=true health=starting restarts=1 exit=0 dash=200 crawler=['abnormal']
+t+154s running=true health=starting restarts=1 exit=0 dash=200 crawler=['abnormal']
+t+167s running=true health=starting restarts=1 exit=0 dash=200 crawler=['abnormal']
+t+180s running=true health=starting restarts=1 exit=0 dash=200 crawler=['abnormal']
+t+192s running=true health=starting restarts=2 exit=0 dash=200 crawler=['abnormal']
+t+205s running=true health=starting restarts=2 exit=0 dash=200 crawler=['abnormal']
+t+218s running=true health=starting restarts=2 exit=0 dash=200 crawler=['abnormal']
+t+231s running=true health=starting restarts=2 exit=0 dash=200 crawler=['abnormal']
+t+243s running=true health=starting restarts=2 exit=0 dash=200 crawler=['abnormal']
+t+256s running=true health=starting restarts=2 exit=0 dash=200 crawler=['abnormal']
+t+269s running=true health=starting restarts=2 exit=0 dash=200 crawler=['abnormal']
+t+282s running=true health=starting restarts=2 exit=0 dash=200 crawler=['abnormal']
+t+295s running=true health=starting restarts=3 exit=0 dash=200 crawler=['abnormal']
+--- crawler log
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/loreley_crawler/infrastructure/opensearch/opensearch_repository.py", line 93, in list_records
+    refresh_index(self._client, self._index_name)
+  File "/app/src/loreley_crawler/infrastructure/opensearch/client_calls.py", line 131, in refresh_index
+    response = run_query(lambda: client.indices.refresh(index=index_name))
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/loreley_crawler/infrastructure/opensearch/client_calls.py", line 109, in run_query
+    raise unexpected_response_error(classify_failure(error)) from None
+                                    ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/loreley_crawler/infrastructure/opensearch/classification.py", line 51, in classify_failure
+    raise StoreUnavailableError("connection_timeout") from None
+loreley_crawler.common.errors.StoreUnavailableError: connection_timeout
+OS unpaused at 23:01:50

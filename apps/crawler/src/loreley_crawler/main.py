@@ -84,9 +84,10 @@ from loreley_crawler.sources import SourceReader, SourceStore
 
 logger = logging.getLogger(__name__)
 
-# 停止時に、スレッドの終了を待つ上限(仮値。止まっているスレッドを見つけて警告するための待ち)。
+# 停止時に、スレッドの終了を待つ上限(止まっているスレッドを見つけて警告するための待ち。実測では
+# クロール中の停止が約 6 秒で終わる)。
 STOP_JOIN_TIMEOUT_SECONDS = 5.0
-# 停止時に、処理中の HTTP リクエストの完了を待つ上限(仮値。接続を持ち続けるクライアントで
+# 停止時に、処理中の HTTP リクエストの完了を待つ上限(接続を持ち続けるクライアントで
 # 停止が終わらないようにする)。
 HTTP_GRACEFUL_SHUTDOWN_SECONDS = 10
 

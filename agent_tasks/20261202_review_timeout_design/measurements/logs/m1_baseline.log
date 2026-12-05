@@ -1,0 +1,18 @@
+EP-01 GET /sources                 n=5 codes=[] median=0.032 max=0.085 min=0.027  all=0.027 0.029 0.032 0.036 0.085
+   codes: 200 200 200 200 200
+EP-02 GET /sources/src1            n=5 codes=[] median=0.036 max=0.045 min=0.032  all=0.032 0.034 0.036 0.038 0.045
+   codes: 200 200 200 200 200
+EP-09 GET /jobs (p1)               n=5 codes=[] median=0.021 max=0.023 min=0.017  all=0.017 0.019 0.021 0.023 0.023
+   codes: 200 200 200 200 200
+EP-10 GET /jobs/{id}               n=5 codes=[] median=0.031 max=0.033 min=0.028  all=0.028 0.029 0.031 0.031 0.033
+   codes: 200 200 200 200 200
+EP-11 GET documents skipped p1     n=5 codes=[] median=0.030 max=0.035 min=0.027  all=0.027 0.028 0.030 0.035 0.035
+   codes: 200 200 200 200 200
+EP-12 GET /opensearch/cluster      n=5 codes=[] median=0.037 max=0.129 min=0.031  all=0.031 0.035 0.037 0.040 0.129
+   codes: 200 200 200 200 200
+EP-13 GET /dashboard               n=5 codes=[] median=0.026 max=0.037 min=0.025  all=0.025 0.026 0.026 0.034 0.037
+   codes: 200 200 200 200 200
+EP-14 GET /meta                    n=5 codes=[] median=0.012 max=0.015 min=0.008  all=0.008 0.008 0.012 0.013 0.015
+   codes: 200 200 200 200 200
+EP-15 POST relay GET _cluster/health n=5 codes=[] median=0.015 max=0.018 min=0.012  all=0.012 0.014 0.015 0.015 0.018
+   codes: 200 200 200 200 200

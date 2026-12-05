@@ -41,7 +41,7 @@ LOSS_STOP_TIMEOUT = "stop_timeout"
 
 @dataclass(frozen=True)
 class HeartbeatSettings:
-    """秒数の仮値(architecture 11章・module CM-U-6。設定可能)。
+    """秒数の既定値(architecture 11章・module CM-U-6。設定可能。計算で整合を確認済み)。
 
     再試行間隔 < 更新間隔 < リース時間。停止の待ちの上限は、ハートビート専用クライアントの
     タイムアウト以上(更新 1 回 + 読み直し 1 回ぶん)にする(整合性は `config.py` が検査する)。

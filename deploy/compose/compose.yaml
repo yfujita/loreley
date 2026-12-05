@@ -10,7 +10,7 @@
 #   docker compose up -d --build opensearch opensearch-init indexer
 #   api は opensearch と opensearch-init だけを待つ(crawler・indexer が落ちていても起動する)。
 #   web は api の healthy を待つ。api は web を待たない(web が落ちていても api は起動する)。
-#   起動直後は、crawler・indexer・web が接続できるようになるまで、api の画面の状態は「異常」に見える(設計書の記述。実機未確認)。
+#   起動直後は、crawler・indexer・web が接続できるようになるまで、api の画面の状態は「異常」に見える(実測: Crawler・Indexer を `restart` したときは約 3〜4 秒で受付を再開し、Docker の healthy 表示は interval 15 秒の分だけ遅れて約 16 秒後。全体を起動した直後の見え方は未確認)。
 # 停止(データは残す): docker compose down
 # 停止(データも消す): docker compose down -v
 #
@@ -161,7 +161,8 @@ services:
       - "127.0.0.1:${INDEXER_HOST_PORT:-8000}:8000"
     # 起動時に OpenSearch へ到達できないとプロセスが終了する設計のため、再起動ポリシーが必要。
     restart: unless-stopped
-    # SIGTERM 後、実行中の削除バッチの完了を待つため。Docker の既定 10 秒では足りないことがある。
+    # SIGTERM 後、実行中の削除バッチと処理中の HTTP リクエスト(uvicorn は期限なしで完了を待つ)の
+    # 完了を待つため。Docker の既定 10 秒では足りないことがある。実測の停止はクロール中でも約 1.5 秒。
     stop_grace_period: 30s
     # healthcheck は、イメージの HEALTHCHECK(/healthz、start-period 120 秒)をそのまま使う。
 
@@ -211,7 +212,7 @@ services:
     # 起動時に OpenSearch へ到達できない・設定が不正だとプロセスが終了する設計のため、再起動ポリシーが必要。
     restart: unless-stopped
     # SIGTERM 後、uvicorn・Scheduler・Job Runner の停止を待つため。Docker の既定 10 秒では足りない
-    # ことがある(Dockerfile のコメント参照。30 秒以上にする)。
+    # ことがある(Dockerfile のコメント参照。30 秒以上にする)。実測の停止は、クロール中で約 6 秒。
     stop_grace_period: 30s
     # healthcheck は、イメージの HEALTHCHECK(/healthz、start-period 180 秒)をそのまま使う。
     # 起動時の回復(OpenSearch への読み書き)が終わるまで接続できないため、start-period が長い。
