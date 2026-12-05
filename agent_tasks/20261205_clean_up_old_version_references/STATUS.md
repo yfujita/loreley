@@ -5,7 +5,7 @@
 - 状態: in_progress
 - 現在工程: フェーズ 5-1(PR-1 の document-reviewer)
 - 最終更新: 2026-12-06
-- 最新作業記録: 0004-phase1-2-decisions-v05-and-test-results.md
+- 最新作業記録: 0005-pr1-review-and-fixes.md
 
 ## 現在の状況
 
@@ -13,7 +13,7 @@
 
 ## 次のアクション
 
-1. PR-1 の document-reviewer → 指摘対応 → PR-1 作成
+1. 修正差分の再確認 → PR-1 作成
 2. PR-1 のマージ後にフェーズ 4(PR-2)
 
 ## 未解決事項
