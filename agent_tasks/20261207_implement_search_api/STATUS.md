@@ -3,9 +3,9 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: 実施 P1(既存コードの基盤変更)
+- 現在工程: 実施 P2(infrastructure の documents_reader)
 - 最終更新: 2026-12-07
-- 最新作業記録: 0005-p0-preparation.md
+- 最新作業記録: 0006-p1-foundation-changes.md
 
 ## 有効な作業プラン
 
@@ -13,12 +13,12 @@
 
 ## 現在の状況
 
-ユーザーが 0002・0003 を承認した(2026-12-07)。5 MiB 級の機能テストは CI に載せない。補足 S1〜S4 は 0004 に記録済み。P0 は完了(0005。ブランチ `feature/20261207-implement-search-api`、開始 SHA `ef99555695920ae5368027078da944ba8c7a343b`、ベースライン 3941 passed、SAPI-U-13 は Crawler のコネクタが NFC を保証・Indexer は正規化しない)。P1 に着手する。
+ユーザーが 0002・0003 を承認した(2026-12-07)。5 MiB 級の機能テストは CI に載せない。補足 S1〜S4 は 0004 に記録済み。P0 は完了(0005。ブランチ `feature/20261207-implement-search-api`、開始 SHA `ef99555695920ae5368027078da944ba8c7a343b`、ベースライン 3941 passed、SAPI-U-13 は Crawler のコネクタが NFC を保証・Indexer は正規化しない)。P1 も完了(0006。`openapi_enabled` の共通区画化、`search` 区分 16、3946 passed)。P2 に着手する。
 
 ## 次のアクション
 
-1. P1(既存コードの基盤変更。code-implementer): `config.py` の `ApiConfig.openapi_enabled`・区画付け替え、`common/concurrency.py` の `CATEGORY_SEARCH`=16、テスト更新
-2. P2・P3 へ進み、完了後に R-A レビュー
+1. P2(infrastructure の documents_reader。code-implementer)
+2. P3(search の純粋層)→ R-A レビュー
 
 ## 未解決事項
 
