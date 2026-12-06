@@ -19,7 +19,7 @@
 参照する設計書の章:
     - admin-api-v0.6.md 2.3(エラー code)、2.6(Crawler 写像)、8.1(EP-13)、10.1・10.2(失敗時の振る舞い)
     - admin-api-v0.6.md 3.5(EP-05 の `rerun_of` と 409 `delete_rerun_not_allowed`。AIT-91 の再実行)
-    - api-base-design-v0.6.md 9 章の HO-55(EP-13 の `web` 判定は `web` の `/admin/` への HTTP 確認)
+    - api-base-design-v0.7.md 9 章の HO-55(EP-13 の `web` 判定は `web` の `/admin/` への HTTP 確認)
     - crawler-architecture-v0.6.md 7.8(Indexer のエラー別の扱い)、8.1・8.3(ソース削除の順と再実行)
     - crawler-architecture-v0.6.md 5.8(起動時の回復)
 

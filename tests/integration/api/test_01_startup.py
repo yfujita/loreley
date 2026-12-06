@@ -8,7 +8,7 @@
 
 参照する設計書の章:
     - admin-api-v0.6.md 7.1(EP-12)、8.1(EP-13)、8.2(EP-14)
-    - api-base-design-v0.6.md 8 章(compose)、6 章(`/healthz`)
+    - api-base-design-v0.7.md 8 章(compose)、6 章(`/healthz`)
     - deploy/compose/compose.yaml(`api` の環境変数・共通変数)、apps/web(実 `web`。api が `http://web:80/admin/` を確認する)
 
 扱うシナリオ: AIT-01
