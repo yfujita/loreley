@@ -109,7 +109,7 @@ docker compose down -v                # 停止してデータ(名前付きボリ
 
 - **起動順**: `opensearch` が healthy、`opensearch-init` が正常終了してから起動する。**`crawler`・`indexer`・`web` は待たない**。落ちていても、api は起動して、その異常を状態として返す(設計書 `api-base-design-v0.7.md` 8 章)。`restart: unless-stopped`
 - **healthcheck**: イメージの `HEALTHCHECK`(`GET /healthz`、`start-period` 10 秒)をそのまま使う。`/healthz` は OpenSearch・Crawler・Indexer に接続せず、api 自身が受け付けを始めていれば 200 を返す
-- **接続先**: OpenSearch・Crawler・Indexer・web へは、内部ネットワークのサービス名(`http://opensearch:9200`・`http://crawler:8001`・`http://indexer:8000`・`http://web:80`)で接続する。api が Crawler を呼ぶので、Crawler をホストに公開する必要はない。`web` へは `LORELEY_API_WEB_URL`(`http://web:80`)の `/admin/` の 200 で死活を確認する(EP-13)
+- **接続先**: OpenSearch・Crawler・Indexer・web へは、内部ネットワークのサービス名(`http://opensearch:9200`・`http://crawler:8001`・`http://indexer:8000`・`http://web:80`)で接続する。api が Crawler を呼ぶので、Crawler をホストに公開する必要はない。`web` へは `LORELEY_API_WEB_URL`(`http://web:80`)の `/admin/` が 2xx かどうかで死活を確認する(EP-13)
 - **索引名**: `sources`・`jobs` は Crawler と、`deletions` は Indexer と同じ変数から渡す(上の表)。検索インデックスは、エイリアスを渡す。実体名(`opensearch-init` の `SEARCH_INDEX_NAME`)は渡さない。再インデックスでエイリアスを付け替えたあとに、古い索引を読まないため
 - **Crawler と同じ値で渡す設定**: cron のタイムゾーンと受付途中のロックの猶予は、1 つの変数から Crawler と api の両方に渡す(上の表)。api は Crawler の値を読めないので、この変数で揃える
 - **`LORELEY_API_OPENAPI_ENABLED` は渡さない**: 既定(無効)のまま。`/api/admin/v1/openapi.json` は公開されない(結合テストの AIT-01 で 404 を確認)
@@ -126,7 +126,7 @@ docker compose down -v                # 停止してデータ(名前付きボリ
 - **役割**: Nginx が、`/admin/` で Admin View(`apps/web` のビルド成果物 `dist/`)を静的配信し、`/api/` を `api:8080` に中継する。ブラウザから見て同一オリジンなので CORS は要らない。`/admin`(スラッシュなし)は 301 で `/admin/`、`/` は 302 で `/admin/`、`/api`(スラッシュなし)は 301 で `/api/` になる。定義したパス以外(`/index.html`・`/healthz` など)は 404。設定は `apps/web/nginx/default.conf`
 - **公開**: `127.0.0.1:${WEB_HOST_PORT:-8090}`(コンテナ内は 80 固定)。ブラウザで `http://127.0.0.1:8090/admin/` を開く
 - **起動順**: `api` が healthy になってから起動する(`depends_on` の `service_healthy`。起動直後の `/api/` が 502 にならないようにするため)。逆に、**`api` は `web` を待たない**(`web` が落ちていても `api` は起動する)。`restart: unless-stopped`。nginx は `api` の名前解決を実行時に行うので、`api` が停止中でも `web` は起動できる
-- **healthcheck**: イメージの `HEALTHCHECK`(`/admin/` の 200)をそのまま使う。`/healthz` の location はない。`api` の Dashboard(EP-13)の `web` の判定も、同じ `/admin/` の 200 を確認する
+- **healthcheck**: イメージの `HEALTHCHECK`(`/admin/` の 200)をそのまま使う。`/healthz` の location はない。`api` の Dashboard(EP-13)の `web` の判定も、同じ `/admin/` を確認し、2xx なら normal とする
 - **`api` が止まっているとき**: `/api/` は Nginx の HTML の 502 になる(実機確認済み)。`/admin/` は 200 のまま。`api` が起動すれば `/api/` は復旧する(`web` の再起動は要らない)。`api` の Crawler 待ち(約 63 秒)の結果不明の JSON 504(`crawler_response_lost`)より先に Nginx が切れないよう、`proxy_read_timeout` は 90 秒にしている
 - **再起動**: `docker restart <web のコンテナ>`(実機で確認。`docker compose restart web` は未確認)。なお、compose v2.3.3 の `docker compose up -d --no-deps --force-recreate web` は、`--no-deps` を付けても `depends_on` の `api` を起動する(実機で確認)ので、手順に使わない
 - **イメージのビルド**: `apps/web/Dockerfile` が、Node のステージで `npm ci` → `npm run build`(`vue-tsc` → `vite build`)を行い、`dist/` を Nginx のイメージにコピーする。**ビルドには npm レジストリへの接続が必要**。ベースイメージ(Node・Nginx)はタグとダイジェストで固定している(更新の運用は Dockerfile の冒頭のコメント)。型生成(`gen:api`)はビルドで行わない
