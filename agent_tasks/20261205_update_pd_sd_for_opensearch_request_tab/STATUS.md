@@ -2,20 +2,18 @@
 
 ## 基本情報
 
-- 状態: in_progress
-- 現在工程: マージ待ち
+- 状態: done
+- 現在工程: 完了(PR #90 のマージ待ち)
 - 最終更新: 2026-12-06
 - 最新作業記録: 0008-task-review-and-pr.md
 
 ## 現在の状況
 
-プラン(0002)に沿って、PD v0.21・SD v0.10・API 基本設計 v0.7 を作成し、document-reviewer(再レビューで Critical・Important なし)と task-reviewer の指摘に対応した(0003〜0008)。ブランチ `docs/issue-49-pd-sd-opensearch-request`、PR #90(`closes #49`)を作成済み。開始時点の main は 498390a2f1a3173134f33449a06047e8da0b40c3。task-reviewer の指摘で、docs の外の `api-base-design-v0.6.md` 参照 5 か所(README・テストの docstring)を v0.7 に直した(ユーザー確認済み。0008)。PR #90 の `ci-result` は成功済みで、この追加分の push 後に再確認する。
+プラン(0002)に沿って、PD v0.21・SD v0.10・API 基本設計 v0.7 を作成し、document-reviewer(再レビューで Critical・Important なし)と task-reviewer の指摘に対応した(0003〜0008)。ブランチ `docs/issue-49-pd-sd-opensearch-request`、PR #90(`closes #49`)を作成済み。開始時点の main は 498390a2f1a3173134f33449a06047e8da0b40c3。task-reviewer の指摘で、docs の外の `api-base-design-v0.6.md` 参照 5 か所(README・テストの docstring)を v0.7 に直した(ユーザー確認済み。0008)。PR #90 の `ci-result` は、v0.6 参照の追従を含む最新のコミット(b958d4b)でも成功した(2026-12-06)。ユーザーが内容に問題ないことを確認し、状態を `done` にしてこの PR に含めることを指示した(2026-12-06)。
 
 ## 次のアクション
 
-1. push 後に PR #90 の `ci-result` を確認する
-2. ユーザーが PR #90 をマージする(エージェントはマージしない)
-3. マージ後、状態を `done` にする
+1. ユーザーが PR #90 をマージする(エージェントはマージしない)
 
 ## 未解決事項
 
