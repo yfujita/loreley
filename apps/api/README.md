@@ -11,7 +11,7 @@
 - **構成**: `main`(設定・ログ設定・組み立て・起動)、`config`(環境変数)、`server`(外側のアプリ。機能を載せる口)、`health`(ヘルスチェック)、`admin`(Admin API)、`infrastructure`(OpenSearch・Crawler・死活確認の各クライアント)、`common`(エラー形式・アクセスログ・ログ設定など)
 - **共通の挙動**: エラーは `{"error": {"code", "message", "retryable"}}`(任意で `details`)の JSON、未定義のパスは 404 `not_found`、未定義のメソッドは 405 `method_not_allowed`。アクセスログは自前(メソッド・ルートのテンプレート・ステータス・所要時間)で、`/healthz` は DEBUG。エラー応答・ログには入力値・認証情報・原本のパスを出さない。対話型ドキュメント(`/docs`・`/redoc`)と CORS はない
 - **MVP の前提**: 単一ホスト・単一プロセス・**認証なし**
-- **Web UI の配信は `api` の役割ではない**: Web UI(`/admin/`)の静的配信と `/api/` の中継は、`web` コンテナ(Nginx。`apps/web`)が担う。`api` は静的ファイルを配信せず、イメージにも Web の成果物を含まない。EP-13 の `web` は、`LORELEY_API_WEB_URL` の `/admin/` を HTTP で確認した結果(200 なら normal)を返す
+- **Web UI の配信は `api` の役割ではない**: Web UI(`/admin/`)の静的配信と `/api/` の中継は、`web` コンテナ(Nginx。`apps/web`)が担う。`api` は静的ファイルを配信せず、イメージにも Web の成果物を含まない。EP-13 の `web` は、`LORELEY_API_WEB_URL` の `/admin/` を HTTP で確認した結果(2xx なら normal)を返す
 
 ## 2. 公開範囲と安全性(必ず読むこと)
 
@@ -110,7 +110,7 @@ docker run --restart unless-stopped \
 | `OPENSEARCH_URL` | OpenSearch の接続先(`http`・`https`) |
 | `CRAWLER_URL` | Crawler の接続先。**`http` だけ**。パス・クエリを持たない(`http://crawler:8001` の形。末尾の `/` は取り除く) |
 | `INDEXER_URL` | Indexer の接続先(`/healthz` の確認だけに使う)。`CRAWLER_URL` と同じ形で、`http` だけ |
-| `WEB_URL` | `web`(Nginx)の接続先(EP-13 の `web` の確認だけに使う)。`CRAWLER_URL` と同じ形で、`http` だけ。パス・クエリを持たない(末尾の `/` は取り除く)。確認先は `{WEB_URL}/admin/`(200 で normal)。compose では `http://web:80` |
+| `WEB_URL` | `web`(Nginx)の接続先(EP-13 の `web` の確認だけに使う)。`CRAWLER_URL` と同じ形で、`http` だけ。パス・クエリを持たない(末尾の `/` は取り除く)。確認先は `{WEB_URL}/admin/`(2xx で normal)。compose では `http://web:80` |
 
 **待ち受けとログ**
 
