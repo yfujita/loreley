@@ -1,11 +1,10 @@
 # Search API モジュール構成設計書 v0.1
 
-- 版: v0.1(初版。**ゲート3回答済み(2026-12-06。回答の正本は作業記録 0018)**。実装タスクで SAM-P(ゲート3で回答のなかった案)と SAPI-U・SAA-U・SAM-U を確認する。区分欄が正)
+- 版: v0.1(初版。ゲート3 回答済み(2026-12-06。回答の正本は作業記録 0018)。実装タスクで SAM-P(ゲート3で回答のなかった案)と SAPI-U・SAA-U・SAM-U を確認する。区分欄が正)
 - 更新日: 2026-12-07
 - 前版: なし
 - 位置づけ: Search API(`api` コンテナの `search` パッケージ)の**モジュール・ディレクトリ・依存規則・DI・テストの配置**。契約は S(`search-api-v0.1.md`)、内部の設計(クエリ・ハイライト・取得・SEP-03 の導出・設定・並行性・障害時の動作)は SC(`search-api-architecture-v0.1.md`)が正本で、本書は**それを `apps/api` のどこにどう置くか**を決める。共通規約は `../api-base-design-v0.9.md`(以下 A。共通規約の本文は v0.8 と同じ)、構成の手本は `../admin/admin-api-module-structure-v0.4.md`(以下 AM)。MCP Server の接続方式・Tool の設計は含まない。
-- 改訂履歴(v0.1。2026-12-06): 初版(R2 のレビュー指摘への対応を反映済み)。S・SC と、作業記録 0000〜0012、`apps/api` の実装(10.1 に確認した範囲)を入力にした。**確定(K)は 0000 §4 の制約だけ**。ほかはすべて案・実装で確認した事実・導出で、ユーザー判断が要る点は案を比較して推奨を付け、10.4 に一覧にした(ゲート3の確認候補)。承認済みにしていない(**初版時点の記述。ゲート3で回答済み。次の行**)。
-- 改訂履歴(v0.1 のゲート3の反映。2026-12-06・SG3-27 は 2026-12-07): ゲート3(0018。SG3-1〜26。追加確認 SG3-27(SEP-02 の単独取得。2026-12-07)を含む)の回答を反映した。回答した項目は区分を「確定(ゲート3。0018 SG3-n)」にした(ID の接頭辞は変えない)。**内容が変わったもの**: SG3-3(契約で非 null の項目が読めない行は除外し ERROR ログ。4.5・4.6)、SG3-4(OpenSearch の 400 を含め読み取りの失敗はすべて 503。`QueryRejectedError`・`guarded_search` を取り下げ。`get` は `reading.fetch_documents` を再利用。3.2・4.8・5.1・SAM-P-9)、SG3-5(429 は A 5.6 のとおり再試行。4.8・5.1・SAM-P-8)、SG3-9(読み取りクライアントは Admin と共有。`create_search_connection` を削除。2.2・3.2・4.1・4.8・SAM-P-8)。10.4 を「ゲート3の回答」の表に置き換えた。SAM-U-2 は取り下げ。
+- 改訂履歴(v0.1。2026-12-06。SG3-27 は 2026-12-07): 初版。S・SC と、作業記録 0000〜0020、`apps/api` の実装(10.1 に確認した範囲)を入力にした。確定(K)は 0000 §4 の制約だけで、ほかは案・実装で確認した事実・導出。ゲート3(0018)の回答を反映し、回答した項目の区分は「確定(ゲート3。0018 SG3-n)」(ID の接頭辞は変えない)。10.4 は旧仮番号 `C-n`・`N-n` と SG3-n の対応表。SAM-U-2 は取り下げ。
 - 出典の略記: 「0000〜0012」は、タスク `20261206_create_search_api_design_doc` の作業記録。S・SC の ID は `SAPI-*`・`SAA-*`・旧仮番号 `C-n`(SC 14.7)で引用する。
 
 ## 0. この文書について
@@ -19,7 +18,7 @@
 | 区分 | 意味 |
 | --- | --- |
 | 確定(`-K-`) | 0000 にユーザーが書いた事項、0001 のユーザー回答、0007 の SG2-13・SG2-16、ゲート3の回答(0018)で確定した事項((v)。下の行)。**本書の K は 0000 §4 の制約だけ**(10.2。S・SC と同じ定義。ゲート3の確定は ID の接頭辞を変えず、区分欄に書く) |
-| 確定(ゲート3。ID は `-P-`・`-U-` のまま) | ゲート3(2026-12-06。記録は 0018)でユーザーが選択肢を選んで回答した事項(S・SC の同名の区分と同じ)。区分欄に「確定(ゲート3。0018 SG3-n)」と書く。`-K-` と同じ強さで、**ID の接頭辞は変えない**。推奨と違う回答は回答どおりに書き直した。**現在の区分は 10.3・10.4 の区分欄が正** |
+| 確定(ゲート3。ID は `-P-`・`-U-` のまま) | ゲート3(2026-12-06。記録は 0018)でユーザーが選択肢を選んで回答した事項(S・SC の同名の区分と同じ)。区分欄に「確定(ゲート3。0018 SG3-n)」と書く。`-K-` と同じ強さで、**ID の接頭辞は変えない**。**現在の区分は 10.3・10.4 の区分欄が正** |
 | 承認済みの案 | ユーザーがゲート1・2 で承認した案(S・SC の引用)。ゲート3で最終確認したものは「確定(ゲート3)」に移した |
 | 案 | ユーザーが承認していない提案。ゲート3で回答のなかったもの(実装タスクで確認する)がここに残る |
 | 未決 | 決めていない |
@@ -297,7 +296,7 @@ create_app(
 | `DocumentFetchService.fetch` | `FetchCriteria` | `DocumentContent` | `DocumentNotFoundError`・`SearchUnavailableError` | SR-2 |
 | `SourceListService.list_sources` | なし | `SourceSummary` の列(`source_id` の昇順) | `SearchUnavailableError` | SR-3・SR-4・SR-5 |
 
-- **値の規則の呼び出し位置**: 規則そのもの(`criteria`)は純粋関数で、HTTP は `routers/request_input.py` から、MCP はサービスを呼ぶ側(Tool の引数を渡す側)から呼ぶ。サービスは `criteria` を import せず、**検証済みの型**(`base/models.py` の frozen dataclass)を受ける(SC 4.6 の (A)。確定(ゲート3。SG3-13)の具体)。`SearchCriteria` などは frozen dataclass で、`criteria` の外でも作れてしまう。**「検証済みの型は `criteria` の関数だけが作る」は慣習で守る**(AST 検査の対象外。限界)。呼び忘れは、`routers` のテスト(違反が 400 になること)と、MCP を実装するときのテストで検出する。
+- **値の規則の呼び出し位置**: 規則そのもの(`criteria`)は純粋関数で、HTTP は `routers/request_input.py` から、MCP はサービスを呼ぶ側(Tool の引数を渡す側)から呼ぶ。サービスは `criteria` を import せず、**検証済みの型**(`base/models.py` の frozen dataclass)を受ける(SC 4.6 の (A)。確定(ゲート3。SG3-13)の具体。SG3-13 の回答の文言は「サービス層の入口(純粋関数)」だが、意味(実装位置は HTTP から独立した `criteria`)は変わらない。文言の明確化であって解釈の変更ではない。ルーター配置 (B) と違うのは、`criteria` が HTTP に依存せず MCP も同じ関数を呼ぶ点)。`SearchCriteria` などは frozen dataclass で、`criteria` の外でも作れてしまう。**「検証済みの型は `criteria` の関数だけが作る」は慣習で守る**(AST 検査の対象外。限界)。呼び忘れは、`routers` のテスト(違反が 400 になること)と、MCP を実装するときのテストで検出する。
 - `Result` の扱い: `Ok` なら値、`Failed` なら `SearchUnavailableError`(`retryable` は常に真。SC 10.6)。読み取りは `runner.run(CATEGORY_SEARCH, …)`。サービスが Reader を直接呼ばない(R9)。
 - `SourceListService`: **直列**に読む(Admin の EP-01 と同じ。`admin/services/source_catalog.py:97-142`)。① `SourcesReader.list_all()`(引数なし。cron・TTL を含む全項目を読み、応答の組み立てで必要な項目だけを使う。SC 8.4。C-8 (2))→ ② `JobsReader.latest_by_source` → ③ `SearchIndexReader.count_by_source` を `runner.run(CATEGORY_SEARCH, …)` で順に呼び、**最初の `Failed` で打ち切って**全体を `SearchUnavailableError` にする(S 5.3。②③は ① の結果が 0 件なら呼ばない)。`derivation.source_summary` で組み立てる。`connector_type`・`status` が読めない(キーなし・型違い(文字列でない))行は、**その行だけ除外し、ERROR ログを出す**(確定(ゲート3。SG3-3)。SC 8.5。未知の文字列は除外せず返す(案。導出。S 2.3・SAPI-P-45 (c))。ログは `source_id` と項目名だけで、**ログの項目と層(`services`)は 0018 の回答にない設計案**(SAPI-P-45 (d))。ログの出し方は 4.6)。除外した行は応答に出ない。Reader の失敗は従来どおり全体の失敗。**`runner.run_all` は使わない**: 期限(`deadline_seconds`)が必須で、期限切れは `Abandoned` で返る(`common/concurrency.py:55`)ため、「リクエスト全体の期限なし」(SAPI-P-39。HO-77)と衝突しうる。並行化が要る場合は、期限と `Abandoned` の扱いを決めて将来のゲート候補にする(SAM-U-6)。
 - `DocumentSearchService`: `query.build_search_body(criteria)` → `documents.search(body)` → `derivation` でドメインの型へ。**契約で非 null の項目(`source_id`・`index_status`)が読めない(キーなし・型違い)ヒットは、その行だけを除いて `SearchPage` に入れ、除外した件ごとに ERROR ログを出す**(確定(ゲート3。SG3-3)。`index_status` の未知の文字列は除外せず返す(案。導出)。`total` は除外前のヒット数のまま。ログの項目(`document_id`・`source_id`・項目名だけ)と層(`services`)は設計案(SAPI-P-45 (d))。次のページの `offset` は `offset + limit`、続きは `offset + limit < min(total, 10,000)`。S 2.6)。`offset + limit` が上限(S 2.7)を超えるものは `criteria` で 400 にしてあるので、OpenSearch には送らない。
@@ -317,7 +316,7 @@ create_app(
 | ハイライトの設定 | `query/highlight.py` | 定数(SC 5.2) |
 
   - `build_search_body(criteria)` は SC 4.2 の 2 つの形(キーワードあり・なし)を辞書で返す**公開の純粋関数**(評価用スクリプトが同じ関数で本文を作れる。SC 13.8)。毎回新しい辞書を返す(定数の辞書を共有して変更されないように)。
-- **`derivation`**(`infrastructure` の型を import せず、`str`・`Mapping`・数値などのプリミティブを受ける。`services` が `ScoredHit`・`StoredRecord` を取り出して渡す。Admin の `read_source_row(record_id, source)` と同じ形): `digest_of`(SC 5.4。`highlight.content` をそのまま、欠落・読めない値は `[]`)、`slice`(SC 6.2。コードポイント単位)、`document_view`(欠落と `null` を同じに扱う。一覧の行で非 null の項目が読めなければ**その行を除外した結果と、除外した行の識別情報(`document_id`・`source_id`・項目名)を返す**(SC 7.1。ログは `services` が `logging` の通常の ERROR 呼び出しで出す。`extra`・`exc_info` を使わない。6 章 7)。SEP-02 の単独の取得は形の異常として `SearchUnavailableError`(ERROR ログ付き。確定(SG3-27)))、`source_summary`(SC 8.1・8.2 (a)。**Admin の `admin/derivation` と同じ定義を、Search 内に持つ**。約 30〜40 行の重複。契約テストで固定する。SC 8.3)。
+- **`derivation`**(`infrastructure` の型を import せず、`str`・`Mapping`・数値などのプリミティブを受ける。`services` が `ScoredHit`・`StoredRecord` を取り出して渡す。Admin の `read_source_row(record_id, source)` と同じ形): `digest_of`(SC 5.4。`highlight.content` をそのまま、欠落・読めない値は `[]`)、`slice`(SC 6.2。コードポイント単位)、`document_view`(欠落と `null` を同じに扱う。**取得結果は `index_status` と `content` の組み合わせも判定する**: `indexed` で `content` が文字列でなければ形の異常、`extract_failed` は `content` を返さない(`null`)、未知の `index_status` は `content` が文字列なら切り出し・欠落か `null` なら `content=null`・`total_length=null`・文字列でなければ形の異常(S 4.2。SC 7.1。案)。形の異常は、異常を表す値(項目名つき。値は持たない)として返し、`services` が `SearchUnavailableError` にして ERROR ログを出す。`slice` は文字列だけを受けて切り出す(型の判定をしない)。一覧の行で非 null の項目が読めなければ**その行を除外した結果と、除外した行の識別情報(`document_id`・`source_id`・項目名)を返す**(SC 7.1。ログは `services` が `logging` の通常の ERROR 呼び出しで出す。`extra`・`exc_info` を使わない。6 章 7)。SEP-02 の単独の取得は形の異常として `SearchUnavailableError`(ERROR ログ付き。確定(SG3-27)))、`source_summary`(SC 8.1・8.2 (a)。**Admin の `admin/derivation` と同じ定義を、Search 内に持つ**。約 30〜40 行の重複。契約テストで固定する。SC 8.3)。
   - `source_summary.py` の対象: `last_completed_at`(`finished_at` の最大のエポックミリ秒 → UTC ミリ秒の文字列。`common/timestamps.format_instant` を使う)、`last_crawl`(保存値の `status`・`started_at`・`finished_at`)、読めない値の扱い。
 
 ### 4.7 `search/base`(SAM-P-14)
@@ -327,14 +326,14 @@ create_app(
 - `violations.py`: `Reason`(`type`・`format`・`range`・`unknown_field`。S 2.4)・`FieldViolation(field, reason)`(**値を持たない**。A 5.2)。
 - `errors.py`: `InvalidCriteriaError`・`DocumentNotFoundError`・`SearchUnavailableError`(いずれも `common.http` を使わない)。メッセージに入力値を含めない。
 
-### 4.8 `infrastructure/opensearch` への追加(SAM-P-9。確定(ゲート3。SG3-4・SG3-9)で書き直した)
+### 4.8 `infrastructure/opensearch` への追加(SAM-P-9。確定(ゲート3。SG3-4・SG3-9))
 
 - **`OpenSearchDocumentsReader`**(`documents_reader.py`。`READER_FILES` に登録): Protocol `DocumentsReader` の公開メソッドは `search(body)`・`get(document_id, fields)` の 2 つ。名前に書き込みを表す語(`WRITE_VERBS`)を含めない。
   - `search(body)`: `ReadOnlyOpenSearch.search(index=<エイリアス>, body=body)` を既存の **`guarded_read`** で包み(400 を含む例外は `failed_from_exception` が `Failed` にし、`error_type` と操作名だけを ERROR でログに出す)、応答を新設の `parse_scored_search`(`responses.py`)で検証・変換する(`timed_out`・`_shards.failed`・`hits.total` が `relation: eq`)→ `ScoredPage(total, hits)`(`ScoredHit` = `document_id`・`source`・`score`(数値または `None`)・`highlight`(`content` の文字列の配列))。**`sort` の値は読まない**(S 3.4。応答に出さない)。既存の `search_page`・`parse_counted_search` は `_score`・`highlight` を捨てるので、そのままは使えない(SAA-F-2)。
   - `get(document_id, fields)`: **既存の `reading.fetch_documents` を再利用する**(確定(ゲート3。SG3-4)。実コードで確認: `fetch_documents(readonly, *, index, ids, target, operation, source_includes, include_source, expected_record_type)` が `readonly.mget` と `parse_mget` を呼び、内側の `except Exception` が 400 を含む例外を `failed_from_exception` で `Failed` にする)。`index=<エイリアス>`・`ids=(document_id,)`・`target="search_index"`・`operation=…`・`source_includes=fields` を渡し(`source_excludes` は使わない。`ReadOnlyOpenSearch` は変えない。SC 3.2。確定(ゲート3。SG3-15))、戻りの辞書からその ID の結果を返す(`found=false` は `Ok(None)`、文書ごとの `error`・形の異常・`mget` 全体の失敗は `Failed`)。`reading.py` は変更しない。
   - **本文(クエリ)は `search` が組み立てて渡す**。Reader はクエリの意味を知らない(SC 3.5。実行・検証・失敗の分類だけ)。
-- **400 の扱い**(SC 10.6。SAM-P-9。確定(ゲート3。SG3-4)): **特別な扱いはしない**。400 は他の読み取りの失敗と同じ `Failed` → `SearchUnavailableError` → 503 `unavailable`(`retryable=true`)。`failure.py` は変えず、`QueryRejectedError`・`guarded_search` は作らない(当初案は取り下げた)。400 の異常は、既存の `failed_from_exception` が ERROR ログに `error_type` と操作名だけを出して知らせる。入力検証(`q` の上限・`offset + limit`)で防ぐ。SEP-03 の既存 3 Reader も同じ挙動で、適用範囲の区別はない。
-- **クライアントの生成は足さない**(確定(ゲート3。SG3-9)): Search の Reader は `main` が作る既存の読み取りクライアント(`create_read_connection`。`retry_on_status` に 429 を含む・プール 16・タイムアウト 10 秒・最大再試行 2 回)に結びつける。**429 は A 5.6 のとおり 2 回再試行される**(SG3-5)。`create_search_connection`・専用プール・`SEARCH_RETRY_ON_STATUS`・`SEARCH_POOL_MAXSIZE` は作らない(当初案は取り下げた)。
+- **400 の扱い**(SC 10.6。SAM-P-9。確定(ゲート3。SG3-4)): **特別な扱いはしない**。400 は他の読み取りの失敗と同じ `Failed` → `SearchUnavailableError` → 503 `unavailable`(`retryable=true`)。`failure.py` は変えず、`QueryRejectedError`・`guarded_search` は作らない(400 を含め 503 に統一するため)。400 の異常は、既存の `failed_from_exception` が ERROR ログに `error_type` と操作名だけを出して知らせる。入力検証(`q` の上限・`offset + limit`)で防ぐ。SEP-03 の既存 3 Reader も同じ挙動で、適用範囲の区別はない。
+- **クライアントの生成は足さない**(確定(ゲート3。SG3-9)): Search の Reader は `main` が作る既存の読み取りクライアント(`create_read_connection`。`retry_on_status` に 429 を含む・プール 16・タイムアウト 10 秒・最大再試行 2 回)に結びつける。**429 は A 5.6 のとおり 2 回再試行される**(SG3-5)。`create_search_connection`・専用プール・`SEARCH_RETRY_ON_STATUS`・`SEARCH_POOL_MAXSIZE` は作らない。
 
 ### 4.9 `common`(SAM-P-7)
 
@@ -491,8 +490,8 @@ tests/
 │   ├── base/                              # constants(S 2.7 との一致)・violations・errors
 │   ├── criteria/                          # q の正規化・値の規則・全違反の列挙
 │   ├── query/                             # 本文が辞書として一致・フィールド表・max_clause_count の静的検査
-│   ├── derivation/                        # digest・切り出し・文書の読み方・SEP-03 の導出
-│   ├── services/                          # 3 サービス(偽物の Reader で)・失敗の写像
+│   ├── derivation/                        # digest・切り出し・文書の読み方(`index_status` と `content` の組み合わせの判定を含む)・SEP-03 の導出
+│   ├── services/                          # 3 サービス(偽物の Reader で)・失敗の写像・形の異常(SEP-02 の `content`・非 null の項目)が 503 + ERROR ログになること
 │   └── routers/                           # 各 EP の入出力・400 の並び・404・503・S の JSON の例との往復
 ├── contract/
 │   ├── test_schema_contract.py            # 既存(6 章 6)
@@ -522,7 +521,7 @@ tests/
 
 | SC の観点 | 配置 |
 | --- | --- |
-| 13.1 クエリ・`q`・`digest`・切り出し・文書の読み方・SEP-03・失敗の写像・サービスの境界 | `tests/search/{query,criteria,derivation,services}`・`infrastructure/opensearch/test_documents_reader.py`・`architecture`(R-S1) |
+| 13.1 クエリ・`q`・`digest`・切り出し・文書の読み方(SEP-02 の `index_status` と `content` の組み合わせの判定は `derivation` の `document_view` の単体テスト。形の異常が 503 + ERROR ログ(値・本文を含まない)になることは `services` の `document_fetch` のテスト)・SEP-03・失敗の写像・サービスの境界 | `tests/search/{query,criteria,derivation,services}`・`infrastructure/opensearch/test_documents_reader.py`・`architecture`(R-S1) |
 | 13.2 契約(S の JSON の例・フィールドの型・`max_clause_count`・数値の一致・SEP-03 と Admin) | `tests/search/routers`(例の往復)・`contract/test_schema_contract.py`・`tests/search/query`・`tests/search/base`・`contract/test_search_admin_consistency.py` |
 | 13.3 結合 | `tests/integration/api/` |
 | 13.4 Admin との共存 | `tests/server/test_search_openapi.py`・`test_blocking_isolation.py` |
@@ -613,15 +612,15 @@ S 7 は「書き出しと生成物のコミットの要否は SD'」(SAPI-U-10)�
 
 | ID | 内容 | 備考 | 章 |
 | --- | --- | --- | --- |
-| SAM-P-1 | `search` を機能パッケージとして足し、`main` が `SubAppMount("/api/search/v1", …)` を 1 つ足す | 確定(ゲート3。0018 SG3-24)。サブアプリのマウントは Search への個別承認ではなく A の BAPI-P-9 からの導出で、ゲート3で確認して確定した(SAPI-P-1)。当初: パスは確定(SAPI-K-1)。サブアプリとしてのマウントは承認済みの案(A の BAPI-P-9 から導出。Search への個別承認はない。SAPI-P-1) | 1・4.1 |
+| SAM-P-1 | `search` を機能パッケージとして足し、`main` が `SubAppMount("/api/search/v1", …)` を 1 つ足す | 確定(ゲート3。0018 SG3-24)。サブアプリのマウントは Search への個別承認ではなく A の BAPI-P-9 からの導出で、ゲート3で確認して確定した(SAPI-P-1)。パスは確定(SAPI-K-1) | 1・4.1 |
 | SAM-P-2 | 最終形の構成: `base`・`criteria`・`query`・`derivation`・`services`・`schemas`・`routers` + 直下の `app`・`dependencies`・`openapi_export`(`settings` は作らない。4.1)。`crawler_mapping`・`failures` は作らない | Admin に合わせる(0000 §4) | 3.1 |
 | SAM-P-3 | HTTP に依存する層(`routers`・`schemas`・`app`)と依存しない層を分け、サービスは検証済みのドメインの型を受けてドメインの型を返す。HTTP のエラー型は `routers/api_errors.py` に置く | 確定(ゲート3。0018 SG3-12)。SAA-P-2 の具体 | 1・4.3・4.5 |
 | SAM-P-4 | Admin のコードを変えない。既存の変更は 3.2 の表に限る | SAA-P-3・SC 2.3 | 1・3.2 |
 | SAM-P-5 | DI: `SearchReaders`・`SearchDependencies`・`build_search_dependencies`。サービスは Reader・`runner` を引数で受ける。時計は受け取らない | AM 4.1 に倣う | 4.2 |
 | SAM-P-6 | 設定: `search` 専用の設定型は作らず、`ApiConfig` に `openapi_enabled: bool` を 1 つ足して `build_config` が既存の `Settings.openapi_enabled` から詰める。環境変数は増やさない | 確定(ゲート3。0018 SG3-11)。旧 N-1 の (c')。HO-87 は取り下げのまま | 4.1 |
 | SAM-P-7 | `BlockingRunner` を 1 つ作って共有。`search` 区分を 16 で足す | 区分 16 は確定(ゲート3。0018 SG3-9。仮値のまま。SAPI-P-38)。`BlockingRunner` の共有は案(SG3-25) | 2.2・4.9 |
-| SAM-P-8 | 読み取りクライアントは**足さず、Admin と共有の既存のクライアント**(`create_read_connection`。プール 16・429 を含む再試行)に、Search の Reader(SEP-03 の既存 Reader のインスタンスを含む)を結びつける。`closers` に足すものはない。専用クライアント・`create_search_connection`・専用プールは作らない | 確定(ゲート3。0018 SG3-9・SG3-5)。SAA-P-23・P-24。**推奨(専用クライアント)と違う回答**。当初案(専用クライアント)は取り下げ。プールの取り合いは実装時に実測(HO-83) | 2.2・4.1 |
-| SAM-P-9 | Search 用 Reader は `infrastructure/opensearch/documents_reader.py`。`search` は `guarded_read` で包み `parse_scored_search` で読む。`get` は既存の `reading.fetch_documents` を再利用する(`reading.py`・`failure.py` は変えない)。400 は他の失敗と同じ `Failed` → 503(`QueryRejectedError`・`guarded_search` は作らない) | 確定(ゲート3。0018 SG3-4)。**推奨(400 → 500)と違う回答**。SAA-P-5・P-26 の具体。Reader の分け方(`documents_reader.py`・`parse_scored_search`)は案(SG3-25) | 4.8 |
+| SAM-P-8 | 読み取りクライアントは**足さず、Admin と共有の既存のクライアント**(`create_read_connection`。プール 16・429 を含む再試行)に、Search の Reader(SEP-03 の既存 Reader のインスタンスを含む)を結びつける。`closers` に足すものはない。専用クライアント・`create_search_connection`・専用プールは作らない | 確定(ゲート3。0018 SG3-9・SG3-5)。SAA-P-23・P-24。プールの取り合いは実装時に実測(HO-83) | 2.2・4.1 |
+| SAM-P-9 | Search 用 Reader は `infrastructure/opensearch/documents_reader.py`。`search` は `guarded_read` で包み `parse_scored_search` で読む。`get` は既存の `reading.fetch_documents` を再利用する(`reading.py`・`failure.py` は変えない)。400 は他の失敗と同じ `Failed` → 503(`QueryRejectedError`・`guarded_search` は作らない) | 確定(ゲート3。0018 SG3-4)。SAA-P-5・P-26 の具体。Reader の分け方(`documents_reader.py`・`parse_scored_search`)は案(SG3-25) | 4.8 |
 | SAM-P-10 | OpenAPI の調整は Admin の関数を import せず、`search/app.py` に必要な部分だけを持つ(コードで約 50 行。冪等・失敗後の再試行の約 13 行を含む) | 確定(ゲート3。0018 SG3-17)。旧 N-3 の (a)。(a') は generic な部分だけの共有で、採らなかった | 4.2 |
 | SAM-P-11 | 応答モデルはドメインの型とは別に `schemas` に置き、ルーターが詰め替える | SAA-P-2 の具体 | 4.4 |
 | SAM-P-12 | `SourceListService` は `list_all()` → `latest_by_source` → `count_by_source` を `runner.run` で直列に呼び、最初の `Failed` で打ち切る。`run_all` は使わない。`list_all` に引数を足さず、応答の組み立てで必要な項目だけを使う。`connector_type`・`status` が読めない(キーなし・型違い)行は除外し ERROR ログ。未知の文字列は返す | `list_all` に引数を足さないことは確定(ゲート3。0018 SG3-14)。行の除外は確定(SG3-3)。未知の文字列を返すことは案(導出)。ログを出す層(`services`)とログの項目は案(SG3-25。0018 の回答は「ERROR ログで異常を知らせる」まで。SAPI-P-45 (d))。直列は SC 3.4(案。SG3-25)。Admin の EP-01 と同じ。期限・`Abandoned` が SAPI-P-39 と衝突しうるため | 4.5 |
@@ -633,22 +632,22 @@ S 7 は「書き出しと生成物のコミットの要否は SD'」(SAPI-U-10)�
 
 ### 10.4 ゲート3の回答(0018。旧仮番号 `C-n`・`N-n` との対応)
 
-ゲート3(2026-12-06)で、本書が前提にした SC の確認候補(旧 `C-n`)と、本書で新しく出した確認候補(旧 `N-n`)に回答があった。**回答の正本は作業記録 0018**。区分は 10.3 の区分欄が正。推奨と違う回答は回答どおりに書き直し、推奨は残していない。
+ゲート3(2026-12-06)で、本書が前提にした SC の確認候補(旧 `C-n`)と、本書で新しく出した確認候補(旧 `N-n`)に回答があった。**回答の正本は作業記録 0018**。区分は 10.3 の区分欄が正。
 
 | 旧仮番号 | SG3 | 事項 | 回答 | 推奨との関係 | 本書の反映先 |
 | --- | --- | --- | --- | --- | --- |
 | C-1 | 8 | SEP-03 の導出の置き場 | (a) Search 内に複製 + 契約テスト | 推奨どおり | 4.6。1 章。SAM-P-4 |
 | C-2 | 15 | `source_excludes` を足さない | (a) 足さず `source_includes` を列挙 | 推奨どおり | 4.8。3.2 |
 | C-3 | 9 | 区分とプール | **共有の読み取りクライアント + 区分 16** | **推奨(専用クライアント)と違う** | 2.2・3.2・4.1・4.8。SAM-P-7・P-8。`create_search_connection` を削除 |
-| C-4 | 5 | 429 と A 5.6 | **Search も A 5.6 のとおり 2 回再試行する** | **推奨((i) Search の例外)と違う**。ゲート2(0005 D3)の変更 | 4.8・5.1・7.2。SAM-P-8。HO-86 取り下げ |
+| C-4 | 5 | 429 と A 5.6 | **Search も A 5.6 のとおり 2 回再試行する** | **推奨((i) Search の例外)と違う** | 4.8・5.1・7.2。SAM-P-8。HO-86 取り下げ |
 | C-5 | 10 | OpenAPI の有効化変数 | (a) 共有 | 推奨どおり | 4.1・8 章 |
 | C-6 | 7 | 並び順 | 2 キーを維持 | 推奨どおり | 4.6(`sort_of`) |
-| C-7 | 13 | `q` の NFC の位置 | (A) サービス層の入口の純粋関数 | 推奨どおり | 4.5・4.6。SAM-P-3 |
+| C-7 | 13 | `q` の NFC の位置 | (A) 検索条件を作るときに通す純粋関数(`criteria`) | 推奨どおり | 4.5・4.6。SAM-P-3 |
 | C-8 | 14 | SEP-03 の `_source` の絞り込み | (2) 応答モデル + キー集合のテストだけ(`list_all` に引数を足さない) | 推奨どおり | 3.2・4.5・5.3。SAM-P-12。旧 I-162 は欠番のまま |
 | C-9 | 3 | 契約で非 null の項目が読めない | **その行だけ除外し ERROR ログ** | **推奨(全体 503)と違う** | 4.5・4.6・5.1・5.3。SAM-P-12。SEP-02 の単独の取得は SG3-27(追加確認)で 503 + ERROR ログに確定。「読めない行」の範囲(未知の文字列は返す)とログの項目・層は案 |
 | C-11 | 19 | 結合テストの置き場 | (a) 既存の `tests/integration/api` に足す | 推奨どおり | 7.1・7.5 |
 | C-12 | 18 | 新しい環境変数を足さない | (a) 足さない | 推奨どおり | 1 章 |
-| C-13 | 4 | 失敗の写像(400) | **400 も含め一律 503** | **推奨((a) 400 → 500)と違う** | 3.2・4.3・4.8・5.1・7.1。SAM-P-9。SAM-U-2 取り下げ。10.5 の指摘 1 の前提も変わった(10.5) |
+| C-13 | 4 | 失敗の写像(400) | **400 も含め一律 503** | **推奨((a) 400 → 500)と違う** | 3.2・4.3・4.8・5.1・7.1。SAM-P-9。SAM-U-2 取り下げ |
 | (追加) | 27 | SEP-02 の単独取得で非 null が読めない文書(旧 C-9 の残り) | 503 `unavailable` + ERROR ログ(内容は SG3-3 と同じ) | 推奨どおり(2026-12-07) | 4.5・4.6 |
 | C-14 | 12 | サービス層の HTTP 非依存の境界 | (a) HTTP 非依存 | 推奨どおり | 1 章・4.3・4.5・6 章。SAM-P-3。HO-89 は有効 |
 | N-1 | 11 | OpenAPI 設定の置き場 | (c') `ApiConfig` に `openapi_enabled: bool` を 1 つ足す | 推奨どおり | 4.1・6 章。SAM-P-6。SAM-U-4 は「設定が増えたとき」の将来項目として残る |
@@ -657,13 +656,13 @@ S 7 は「書き出しと生成物のコミットの要否は SD'」(SAPI-U-10)�
 
 **SG3-25(C・N にない構造上の案)**: SAM-P-2・P-5・P-11・P-13〜16 などは、案のまま記録し、実装時に確認する(0000 の完了条件はこの扱いで満たすとみなす)。
 
-### 10.5 S・SC に直すべき点(本書の作成中に見つけたもの。フェーズ5で反映済み)
+### 10.5 S・SC に直すべき点(本書の作成中に見つけたもの。反映済み)
 
-3 件とも、フェーズ5(統合)で S・SC に反映した(本書は変更していない)。**ゲート3(SG3-4)で、指摘 1 の前提(「400 → 500」)は取り下げられた**(400 も含め 503 に統一。S 6.2 の表と注は書き直した)。
+3 件とも S・SC に反映した(本書は変更していない)。指摘 1 の前提だった「400 → 500」は採らない(SG3-4。400 も含め 503 に統一。S 6.2)。
 
 | # | 対象 | 内容 | 根拠 | 状態 |
 | --- | --- | --- | --- | --- |
-| 1 | S 6.2(400 → 500) | (当初)「400 → 500」の適用範囲は SEP-01・SEP-02 の検索・取得 Reader だけで、SEP-03 を除く注記が要る | SAM-F-9・4.8 | 反映済みだったが、**ゲート3(SG3-4)で「400 → 500」自体を取り下げた**(400 も 503)ので、注記も不要 |
+| 1 | S 6.2(400 → 500) | 「400 → 500」の適用範囲(SEP-03 を除く)の注記 | SAM-F-9・4.8 | 不要(「400 → 500」は採らない。SG3-4) |
 | 2 | SC 13.2 | 「`EXPECTED_FIELD_TYPES` の拡張」とあるが、既存の表は `keyword`・`date` の型だけで、`index_options: offsets` の検査はない(`test_schema_contract.py` に `index_options` の記述なし)。`text` 型と `index_options` の確認は、表の拡張ではなく**検査の追加**になる(6 章 6)。矛盾ではなく表現の補足 | SAM-F-5 | **反映済み**(SC 13.2・3.5・SAA-P-5) |
 | 3 | SC 2.3 | 変更が及ぶ範囲に、`tests/fakes/in_memory_readers.py`・`tests/api_config.py`・`tests/common/test_concurrency.py` も含まれる(3.2・7.1) | 3.2・7.1 | **反映済み**(SC 2.3。SD' 3.2 の表にも `api_config.py`・`test_concurrency.py` を足した) |
 

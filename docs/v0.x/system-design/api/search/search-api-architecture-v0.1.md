@@ -1,11 +1,10 @@
 # Search API アーキテクチャ設計書 v0.1
 
-- 版: v0.1(初版。**ゲート3回答済み(2026-12-06。回答の正本は作業記録 0018)**。実装タスクで SAA-P(ゲート3で回答のなかった案)・SAM-P と、SAPI-U・SAA-U・SAM-U を確認する。区分欄が正)
+- 版: v0.1(初版。ゲート3 回答済み(2026-12-06。回答の正本は作業記録 0018)。実装タスクで SAA-P(ゲート3で回答のなかった案)・SAM-P と、SAPI-U・SAA-U・SAM-U を確認する。区分欄が正)
 - 更新日: 2026-12-07
 - 前版: なし
 - 位置づけ: Search API(`api` コンテナの `search` パッケージ)の**実装レベルの設計**。S(`search-api-v0.1.md`)が「SC が決める」とした事項(クエリの組み立て・ハイライトの設定・取得の切り出し・SEP-03 の導出・読み取り単位・設定の仮値・並行性・障害時の動作・セキュリティ・テスト方針)を定める。エンドポイント・パラメータ・応答項目・エラー code・契約の数値・用語の定義は S が、エラー形式・共通 code・タイムアウトと再試行の共通方針は `../api-base-design-v0.9.md`(以下 A。共通規約の本文は v0.8 と同じ)が正本で、本書は**参照のみ**(結果の再掲は最小限)。パッケージ・ディレクトリ・依存規則の検査・DI・テストの配置は SD'(`search-api-module-structure-v0.1.md`)が正本。MCP Server の接続方式・Tool の設計は含まない。
-- 改訂履歴(v0.1。2026-12-06): 初版。S(v0.1。R1 の再レビュー後)と、作業記録 0000〜0011 を入力にした。S に書いた事項は ID で参照した。確定(K)は 0000 のユーザー記載・0001 の回答だけで、他はすべて承認済みの案(S の引用)・案・実装で確認した事実・導出・未決。ユーザー判断が要る点は案を比較して推奨を付け、14.7 に一覧にした(ゲート3の確認候補)。承認済みにしていない(**初版時点の記述。ゲート3で回答済み。次の行**)。
-- 改訂履歴(v0.1 のゲート3の反映。2026-12-06・SG3-27 は 2026-12-07): ゲート3(0018。SG3-1〜26。追加確認 SG3-27(SEP-02 の単独取得。2026-12-07)を含む)の回答を反映した。回答した項目は区分を「確定(ゲート3。0018 SG3-n)」にした(ID の接頭辞は変えない)。**内容が変わったもの**: SG3-3(契約で非 null の項目が読めない行はその行だけ除外し ERROR ログ。7.1・8.5・SAA-P-17・P-18)、SG3-4(OpenSearch の 400 を含め読み取りの失敗はすべて 503。「400 → 500」・専用の例外・`guarded_search` を取り下げ。`reading.fetch_documents` を再利用。3.4・3.5・10.6・SAA-P-26)、SG3-5(Search も A 5.6 のとおり 429 を 2 回再試行。10.3・SAA-P-24)、SG3-9(読み取りクライアントは Admin と共有。専用クライアントを削除。10.2・SAA-P-23)。14.7 を「ゲート3の回答」の表に置き換えた。HO-86 は取り下げ。
+- 改訂履歴(v0.1。2026-12-06。SG3-27 は 2026-12-07): 初版。S(v0.1)と、作業記録 0000〜0020 を入力にした。S に書いた事項は ID で参照した。確定(K)は 0000 のユーザー記載・0001 の回答だけで、他は承認済みの案(S の引用)・案・実装で確認した事実・導出・未決。ゲート3(0018)の回答を反映し、回答した項目の区分は「確定(ゲート3。0018 SG3-n)」(ID の接頭辞は変えない)。14.7 は旧仮番号 `C-n` と SG3-n の対応表。HO-86 は取り下げ。
 - 出典の略記: 「0000〜0011」は、タスク `20261206_create_search_api_design_doc` の作業記録(S の冒頭と同じ。0010 = R1 の結果と対応、0011 = R1 の再レビューと S の仕上げ)。「V-n」「B-n」は 0004(B 章 = 技術検証)・0008(V-8)の節。
 
 ## 0. この文書について
@@ -21,7 +20,7 @@
 | 区分 | 意味 |
 | --- | --- |
 | 確定(`-K-`) | 0000 にユーザーが書いた事項、0001 のユーザー回答、0007 で確定とした SG2-13・SG2-16、承認済みの既存設計の確定事項の引用、ゲート3の回答(0018)で確定した事項((v)。下の行)。**本書の K は 0000・0001 に由来するものだけ**(14.3)。S の SAPI-K は ID で引用し、本書で区分を変えない |
-| 確定(ゲート3。ID は `-P-`・`-U-` のまま) | ゲート3(2026-12-06。記録は 0018)でユーザーが選択肢を選んで回答した事項(S の同名の区分と同じ)。区分欄に「確定(ゲート3。0018 SG3-n)」と書く。ユーザー確認済みという点で `-K-` と同じ強さで、**ID の接頭辞は変えない**(参照が多く、ID は再利用しないため)。推奨と違う回答は回答どおりに書き直した。本文中の「承認済みの案(ゲート1・2)」「案」の注記には確定前の履歴が残る場合があり、**現在の区分は 14.4 の区分欄が正** |
+| 確定(ゲート3。ID は `-P-`・`-U-` のまま) | ゲート3(2026-12-06。記録は 0018)でユーザーが選択肢を選んで回答した事項(S の同名の区分と同じ)。区分欄に「確定(ゲート3。0018 SG3-n)」と書く。ユーザー確認済みという点で `-K-` と同じ強さで、**ID の接頭辞は変えない**(参照が多く、ID は再利用しないため)。**現在の区分は 14.4 の区分欄が正** |
 | 承認済みの案 | ユーザーがゲート1・2 で承認した案(S の SAPI-P の引用を含む)。ゲート3で最終確認したものは「確定(ゲート3)」に移した。この区分が残るのは A の「承認済みの案」の引用だけ |
 | 案 | ユーザーが承認していない提案。本書の作成者が出したもの。ゲート3で回答のなかったもの(実装タスクで確認する)がここに残る |
 | 未決 | 決めていない |
@@ -306,7 +305,7 @@ MCP が同じサービスを使えるための条件(確定(ゲート3。0018 SG
 | `summary` | 2 | 同上 |
 | `content` | 1 | 同上 |
 
-- **コードの定数表 1 か所**(確定(ゲート3。0018 SG3-24。当初は承認済みの案(ゲート1。G1-4)。SAPI-P-5)。値は仮値で、評価(別タスク)で調整)。`must`・`should` の両方が同じ表から `fields` を作る。環境変数にしない(9 章)。
+- **コードの定数表 1 か所**(確定(ゲート3。0018 SG3-24。SAPI-P-5)。値は仮値で、評価(別タスク)で調整)。`must`・`should` の両方が同じ表から `fields` を作る。環境変数にしない(9 章)。
 - **`cross_fields` を採る理由**(SAPI-K-20。実測 0004 B-6): `経理 手順`(`経理` がタイトルだけ、`手順` が要約だけ)は、`best_fields` の AND で 0 件、`cross_fields` の AND で 1 件。語が別のフィールドにあっても「すべての語を含む」を満たせる。
 - **崩れる条件(注意)**: `cross_fields` は**全フィールドが同じアナライザのときだけ**意図どおり動く。フィールドごとに別のアナライザ(n-gram サブフィールド・kuromoji など)を足すと、グループの分け方が変わり、AND の意味が崩れる。**アナライザを変える別タスクで、AND・`cross_fields`・フレーズ加点の組み合わせごと見直す**(SAPI-K-20 の前提。HO-74)。フィールドを足すときは `max_clause_count`(4.9)の再検証も要る。
 
@@ -337,11 +336,11 @@ MCP が同じサービスを使えるための条件(確定(ゲート3。0018 SG
 
 | 案 | 内容 | 長所 | 短所 |
 | --- | --- | --- | --- |
-| **(A) サービス層の入口の純粋関数(確定)** | 「空白除去 → NFC → 空判定 → 長さ判定」を 1 つの関数にし、検索条件を作るときに必ず通す。ルーターも MCP もこの関数(検証関数)を呼ぶ | HTTP と MCP で同じ規則。NFC 後の長さ判定(S の順序)を 1 か所で保証。単体テストが容易 | 呼び出しを忘れると NFC が抜ける(**慣習とテストで防ぐ**。検索条件の型を「正規化済みの文字列」にしても、型の外で作れるので AST 検査では強制できない。NFD の `q` がサービスの入口で NFC になる単体テストで固定する) |
+| **(A) サービスに渡す検索条件を作るときに通す純粋関数(確定)** | 「空白除去 → NFC → 空判定 → 長さ判定」を 1 つの関数(`criteria`)にし、検索条件を作るときに必ず通す。HTTP(ルーター)も MCP も同じ関数を呼ぶ。サービスは `criteria` を呼ばず、正規化・検証済みの型だけを受ける(サービスが正規化を保証するのではない) | HTTP と MCP で同じ規則。NFC 後の長さ判定(S の順序)を 1 か所で保証。単体テストが容易 | 呼び出しを忘れると NFC が抜ける(**慣習とテストで防ぐ**。検索条件の型を「正規化済みの文字列」にしても、型の外で作れるので AST 検査では強制できない。NFD の `q` が `criteria` の関数で NFC になる単体テストで固定する) |
 | (B) ルーターの入力処理 | HTTP の入力検証の中で NFC | 検証と同じ場所 | MCP がサービスを直接呼ぶと NFC が抜け、NFD の `q` が当たらない |
 | (C) クエリの組み立て関数の中 | 本文を作るときに NFC | 抜けにくい | 長さの判定(NFC 後)が組み立ての後になり、検証の順序(S 2.4)と合わない |
 
-**(A) に確定**(ゲート3。0018 SG3-13。旧 C-7)。
+**(A) に確定**(ゲート3。0018 SG3-13。旧 C-7)。SG3-13 の回答の文言は「サービス層の入口(純粋関数)」だが、意味(実装位置は HTTP から独立した `criteria` で、ルーターの中ではない)は変わらない。文言の明確化であって解釈の変更ではない。(B) のルーター配置と違うのは、`criteria` が HTTP に依存せず、MCP も同じ関数を呼ぶ点。
 
 ### 4.7 `source_ids` のフィルタ
 
@@ -369,7 +368,7 @@ MCP が同じサービスを使えるための条件(確定(ゲート3。0018 SG
 - **`max_clause_count` と `q` ≤ 256 の関係**(SAPI-K-22。実測 B-6): OpenSearch の既定は 1024。節の数は「語数 × フィールド数」にほぼ比例し(異なる文字 342 字で失敗。3 フィールド × 342 = 1,026)、フレーズ加点を含めると 341 字で失敗する。256 コードポイントなら 3 × 256 = 768(+ フレーズ分)で、余裕は約 25%。**フィールドを 1 つ足す(4 フィールド)だけで 256 字でも 1,024 に達して失敗する**(6 フィールドで約 170 字)。そこで、`len(フィールド表) × 256 + 1 < 1,024` を**静的なテストで固定**する(「+ 1」は、実測の失敗が 3 × 341 = 1,023 と境界に近いことから余裕を持たせた安全側の式。厳密な導出ではない)(13.2。OpenSearch の実際の設定は許可リスト外で実行時に読めない。9 章)。フィールドを足す・アナライザを変えるときは、`q` の最大長ごと再検証する。
 - 全角・結合文字・絵文字で 1 コードポイントが複数の語になる場合の `max_clause_count` は**未確認**(SAA-U-6。S の SAPI-U-4)。超過すると OpenSearch が 400 を返し、利用者の入力起因でも 503 `unavailable`(`retryable=true`)になりうる(S 6.4 R-7。10.6)。
 
-### 4.10 拡張点(SAA-P-13。確定(ゲート3。0018 SG3-24)。当初は承認済みの案(ゲート1。SAPI-P-19))
+### 4.10 拡張点(SAA-P-13。確定(ゲート3。0018 SG3-24))
 
 抽象クラス・プラグインは作らない。本文の組み立てを、次の 4 つの「置き換えやすい部品」に分ける。将来の機能は、部品を足す・差し替えるだけで入れられる形にする(インターフェースは作らない)。
 
@@ -391,7 +390,7 @@ MCP が同じサービスを使えるための条件(確定(ゲート3。0018 SG
 - `digest` は本文(`content`)の断片から作る(SAPI-K-8)。**unified ハイライタ**を、マッピングの**オフセット**(`index_options: offsets`)で使う。オフセットがあれば本文を再解析せず、解析上限(100 万文字)が適用されない。**plain は大きな本文で 400 になるので使わない**。本文を解析上限で切り詰めない(SAPI-F-3・SAPI-P-41)。
 - 対象は `content` だけ(`title`・`summary` はハイライトしない)。当たりが本文になく、タイトル・要約だけに当たる文書は、`no_match_size` により**本文の先頭**が返る(SAPI-K-8。実測 0004 B-3)。
 
-### 5.2 設定(SAA-P-14。確定(ゲート3。0018 SG3-24。値は仮値のまま)。当初は承認済みの案(仮値。ゲート1・2)。値は S 2.7 と一致。仮値は実装・評価で見直す)
+### 5.2 設定(SAA-P-14。確定(ゲート3。0018 SG3-24。値は仮値のまま)。値は S 2.7 と一致。仮値は実装・評価で見直す)
 
 | 項目 | 値 | 理由・実測 |
 | --- | --- | --- |
@@ -412,7 +411,7 @@ MCP が同じサービスを使えるための条件(確定(ゲート3。0018 SG
 ### 5.4 `digest` の組み立て(SAA-P-15)
 
 - `hit.highlight.content`(文字列の配列)を、**そのまま** `digest` にする(連結・trim・切り詰めをしない)。`highlight` がない、`content` のキーがない、配列でないとき(読めない値)は `[]`。`extract_failed` は欠落するので `[]`(SAPI-P-24)。
-- **API 側で断片の長さ・件数を切らない**(確定(ゲート3。0018 SG3-24)。当初は承認済みの案(ゲート2。0005 D2)。SAPI-P-3)。**リスク**: 句読点・語区切りのない長い連続(漢字のみ・ひらがなのみ・カタカナ連続・空白なしの ASCII)では 1 断片が**約 1,500 文字**になる(実測 1,506〜1,507 文字。V-2。`fragment_size`・`no_match_size`・`boundary_scanner`・`boundary_max_scan` では抑えられない)。`limit=100`・3 断片の最悪ケースは約 45 万文字(日本語で約 1.3 MB)で、これに `summary`(長さの上限なし。S 6.4 R-2)が加わる。応答サイズの上限は設けない(10.5)。クライアントが応答サイズを考慮する(S 6.4 R-1)。
+- **API 側で断片の長さ・件数を切らない**(確定(ゲート3。0018 SG3-24)。SAPI-P-3)。**リスク**: 句読点・語区切りのない長い連続(漢字のみ・ひらがなのみ・カタカナ連続・空白なしの ASCII)では 1 断片が**約 1,500 文字**になる(実測 1,506〜1,507 文字。V-2。`fragment_size`・`no_match_size`・`boundary_scanner`・`boundary_max_scan` では抑えられない)。`limit=100`・3 断片の最悪ケースは約 45 万文字(日本語で約 1.3 MB)で、これに `summary`(長さの上限なし。S 6.4 R-2)が加わる。応答サイズの上限は設けない(10.5)。クライアントが応答サイズを考慮する(S 6.4 R-1)。
 - 当たり位置を保ったまま断片を切るには、PUA 文字(U+E000・U+E001)を `pre_tags`・`post_tags` にして位置を取り、切ってから印を除く方法が実測で動いた(0004 B-3)。ただし本文に PUA 文字が元からある場合の衝突は未確認(SAA-U-11)。**将来拡張**として申し送る(0005 D2)。MVP では使わない。
 - `digest` は HTML ではなくテキストで、表示側がエスケープする(S 2.2・SAPI-P-44。本文に `<script>`・`<em>`・`&amp;` が含まれても、空タグ + 既定のエンコーダなら原文のまま。0004 B-7)。
 
@@ -459,8 +458,11 @@ MCP が同じサービスを使えるための条件(確定(ゲート3。0018 SG
 | `extract_failed` | タイトルだけが対象。`digest=[]`・`summary=null` | `content=null` | SAPI-K-2・P-24。Indexer は `content`・`summary` を書かない(SAPI-F-1) |
 | `indexed`・本文が空文字 | `highlight` が欠落しうる → `digest=[]`(5.4 の規則) | `content=""`・`total_length=0` | 規則による(`highlight` が無ければ `[]`) |
 | 本文が切り詰められた(`truncated=true`) | — | `truncated=true`。続きは取得できない | SAPI-F-2 |
+| `indexed`・`content` が欠落・`null`・文字列でない | (SEP-01 は本文なしとして扱う。`digest=[]`) | **形の異常: 503 + ERROR ログ**(`document_id`・`source_id`・項目名だけ)。案(導出。SG3-27・S 2.3 から。SAPI-P-45 (e)) | S 4.2 |
+| `extract_failed` で索引に `content` がある | — | `content=null`(返さない) | Indexer は書かない(SAPI-F-1)ので `null` に揃える。案 |
+| 未知の `index_status` | `index_status` をそのまま返す | `content` が文字列なら切り出す(`total_length` あり)。欠落・`null` なら `content=null`・`total_length=null`。文字列でなければ 503 + ERROR ログ。`index_status` はそのまま返す | 案(導出。S 4.2) |
 
-- **契約で非 null の項目が読めない行の扱い**(確定(ゲート3。0018 SG3-3。**推奨(全体 503)と違う回答**)。SAA-P-17。S の SAPI-P-45):
+- **契約で非 null の項目が読めない行の扱い**(確定(ゲート3。0018 SG3-3)。SAA-P-17。S の SAPI-P-45):
   - **一覧(SEP-01 の `items[]`)**: `source_id`・`index_status` が読めない(キーなし・型違い(文字列でない))行は、**その行だけ除外**し、ほかの行は返す。**`index_status` の未知の文字列は除外せずそのまま返す**(案。導出。S 2.3 の互換規則・SAPI-P-43 と SG3-3 から。SG3-3 は「読めない行」の範囲を決めていない)。除外した行ごとに ERROR ログを出す(`document_id`・`source_id`(読めたとき)・読めなかった項目名だけ。クエリ・本文・秘密情報・読めなかった値は出さない。11.2)。**ログに出す項目と層(`services`)は 0018 の回答にない設計案**(案。ユーザーの回答は「ERROR ログで異常を知らせる」まで。SAPI-P-45 (d))。Indexer は常に書くので通常は起きない。
   - **`total` は OpenSearch のヒット数のまま**(除外前)で、`items` が `limit` 未満になりうる。次のページの `offset` は応答の `offset + limit`(返った `items` の件数ではない)で、**続きがあるのは `offset + limit < min(total, 10,000)`**(S 2.6・3.4。SAPI-K-21 の先頭 10,000 件の上限。`total` が 10,000 を超えても `offset + limit` が 10,000 に達したら続きはない)。部分結果を返さない原則(SAPI-P-6)は、OpenSearch への**読み取りの失敗**に適用し、読めた行の値の異常には適用しない。
   - **単独の取得(SEP-02)**: 除外する行がないので、`source_id`・`index_status`・`truncated` が読めない文書は形の異常として 503 `unavailable` を返し、ERROR ログで知らせる(確定(ゲート3。0018 SG3-27(追加確認。推奨どおり))。SAA-P-17 の (b)。ログの内容(`document_id`・`source_id`(読めたとき)・読めなかった項目名だけ)は設計案で、一覧の行と同じ。11.2)。
@@ -534,9 +536,9 @@ S 5.2 の「返さないもの」(`schedule_cron`・TTL・しきい値・`min_de
 
 ### 8.5 読み取りの失敗と読めない値(SAA-P-18)
 
-- **読み取りが 1 つでも失敗したら全体を 503**(SAPI-P-6。確定(ゲート3。0018 SG3-24・SG3-4)。当初は承認済みの案(ゲート1))。部分結果・`unavailable` の項目は持たない。
+- **読み取りが 1 つでも失敗したら全体を 503**(SAPI-P-6。確定(ゲート3。0018 SG3-24・SG3-4))。部分結果・`unavailable` の項目は持たない。
 - データソースが 10,000 件を超えたら 503(`ResultLimitExceededError`。S 5.3)。
-- **SR-3 の行で `connector_type` または `status` が読めない**(キーなし・型違い(文字列でない))とき、S の契約は非 null(S 5.2)で、Admin は `null` を返す。**Search は、その行だけを `items` から除外し、ERROR ログを出す**(確定(ゲート3。0018 SG3-3。**推奨(全体 503)と違う回答**)。7.1 と同じ扱い。S の SAPI-P-45)。**未知の文字列は除外せずそのまま返す**(案。導出。`status` の列挙(`active`/`deleting`。B 2.11)は追加されうる(S 2.3)。`connector_type` は Admin でも列挙として定義されていない文字列(`admin/derivation/settings_view.py`)。S 2.6。SAPI-P-45 (c))。ログは `source_id`(`_id`)と読めなかった項目名だけ(11.2。項目と層は設計案)。SEP-03 は `total` を持たず、除外した行はクライアントには分からない。Crawler だけが書く値で、通常は起きない。SR-4 の `last_crawl.status` などの `null` 可の項目は、読めなければ `null`(8.1)。
+- **SR-3 の行で `connector_type` または `status` が読めない**(キーなし・型違い(文字列でない))とき、S の契約は非 null(S 5.2)で、Admin は `null` を返す。**Search は、その行だけを `items` から除外し、ERROR ログを出す**(確定(ゲート3。0018 SG3-3)。7.1 と同じ扱い。S の SAPI-P-45)。**未知の文字列は除外せずそのまま返す**(案。導出。`status` の列挙(`active`/`deleting`。B 2.11)は追加されうる(S 2.3)。`connector_type` は Admin でも列挙として定義されていない文字列(`admin/derivation/settings_view.py`)。S 2.6。SAPI-P-45 (c))。ログは `source_id`(`_id`)と読めなかった項目名だけ(11.2。項目と層は設計案)。SEP-03 は `total` を持たず、除外した行はクライアントには分からない。Crawler だけが書く値で、通常は起きない。SR-4 の `last_crawl.status` などの `null` 可の項目は、読めなければ `null`(8.1)。
 
 ---
 
@@ -557,7 +559,7 @@ S 5.2 の「返さないもの」(`schedule_cron`・TTL・しきい値・`min_de
 | `OPENSEARCH_MAX_RETRIES` | `2` | 再試行の回数(接続エラーと 429・500・502・503・504。**Search も 429 を再試行する**。10.3) | 同上。429 の再試行は確定(ゲート3。0018 SG3-5。SAA-P-24) |
 | `SEARCH_INDEX_NAME` | `loreley-documents` | 検索インデックスの**エイリアス**(S 1.1。SAPI-K-15)。opensearch-init の実体名の変数ではない(I-90) | A 4(AAA-P-30) |
 | `SOURCES_INDEX_NAME`・`JOBS_INDEX_NAME` | `loreley-sources`・`loreley-jobs` | SEP-03 の読み取り(SR-3・SR-4) | A 4 |
-| `OPENAPI_ENABLED` | `false` | OpenAPI JSON の実行時公開。**Admin と共有**(9.4) | 確定(ゲート3。0018 SG3-10)。当初は承認済みの案(ゲート2。SAPI-P-23) |
+| `OPENAPI_ENABLED` | `false` | OpenAPI JSON の実行時公開。**Admin と共有**(9.4) | 確定(ゲート3。0018 SG3-10) |
 | `HOST`・`PORT`・`LOG_LEVEL` | `127.0.0.1`(コンテナは `0.0.0.0`)・`8080`・`INFO` | 待ち受け・ログ | A 4 |
 
 `DELETIONS_INDEX_NAME`・`CRAWLER_URL`・`INDEXER_URL`・`WEB_URL`・`CRON_TIMEZONE` などの Admin 用の設定は Search は使わないが、同じプロセスなので起動に必要(`config.py` の検証のまま)。
@@ -585,7 +587,7 @@ S の 2.7 の各行が、本書のどこに実現されるか。**契約の値�
 
 ### 9.4 OpenAPI の有効化変数の再確認(SAA-P-21。SAPI-P-23・SG2-6。確定(ゲート3。0018 SG3-10)。旧 C-5)
 
-S 7 の「Admin と共有の `LORELEY_API_OPENAPI_ENABLED`」(当初は承認済みの案(ゲート2))を、実装の事実を確かめたうえで再確認した。**結論: 共有のまま(ゲート3で確定)**。
+S 7 の「Admin と共有の `LORELEY_API_OPENAPI_ENABLED`」を、実装の事実を確かめたうえで再確認した。**結論: 共有のまま(ゲート3で確定)**。
 
 - 事実(SAA-F-12): `openapi_enabled` は、すでに `api` 共通の `Settings`(`config.py:116`)にあり、`build_config`(`config.py:248`)が `AdminSettings` に詰め替え、`main` が `create_admin_app(…, openapi_enabled=config.admin.openapi_enabled)` に渡している。compose は設定していない(既定の無効)。ただし `config.py:112-116` は「Admin API 固有」の区画コメントの下にある。
 - 共有する場合の変更: `build_config`・`main` が、既存の `Settings.openapi_enabled` を Search に渡せる形にする(渡し方は SD' の N-1。`ApiConfig` に `openapi_enabled` を 1 つ足す形で確定。SG3-11)。**設定の置き場を移す必要はない**(Admin への波及もない)。`config.py` の変更に、区画コメント(「Admin API 固有」の下にある)の付け替えが入る。名前・既定・compose は変わらない。
@@ -599,7 +601,7 @@ S 7 の「Admin と共有の `LORELEY_API_OPENAPI_ENABLED`」(当初は承認済
 ### 10.1 実行モデル(SAA-P-22)
 
 - **ハンドラは `async def`** で、ブロッキングの OpenSearch 呼び出しを**区分ごとの上限つきでスレッドに渡す**(`BlockingRunner`。Admin と同じ。SAA-F-4)。同期のハンドラ(`def`)は使わない(共通のスレッドプールを枯渇させる。A 2.1。`tests/architecture` が検査する)。
-- **`search` 区分を新設**し、上限 **16**(確定(ゲート3。0018 SG3-9。値は仮値のまま)。当初は承認済みの案(仮値。ゲート1。G1-7)。SAPI-P-38。設定にしない定数)。Search の**すべての**読み取り(SR-1〜SR-5)がこの区分を使う。未知の区分は `BlockingRunner` が例外にするので、`DEFAULT_CATEGORY_LIMITS` への追加が要る。
+- **`search` 区分を新設**し、上限 **16**(確定(ゲート3。0018 SG3-9。値は仮値のまま)。SAPI-P-38。設定にしない定数)。Search の**すべての**読み取り(SR-1〜SR-5)がこの区分を使う。未知の区分は `BlockingRunner` が例外にするので、`DEFAULT_CATEGORY_LIMITS` への追加が要る。
 
 | 区分 | 使う処理 | 上限 |
 | --- | --- | --- |
@@ -612,16 +614,16 @@ S 7 の「Admin と共有の `LORELEY_API_OPENAPI_ENABLED`」(当初は承認済
 - 区分の上限の合計は 32 → 48(導出。I-156)。区分ごとに独自の `CapacityLimiter` を使うので、複数のリクエストが重なったときのスレッド数の上限は保証しない(C の 8.1 と同じ)。待っている要求はイベントループの上で待ち、スレッドを占有しない。
 - **`search` 区分の上限 16 の根拠は弱い**: Admin の `opensearch` 区分(16)に合わせた仮値で、同時実行の抑制が 429 を減らすかは**未確認**(10.8。SAA-U-5)。ゲート3(SG3-9)で、16 のまま進める回答になった。小さくする効果(429 の減少)は実測で確かめていないので、実装時に実測して見直す(HO-83)。
 
-### 10.2 読み取りクライアントとプール(SAA-P-23。確定(ゲート3。0018 SG3-9)。旧 C-3。**推奨(専用クライアント)と違う回答**)
+### 10.2 読み取りクライアントとプール(SAA-P-23。確定(ゲート3。0018 SG3-9)。旧 C-3)
 
-**Search は Admin と共有の読み取りクライアントを使う**。Search 専用のクライアント・専用のプール(16)・`create_search_connection` は作らない(当初案を取り下げた)。
+**Search は Admin と共有の読み取りクライアントを使う**。Search 専用のクライアント・専用のプール(16)・`create_search_connection` は作らない。
 
 - 共有の読み取りクライアントは `retry_on_status=(429, 500, 502, 503, 504)`・プール 16(`READ_POOL_MAXSIZE`)・タイムアウト 10 秒(SAA-F-3)で、**Search はそのまま使う**。429 の再試行も A 5.6 のとおり(10.3。SG3-5)なので、再試行の設定を分ける理由がなくなった。
 - `main` は読み取りクライアントを 1 つだけ作り、Search の Reader(SEP-01・SEP-02 の Reader と、SEP-03 の既存 Reader のインスタンス)と Admin の Reader がそれぞれのインスタンスをこのクライアントに結びつける(3.5)。`closers` に足すものは増えない。
 - **プールの取り合い(推測)**: `search`(16)と `opensearch`(16)の最大 32 のスレッドが、プール 16 を共有する(I-156)。opensearch-py は urllib3 のプールを `block=False`(既定)で作るので、プールを超えた分は**待たずに接続を新しく作り、使い終わると捨てる**(SAA-F-3)。**デッドロックはなく、接続の作り直しが増えるだけ**(導出)。Search の負荷が Admin の接続の作り直しを増やしうる点は、専用プールを持たない代わりに受け入れた。実装時に実測し、問題があれば見直す(HO-83)。
 - 退けた案: (A) 専用クライアント(`retry_on_status` から 429 を除き、プールを分ける)。専用クライアントの主な理由は 429 を再試行しないことだったが、SG3-5 で 429 を再試行する回答になり、その理由がなくなった(0018 SG3-9 の「前提の組み直し」)。ユーザーは共有を選んだ(回答の理由の記述は 0018 になく、これ以上の根拠は本書では推測しない)。(B) 区分を小さく(例 8): 429 を減らす効果が未確認なので採らない(SAA-U-5)。
 
-### 10.3 429 の扱いと A 5.6 の整理(SAA-P-24。確定(ゲート3。0018 SG3-5)。旧 C-4。SAPI-U-1 は解決・I-149 は解消。**推奨(Search だけ再試行しない)と違う回答**。ゲート2(0005 D3)の変更)
+### 10.3 429 の扱いと A 5.6 の整理(SAA-P-24。確定(ゲート3。0018 SG3-5)。旧 C-4。SAPI-U-1 は解決・I-149 は解消)
 
 - **Search の動作**: OpenSearch の 429 は、A 5.6 のとおり**サーバー側で 2 回再試行**(待ちなしの即時。共有の読み取りクライアントの既存の設定。`OPENSEARCH_MAX_RETRIES`)し、それでも 429 なら 503 `unavailable`・`retryable=true` で返す(S 6.2。SAPI-P-18)。クライアントは数秒後に再試行する。
 - **A 5.6 との差はない**: Admin と同じ。A の改訂は要らない(HO-86 は取り下げ。14.8)。
@@ -663,13 +665,13 @@ S 7 の「Admin と共有の `LORELEY_API_OPENAPI_ENABLED`」(当初は承認済
 | **429**(サーキットブレーカー) | `Failed`(`unavailable`) | 同上 | 2 回再試行の後(10.3。確定(ゲート3。0018 SG3-5)) |
 | 5xx(500・502・503・504) | `Failed` | 同上 | 2 回再試行の後 |
 | HTTP 200 の部分的な失敗(`timed_out=true`・`_shards.failed>0`・形の異常)、`mget` の文書ごとの `error` | `Failed` | 503 | 部分結果として返さない(既存の応答検証。AAA-P-39 と同じ) |
-| 一覧の行で、契約で非 null の項目が読めない(7.1・8.5) | (失敗ではない。パーサが行を捨てる) | 200(その行だけ `items` から除外) | ERROR ログを出す(確定(ゲート3。0018 SG3-3)。11.2)。`total` は除外前のまま |
+| 一覧の行で、契約で非 null の項目が読めない(7.1・8.5) | `derivation` が判定し、`services` が行を除外して ERROR ログを出す(Reader は Search の応答の契約を知らない) | 200(その行だけ `items` から除外) | ERROR ログを出す(確定(ゲート3。0018 SG3-3)。11.2)。`total` は除外前のまま |
 | SEP-02 で、契約で非 null の項目が読めない文書(7.1) | 形の異常 | 503 | ERROR ログを出す(`document_id`・`source_id`・項目名だけ)。確定(ゲート3。0018 SG3-27。SAA-P-17 (b)) |
-| **OpenSearch が 400 を返す**(`max_clause_count` 超過・`max_result_window` 超過など。SEP-01・02・03 とも) | 既存どおり `Failed`(`failed_from_exception` が分類する) | **503 `unavailable`・`retryable=true`** | 確定(ゲート3。0018 SG3-4。**推奨(検索・取得の 400 だけ 500)と違う回答**)。入力検証で防ぐ(`q` の上限・`offset + limit`)。防げなかったものは想定外で、ERROR ログ(`error_type` と操作名だけ。クエリを出さない)で知らせる。入力起因でも `retryable=true` になる(S 6.4 R-7) |
+| **OpenSearch が 400 を返す**(`max_clause_count` 超過・`max_result_window` 超過など。SEP-01・02・03 とも) | 既存どおり `Failed`(`failed_from_exception` が分類する) | **503 `unavailable`・`retryable=true`** | 確定(ゲート3。0018 SG3-4)。入力検証で防ぐ(`q` の上限・`offset + limit`)。防げなかったものは想定外で、ERROR ログ(`error_type` と操作名だけ。クエリを出さない)で知らせる。入力起因でも `retryable=true` になる(S 6.4 R-7) |
 | インデックス(エイリアス)が無い(404 `index_not_found`) | `Failed`(`unavailable`) | 503 | `opensearch-init` が完了してから `api` を起動する(compose の `depends_on`。A 8)ので、通常は起きない |
 | 想定外の例外 | — | 500 `internal_error` | 外側の middleware が吸収し、クラス名と送出元だけをログに出す(A 5.5) |
 
-- **400 の扱いは Admin と同じ**(SAA-F-5。確定(ゲート3。0018 SG3-4))。既存の `failed_from_exception` は 400(`RequestError`)も `Failed`(→ 503)にして `error_type` をログに出す。Search はこれをそのまま使い、400 だけを 500 にする専用の例外(当初案の `QueryRejectedError`)・`guarded_search` は作らない(取り下げ)。SEP-02 は `reading.fetch_documents` を再利用する(3.5)。SEP-01 は `guarded_read` で包む。ログに残すのは `error_type` と操作名だけ(クエリを出さない)。バグによる想定外の例外だけが 500 `internal_error`。
+- **400 の扱いは Admin と同じ**(SAA-F-5。確定(ゲート3。0018 SG3-4))。既存の `failed_from_exception` は 400(`RequestError`)も `Failed`(→ 503)にして `error_type` をログに出す。Search はこれをそのまま使い、400 だけを 500 にする専用の例外(`QueryRejectedError`)・`guarded_search` は作らない(400 を含め 503 に統一するため)。SEP-02 は `reading.fetch_documents` を再利用する(3.5)。SEP-01 は `guarded_read` で包む。ログに残すのは `error_type` と操作名だけ(クエリを出さない)。バグによる想定外の例外だけが 500 `internal_error`。
 - 文書の取得で `found=false` は 404 `document_not_found`(失敗ではない)。
 - クライアントの再試行は、503 `retryable=true` を数秒後に再試行する(S 6.2。サーバー側の再試行(接続エラー・429・5xx を 2 回)の後)。
 
@@ -759,6 +761,7 @@ S 7 の「Admin と共有の `LORELEY_API_OPENAPI_ENABLED`」(当初は承認済
 | `q` の処理 | 前後の全角空白のみ → キーワードなし。NFD(`カ` + 結合の濁点)→ NFC に直る。NFC 後の長さの境界(256 / 257 コードポイント)。**NFC で長さが変わる入力**(結合文字が合成されて短くなる)で、NFC 後に判定されること。記号のみは通す(0 件。API は判定しない)。`ー` |
 | `digest` の組み立て | `highlight.content` あり/なし/`null`/配列でない → `[]` または配列そのまま。切り詰めない(長い断片が通る) |
 | 取得の切り出し | コードポイント単位(サロゲートペア・結合文字を含む本文)、`offset` = 全長・全長 + 1・int64 の最大・本文が空・`extract_failed`・`truncated`・`next_offset` |
+| `index_status` と `content` の組み合わせ(SEP-02) | `indexed` で `content` が欠落・`null`・型違い → 形の異常(503 + ERROR ログ。値・本文を含まない)。`extract_failed` で索引に `content` があっても `content=null`。未知の `index_status` で `content` が文字列(切り出す)・欠落・`null`(`content=null`・`total_length=null`)・型違い(503)。`indexed` で空文字は 200 |
 | 文書の読み方 | `_source` の欠落と `null` が同じ(`url`・`path`・`summary`・`source_updated_at`・`title`)。**一覧の行で非 null の項目(SEP-01 の `source_id`・`index_status`、SEP-03 の `connector_type`・`status`)が欠落・型違い → その行だけ除外**(ほかの行は返る。`total` は除外前のまま。ERROR ログに `document_id`・`source_id`・項目名だけが出て、値・クエリは出ない)。SEP-02 で非 null の項目が欠落 → 形の異常(503。ERROR ログに `document_id`・`source_id`・項目名だけ。確定(SG3-27)) |
 | SEP-03 | 応答のキーが S 5.2 の項目だけ。`last_crawl.status` が保存値(`stalled` を返さない)。0 件。読み取りの失敗(SR-3・SR-4・SR-5 のどれか)→ 503・打ち切り |
 | 失敗の写像 | 429・5xx・タイムアウト・接続エラー・部分的な失敗・400(→ 503。SEP-01・02・03 とも。確定(ゲート3。0018 SG3-4))・形の異常の各写像(10.6)。**429 のとき OpenSearch への呼び出しが 3 回**(最初 + 再試行 2 回。A 5.6。ローカルの HTTP スタブ `local_http_server` で本物の opensearch-py を通して、リクエスト数を数える。確定(ゲート3。0018 SG3-5)) |
@@ -839,7 +842,7 @@ NFC(NFD の入力が当たる)、NFKC にしない(半角カナ・全角英数�
 - **文書**: S(v0.1)の全体、0000〜0011、C(`admin-api-architecture-v0.6.md`。章構成・区分・同時実行・設定・確認状況)、A(v0.8。2.2・4・5.4〜5.6・6・7・9)、B(AAPI-P-1・P-4・P-23 の行)、Schema(v0.10 の 2・5・6 章)。
 - **実装**(`apps/api/src/loreley_api/`): `infrastructure/opensearch/` の `readonly_client`・`connection`・`config`・`queries`・`responses`・`reading`・`failure`・`ports`・`sources_reader`・`jobs_reader`・`search_index_reader`・`__init__`、`common/` の `concurrency`・`results`・`timestamps`・`logging_setup`・`http/`(`body`・`errors`・`middleware`・`handlers` の一部)、`server/app.py`、`health/`、`main.py`、`config.py`、`admin/settings.py`・`admin/app.py`(OpenAPI の部分)・`admin/derivation/`(`source_summary`・`settings_view`・`values`・`job_view` の一部)・`admin/services/source_catalog.py`・`admin/base/errors.py`・`admin/routers/request_input.py`。`apps/api/tests/` の `architecture/`(`dependency_rules`・`test_dependency_rules`・`test_read_only_rules` の一部)、`contract/test_schema_contract.py`、`fakes/`(`fake_opensearch_client`・`in_memory_readers` の先頭)、`conftest.py`。`infra/opensearch/schema/search-index.json`、`deploy/compose/compose.yaml`(冒頭の注・`api`・`web`)、`apps/web/nginx/default.conf`、`tests/integration/api/`(`README.md`・`compose.test.yaml`・`pyproject.toml`)。依存ライブラリのソース(`apps/api/.venv`): opensearch-py 3.2.0 の `transport.py`(再試行)・`connection/http_urllib3.py`(プール)、urllib3 の `connectionpool.py`(`block` の既定)。
 - **実測**: 0004 B 章(V-1〜V-7。使い捨ての OpenSearch 3.9.0)と 0008(V-8a〜d)の結果を、SAA-F-13〜17 に整理した。本書の作成時に再実行していない。
-- **確認していないこと**: SAA-U に列挙(14.5)。Indexer の実装は S が引用した範囲(`title` が NFC かは未確認。SAA-U-3)。追補(R2 対応時。2026-12-06): `health/router.py`、`infrastructure/opensearch/reading.py`・`failure.py`(`is_timeout`)、`config.py:105-118,240-252`、`apps/web/nginx/default.conf`・`apps/web/Dockerfile`・`compose.yaml` の `access_log` 関連(なし)、`tests/common/test_logging_calls.py` を読み、行番号を再計測した。`admin-api-module-structure-v0.4.md`・PD・SD は本書では読んでいない(SD' の作成時に確認する)。
+- **確認していないこと**: SAA-U に列挙(14.5)。Indexer の実装は S が引用した範囲(`title` が NFC かは未確認。SAA-U-3)。追補(2026-12-06): `health/router.py`、`infrastructure/opensearch/reading.py`・`failure.py`(`is_timeout`)、`config.py:105-118,240-252`、`apps/web/nginx/default.conf`・`apps/web/Dockerfile`・`compose.yaml` の `access_log` 関連(なし)、`tests/common/test_logging_calls.py` を読み、行番号を再計測した。`admin-api-module-structure-v0.4.md`・PD・SD は本書では読んでいない(SD' の作成時に確認する)。
 
 ### 14.2 実装で確認した事実(SAA-F)
 
@@ -849,7 +852,7 @@ NFC(NFD の入力が当たる)、NFKC にしない(半角カナ・全角英数�
 | SAA-F-2 | `_parse_hit` は `_id` と `_source` だけを保持し、`_score`・`highlight`・`sort` を捨てる。`_parse_search` は `timed_out`・`_shards.failed`・形の異常を検査する。`parse_counted_search` は `relation` が `eq` でなければ失敗 | `infrastructure/opensearch/responses.py:85-120,191-197` |
 | SAA-F-3 | 読み取りクライアントは `retry_on_status=(429, 500, 502, 503, 504)`(`READ_RETRY_ON_STATUS`)・`max_retries`(既定 2)・`retry_on_timeout=False`・プール 16(`READ_POOL_MAXSIZE`)。opensearch-py 3.2.0 の再試行は待ちなしで即時で、`ConnectionError` は必ず、`retry_on_status` の応答は再試行する。プールは `maxsize` だけを渡し、urllib3 の `block` は既定の `False`(超過は接続を新しく作る) | `connection.py:21,23,56-62,78-95`、`.venv/…/opensearchpy/transport.py:414-455`、`connection/http_urllib3.py:221-222`、`urllib3/connectionpool.py:187` |
 | SAA-F-4 | `BlockingRunner` の区分は `opensearch` 16・`crawler` 4・`probe` 8・`opensearch_request` 4(`DEFAULT_CATEGORY_LIMITS`)。未知の区分は `ValueError`。`anyio` を import してよいのは `common/concurrency.py` だけ。`main` は `BlockingRunner()` を 1 つ作って Admin に渡す | `common/concurrency.py:30-35,46-50,84-88`、`main.py:123` |
-| SAA-F-5 | 既存の `failed_from_exception` は、400(`RequestError`)を含むすべての `Exception` を `Failed`(→ Admin では 503)にする(400 は `error_type` を ERROR でログに出す)。**`reading.fetch_documents` も内側の `except Exception` で同じ `failed_from_exception` を通す**(400 が `Failed` になる)。ゲート3(SG3-4)で Search も 400 → 503 に統一したので、Search は既存の挙動をそのまま使える(当初案の「400 → 500」はこの挙動と合わず、取り下げた) | `failure.py:70-115`、`reading.py:16-50` |
+| SAA-F-5 | 既存の `failed_from_exception` は、400(`RequestError`)を含むすべての `Exception` を `Failed`(→ Admin では 503)にする(400 は `error_type` を ERROR でログに出す)。**`reading.fetch_documents` も内側の `except Exception` で同じ `failed_from_exception` を通す**(400 が `Failed` になる)。ゲート3(SG3-4)で Search も 400 → 503 に統一したので、Search は既存の挙動をそのまま使える(「400 → 500」はこの挙動と合わないので採らない) | `failure.py:70-115`、`reading.py:16-50` |
 | SAA-F-6 | `SourcesReader.list_all` は `connector_config` だけを除く(`schedule_cron`・TTL を含む)。Admin の EP-01 は `description` を返さない(`SourceListItem` に項目がない。`read_source_row` は読まない)。「最新の `crawl`」「`last_completed_at` の最大」は `queries.latest_by_source_body`、「文書数」は `queries.count_by_source_body` にあり、Admin の導出は `last_completed_at_of`(エポックミリ秒 → ISO)ほか小さな関数。`admin/derivation/values.py`・`source_summary.py` を import する Admin のファイルは 12(derivation 8・services 4)+ テスト 2 | `queries.py:77-86,88,217`、`sources_reader.py:19-39`、`admin/derivation/source_summary.py:15`、`admin/schemas/sources.py:20-32`、grep の結果 |
 | SAA-F-7 | `tests/architecture` は `FEATURE_PACKAGES = {"health", "admin"}`・許可表の全辺(`test_the_allowed_table_is_fixed`)・Reader の登録(`READER_FILES`)・書き込みを表す語(`WRITE_VERBS`)・ラッパーの公開メソッドの固定を持つ。`tests/contract/test_schema_contract.py` の `EXPECTED_FIELD_TYPES` は `keyword`・`date` だけ(`text` なし)。検査は `src` 配下だけ | `dependency_rules.py:27`、`test_dependency_rules.py:107`、`test_read_only_rules.py:116`、`test_schema_contract.py:26` |
 | SAA-F-8 | `main.build_app` は `create_app(routers=[health], mounts=[SubAppMount("/api/admin/v1", …)])`。外側が共通の例外ハンドラ・middleware を各サブアプリに設置し、`redirect_slashes` を False にする。サブアプリ自身の lifespan は動かないので、クライアントを閉じる処理は外側の lifespan の `closers` | `main.py:78-160`、`server/app.py:30-66` |
@@ -885,37 +888,37 @@ NFC(NFD の入力が当たる)、NFKC にしない(半角カナ・全角英数�
 
 | ID | 内容 | 区分 | 章 |
 | --- | --- | --- | --- |
-| SAA-P-1 | 拡張性の表し方(S 2.3 の 4 点のうち本書が担う差し込み位置とサービス層の分離)。抽象クラス・プラグインは作らない | SAPI-P-19 の引用の部分は確定(ゲート3。0018 SG3-24)。本書の具体(差し込み位置・サービス層の分離)は SAA-P-13・P-2 の区分のとおり。当初: 承認済みの案(ゲート1。プラン 0002 3.7。SAPI-P-19 の引用) | 1・4.10 |
-| SAA-P-2 | サービス層は HTTP から独立し、MCP が同じサービスを使える境界にする。値の規則と `q` の正規化は HTTP 非依存の検証関数に置く。サービスは `fastapi`・`starlette`・`common.http` を import しない | 確定(ゲート3。0018 SG3-12)。サービス層を HTTP から分けること自体は S 2.3 の 4(SAPI-P-19。SG3-24)。当初: 案(ユーザー未確認。旧 C-14) | 2.3・2.4 |
+| SAA-P-1 | 拡張性の表し方(S 2.3 の 4 点のうち本書が担う差し込み位置とサービス層の分離)。抽象クラス・プラグインは作らない | SAPI-P-19 の引用の部分は確定(ゲート3。0018 SG3-24)。本書の具体(差し込み位置・サービス層の分離)は SAA-P-13・P-2 の区分のとおり | 1・4.10 |
+| SAA-P-2 | サービス層は HTTP から独立し、MCP が同じサービスを使える境界にする。値の規則と `q` の正規化は HTTP 非依存の検証関数に置く。サービスは `fastapi`・`starlette`・`common.http` を import しない | 確定(ゲート3。0018 SG3-12)。サービス層を HTTP から分けること自体は S 2.3 の 4(SAPI-P-19。SG3-24)。旧 C-14 | 2.3・2.4 |
 | SAA-P-3 | 依存の方向: ルーター → サービス → Reader の Protocol。`search` は `admin` を import しない(逆も) | 承認済みの案(A のゲート3。2026-11-23。BAPI-P-18。A 7 章)+ 導出。ゲート3の対象外(A の既存の承認) | 2.3 |
-| SAA-P-4 | `ReadOnlyOpenSearch` は変更しない(`get`・`source_excludes` を足さない)。SEP-02 は `source_includes` を列挙する | 確定(ゲート3。0018 SG3-15)。当初: 案(旧 C-2) | 3.2 |
+| SAA-P-4 | `ReadOnlyOpenSearch` は変更しない(`get`・`source_excludes` を足さない)。SEP-02 は `source_includes` を列挙する | 確定(ゲート3。0018 SG3-15)。旧 C-2 | 3.2 |
 | SAA-P-5 | Search 用 Reader と Protocol を新設し(`_score`・`highlight` を保持するパーサを含む。SEP-02 の `get` は `reading.fetch_documents` を再利用する)、`READER_FILES` に登録し、`EXPECTED_FIELD_TYPES` に項目を足して `text` 型・`index_options` の検査を追加する。書き込みを表す語を名前に含めない | 案(SG3-25。実装時に確認) | 3.5 |
 | SAA-P-6 | `_source`: SEP-01 は `content` を除外、SEP-02 は必要な項目を列挙 | 案(実測に基づく。`includes` の併用は SAA-U-7) | 3.3 |
 | SAA-P-7 | クエリの組み立ては `search` 側の純粋関数。Reader は実行・検証・失敗の分類だけ。評価用に公開の関数にする | 案 | 3.5・4.1 |
 | SAA-P-8 | クエリの形: `filter`(`terms`)+ `must`(`cross_fields`・AND)+ `should`(`phrase`)。`q` があるとき `must` を外さない。`zero_terms_query`・`highlight_query` を使わない。キーワードなしは `match_all`/`filter` | 解釈は確定(SAPI-K-20。ゲート2)。dict の形は案(実測。0004 B-3・V-8b) | 4.2・4.4 |
-| SAA-P-9 | フィールドと重みはコードの定数表 1 か所(title 3 / summary 2 / content 1)。環境変数にしない | 確定(ゲート3。0018 SG3-24)(値は仮値のまま)。当初: 承認済みの案(ゲート1。G1-4。SAPI-P-5。仮値) | 4.3 |
-| SAA-P-10 | `q` の処理は 1 つの純粋関数(空白除去 → NFC → 空判定 → 256 判定)で、サービス層の入口に置く(案 A) | 確定(ゲート3。0018 SG3-6・SG3-13)(順序 SAPI-P-36 = SG3-6、実装位置 (A) = SG3-13)。NFC にすること自体は SAPI-P-34(SG3-24)。当初: 順序は案(SAPI-P-36。ユーザー未確認)。NFC にすること自体は承認済みの案(ゲート2。SAPI-P-34)。実装位置は案(ゲート3の確認候補 C-7) | 4.6 |
-| SAA-P-11 | 並び順は S 3.3 の 2 キーを維持。3 キーは判断材料だけを書く | 確定(ゲート3。0018 SG3-7)(2 キーを維持。SAPI-K-7 のまま)。当初: 2 キーは確定、3 キーは案(旧 C-6) | 4.8 |
+| SAA-P-9 | フィールドと重みはコードの定数表 1 か所(title 3 / summary 2 / content 1)。環境変数にしない | 確定(ゲート3。0018 SG3-24)(値は仮値のまま) | 4.3 |
+| SAA-P-10 | `q` の処理は 1 つの純粋関数(空白除去 → NFC → 空判定 → 256 判定)で、HTTP から独立した `criteria` に置き、検索条件を作るときに通す(HTTP も MCP も同じ関数を呼ぶ。サービスは正規化・検証済みの型だけを受ける。案 A) | 確定(ゲート3。0018 SG3-6・SG3-13)(順序 SAPI-P-36 = SG3-6、実装位置 (A) = SG3-13)。NFC にすること自体は SAPI-P-34(SG3-24)。旧 C-7 | 4.6 |
+| SAA-P-11 | 並び順は S 3.3 の 2 キーを維持。3 キーは判断材料だけを書く | 確定(ゲート3。0018 SG3-7)(2 キーを維持。SAPI-K-7 のまま)。旧 C-6 | 4.8 |
 | SAA-P-12 | `sort` の値を応答に出さない。`total` は `track_total_hits: true`。`offset + limit` ≤ 10,000 は送信前に検査。`len(フィールド表) × 256 + 1 < 1,024` を静的テストで固定 | 案(実測 + SAPI-K-21・K-22) | 4.8・4.9 |
-| SAA-P-13 | 拡張点は 4 つ(フィールド表・フィルタ句を作る関数の並び・並び順を決める関数・ハイライト設定)。ベクトル検索の位置は文章で示すだけ | SAPI-P-19(拡張性の規則)は確定(ゲート3。0018 SG3-24)。本書の 4 つの拡張点の具体は案(SG3-25)。当初: 承認済みの案(ゲート1。SAPI-P-19)の具体 | 4.10 |
+| SAA-P-13 | 拡張点は 4 つ(フィールド表・フィルタ句を作る関数の並び・並び順を決める関数・ハイライト設定)。ベクトル検索の位置は文章で示すだけ | SAPI-P-19(拡張性の規則)は確定(ゲート3。0018 SG3-24)。本書の 4 つの拡張点の具体は案(SG3-25) | 4.10 |
 | SAA-P-14 | ハイライト: `unified`・`fragment_size` 150・`number_of_fragments` 3・`no_match_size` 150・空のタグ・`encoder` は既定。コードの定数 | 値は確定(ゲート3。0018 SG3-24)(仮値のまま。S 2.7)。定数にすることは案(SG3-25) | 5.2 |
-| SAA-P-15 | `digest` は `highlight.content` をそのまま。欠落・読めない値は `[]`。API 側で切らない | 確定(ゲート3。0018 SG3-24)(SAPI-P-3・P-2 = SG3-1)。組み立ての具体は案(SG3-25)。当初: 承認済みの案(ゲート2。SAPI-P-3。形は SAPI-P-2 = ゲート1)。組み立ての具体は案 | 5.4 |
-| SAA-P-16 | 取得: `mget`(エイリアス)で必要な項目を全部読み、コードポイント単位で切り出す。範囲外の `offset` は 200 で空 | 確定(ゲート3。0018 SG3-24・SG3-21)(SAPI-P-17・P-40)。当初: 承認済みの案(ゲート2。SAPI-P-17)+ 案(SAPI-P-40。ユーザー未確認) | 6 |
-| SAA-P-17 | 文書の読み方: 欠落と `null` は同じ(`title` は `""`)。(a) 一覧の行で契約が非 null の項目(SEP-01 の `source_id`・`index_status`)が読めないときは、その行だけ除外し、ERROR ログを出す(`document_id`・`source_id`・項目名だけ)。`total` は除外前のまま。(b) SEP-02 で非 null の項目(`source_id`・`index_status`・`truncated`)が読めない(キーなし・型違い)文書は形の異常として 503 `unavailable` を返し、ERROR ログを出す(内容は (a) と同じ)。(c) `index_status` の未知の文字列は除外せず返す。(d) ログの項目(`document_id`・`source_id`・項目名だけ)と層(`services`) | 欠落と `null` は確定(ゲート3。0018 SG3-2。SAPI-P-37)。(a) は確定(ゲート3。0018 SG3-3。**推奨(全体 503)と違う回答**。SAPI-P-45)。(b) は確定(ゲート3。0018 SG3-27(追加確認。2026-12-07。推奨どおり))。(c) は案(導出。SAPI-P-43 の互換規則・SG3-3 から。SG3-3 は「読めない行」の範囲を決めていない)。(d) は案(0018 の回答は「ERROR ログで異常を知らせる」まで) | 7.1 |
-| SAA-P-18 | SEP-03 の導出は Admin の EP-01 と同一定義。置き場は (a) Search 内に複製 + 契約テスト。読み取りが 1 つでも失敗したら全体 503。読めない `connector_type`・`status` の行は除外し ERROR ログを出す | (a) は確定(ゲート3。0018 SG3-8。旧 C-1。SG2-7)。全体 503 は確定(ゲート3。SG3-24。当初は承認済みの案(ゲート1。SAPI-P-6))。行の除外(キーなし・型違い)は確定(ゲート3。SG3-3。**推奨(全体 503)と違う回答**。SAPI-P-45)。未知の文字列を返すこと(SAPI-P-45 (c))とログの項目・層(同 (d))は案 | 8.2・8.5 |
-| SAA-P-19 | SEP-03 の `_source`: 応答モデルで限定(必須)+ 応答のキーの集合を単体テストで固定。`list_all` への `fields` の追加は、秘密に近い項目が足されたときの将来の選択肢 | 確定(ゲート3。0018 SG3-14)。当初: 案(旧 C-8) | 8.4 |
-| SAA-P-20 | 新しい環境変数を足さない。契約・仮値は定数 | 確定(ゲート3。0018 SG3-18)。当初: 案(旧 C-12) | 9.1・9.3 |
-| SAA-P-21 | OpenAPI の有効化変数は Admin と共有(`LORELEY_API_OPENAPI_ENABLED`)のまま。既存の `Settings.openapi_enabled` を Search にも渡す(置き場の移動は不要) | 確定(ゲート3。0018 SG3-10)(SAPI-P-23 の共有。再確認の結論は同じ)。当初: 共有は承認済みの案(ゲート2。SAPI-P-23)。再確認の結論は同じ(旧 C-5) | 9.4 |
-| SAA-P-22 | `search` 同時実行区分を新設、上限 16(定数)。Search の全読み取りがこの区分を使う | 確定(ゲート3。0018 SG3-9)(上限 16 は仮値のまま。SAPI-P-38)。当初: 承認済みの案(仮値。ゲート1。G1-7。SAPI-P-38)。根拠の弱さは 10.1 | 10.1 |
-| SAA-P-23 | **Admin と共有の読み取りクライアント**(プール 16・`retry_on_status` に 429 を含む。タイムアウト・最大再試行も既存の設定)を使う。Search 専用のクライアント・専用プール・`create_search_connection` は作らない | 確定(ゲート3。0018 SG3-9。旧 C-3。SG2-8。**推奨(専用クライアント)と違う回答**)。当初案(専用クライアント)は取り下げ | 10.2 |
-| SAA-P-24 | 429 は A 5.6 のとおり 2 回再試行(即時)し、それでも 429 なら 503 `unavailable`(`retryable=true`)。A の改訂は要らない(HO-86 は取り下げ)。再試行の効果は未確認(SAA-U-5・HO-88) | 確定(ゲート3。0018 SG3-5。旧 C-4。**推奨(Search だけ再試行しない)と違う回答**。ゲート2(0005 D3)の変更。SAPI-P-18) | 10.3 |
-| SAA-P-25 | タイムアウト・再試行は A 5.6 の値を流用。リクエスト全体の期限なし。入力・応答のサイズ制限は S の契約値で、応答サイズに上限を設けない | 全体の期限なしは確定(ゲート3。0018 SG3-20。SAPI-P-39)。入力の契約値は S の SAPI-P の引用(SG3-24。S 2.7 の各行の区分のとおり)。応答サイズに上限を設けないことは SAPI-P-3(SG3-24)。タイムアウト・再試行の値は A 5.6(BAPI-P-12)の引用で、A の承認済みの案(A のゲート3。2026-11-23)。429 の再試行は SG3-5。api 側で読み込みの上限を設けない(10.5)は案(SG3-25)。当初: 値は承認済みの案(S 2.7・BAPI-P-12(A 5.6)の引用)。全体の期限なしは承認済みの案(SAPI-P-39)。応答サイズの扱いは承認済みの案(SAPI-P-3)+ 案 | 10.4・10.5 |
-| SAA-P-26 | 失敗の写像: 部分的な失敗・形の異常・**400 を含む**読み取りの失敗はすべて 503(`retryable=true`)。400 は既存の `failed_from_exception` のまま(ERROR ログに `error_type` と操作名)。専用の例外・`guarded_search` は作らない。SEP-02 は `reading.fetch_documents` を再利用 | 失敗の写像(400 を含む読み取りの失敗はすべて 503)は確定(ゲート3。0018 SG3-4。旧 C-13。**推奨(400 → 500)と違う回答**)。429 は SAPI-P-18(SG3-5)。SAPI-P-32。実装の方法(`fetch_documents` の再利用・`guarded_read`・ログの項目)は案(SG3-25) | 10.6 |
-| SAA-P-27 | テキスト項目は非信頼(サニタイズしない) | 確定(ゲート3。0018 SG3-22)(SAPI-P-44 の引用)。当初: 案(SAPI-P-44 の引用) | 11.1 |
-| SAA-P-28 | セキュリティの境界は整理だけ(Admin の破壊的操作との関係・将来の認証の適用箇所)。変更しない | 案(SG3-25)。Origin・CORS を入れないことだけが確定(SAPI-P-10。ゲート3の SG3-24)。セキュリティの境界の整理(Admin の破壊的操作との関係・将来の認証の適用箇所)は本書の導出 + 案。当初: 承認済みの案(ゲート1。G1-6(d)。SAPI-P-10)+ 導出 | 11.1 |
+| SAA-P-15 | `digest` は `highlight.content` をそのまま。欠落・読めない値は `[]`。API 側で切らない | 確定(ゲート3。0018 SG3-24)(SAPI-P-3・P-2 = SG3-1)。組み立ての具体は案(SG3-25) | 5.4 |
+| SAA-P-16 | 取得: `mget`(エイリアス)で必要な項目を全部読み、コードポイント単位で切り出す。範囲外の `offset` は 200 で空 | 確定(ゲート3。0018 SG3-24・SG3-21)(SAPI-P-17・P-40) | 6 |
+| SAA-P-17 | 文書の読み方: 欠落と `null` は同じ(`title` は `""`)。(a) 一覧の行で契約が非 null の項目(SEP-01 の `source_id`・`index_status`)が読めないときは、その行だけ除外し、ERROR ログを出す(`document_id`・`source_id`・項目名だけ)。`total` は除外前のまま。(b) SEP-02 で非 null の項目(`source_id`・`index_status`・`truncated`)が読めない(キーなし・型違い)文書は形の異常として 503 `unavailable` を返し、ERROR ログを出す(内容は (a) と同じ)。(c) `index_status` の未知の文字列は除外せず返す。(d) ログの項目(`document_id`・`source_id`・項目名だけ)と層(`services`) | 欠落と `null` は確定(ゲート3。0018 SG3-2。SAPI-P-37)。(a) は確定(ゲート3。0018 SG3-3。SAPI-P-45)。(b) は確定(ゲート3。0018 SG3-27)。(c) は案(導出。SAPI-P-43 の互換規則・SG3-3 から。SG3-3 は「読めない行」の範囲を決めていない)。(d) は案(0018 の回答は「ERROR ログで異常を知らせる」まで) | 7.1 |
+| SAA-P-18 | SEP-03 の導出は Admin の EP-01 と同一定義。置き場は (a) Search 内に複製 + 契約テスト。読み取りが 1 つでも失敗したら全体 503。読めない `connector_type`・`status` の行は除外し ERROR ログを出す | (a) は確定(ゲート3。0018 SG3-8。旧 C-1。SG2-7)。全体 503 は確定(ゲート3。SG3-24)。行の除外(キーなし・型違い)は確定(ゲート3。SG3-3。SAPI-P-45)。未知の文字列を返すこと(SAPI-P-45 (c))とログの項目・層(同 (d))は案 | 8.2・8.5 |
+| SAA-P-19 | SEP-03 の `_source`: 応答モデルで限定(必須)+ 応答のキーの集合を単体テストで固定。`list_all` への `fields` の追加は、秘密に近い項目が足されたときの将来の選択肢 | 確定(ゲート3。0018 SG3-14)。旧 C-8 | 8.4 |
+| SAA-P-20 | 新しい環境変数を足さない。契約・仮値は定数 | 確定(ゲート3。0018 SG3-18)。旧 C-12 | 9.1・9.3 |
+| SAA-P-21 | OpenAPI の有効化変数は Admin と共有(`LORELEY_API_OPENAPI_ENABLED`)のまま。既存の `Settings.openapi_enabled` を Search にも渡す(置き場の移動は不要) | 確定(ゲート3。0018 SG3-10)(SAPI-P-23 の共有。再確認の結論は同じ。旧 C-5) | 9.4 |
+| SAA-P-22 | `search` 同時実行区分を新設、上限 16(定数)。Search の全読み取りがこの区分を使う | 確定(ゲート3。0018 SG3-9)(上限 16 は仮値のまま。SAPI-P-38)。根拠の弱さは 10.1 | 10.1 |
+| SAA-P-23 | **Admin と共有の読み取りクライアント**(プール 16・`retry_on_status` に 429 を含む。タイムアウト・最大再試行も既存の設定)を使う。Search 専用のクライアント・専用プール・`create_search_connection` は作らない | 確定(ゲート3。0018 SG3-9。旧 C-3。SG2-8) | 10.2 |
+| SAA-P-24 | 429 は A 5.6 のとおり 2 回再試行(即時)し、それでも 429 なら 503 `unavailable`(`retryable=true`)。A の改訂は要らない(HO-86 は取り下げ)。再試行の効果は未確認(SAA-U-5・HO-88) | 確定(ゲート3。0018 SG3-5。旧 C-4。SAPI-P-18) | 10.3 |
+| SAA-P-25 | タイムアウト・再試行は A 5.6 の値を流用。リクエスト全体の期限なし。入力・応答のサイズ制限は S の契約値で、応答サイズに上限を設けない | 全体の期限なしは確定(ゲート3。0018 SG3-20。SAPI-P-39)。入力の契約値は S の SAPI-P の引用(SG3-24。S 2.7 の各行の区分のとおり)。応答サイズに上限を設けないことは SAPI-P-3(SG3-24)。タイムアウト・再試行の値は A 5.6(BAPI-P-12)の引用で、A の承認済みの案(A のゲート3。2026-11-23)。429 の再試行は SG3-5。api 側で読み込みの上限を設けない(10.5)は案(SG3-25)。全体の期限なしは承認済みの案(SAPI-P-39)。応答サイズの扱いは承認済みの案(SAPI-P-3)+ 案 | 10.4・10.5 |
+| SAA-P-26 | 失敗の写像: 部分的な失敗・形の異常・**400 を含む**読み取りの失敗はすべて 503(`retryable=true`)。400 は既存の `failed_from_exception` のまま(ERROR ログに `error_type` と操作名)。専用の例外・`guarded_search` は作らない。SEP-02 は `reading.fetch_documents` を再利用 | 失敗の写像(400 を含む読み取りの失敗はすべて 503)は確定(ゲート3。0018 SG3-4。旧 C-13)。429 は SAPI-P-18(SG3-5)。SAPI-P-32。実装の方法(`fetch_documents` の再利用・`guarded_read`・ログの項目)は案(SG3-25) | 10.6 |
+| SAA-P-27 | テキスト項目は非信頼(サニタイズしない) | 確定(ゲート3。0018 SG3-22)(SAPI-P-44 の引用) | 11.1 |
+| SAA-P-28 | セキュリティの境界は整理だけ(Admin の破壊的操作との関係・将来の認証の適用箇所)。変更しない | 案(SG3-25)。Origin・CORS を入れないことだけが確定(SAPI-P-10。ゲート3の SG3-24)。セキュリティの境界の整理(Admin の破壊的操作との関係・将来の認証の適用箇所)は本書の導出 + 案+ 導出 | 11.1 |
 | SAA-P-29 | ログ: 出す・出さない項目。`opensearchpy` 等のロガーの既存の制限を Search にも使い、テストで固定 | 案(SAA-K-6 の具体)。除外・形の異常の ERROR ログの項目(`document_id`・`source_id`・項目名だけ)と層(`services`)を含む。0018 の回答は「ERROR ログで異常を知らせる」まで(SAPI-P-45 (d)) | 11.2 |
 | SAA-P-30 | `/healthz` は変えない。Search の死活は含めない。負荷は `search` 区分で分離(読み取りクライアントは Admin と共有) | 導出 + 案(SG3-25) | 12 |
-| SAA-P-31 | テスト: 単体・契約・結合(既存の `tests/integration/api` に足す。合成文書を直接投入)・Admin との共存・異常系・長文・`q` | 確定(ゲート3。0018 SG3-19)。当初: 案(旧 C-11) | 13 |
+| SAA-P-31 | テスト: 単体・契約・結合(既存の `tests/integration/api` に足す。合成文書を直接投入)・Admin との共存・異常系・長文・`q` | 確定(ゲート3。0018 SG3-19)。旧 C-11 | 13 |
 | SAA-P-32 | 検索品質の評価: Recall@10・MRR。目標値・調整値は確定しない。評価データセットは別タスク。評価の入口(公開の純粋関数・定数表)だけ用意する | 案(SAA-K-7 の具体) | 13.8 |
 | SAA-P-33 | アーキテクチャテストの追加(`search` の追加に伴う許可表・Reader の登録・サービス層の import 禁止) | 案(詳細は SD') | 13.9 |
 
@@ -953,17 +956,17 @@ NFC(NFD の入力が当たる)、NFKC にしない(半角カナ・全角英数�
 
 ### 14.7 ゲート3の回答(0018。旧仮番号 `C-n` との対応)
 
-ゲート3(2026-12-06)で、本書の確認候補(旧 `C-n`)に回答があった。**回答の正本は作業記録 0018**。ここは本書に関わる回答と反映先の一覧で、区分は 14.4 の区分欄が正。推奨と違う回答は回答どおりに書き直し、推奨は残していない。
+ゲート3(2026-12-06)で、本書の確認候補(旧 `C-n`)に回答があった。**回答の正本は作業記録 0018**。ここは本書に関わる回答と反映先の一覧で、区分は 14.4 の区分欄が正。
 
 | 旧仮番号 | SG3 | 事項 | 回答 | 推奨との関係 | 反映先 |
 | --- | --- | --- | --- | --- | --- |
 | C-1 | 8 | SEP-03 の導出の置き場(SAPI-U-9) | (a) Search 内に複製 + 契約テスト | 推奨どおり | 8.2。SAA-P-18 |
 | C-2 | 15 | `mget` の項目指定(SG2-4・HO-84) | (a) `source_includes` を列挙(`ReadOnlyOpenSearch` は変更しない) | 推奨どおり | 3.2。SAA-P-4 |
-| C-3 | 9 | `search` 区分とプール(SG2-8・I-156) | **共有の読み取りクライアント + 区分 16** | **推奨((a) 専用クライアント)と違う**(SG3-5 の回答で前提が変わり、組み直して質問した) | 10.1・10.2。SAA-P-22・P-23。HO-83 は残す |
-| C-4 | 5 | 429 と A 5.6(SAPI-U-1・I-149) | **Search も A 5.6 のとおり 2 回再試行する** | **推奨((i) Search の例外)と違う**。ゲート2(0005 D3)の変更 | 10.3。SAA-P-24。HO-86 取り下げ・HO-88 見直し |
+| C-3 | 9 | `search` 区分とプール(SG2-8・I-156) | **共有の読み取りクライアント + 区分 16** | **推奨((a) 専用クライアント)と違う** | 10.1・10.2。SAA-P-22・P-23。HO-83 は残す |
+| C-4 | 5 | 429 と A 5.6(SAPI-U-1・I-149) | **Search も A 5.6 のとおり 2 回再試行する** | **推奨((i) Search の例外)と違う** | 10.3。SAA-P-24。HO-86 取り下げ・HO-88 見直し |
 | C-5 | 10 | OpenAPI の有効化変数の共有(SG2-6) | (a) 共有 | 推奨どおり | 9.4。SAA-P-21 |
 | C-6 | 7 | 並び順の 2 キー/3 キー | (a) 2 キーを維持 | 推奨どおり | 4.8。SAA-P-11 |
-| C-7 | 13 | `q` の NFC の実装位置 | (A) サービス層の入口の純粋関数 | 推奨どおり | 4.6。SAA-P-10 |
+| C-7 | 13 | `q` の NFC の実装位置 | (A) 検索条件を作るときに通す純粋関数(`criteria`) | 推奨どおり | 4.6。SAA-P-10 |
 | C-8 | 14 | SEP-03 の `_source` の絞り込み | (2) 応答モデル + キー集合のテストだけ | 推奨どおり | 8.4。SAA-P-19 |
 | C-9 | 3 | 契約で非 null の項目が読めないときの扱い | **その行だけ除外し、ERROR ログで知らせる** | **推奨((a) 全体 503)と違う**。SEP-02 の単独の取得は SG3-27(追加確認)で 503 + ERROR ログに確定。「読めない行」の範囲(未知の文字列は返す)とログの項目・層は案 | 7.1・8.5・10.6。SAA-P-17・P-18。S の SAPI-P-45 |
 | C-11 | 19 | 結合テストの置き場 | (a) 既存の `tests/integration/api` に足す | 推奨どおり | 13.3。SAA-P-31 |
@@ -982,8 +985,8 @@ NFC(NFD の入力が当たる)、NFKC にしない(半角カナ・全角英数�
 
 | HO | 要点 | 依存する回答 |
 | --- | --- | --- |
-| HO-86 | **取り下げ**(ゲート3の SG3-5 で、Search も 429 を A 5.6 のとおり再試行する回答になり、A 5.6 への注記が不要になった。SAPI-U-1・I-149 は解消。ID は再利用しない) | — |
-| HO-87 | **取り下げ**(A 4 章は既に中立で追従不要。5.4 は A v0.9 で Search の箇条を足済み。I-158)。設定の置き場を移す案(SD' の N-1 (b'))を選んだ場合だけ、新しい HO で扱う。ID は再利用しない | — |
+| HO-86 | **取り下げ**(SG3-5 で Search も A 5.6 のとおり 429 を再試行することになり、A 5.6 への注記が不要。SAPI-U-1・I-149 は解消。ID は再利用しない) | — |
+| HO-87 | **取り下げ**(A 4 章は既に中立で追従不要。5.4 は A v0.9 で Search の箇条を足済み。I-158)。SG3-11 で設定の置き場は (c') に確定し、新しい HO は要らない。ID は再利用しない | — |
 | HO-88 | OpenSearch 読み取りの 429 の即時再試行(Admin の AAA-P-8 と Search の SAA-P-24)が実際に役立つかの調査。ゲート3で Search も再試行する回答になったので、**Search も対象に含める**。連続したハイライトの 429 の集中も実測する(SAA-U-5)。本書では扱わない。低(仮置き。ゲート3の後に見直す) | SG3-5 |
 | HO-93 | `web`(Nginx)のアクセスログに `q` が残りうる(SAA-F-19。推測)。Nginx の設定変更は本タスクのスコープ外で、HO-76・HO-49 と合わせて運用設計で扱う。中 | — |
 
