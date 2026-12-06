@@ -10,6 +10,24 @@ def hit(record_id: str, source: Mapping[str, object] | None = None) -> dict[str,
     return result
 
 
+def scored_hit(
+    record_id: str,
+    source: Mapping[str, object] | None = None,
+    *,
+    score: object = 1.5,
+    highlight: object = None,
+    sort: Sequence[object] | None = None,
+) -> dict[str, object]:
+    """Search API の検索のヒット(`_score`・`highlight`・`sort` つき)。`highlight=None` は欠落。"""
+    result = hit(record_id, source)
+    result["_score"] = score
+    if highlight is not None:
+        result["highlight"] = highlight
+    if sort is not None:
+        result["sort"] = list(sort)
+    return result
+
+
 def search_response(
     hits: Sequence[Mapping[str, object]] = (),
     *,

@@ -16,6 +16,7 @@ from loreley_api.infrastructure.opensearch.connection import (
 )
 from loreley_api.infrastructure.opensearch.counts_reader import OpenSearchCountsReader
 from loreley_api.infrastructure.opensearch.deletions_reader import OpenSearchDeletionsReader
+from loreley_api.infrastructure.opensearch.documents_reader import OpenSearchDocumentsReader
 from loreley_api.infrastructure.opensearch.health_probe import (
     OpenSearchHealthCheck,
     OpenSearchHealthProbe,
@@ -27,6 +28,7 @@ from loreley_api.infrastructure.opensearch.ports import (
     CountsReader,
     CountTarget,
     DeletionsReader,
+    DocumentsReader,
     JobListQuery,
     JobsReader,
     Page,
@@ -36,6 +38,8 @@ from loreley_api.infrastructure.opensearch.ports import (
     RelayGuardViolationError,
     RelayUnavailableError,
     RequestRelay,
+    ScoredHit,
+    ScoredPage,
     SearchIndexReader,
     Source,
     SourceJobsSummary,
@@ -53,6 +57,7 @@ __all__ = [
     "CountTarget",
     "CountsReader",
     "DeletionsReader",
+    "DocumentsReader",
     "IndexNames",
     "JobListQuery",
     "JobsReader",
@@ -60,6 +65,7 @@ __all__ = [
     "OpenSearchConnectionConfig",
     "OpenSearchCountsReader",
     "OpenSearchDeletionsReader",
+    "OpenSearchDocumentsReader",
     "OpenSearchHealthCheck",
     "OpenSearchHealthProbe",
     "OpenSearchJobsReader",
@@ -75,6 +81,8 @@ __all__ = [
     "RelayUnavailableError",
     "RelayedResponse",
     "RequestRelay",
+    "ScoredHit",
+    "ScoredPage",
     "SearchIndexReader",
     "Source",
     "SourceJobsSummary",

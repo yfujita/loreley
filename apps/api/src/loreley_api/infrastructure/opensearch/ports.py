@@ -136,6 +136,27 @@ class ClusterSnapshot:
     nodes: tuple[Source, ...]
 
 
+@dataclass(frozen=True)
+class ScoredHit:
+    """Search API の検索のヒット 1 件。`sort` の値は読まない(応答に出さない。SC 4.8)。"""
+
+    document_id: str
+    source: Source
+    # `sort` が `_score` を含まないとき、OpenSearch は `null` を返す。
+    score: float | None
+    # `highlight.content` の断片。`highlight`・`content` が無い、または文字列の配列として読めない
+    # ときは空(`digest` が `[]` になる。SC 5.4)。
+    highlight: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ScoredPage:
+    """Search API の検索の 1 ページ。`total` は絞り込み後の総件数(窓を超えても正確)。"""
+
+    total: int
+    hits: tuple[ScoredHit, ...]
+
+
 # ID(`source_id`・`job_id`)をキーにした、文書ごとの取得結果。文書がなければ `Ok(None)`。
 type RecordResults = dict[str, Result[StoredRecord | None]]
 
@@ -147,6 +168,18 @@ class SourcesReader(Protocol):
 
     def get(self, source_id: str, fields: Sequence[str] | None) -> Result[StoredRecord | None]:
         """R-2: 1 件の取得。`fields` が `None` なら全項目、空なら存在確認だけ(`_source` なし)。"""
+        ...
+
+
+class DocumentsReader(Protocol):
+    """Search API の文書の読み取り(検索インデックスのエイリアス)。クエリの意味は知らない。"""
+
+    def search(self, body: Mapping[str, object]) -> Result[ScoredPage]:
+        """SR-1: 渡された本文を実行する。`timed_out`・`_shards`・`hits.total` の検証つき。"""
+        ...
+
+    def get(self, document_id: str, fields: Sequence[str]) -> Result[StoredRecord | None]:
+        """SR-2: 1 件の取得。`fields` だけを読む。文書がなければ `Ok(None)`。"""
         ...
 
 
