@@ -2,7 +2,7 @@
 name: document-writer
 description: "確定済みの設計内容の反映・体裁の整理、README・運用手順などのドキュメントを作成・更新するエージェント。既存の構成・文体・用語に合わせて更新し、コードは書かない。新しい設計判断や設計書の起草は行わない(system-designer の担当)。`agent_tasks/{タスク名}/` の作業記録(`NNNN-*.md`)と `STATUS.md` の保存はメインエージェントの責務のため書き込まない(依頼があれば本文の下書きを返すことはできる)。\n\n<example>\nContext: 設計の変更を設計書に反映したい。\nuser: \"indexer のアーキテクチャ設計書に今回の変更を反映して\"\nassistant: \"document-writerエージェントで設計書を更新します\"\n</example>"
 tools: Glob, Grep, Read, Write, Edit, Bash, Skill
-model: sonnet
+model: opus
 color: yellow
 ---
 
