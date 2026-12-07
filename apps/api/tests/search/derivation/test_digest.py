@@ -412,3 +412,21 @@ def test_the_marks_are_found_only_by_the_exact_string_of_this_request() -> None:
     assert re.fullmatch(r"\ue000[0-9a-f]{16}", MARKS.start)
     assert OTHER_MARKS.start != MARKS.start
     assert cut(f"x{OTHER_MARKS.start}y") == f"x{OTHER_MARKS.start}y"
+
+
+def test_the_window_for_known_numbers() -> None:
+    """期待値を式でなく数値で固定する(実装の式の写しにしない)。窓は 855 から(1000 - 290 // 2)。"""
+    plain = body_of(2000)
+
+    assert cut(mark_range(plain, 1000, 10)) == plain[855:1155]
+
+
+def test_the_end_mark_is_found_by_the_exact_string_of_this_request() -> None:
+    """当たりの中に本文の U+E001 があっても、終了の目印は乱数つきの完全な文字列で探す。"""
+    plain = body_of(1000)
+    plain = plain[:500] + "\ue001" + plain[501:]
+
+    result = cut(mark_range(plain, 480, 40))
+
+    # 当たりは 40 コードポイント(本文の U+E001 を含む)なので、窓は 350 から(480 - 260 // 2)。
+    assert result == plain[350:650]

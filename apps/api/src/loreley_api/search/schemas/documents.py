@@ -23,8 +23,9 @@ class DocumentSearchItem(ResponseModel):
     # (SD' 4.4)。上限はこの説明文で伝える。
     digest: list[str] = Field(
         description=(
-            "Plain-text fragments of the document body around the matched terms, without any "
-            "highlight markup. Empty when the document has no body. "
+            "Plain-text fragments of the document body around the first matched term of each "
+            "fragment, or from the beginning of the body when nothing in the body matches, "
+            "without any highlight markup. Empty when the document has no body. "
             f"Each fragment is at most {MAX_DIGEST_FRAGMENT_LENGTH} code points "
             "(a contract limit that clients can rely on); no ellipsis is added."
         )

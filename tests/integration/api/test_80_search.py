@@ -749,7 +749,8 @@ def test_digest_with_a_long_unbroken_run_is_cut_to_the_maximum_around_the_hit(
                 for fragment in digest:
                     fragment.encode("utf-8")  # 孤立サロゲートがあれば失敗する
                 if q is None:
-                    assert digest[0] == text[:MAX_DIGEST_FRAGMENT_LENGTH], (
+                    # 断片が最大長に届かない種類もありうるので、先頭であること(接頭辞)を確かめる。
+                    assert text.startswith(digest[0]), (
                         f"{where}: without a keyword the digest is the head of the body"
                     )
                 else:

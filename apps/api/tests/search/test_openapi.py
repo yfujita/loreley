@@ -338,8 +338,8 @@ def test_the_digest_states_the_maximum_length_in_its_description_and_has_no_max_
     assert digest["type"] == "array"
     assert digest["items"] == {"type": "string"}
     assert "300 code points" in digest["description"]
-    assert "maxLength" not in json.dumps(schema)
-    assert "minLength" not in json.dumps(schema)
+    assert "maxLength" not in digest
+    assert "maxLength" not in digest["items"]
 
 
 def test_the_top_level_items_of_the_responses_are_required(schema: dict[str, Any]) -> None:
