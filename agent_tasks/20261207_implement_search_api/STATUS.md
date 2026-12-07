@@ -3,9 +3,9 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: 準備 P6(結合テストと実測)
+- 現在工程: 実施 P6b(5 MiB 級の機能テストと実測)
 - 最終更新: 2026-12-07
-- 最新作業記録: 0013-review-b.md
+- 最新作業記録: 0014-p6a-integration-scenarios.md
 
 ## 有効な作業プラン
 
@@ -13,12 +13,12 @@
 
 ## 現在の状況
 
-ユーザーが 0002・0003 を承認した(2026-12-07)。5 MiB 級の機能テストは CI に載せない。補足 S1〜S4 は 0004 に記録済み。P0 は完了(0005。ブランチ `feature/20261207-implement-search-api`、開始 SHA `ef99555695920ae5368027078da944ba8c7a343b`、ベースライン 3941 passed、SAPI-U-13 は Crawler のコネクタが NFC を保証・Indexer は正規化しない)。P1 も完了(0006。`openapi_enabled` の共通区画化、`search` 区分 16、3946 passed)。P2 も完了(0007。`documents_reader`・`parse_scored_search`、4020 passed)。P3 も完了(0008。search の base・criteria・query・derivation、アーキテクチャ・契約テスト更新、4628 passed)。R-A レビューも完了(0009。code-reviewer 指摘なし、test-reviewer の Important 解消。4652 passed)。P4a も完了(0010。services・dependencies・Admin との一致テスト、4731 passed)。P4b も完了(0011。schemas・routers・app・openapi_export、5051 passed)。P5 も完了(0012。main への組み込み、5088 passed、admin の OpenAPI 出力は開始 SHA とバイト一致)。R-B レビューも完了(0013。両レビュアー要修正なし、採用した軽微な指摘は対応済み、5089 passed)。P6 の準備中。
+ユーザーが 0002・0003 を承認した(2026-12-07)。5 MiB 級の機能テストは CI に載せない。補足 S1〜S4 は 0004 に記録済み。P0 は完了(0005。ブランチ `feature/20261207-implement-search-api`、開始 SHA `ef99555695920ae5368027078da944ba8c7a343b`、ベースライン 3941 passed、SAPI-U-13 は Crawler のコネクタが NFC を保証・Indexer は正規化しない)。P1 も完了(0006。`openapi_enabled` の共通区画化、`search` 区分 16、3946 passed)。P2 も完了(0007。`documents_reader`・`parse_scored_search`、4020 passed)。P3 も完了(0008。search の base・criteria・query・derivation、アーキテクチャ・契約テスト更新、4628 passed)。R-A レビューも完了(0009。code-reviewer 指摘なし、test-reviewer の Important 解消。4652 passed)。P4a も完了(0010。services・dependencies・Admin との一致テスト、4731 passed)。P4b も完了(0011。schemas・routers・app・openapi_export、5051 passed)。P5 も完了(0012。main への組み込み、5088 passed、admin の OpenAPI 出力は開始 SHA とバイト一致)。R-B レビューも完了(0013。両レビュアー要修正なし、採用した軽微な指摘は対応済み、5089 passed)。P6a も完了(0014。結合テスト 57 passed・0 skipped、合成文書の安全条件は fail-closed)。**digest の長さが本文長に比例しうる件(設計書の約 1,500 文字と食い違い)が見つかり、P6b で実測してユーザーに判断を仰ぐ**。P6b に着手する。
 
 ## 次のアクション
 
-1. P6 の事前確認(ポート 9200・8000・8001・8080・8090 と他のコンテナ。別プロジェクトの Fess 等は止めずユーザーに確認)
-2. P6: 結合テストと実測を code-implementer が書き、メインが実行(0003 R1〜R5・0004 S1〜S3)
+1. P6b: 5 MiB 級の機能テスト(HEAVY)・実測(MEASURE)・digest の長さと本文長の関係の実測。code-implementer が書いて実行、メインが全件を再実行して test-results を作成
+2. R-C レビュー → タスクレビュー → P8(PR・CI)
 
 ## 未解決事項
 
@@ -30,4 +30,4 @@
 
 ## ユーザー判断待ち
 
-- なし
+- なし(P6b の実測後に、digest の長さ(設計書 S 6.4 R-1・SAPI-P-3 の前提)について判断を仰ぐ予定)

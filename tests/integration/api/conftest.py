@@ -4,11 +4,13 @@
 `crawler`・`api`・`web` が healthy であること。テストは、起動済みのスタックに 127.0.0.1 経由でつなぐ
 (スタックの起動・停止は、`scripts/run-api-integration-test.sh` が担当する。ここでは起動しない)。
 
-共通部品(Admin API のクライアント、OpenSearch の検証ヘルパ、`document_id` の独立実装、検索対象の
-ディレクトリ、待ち、障害系の `ComposeControl`)は `support.py` にある。
+共通部品(Admin API・Search API のクライアント、OpenSearch の検証ヘルパ、合成文書の書き込み、
+`document_id` の独立実装、検索対象のディレクトリ、待ち、障害系の `ComposeControl`)は
+`support.py` にある。
 """
 
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -23,7 +25,11 @@ from support import (
     AdminApi,
     ComposeControl,
     OpenSearchProbe,
+    SearchApi,
+    SearchProbeDocument,
     SourceDirectory,
+    SyntheticDocument,
+    SyntheticDocumentWriter,
     is_compose_control_allowed,
     register_source,
     unique_id,
@@ -84,9 +90,52 @@ def api() -> Iterator[AdminApi]:
 
 
 @pytest.fixture(scope="session")
+def search_api() -> Iterator[SearchApi]:
+    """Search API の HTTP クライアント(Admin API と同じ `api`)。"""
+    with httpx.Client(base_url=ADMIN_API_URL, timeout=60.0) as client:
+        yield SearchApi(client)
+
+
+@pytest.fixture(scope="session")
 def opensearch() -> Iterator[OpenSearchProbe]:
     with OpenSearchProbe(OPENSEARCH_URL) as probe:
         yield probe
+
+
+@pytest.fixture(scope="session")
+def synthetic_documents() -> Iterator[SyntheticDocumentWriter]:
+    """検索インデックスへ合成文書を書く唯一の口(Search の結合テスト用)。
+
+    最初に使われたとき(セッションに 1 回)、接続先が `loreley-it` の OpenSearch であることを
+    確認する。
+    確認できなければ構築に失敗し、このフィクスチャを使うテストは書き込みを行わずにエラーになる
+    (skip にしない)。セッションの最後に、作った `source_id` の文書が 0 件であることを確かめる。
+    """
+    writer = SyntheticDocumentWriter(OPENSEARCH_URL)
+    try:
+        yield writer
+    finally:
+        writer.cleanup_all()
+
+
+@pytest.fixture
+def search_probe_document(
+    synthetic_documents: SyntheticDocumentWriter,
+) -> Iterator[SearchProbeDocument]:
+    """停止区間の前に書いて、テストの後に消す合成文書(SEP-02 が 200 になる本文を持つ)。"""
+    title = "停止中の検索確認"
+    content = "障害系の確認用の本文。検索インデックスだけに書いた合成文書。"
+    with synthetic_documents.owned_source("probe") as source_id:
+        document = SyntheticDocument(
+            external_id="probe.txt",
+            title=title,
+            content=content,
+            source_updated_at=datetime(2026, 12, 1, tzinfo=UTC),
+        )
+        (document_id,) = synthetic_documents.write(source_id, [document])
+        yield SearchProbeDocument(
+            source_id=source_id, document_id=document_id, content=content, title=title
+        )
 
 
 @pytest.fixture(autouse=True)

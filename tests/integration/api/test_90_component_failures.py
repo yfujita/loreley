@@ -13,6 +13,14 @@
         `abnormal`、EP-06 が 503。復旧後に読み取りとクロールが戻る
       - AIT-93: web 停止。api が `web` の `/admin/` を確認できず EP-13 の `web` だけが `abnormal`
         になり、それ以外の EP(読み取り)は通常どおり。復旧後に `web` が `normal` に戻る
+    Search API(SEP-01〜03)も、同じ停止区間で確かめる(search-api-architecture 13.3 の障害系。新しい停止・
+    起動の周回は増やさない。Admin 側の期待値は変えない)。
+      - AIT-90・91: Crawler・Indexer の停止は Search に影響しない(3 エンドポイントが正常に応答する)
+      - AIT-92: OpenSearch の停止中は 3 エンドポイントが 503 `unavailable`(`retryable=true`)、復旧後に
+        3 エンドポイントが正常に応答する
+    Search の確認には、停止の前に検索インデックスへ書いた合成文書 1 件(`search_probe_document`。
+    `it-search-` で始まる専用の `source_id`)を使う。書き込みの安全条件は support.py の冒頭のとおりで、
+    テストの後(停止区間を抜けて復旧した後)に、自分の `source_id` の文書だけを消す。
     単体テストでは、実コンテナの停止(接続拒否・名前解決失敗)で Admin API・Crawler が返す実際の応答と、
     停止中に始めた Job の Crawler 側の終わり方、再起動後の復旧を確認できない。
 
@@ -52,6 +60,8 @@ from support import (
     AdminApi,
     ComposeControl,
     OpenSearchProbe,
+    SearchApi,
+    SearchProbeDocument,
     SourceDirectory,
     expect_error,
     expect_json,
@@ -104,6 +114,30 @@ def assert_optional_components_not_configured(states: dict[str, dict[str, Any]])
         )
 
 
+def assert_search_api_works(search_api: SearchApi, probe: SearchProbeDocument) -> None:
+    """Search の 3 エンドポイントが正常に応答する(SEP-01 は合成文書 1 件、SEP-02 は本文、SEP-03 は 200)。"""
+    found = expect_json(search_api.search_documents(source_ids=[probe.source_id]), 200)
+    assert [item["document_id"] for item in found["items"]] == [probe.document_id], (
+        f"SEP-01 must find the synthetic document: {found}"
+    )
+    assert found["total"] == 1, f"SEP-01 total: {found}"
+    fetched = expect_json(search_api.fetch_document(probe.document_id), 200)
+    assert fetched["content"] == probe.content, f"SEP-02 must return the body: {fetched}"
+    sources = expect_json(search_api.list_sources(), 200)
+    assert isinstance(sources["items"], list), f"SEP-03 must list sources: {sources}"
+
+
+def assert_search_api_unavailable(search_api: SearchApi, probe: SearchProbeDocument) -> None:
+    """OpenSearch が止まっているとき、Search の 3 エンドポイントはすべて 503 `unavailable`・再試行できる。"""
+    responses = {
+        "SEP-01": search_api.search_documents(source_ids=[probe.source_id]),
+        "SEP-02": search_api.fetch_document(probe.document_id),
+        "SEP-03": search_api.list_sources(),
+    }
+    for response in responses.values():
+        expect_error(response, 503, "unavailable", expected_retryable=True)
+
+
 def settings_for_update(directory: SourceDirectory) -> dict[str, Any]:
     """EP-04 の本文(EP-03 の本文から `source_id`・`connector_type` を除いたもの)。"""
     body = source_settings(directory)
@@ -113,9 +147,11 @@ def settings_for_update(directory: SourceDirectory) -> dict[str, Any]:
 
 def test_crawler_down_fails_only_the_crawler_calls_and_the_crawl_works_after_recovery(
     api: AdminApi,
+    search_api: SearchApi,
     opensearch: OpenSearchProbe,
     compose_control: ComposeControl,
     registered_source: SourceDirectory,
+    search_probe_document: SearchProbeDocument,
 ) -> None:
     """【何を確認するか】(AIT-90)
     Crawler が止まっている間、Crawler に中継する EP-03〜08 が 503 `crawler_unreachable`
@@ -144,6 +180,11 @@ def test_crawler_down_fails_only_the_crawler_calls_and_the_crawl_works_after_rec
     【単体テストでは確認できず実機で確認する点】
     実コンテナの停止で api が受ける接続の失敗の分類(EP-13 の `reason`、`crawler_unreachable`)、
     停止中に api の読み取りが影響を受けないこと、Crawler の再起動後の復旧(起動時の回復、api の再接続)。
+
+    【Search API の確認】(search-api-architecture 13.3 の障害系。Admin の期待値は変えない)
+    停止中(手順 2 の中)に、停止の前に書いた合成文書(`search_probe_document`)で、Search の 3 エンドポイントが
+    正常に応答する: SEP-01 は 200 でその文書 1 件、SEP-02 は 200 でその本文、SEP-03 は 200。Crawler の
+    停止は Search に影響しない(Search は OpenSearch だけを読む)。
     """
     stored = registered_source
     stored.write("first.md", b"# first\n\ntext of first\n")
@@ -200,6 +241,9 @@ def test_crawler_down_fails_only_the_crawler_calls_and_the_crawl_works_after_rec
         assert opensearch.count_source_documents(stored.source_id) == 1, "S's document must stay"
         assert opensearch.fetch_lock(stored.source_id) is None, "no job may have been queued"
 
+        # Search は Crawler に依存しない
+        assert_search_api_works(search_api, search_probe_document)
+
     # 3. 復旧: EP-13 が normal に戻る
     states = wait_for_components_normal(api, ("crawler", "indexer", "opensearch", "api"))
     assert_optional_components_not_configured(states)
@@ -218,10 +262,12 @@ def test_crawler_down_fails_only_the_crawler_calls_and_the_crawl_works_after_rec
 
 def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_until_recovery(
     api: AdminApi,
+    search_api: SearchApi,
     opensearch: OpenSearchProbe,
     compose_control: ComposeControl,
     registered_source: SourceDirectory,
     make_registered_source: Callable[..., SourceDirectory],
+    search_probe_document: SearchProbeDocument,
 ) -> None:
     """【何を確認するか】(AIT-91)
     Indexer が止まっている間も、api の読み取りと操作は影響を受けず(EP-13 の `indexer` だけが
@@ -269,6 +315,11 @@ def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_u
     【単体テストでは確認できず実機で確認する点】
     実コンテナの停止での Crawler の失敗の終わり方(`failure_reason`、リトライの尽きる時間、ロックの
     解放)、失敗したソース削除の中間状態(`deleting` と文書の残り)、Indexer 再起動後の再実行での完了。
+
+    【Search API の確認】(search-api-architecture 13.3 の障害系。Admin の期待値は変えない)
+    停止中(手順 2 の中)に、停止の前に書いた合成文書(`search_probe_document`)で、Search の 3 エンドポイントが
+    正常に応答する(SEP-01 は 200 で 1 件、SEP-02 は 200 で本文、SEP-03 は 200)。Indexer の停止は Search に
+    影響しない。
     """
     crawl_source = registered_source
     delete_source = make_registered_source("deletion")
@@ -301,6 +352,7 @@ def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_u
         assert read_bodies["EP-15"]["status"] == 200, (
             f"EP-15 must reach OpenSearch while the Indexer is down: {read_bodies['EP-15']}"
         )
+        assert_search_api_works(search_api, search_probe_document)
 
         # 3. (a) 停止中に始めたクロール
         crawl_job_id = expect_json(api.start_crawl(crawl_source.source_id), 202)["job_id"]
@@ -521,9 +573,11 @@ def test_indexer_down_keeps_the_api_alive_and_fails_the_crawl_and_the_deletion_u
 
 def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
     api: AdminApi,
+    search_api: SearchApi,
     opensearch: OpenSearchProbe,
     compose_control: ComposeControl,
     registered_source: SourceDirectory,
+    search_probe_document: SearchProbeDocument,
 ) -> None:
     """【何を確認するか】(AIT-92)
     OpenSearch が止まっている間、OpenSearch を読む EP-01・02・09・10・11・12 と、OpenSearch へ中継する
@@ -555,6 +609,12 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
     【単体テストでは確認できず実機で確認する点】
     実 OpenSearch の停止で api が受ける接続の失敗の分類(EP-13 の `reason`、503 `unavailable`)、
     OpenSearch に依存する Crawler・Indexer の失敗と、再起動後の復旧(api・Crawler・Indexer の再接続)。
+
+    【Search API の確認】(search-api-architecture 13.3 の障害系。Admin の期待値は変えない)
+    停止の前に書いた合成文書(`search_probe_document`)を使う。停止中(手順 2 の中)は、Search の 3 エンド
+    ポイント(SEP-01・02・03)がすべて 503 `unavailable`・`retryable=true`。復旧後(手順 4)は、Search の
+    3 エンドポイントが正常に応答する(SEP-01 は 200 でその文書 1 件、SEP-02 は 200 で本文、SEP-03 は 200。
+    再起動後の OpenSearch に合成文書が残っている)。
     """
     stored = registered_source
     stored.write("first.md", b"# first\n\ntext of first\n")
@@ -591,6 +651,7 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
             f"the 503 message must not carry the path: {relay_error}"
         )
         observed("AIT-92 EP-15 error message", relay_error["message"])
+        assert_search_api_unavailable(search_api, search_probe_document)
 
         states = fetch_component_states(api)
         reason = assert_component_down(states, "opensearch")
@@ -627,6 +688,14 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
     expect_json(api.list_sources(), 200)
     relayed = expect_json(api.opensearch_request({"method": "GET", "path": "/"}), 200)
     assert relayed["status"] == 200, f"EP-15 must work again after the recovery: {relayed}"
+    poll_until(
+        search_api.list_sources,
+        lambda response: response.status_code == 200,
+        timeout_secs=COMPONENT_RECOVERY_TIMEOUT_SECONDS,
+        poll_interval_secs=COMPONENT_RECOVERY_POLL_INTERVAL_SECONDS,
+        what="SEP-03 answering 200 again",
+    )
+    assert_search_api_works(search_api, search_probe_document)
 
     stored.write("second.md", b"# second\n\ntext of second\n")
     run_crawl(api, opensearch, stored.source_id)

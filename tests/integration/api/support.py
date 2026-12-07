@@ -5,8 +5,12 @@
   - `document_id` の**独立実装**(api・Crawler・Indexer のコードは import しない。実装の誤りを
     テストが同じ誤りで見逃さないため)
   - Admin API の HTTP クライアント(`AdminApi`。15 エンドポイントと `/healthz`)
+  - Search API の HTTP クライアント(`SearchApi`。SEP-01〜03。同じ `api` の `/api/search/v1`)
   - OpenSearch を直接読む検証ヘルパ(`OpenSearchProbe`。書き込みは前提作りの 2 つだけで、
     任意のリクエストを送る口は持たない)
+  - 検索インデックスへ合成文書を直接書く `SyntheticDocumentWriter`(Search の結合テスト用。
+    書き込み先を `loreley-it` の専用スタックに限り、自分が使った `source_id` の文書だけを消す。
+    確認できなければ書かずに失敗する)
   - 検索対象のディレクトリを `source_id` ごとに作る `SourceDirectory`
   - 応答の検査(`expect_json`・`expect_error`)と、待ち(`poll_until` と各待ちヘルパ)
   - 障害系だけが使う `ComposeControl`(`docker compose stop/start`。許可リストとプロジェクトを固定)
@@ -18,6 +22,7 @@
 """
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -25,13 +30,14 @@ import subprocess
 import time
 import unicodedata
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -43,6 +49,8 @@ OPENSEARCH_URL = os.environ.get("LORELEY_IT_OPENSEARCH_URL", "http://127.0.0.1:9
 
 # Admin API のパスは、このプレフィックス配下(`/healthz` だけがルート直下)。
 ADMIN_API_PREFIX = "/api/admin/v1"
+# Search API は同じ `api`(同じ URL)の別のサブアプリ。
+SEARCH_API_PREFIX = "/api/search/v1"
 
 # --- 索引名(検索インデックスはエイリアス。infra/opensearch の init が作る) ---
 # compose で変えられるが、一括スクリプトは既定値に固定する。手動で変えたときは、compose と同じ
@@ -509,6 +517,63 @@ class AdminApi:
         return self._client.get(f"{ADMIN_API_PREFIX}/meta")
 
 
+# --- Search API の HTTP クライアント ---
+
+
+class SearchApi:
+    """Search API(SEP-01〜03)のクライアント。応答は検査せずに返す。
+
+    `AdminApi` と同じ `api`(`/api/search/v1`)を呼ぶ。入力検証の確認ができるよう、値は検証せず
+    に送る。
+    """
+
+    def __init__(self, client: httpx.Client) -> None:
+        self._client = client
+
+    def search_documents(
+        self,
+        *,
+        q: str | None = None,
+        source_ids: Iterable[str] = (),
+        limit: int | str | None = None,
+        offset: int | str | None = None,
+        extra_query: Iterable[tuple[str, str]] = (),
+    ) -> httpx.Response:
+        """SEP-01。`source_ids` は繰り返しの形(`source_ids=a&source_ids=b`)で送る。
+
+        `extra_query` は、未知のパラメータなどをそのまま足すための口。
+        """
+        params: list[tuple[str, str | int]] = []
+        if q is not None:
+            params.append(("q", q))
+        params.extend(("source_ids", source_id) for source_id in source_ids)
+        if limit is not None:
+            params.append(("limit", limit))
+        if offset is not None:
+            params.append(("offset", offset))
+        params.extend(extra_query)
+        return self._client.get(f"{SEARCH_API_PREFIX}/documents", params=params)
+
+    def fetch_document(
+        self,
+        document_id: str,
+        *,
+        offset: int | str | None = None,
+        max_length: int | str | None = None,
+    ) -> httpx.Response:
+        """SEP-02。`document_id` は検証せずにパスへ入れる(大文字などの 400 を確認するため)。"""
+        params: dict[str, str | int] = {}
+        if offset is not None:
+            params["offset"] = offset
+        if max_length is not None:
+            params["max_length"] = max_length
+        return self._client.get(f"{SEARCH_API_PREFIX}/documents/{document_id}", params=params)
+
+    def list_sources(self) -> httpx.Response:
+        """SEP-03。"""
+        return self._client.get(f"{SEARCH_API_PREFIX}/sources")
+
+
 # --- OpenSearch の直接検証 ---
 
 
@@ -757,6 +822,303 @@ class OpenSearchProbe:
             f"/{JOBS_INDEX}/_create/{record_id}", params={"refresh": "true"}, json=body
         )
         assert response.status_code == 201, f"create {record_id} failed: {response.text[:300]}"
+
+
+# --- 検索インデックスへの合成文書の直接書き込み(Search の結合テスト用) ---
+# 検索インデックスの書き手は本来 Indexer だけ(admin-api 1.1)。結合テスト用の compose は原本の上限が
+# 64 KiB で、5 MiB 級・`extract_failed`・日付なし・句読点なしの連続などの文書を、実パイプラインでは
+# 作れない(search-api-architecture 13.3)。そこで、検索インデックスのエイリアス経由で合成文書を書く。
+# 書き込みの範囲が広い(10,001 件以上)ので、次の安全条件を満たすときだけ書く(fail-closed。
+# 確認できなければ書かずに失敗する。skip にしない)。
+#   1. 接続先が `loreley-it` の compose プロジェクトの OpenSearch である
+#      (`SyntheticDocumentWriter` の構築時に確認する。確認できなければ構築に失敗し、
+#      書き込みの口は作られない)
+#   2. `source_id` は `it-search-` で始まり、実行ごとに一意(`new_source_id`)
+#   3. 削除は、その実行で自分が作った `source_id` との完全一致(`term`)だけ。前方一致・
+#      ワイルドカード・全件削除の口は持たない
+#   4. 削除後に refresh し、その `source_id` の残存件数が 0 であることを確認する
+#      (各テストの `finally` と、セッションの最後の `cleanup_all`)
+#   5. 書き込み先は検索インデックスのエイリアスだけ(`/{alias}/_bulk`。ジョブ・データソース・
+#      削除記録の索引には書かない)
+#   6. 文書は Bulk(`_bulk`)で書く
+
+SYNTHETIC_SOURCE_ID_PREFIX = "it-search-"
+# Bulk の 1 リクエストの文書数。10,001 件を 1 回で送ると本文が大きくなり、Docker のメモリ(約 4 GB)を
+# 圧迫するので分ける。
+BULK_CHUNK_SIZE = 1000
+SYNTHETIC_HTTP_TIMEOUT_SECONDS = 120.0
+# OpenSearch コンテナが公開するポートの、コンテナ側。
+OPENSEARCH_CONTAINER_PORT = "9200/tcp"
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
+
+
+class SyntheticWriteRefusedError(AssertionError):
+    """合成文書の書き込みの安全条件を満たせない(または確認できない)。書かずに失敗させる。"""
+
+
+def _docker_output(arguments: list[str]) -> str:
+    """`docker` を引数リストで実行して標準出力を返す(shell は使わない)。失敗は安全条件の失敗。"""
+    try:
+        result = subprocess.run(
+            ["docker", *arguments],
+            capture_output=True,
+            text=True,
+            timeout=DOCKER_INSPECT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise SyntheticWriteRefusedError(
+            f"docker を実行できないため、接続先が {COMPOSE_PROJECT_NAME} の OpenSearch かを"
+            f"確認できません(合成文書は書きません): {error!r}"
+        ) from error
+    if result.returncode != 0:
+        raise SyntheticWriteRefusedError(
+            f"docker {' '.join(arguments[:2])} が失敗したため、接続先を確認できません"
+            f"(合成文書は書きません): {result.stderr[-300:]}"
+        )
+    return result.stdout.strip()
+
+
+def verify_loreley_it_opensearch(opensearch_url: str) -> str:
+    """接続先が `loreley-it` の compose プロジェクトの OpenSearch であることを確認する。
+
+    次をすべて満たすときだけ通る。満たさない・確認できないときは `SyntheticWriteRefusedError`。
+      - URL が `http` で、ホストが 127.0.0.1 か localhost(compose は 127.0.0.1 だけに publish する)
+      - `com.docker.compose.project=loreley-it` かつ `com.docker.compose.service=opensearch` の、
+        実行中のコンテナがちょうど 1 つあり、`inspect` でもラベルが同じ
+      - そのコンテナが、ホストの 127.0.0.1 の接続先ポートを、コンテナの 9200 に publish している
+        (別プロジェクトの OpenSearch・Fess など、同じポートを使う別の相手には届かない)
+      - 検索インデックスのエイリアスが、ちょうど 1 つの索引を指している(書き込み先が曖昧にならない)
+    エイリアスが指す実体の索引名を返す。
+    """
+    parsed = urlsplit(opensearch_url)
+    port = parsed.port
+    if parsed.scheme != "http" or parsed.hostname not in LOOPBACK_HOSTS or port is None:
+        raise SyntheticWriteRefusedError(
+            f"LORELEY_IT_OPENSEARCH_URL={opensearch_url!r} は、127.0.0.1 または localhost の "
+            "ポートつき http の URL ではありません(合成文書は書きません)"
+        )
+
+    container_ids = _docker_output(
+        [
+            "ps",
+            "--filter",
+            f"label=com.docker.compose.project={COMPOSE_PROJECT_NAME}",
+            "--filter",
+            "label=com.docker.compose.service=opensearch",
+            "--filter",
+            "status=running",
+            "--format",
+            "{{.ID}}",
+        ]
+    ).split()
+    if len(container_ids) != 1:
+        raise SyntheticWriteRefusedError(
+            f"実行中の {COMPOSE_PROJECT_NAME} の opensearch コンテナがちょうど 1 つではありません"
+            f"({len(container_ids)} 個。合成文書は書きません)"
+        )
+    container = json.loads(_docker_output(["inspect", "--format", "{{json .}}", container_ids[0]]))
+    labels = container["Config"]["Labels"] or {}
+    if labels.get("com.docker.compose.project") != COMPOSE_PROJECT_NAME:
+        raise SyntheticWriteRefusedError(
+            f"コンテナのラベルが project={COMPOSE_PROJECT_NAME} ではありません"
+            "(合成文書は書きません)"
+        )
+    bindings = (container["NetworkSettings"]["Ports"] or {}).get(OPENSEARCH_CONTAINER_PORT) or []
+    if not any(
+        binding.get("HostIp") == "127.0.0.1" and binding.get("HostPort") == str(port)
+        for binding in bindings
+    ):
+        raise SyntheticWriteRefusedError(
+            f"{COMPOSE_PROJECT_NAME} の opensearch は 127.0.0.1:{port} に publish されていません"
+            f"(publish: {bindings}。接続先は別の相手の可能性があります。合成文書は書きません)"
+        )
+
+    response = httpx.get(f"{opensearch_url}/_alias/{SEARCH_INDEX}", timeout=10.0)
+    if response.status_code != 200 or len(response.json()) != 1:
+        raise SyntheticWriteRefusedError(
+            f"エイリアス {SEARCH_INDEX} がちょうど 1 つの索引を指していません"
+            f"({response.status_code} {response.text[:200]}。合成文書は書きません)"
+        )
+    return next(iter(response.json()))
+
+
+@dataclass(frozen=True)
+class SyntheticDocument:
+    """Indexer が書く検索インデックスの文書(`build_source`)と同じ形の、合成文書 1 件。
+
+    `content=None` は `extract_failed`(本文・本文ハッシュ・要約を書かない)。
+    `source_updated_at=None` は項目を書かない(Indexer は必ず書くが、欠落の文書を作って並びの末尾を
+    確かめる)。`external_id` は `document_id` の元(`SourceDirectory` では `root` からの相対パス)。
+    """
+
+    external_id: str
+    title: str
+    content: str | None
+    summary: str | None = None
+    source_updated_at: datetime | None = None
+    url: str | None = None
+    path: str | None = None
+    truncated: bool = False
+
+    def document_id_in(self, source_id: str) -> str:
+        return compute_document_id(source_id, self.external_id)
+
+    def as_source(self, source_id: str, written_at: datetime) -> dict[str, Any]:
+        """`_source`。`dynamic: strict` なので、`search-index.json` にある項目だけを書く。"""
+        body_bytes = (self.content or "").encode()
+        source: dict[str, Any] = {
+            "document_id": self.document_id_in(source_id),
+            "source_id": source_id,
+            "external_id": unicodedata.normalize("NFC", self.external_id),
+            "title": self.title,
+            "mime_type": "text/plain",
+            "size": len(body_bytes),
+            "content_hash": hashlib.sha256(f"{self.title}\0".encode() + body_bytes).hexdigest(),
+            "indexed_at": format_instant(written_at),
+            "last_seen_at": format_instant(written_at),
+            "truncated": self.truncated,
+        }
+        if self.source_updated_at is not None:
+            source["source_updated_at"] = format_instant(self.source_updated_at)
+        if self.url is not None:
+            source["url"] = self.url
+        if self.path is not None:
+            source["path"] = self.path
+        if self.content is None:
+            source["index_status"] = "extract_failed"
+            source["summary_status"] = "disabled"
+            return source
+        source["index_status"] = "indexed"
+        source["content"] = self.content
+        source["text_hash"] = hashlib.sha256(body_bytes).hexdigest()
+        if self.summary is not None:
+            source["summary"] = self.summary
+            source["summary_status"] = "generated"
+        else:
+            source["summary_status"] = "disabled"
+        return source
+
+
+@dataclass(frozen=True)
+class SearchProbeDocument:
+    """障害系が Search の 3 エンドポイントを確かめるための、合成文書 1 件(専用の `source_id`)。"""
+
+    source_id: str
+    document_id: str
+    content: str
+    title: str
+
+
+class SyntheticDocumentWriter:
+    """検索インデックスのエイリアスへ、合成文書を Bulk で書き、自分の `source_id` だけを消す。
+
+    構築時に `verify_loreley_it_opensearch` で接続先を確認し、確認できなければ例外にする
+    (書き込みの口を作らない)。書き込み・削除の対象は `new_source_id` が作った `source_id` だけで、
+    持っていない `source_id` や `it-search-` で始まらない値は拒否する。任意のクエリ・任意の
+    インデックスを送る口は持たない。
+    """
+
+    def __init__(self, opensearch_url: str, *, alias: str = SEARCH_INDEX) -> None:
+        self.backing_index = verify_loreley_it_opensearch(opensearch_url)
+        self._alias = alias
+        self._http = httpx.Client(base_url=opensearch_url, timeout=SYNTHETIC_HTTP_TIMEOUT_SECONDS)
+        self._owned_source_ids: set[str] = set()
+
+    def new_source_id(self, label: str) -> str:
+        """`it-search-<label>-<一意な値>`。この実行で作った `source_id` として覚える。"""
+        source_id = unique_id(f"search-{label}")
+        assert source_id.startswith(SYNTHETIC_SOURCE_ID_PREFIX), source_id
+        self._owned_source_ids.add(source_id)
+        return source_id
+
+    @contextmanager
+    def owned_source(self, label: str) -> Iterator[str]:
+        """`source_id` を作り、抜けるとき(テストの失敗を含む)に文書を消して 0 件を確認する。"""
+        source_id = self.new_source_id(label)
+        try:
+            yield source_id
+        finally:
+            self.delete_source(source_id)
+
+    def write(self, source_id: str, documents: Sequence[SyntheticDocument]) -> list[str]:
+        """合成文書を Bulk で書き、refresh する。書いた `document_id` を並び順のまま返す。"""
+        self._require_owned(source_id)
+        written_at = datetime.now(UTC)
+        document_ids: list[str] = []
+        for start in range(0, len(documents), BULK_CHUNK_SIZE):
+            lines: list[str] = []
+            for document in documents[start : start + BULK_CHUNK_SIZE]:
+                source = document.as_source(source_id, written_at)
+                document_ids.append(source["document_id"])
+                # `create` は、同じ ID の既存の文書を上書きしない。`_index` は書かず、パスの
+                # エイリアスに任せる(他の索引に書けない)。
+                lines.append(json.dumps({"create": {"_id": source["document_id"]}}))
+                lines.append(json.dumps(source, ensure_ascii=False))
+            self._post_bulk("\n".join(lines) + "\n")
+        self._refresh()
+        return document_ids
+
+    def delete_source(self, source_id: str) -> None:
+        """`source_id` との完全一致(`term`)の文書だけを消し、残りが 0 件であることを確認する。"""
+        self._require_owned(source_id)
+        response = self._http.post(
+            f"/{self._alias}/_delete_by_query",
+            params={"refresh": "true", "conflicts": "proceed", "wait_for_completion": "true"},
+            json={"query": {"term": {"source_id": source_id}}},
+        )
+        assert response.status_code == 200, (
+            f"delete_by_query of {source_id} failed: {response.status_code} {response.text[:300]}"
+        )
+        result = response.json()
+        assert not result.get("failures"), f"delete_by_query had failures: {result['failures']}"
+        remaining = self.count(source_id)
+        assert remaining == 0, f"{remaining} synthetic documents of {source_id} remain after delete"
+
+    def count(self, source_id: str) -> int:
+        self._require_owned(source_id)
+        self._refresh()
+        response = self._http.post(
+            f"/{self._alias}/_count", json={"query": {"term": {"source_id": source_id}}}
+        )
+        assert response.status_code == 200, f"count failed: {response.text[:300]}"
+        return int(response.json()["count"])
+
+    def cleanup_all(self) -> None:
+        """セッションの最後の確認。作った `source_id` をもう一度消し、0 件を確認して閉じる。"""
+        try:
+            for source_id in sorted(self._owned_source_ids):
+                self.delete_source(source_id)
+        finally:
+            self._http.close()
+
+    def _require_owned(self, source_id: str) -> None:
+        if not source_id.startswith(SYNTHETIC_SOURCE_ID_PREFIX):
+            raise SyntheticWriteRefusedError(
+                f"{source_id!r} は {SYNTHETIC_SOURCE_ID_PREFIX} で始まりません"
+            )
+        if source_id not in self._owned_source_ids:
+            raise SyntheticWriteRefusedError(
+                f"{source_id!r} は、この実行で作った source_id ではありません"
+            )
+
+    def _refresh(self) -> None:
+        response = self._http.post(f"/{self._alias}/_refresh")
+        assert response.status_code == 200, f"refresh failed: {response.text[:300]}"
+
+    def _post_bulk(self, ndjson: str) -> None:
+        response = self._http.post(
+            f"/{self._alias}/_bulk",
+            content=ndjson.encode(),
+            headers={"Content-Type": "application/x-ndjson"},
+        )
+        assert response.status_code == 200, (
+            f"bulk failed: {response.status_code} {response.text[:300]}"
+        )
+        body = response.json()
+        if body["errors"]:
+            failed = [item for item in body["items"] if item["create"].get("error")]
+            raise AssertionError(f"bulk had {len(failed)} errors: {failed[:3]}")
 
 
 # --- 検索対象のディレクトリ ---
