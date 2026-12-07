@@ -42,7 +42,7 @@ Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`d
 リポジトリのルートで、スクリプトを実行する。スタックの起動、起動の待機、pytest、後始末(`down -v` と `data/` の削除)までを行う。
 
 ```sh
-scripts/run-api-integration-test.sh                  # 全シナリオ(57 テスト。Admin 41 + Search 16)
+scripts/run-api-integration-test.sh                  # 全シナリオ(57 テスト。Admin 41 + Search 16。5 MiB 級・実測の 19 テストは既定で skip)
 scripts/run-api-integration-test.sh --keep           # 終了後もスタックと data/ を残す(デバッグ用)
 scripts/run-api-integration-test.sh -k test_30       # 1 ファイルだけ(ファイル名の語で絞る)
 scripts/run-api-integration-test.sh -k "test_30 or test_40"   # 複数ファイル
@@ -73,6 +73,10 @@ scripts/run-api-integration-test.sh -k test_80       # Search API(SIT-80 以降)
 | 変数 | 既定 | 説明 |
 | --- | --- | --- |
 | `LORELEY_IT_WAIT_TIMEOUT_SECS` | `300` | 起動後の待機の上限(秒)。1 以上の整数 |
+| `LORELEY_IT_SEARCH_HEAVY` | 未設定(skip) | `1` のとき、5 MiB 級の本文の機能テスト(`test_85_search_long_text.py`。13 テスト)を実行する。**スクリプトと CI は渡さない**(5 MiB 級の文書は Docker のメモリ(約 4 GB)を使い、時間もかかるため)。**ローカルの P6(Search API の結合テスト)では必ず有効にして実行する**。未設定のときだけ skip し、有効なのに安全条件・スタックの状態・容量などで実行できないときは skip ではなく失敗にする |
+| `LORELEY_IT_SEARCH_MEASURE` | 未設定(skip) | `1` のとき、Search の負荷の実測(`test_86_search_measurements.py`。6 テスト。合否なし)を実行する。**スクリプトと CI は渡さない**。ローカルの P6 では必ず有効にして、全件実行とは**別の起動**(`--keep` のスタックに対して pytest を直接実行)で行う。負荷でスタックが不安定になりうるため、実測の後は `down -v` で作り直す |
+
+この 2 つは、スクリプトが固定する値ではなく、**pytest の環境に付ける**(スクリプト経由なら、環境変数が pytest に継承される。例: `LORELEY_IT_SEARCH_HEAVY=1 caffeinate -i scripts/run-api-integration-test.sh`)。
 
 `OPENSEARCH_VERSION`・`OPENSEARCH_HEAP_SIZE` などの compose の変数は、そのまま compose に渡る(`deploy/compose/.env.example`)。ただし次はスクリプトが固定し、上書きされない。
 
@@ -81,7 +85,7 @@ scripts/run-api-integration-test.sh -k test_80       # Search API(SIT-80 以降)
 - `LORELEY_IT_ALLOW_COMPOSE_CONTROL=1`: 障害系の許可
 - `CRAWLER_DOCUMENTS_DIR`: `tests/integration/api/data` の絶対パス
 
-テストが読む環境変数(スクリプトが渡す。pytest を直接実行するときは自分で渡す): `LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,API}_URL`(接続先。既定は `http://127.0.0.1:{9200,8000,8001,8080}`)、索引名 4 つ、`CRAWLER_DOCUMENTS_DIR`(未指定は `tests/integration/api/data`)、`LORELEY_IT_ALLOW_COMPOSE_CONTROL`。Search のシナリオ(SIT)が足した環境変数はない(合成文書の書き込みは `LORELEY_IT_OPENSEARCH_URL` の接続先を、下の安全条件で確認してから使う)。
+テストが読む環境変数(スクリプトが渡す。pytest を直接実行するときは自分で渡す): `LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,API}_URL`(接続先。既定は `http://127.0.0.1:{9200,8000,8001,8080}`)、索引名 4 つ、`CRAWLER_DOCUMENTS_DIR`(未指定は `tests/integration/api/data`)、`LORELEY_IT_ALLOW_COMPOSE_CONTROL`。Search のシナリオ(SIT)が足した環境変数は、上の `LORELEY_IT_SEARCH_HEAVY`・`LORELEY_IT_SEARCH_MEASURE` だけ(合成文書の書き込みは `LORELEY_IT_OPENSEARCH_URL` の接続先を、下の安全条件で確認してから使う)。
 
 ### 手動で実行する(スタックを起動して pytest を直接実行する)
 
@@ -138,7 +142,7 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 41 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 16 テスト(`test_80_search.py`)。合計 57 テスト。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 41 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 16 テスト(`test_80_search.py`)。合計 57 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
 
 | ID | ファイル | EP | 何を確認するか |
 | --- | --- | --- | --- |
@@ -196,6 +200,37 @@ SEP-01 は `GET /api/search/v1/documents`、SEP-02 は `GET /api/search/v1/docum
 | SIT-94 | SEP-01 | SAA-U-6: NFC 後に 256 コードポイントの `q`(異なる CJK 256 個・絵文字 256 個・CJK + 結合文字 128 組・CJK 128 語の空白区切り)の挙動を `[observed]`(assertion は 200 か 503 `unavailable`・`retryable=true`) |
 | SIT-95 | SEP-01 | SAA-U-8: api に直接送った長い URL(`source_ids` 50 件 × 256 文字、未知のパラメータ名を 8・20・60 KiB)の挙動を `[observed]`(assertion は HTTP の応答があり 500 でない) |
 
+### 5 MiB 級の機能テストと実測(`test_85_*`・`test_86_*`。環境変数で有効にしたときだけ動く)
+
+通常の実行(スクリプト・CI)では skip する。ローカルで Search API の結合テストを確認するとき(P6)は、必ず有効にして実行する(`LORELEY_IT_SEARCH_HEAVY=1` は全件実行に付ける。`LORELEY_IT_SEARCH_MEASURE=1` は別の起動で付ける)。**環境変数が未設定のときだけ skip する**。有効なのに、合成文書の安全条件(「合成文書の安全条件」)・スタックの状態・容量などで実行できないときは、skip ではなく失敗にする(必須の機能テストを skip のまま完了にしない)。
+
+| ID | ファイル | 何を確認するか |
+| --- | --- | --- |
+| SIT-100 | `test_85_search_long_text.py`(9 テスト) | 約 5 MiB の本文 3 件(日本語の文章・英語の文章・漢字だけの連続。各本文は先頭・中央・末尾に、その本文だけの当たりの語を持つ)の、先頭・中央・末尾の語をキーワード検索(ハイライトあり)で見つけられる(種類 3 × 位置 3)。200 で `total`=1・項目は 10 個、`digest` が強調の印のない本文の断片(本文の部分文字列)で当たりの語を含む。断片の長さ・応答サイズは `[observed]` |
+| SIT-101 | `test_85_search_long_text.py` | キーワードなし(`source_ids` だけ)の検索(ハイライトあり)が、5 MiB 級の 3 件に成功し、`digest` の先頭の断片が本文の先頭 |
+| SIT-102 | `test_85_search_long_text.py`(3 テスト) | 取得(SEP-02)の既定・範囲・ページ送り(`max_length=100000`)・末尾が、コードポイント単位で欠けず、全ページを連結すると投入した本文と一致する。`total_length`・`next_offset`・`truncated` が S のとおり |
+| SIT-110 | `test_86_search_measurements.py` | 実測: Search 負荷なしの Admin(EP-01)・`/healthz`・Search の基準の応答時間 |
+| SIT-111 | `test_86_search_measurements.py` | 実測: Search 同時実行 4・8・16 の Search の応答時間・429(503)と、その最中の Admin(EP-01)・`/healthz` の応答時間 |
+| SIT-112 | `test_86_search_measurements.py` | 実測: Search 16 + Admin 同時実行(4・8・16)。Admin の応答時間・失敗と、OpenSearch への接続の作り直し(`total_opened`) |
+| SIT-113 | `test_86_search_measurements.py` | 実測: 5 MiB 級の文書の並列の取得・検索(ハイライトあり)での api・OpenSearch の CPU・メモリ(`docker stats`)と `/healthz` の応答時間 |
+| SIT-114 | `test_86_search_measurements.py`(最悪ケースと段階的な増量) | 実測: 最悪ケース(5 MiB 級・キーワードなし・ハイライトあり・`limit=100`)の単独(要求の間を 0.5 秒空ける。基準)・単独の背中合わせ・同時実行 4・8・16。所要時間・429・読み取りのタイムアウト・応答サイズ・CPU・メモリ。`limit=100` の全件が 5 MiB 級の値は、投入できた件数からの**推定**(`ESTIMATE` と明記) |
+| SIT-115 | `test_86_search_measurements.py` | 実測: 区切りのない漢字だけの 5 MiB 級の本文 4 件(`digest` が本文全体になる最悪の形)の、キーワードなし・`limit=100` の単独(間を 0.5 秒空ける)と同時実行 4。応答サイズ・所要時間・CPU・メモリ |
+
+- **機能テスト(SIT-100〜102)**は、合否がある。合格は、200 で応答の形・内容が正しいこと(取得した本文が投入した本文と一致、切り出しの範囲・`next_offset`・`total_length` が S のとおり、`digest` の断片が本文の部分文字列)。許容する例外は、**429 由来と裏付けられた 503 `unavailable`・`retryable=true` だけ**(下の「429 由来の 503 の区別」)。裏付けられない 503・500・応答の破損・不正な JSON は失敗。許容した 503 は、5 秒待って送り直す(6 回まで。続くなら検証できないので失敗)。
+- **実測(SIT-110〜115)**は、**値に対する assertion を置かない**。確認するのは、Search・Admin・`/healthz` の応答が 200 か、429 由来と裏付けられた 503 であることだけ。値は条件(並列度・時間・件数・文書のサイズ)と一緒に `[observed]` で出力する(`-rP`)。応答時間はホストの Python のスレッドから見た値(スレッド・GIL の影響を含む)。負荷は、同じ api へ一定時間(10 秒。長い文書は 20 秒)背中合わせに送り(「単独の基準」は、512 MB のヒープの 429 を避けるため、要求の間を 0.5 秒空ける)、Admin・`/healthz` は別のスレッドが 0.2 秒おきに測る。`docker stats --no-stream` は 1 回が 1〜2 秒かかるので、間を空けずに繰り返す(間隔の中央値を記録する)。
+- 5 MiB 級の文書は、1 MiB × 4 件から、5 MiB × 4・10・20 件へ**段階的に増やす**(SIT-114 の `stage`)。段階ごとに最悪ケースの単独実行を測り、200 以外・再起動・OOM・応答時間が 30 秒超になったら、その段階を捨てて直前の段階で残りを測る。`limit=100` の全件(100 件 = 約 500 MiB)は Docker のメモリ(約 4 GB)では投入できない。
+- 文書の本文は決まった種(seed)から作る(同じ条件なら同じ本文)。日本語の乱数の本文は、ひらがなから U+3095・U+3096(ゕ・ゖ)を除く(実機の unified ハイライタがこの 2 文字を区切りとして扱い、「句読点のない連続」でも断片が切れてしまうため)。
+
+#### 429 由来の 503 の区別(0004 S1)
+
+応答が 503 `unavailable`・`retryable=true` というだけでは、429 由来と判定しない。次の 2 つで裏付ける(`support.py` の `ApiLogReader`・`RejectionObserver`)。
+
+- **最終的な失敗**(api が再試行を尽くして 503 を返した件数): api のログ(`docker compose -p loreley-it ... logs api`。読み取りだけ)の WARNING `opensearch read failed: operation=... status=429` の行数。`status=429` 以外の `opensearch read failed` の行が増えていたら、429 以外の原因の 503 が混じっているので失敗にする。ログの件数は、スナップショットの差で数える(時計のずれに左右されない)。
+- **再試行を含む 429 の総数**: OpenSearch が数える `thread_pool.search.rejected` と `breakers.*.tripped` の増加(`_nodes/stats/thread_pool,breaker,http`。読み取りだけ)。再試行の途中の 429 は、api のログに出ない(`opensearch` ロガーは ERROR 以上に固定)ので、こちらでしか分からない。総数と最終失敗の件数の差が、再試行で吸収された 429 の目安(opensearch-py は呼び出しを最大 3 回行う)。機能テストは、こちらでの裏付けを**記録するだけ**で必須にしない(拒否は `search` のスレッドプール以外のサーキットブレーカでも起きうる)。
+- **Search は、読み取りのタイムアウトも 429 も同じ 503 `unavailable` で返す**ので、応答だけでは区別できない。api のログでは、タイムアウトは `kind=timeout`(`status=n/a`)、429 は `status=429` で分かれる。**機能テストは、`status=429` だけを許容する**(タイムアウトは失敗)。**実測は、過負荷の結果として起きうる読み取りのタイムアウトの 503(`kind=timeout`)も、原因が分かる 503 として許容し、件数を別に記録する**(`final_failures_timeout_in_api_log`)。どちらでもない最終失敗(`status=429` でも `kind=timeout` でもない)が増えたら、実測でも失敗にする。
+- 接続の作り直し(urllib3 の "Connection pool is full, discarding connection")は WARNING で、api の `urllib3` ロガーが ERROR 以上に固定されているため、ログに出ない。実測は `_nodes/stats/http` の `total_opened` の増加で観測する(無負荷の同じ長さの時間の増加と並べる)。
+
+
 ## 合成文書の安全条件
 
 Search のシナリオは、検索インデックスのエイリアス(`loreley-documents`)へ**合成文書をテストが直接書く**(アプリの書き込み経路ではない)。理由は、結合テスト用の compose が原本の上限を 64 KiB にしていて、`extract_failed`・日付なし・句読点なしの長い連続・10,001 件などを、実パイプラインでは作れないため(search-api-architecture 13.3)。書き込みの範囲が広い(最大で 10,001 件超)ので、`support.py` の `SyntheticDocumentWriter` に集約し、次の条件を **fail-closed**(確認できなければ書かずに失敗する。**skip にしない**)で守る。
@@ -210,7 +245,7 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 3. **削除は、その `source_id` との完全一致(`term`)だけ**(`_delete_by_query`)。前方一致・ワイルドカード・全件削除の口を持たない。
 4. **削除後に refresh し、残存件数が 0 件であることを確認する**。各テストの `finally`(`owned_source` の終わり)と、セッションの最後(`cleanup_all`。作った `source_id` を全部もう一度消して 0 件を確認する)の 2 段で行う。
 5. **書き込み先は検索インデックスのエイリアスだけ**(`POST /loreley-documents/_bulk`。文書の行に `_index` を書かない)。ジョブ・データソース・削除記録の索引・ロックには書かない。エイリアスは単一の索引を指していて `is_write_index` は不要で、エイリアス経由の書き込みができる(実機で確認)。Indexer の書き込みと同じ経路で、実体の索引名を使わない。
-6. **Bulk(`_bulk`)で投入する**(1 リクエスト 1,000 件ずつ。10,001 件を 1 回で送らない)。文書の形は Indexer が書く形(`build_source`)に合わせる(`source_id`・`document_id`・`external_id`・`title`・`content`・`summary`・`url`・`path`・`index_status`・`truncated`・`source_updated_at` ほか。`dynamic: strict` なので `search-index.json` の項目だけ)。`create` で書くので、同じ ID の既存の文書を上書きしない。
+6. **Bulk(`_bulk`)で投入する**(1 リクエスト 1,000 件または本文の合計 16 MiB までずつ。10,001 件や 5 MiB 級の文書を 1 回で送らない)。文書の形は Indexer が書く形(`build_source`)に合わせる(`source_id`・`document_id`・`external_id`・`title`・`content`・`summary`・`url`・`path`・`index_status`・`truncated`・`source_updated_at` ほか。`dynamic: strict` なので `search-index.json` の項目だけ)。`create` で書くので、同じ ID の既存の文書を上書きしない。
 
 障害系の確認用の文書(AIT-90〜92 の `search_probe_document`)も同じ書き込み口を使い、停止区間を抜けて復旧した後に消す。
 
@@ -267,7 +302,7 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 | `compose.test.yaml` | テスト用の上書き(原本の上限、Crawler のポーリング間隔、Indexer の走査間隔、Crawler・api の publish、`web`・api の healthcheck の間隔)。`deploy/compose` には混ぜない。Crawler・Indexer の IT 用とは別で、重ねない |
 | `conftest.py` | フィクスチャ(`synthetic_documents`・`search_probe_document` を含む)と、起動済みのスタックへの疎通確認・メンテナンスフラグの残りの確認、各テスト前後のアイドル待ち |
 | `support.py` | Admin API・Search API のクライアント、OpenSearch の検証ヘルパ(読み取りと前提作りの書き込み)、Search の合成文書の書き込み(`SyntheticDocumentWriter`・接続先の確認 `verify_loreley_it_opensearch`)、`document_id` の独立実装(アプリのコードは import しない)、待ちのヘルパ、検索対象ディレクトリ、障害系の `ComposeControl` |
-| `test_*.py` | シナリオ別のテスト(上の表) |
+| `test_*.py` | シナリオ別のテスト(上の表)。`test_85_*`・`test_86_*` は環境変数(`LORELEY_IT_SEARCH_HEAVY`・`LORELEY_IT_SEARCH_MEASURE`)で有効にしたときだけ動く |
 | `data/` | 実行中の検索対象の文書(実行時に作られ、終了時に削除される。`.gitignore` 済み) |
 | `results/` | スクリプトの実行ログ(`.gitignore` 済み) |
 

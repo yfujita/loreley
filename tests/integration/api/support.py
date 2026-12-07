@@ -22,11 +22,16 @@
 """
 
 import hashlib
+import itertools
 import json
+import math
 import os
+import random
 import re
 import shutil
+import statistics
 import subprocess
+import threading
 import time
 import unicodedata
 import uuid
@@ -394,8 +399,17 @@ def wait_for_idle(api: "AdminApi") -> dict[str, Any]:
 
     Job Runner は直列なので、前のテストのジョブが残っていると、次のテストの実行の窓を乱す。
     """
+
+    def fetch_active_jobs() -> dict[str, Any]:
+        response = api.list_jobs(status="active")
+        if is_unavailable_response(response):
+            # 5 MiB 級の文書を読んだ直後は、OpenSearch のヒープが埋まって 429 由来の 503 に
+            # なりうる。アイドルの確認の失敗にせず、回復を待つ(続けば、最後の状態つきで上限の超過)。
+            return {"total": None, "unavailable": response.text[:200]}
+        return dict(expect_json(response, 200))
+
     return poll_until(
-        lambda: expect_json(api.list_jobs(status="active"), 200),
+        fetch_active_jobs,
         lambda jobs: jobs["total"] == 0,
         timeout_secs=IDLE_WAIT_TIMEOUT_SECONDS,
         poll_interval_secs=IDLE_POLL_INTERVAL_SECONDS,
@@ -577,6 +591,19 @@ class SearchApi:
 # --- OpenSearch の直接検証 ---
 
 
+STATS_429_PAUSE_SECONDS = 2.0
+STATS_429_RETRIES = 30
+
+
+@dataclass(frozen=True)
+class OpenSearchRejectionCounters:
+    """OpenSearch が数える累計(再試行の途中の 429 も含む。アプリのログには出ない)。"""
+
+    search_rejected: int
+    breaker_tripped: int
+    http_total_opened: int
+
+
 class OpenSearchProbe:
     """OpenSearch の REST API を直接**読む**検証用クライアント(opensearch-py は使わない)。
 
@@ -746,6 +773,29 @@ class OpenSearchProbe:
         assert response.status_code == 200, f"cat {kind} failed: {response.text[:300]}"
         return list(response.json())
 
+    def rejection_counters(self) -> "OpenSearchRejectionCounters":
+        """全ノードの拒否・接続の累計(`_nodes/stats/thread_pool,breaker,http`。読み取りだけ)。
+
+        429 の裏付けと、接続の作り直しの観測に使う(長文・実測のテスト。support.py の
+        `RejectionObserver`)。
+        """
+        response = self._http.get("/_nodes/stats/thread_pool,breaker,http")
+        for _ in range(STATS_429_RETRIES):
+            if response.status_code != 429:
+                break
+            # 統計の読み取りも、ヒープが埋まっている間は 429(サーキットブレーカ)になる。
+            time.sleep(STATS_429_PAUSE_SECONDS)
+            response = self._http.get("/_nodes/stats/thread_pool,breaker,http")
+        assert response.status_code == 200, f"node stats failed: {response.text[:300]}"
+        nodes = response.json()["nodes"].values()
+        return OpenSearchRejectionCounters(
+            search_rejected=sum(node["thread_pool"]["search"]["rejected"] for node in nodes),
+            breaker_tripped=sum(
+                breaker["tripped"] for node in nodes for breaker in node["breakers"].values()
+            ),
+            http_total_opened=sum(node["http"]["total_opened"] for node in nodes),
+        )
+
     # --- 前提作りのための直接書き込み ---
     # 検索インデックス・`loreley-jobs` の書き込み手は本来 Indexer・Crawler だけ(admin-api 1.1)。
     # 次の 2 つは、実 Crawler に作らせられない状態を作るための前提作りだけで、判定は Admin API と
@@ -846,7 +896,14 @@ SYNTHETIC_SOURCE_ID_PREFIX = "it-search-"
 # Bulk の 1 リクエストの文書数。10,001 件を 1 回で送ると本文が大きくなり、Docker のメモリ(約 4 GB)を
 # 圧迫するので分ける。
 BULK_CHUNK_SIZE = 1000
-SYNTHETIC_HTTP_TIMEOUT_SECONDS = 120.0
+# Bulk の 1 リクエストの本文の上限(バイト)。5 MiB 級の文書を何件も 1 回で送ると、OpenSearch の
+# `http.max_content_length`(既定 100 MB)を超え、ヒープも圧迫する。1 件が上限を超えるときは、
+# その 1 件だけで送る。
+BULK_CHUNK_MAX_BYTES = 16 * 1024 * 1024
+SYNTHETIC_HTTP_TIMEOUT_SECONDS = 300.0
+# 429 のときの待ちと回数(合計で約 1 分)。
+WRITER_429_PAUSE_SECONDS = 3.0
+WRITER_429_RETRIES = 20
 # OpenSearch コンテナが公開するポートの、コンテナ側。
 OPENSEARCH_CONTAINER_PORT = "9200/tcp"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
@@ -1046,15 +1103,27 @@ class SyntheticDocumentWriter:
         self._require_owned(source_id)
         written_at = datetime.now(UTC)
         document_ids: list[str] = []
-        for start in range(0, len(documents), BULK_CHUNK_SIZE):
-            lines: list[str] = []
-            for document in documents[start : start + BULK_CHUNK_SIZE]:
-                source = document.as_source(source_id, written_at)
-                document_ids.append(source["document_id"])
-                # `create` は、同じ ID の既存の文書を上書きしない。`_index` は書かず、パスの
-                # エイリアスに任せる(他の索引に書けない)。
-                lines.append(json.dumps({"create": {"_id": source["document_id"]}}))
-                lines.append(json.dumps(source, ensure_ascii=False))
+        lines: list[str] = []
+        pending_documents = 0
+        pending_bytes = 0
+        for document in documents:
+            source = document.as_source(source_id, written_at)
+            document_ids.append(source["document_id"])
+            # `create` は、同じ ID の既存の文書を上書きしない。`_index` は書かず、パスの
+            # エイリアスに任せる(他の索引に書けない)。
+            action_line = json.dumps({"create": {"_id": source["document_id"]}})
+            source_line = json.dumps(source, ensure_ascii=False)
+            line_bytes = len(source_line.encode()) + len(action_line) + 2
+            if pending_documents > 0 and (
+                pending_documents >= BULK_CHUNK_SIZE
+                or pending_bytes + line_bytes > BULK_CHUNK_MAX_BYTES
+            ):
+                self._post_bulk("\n".join(lines) + "\n")
+                lines, pending_documents, pending_bytes = [], 0, 0
+            lines += [action_line, source_line]
+            pending_documents += 1
+            pending_bytes += line_bytes
+        if pending_documents > 0:
             self._post_bulk("\n".join(lines) + "\n")
         self._refresh()
         return document_ids
@@ -1062,7 +1131,7 @@ class SyntheticDocumentWriter:
     def delete_source(self, source_id: str) -> None:
         """`source_id` との完全一致(`term`)の文書だけを消し、残りが 0 件であることを確認する。"""
         self._require_owned(source_id)
-        response = self._http.post(
+        response = self._post_retrying_429(
             f"/{self._alias}/_delete_by_query",
             params={"refresh": "true", "conflicts": "proceed", "wait_for_completion": "true"},
             json={"query": {"term": {"source_id": source_id}}},
@@ -1078,7 +1147,7 @@ class SyntheticDocumentWriter:
     def count(self, source_id: str) -> int:
         self._require_owned(source_id)
         self._refresh()
-        response = self._http.post(
+        response = self._post_retrying_429(
             f"/{self._alias}/_count", json={"query": {"term": {"source_id": source_id}}}
         )
         assert response.status_code == 200, f"count failed: {response.text[:300]}"
@@ -1103,11 +1172,24 @@ class SyntheticDocumentWriter:
             )
 
     def _refresh(self) -> None:
-        response = self._http.post(f"/{self._alias}/_refresh")
+        response = self._post_retrying_429(f"/{self._alias}/_refresh")
         assert response.status_code == 200, f"refresh failed: {response.text[:300]}"
 
+    def _post_retrying_429(self, path: str, **request: Any) -> httpx.Response:
+        """429(5 MiB 級の文書を読んだ直後でヒープが埋まっている間のブレーカ)は待って送り直す。
+
+        書き込み・削除・件数の確認は、数秒で回復する 429 で失敗させない(後始末の失敗を避ける)。
+        """
+        response = self._http.post(path, **request)
+        for _ in range(WRITER_429_RETRIES):
+            if response.status_code != 429:
+                break
+            time.sleep(WRITER_429_PAUSE_SECONDS)
+            response = self._http.post(path, **request)
+        return response
+
     def _post_bulk(self, ndjson: str) -> None:
-        response = self._http.post(
+        response = self._post_retrying_429(
             f"/{self._alias}/_bulk",
             content=ndjson.encode(),
             headers={"Content-Type": "application/x-ndjson"},
@@ -1253,6 +1335,15 @@ def is_compose_control_allowed() -> bool:
     return os.environ.get(ALLOW_COMPOSE_CONTROL_ENV) == "1"
 
 
+def compose_environment() -> dict[str, str]:
+    """`docker compose` を実行する環境変数。
+
+    compose は全サービスを解釈するので、検索対象の mount 元の変数が空だと既定値で解釈される。
+    値は stop・start・ps・logs の結果に影響しないが、スクリプトと同じ値にそろえる。
+    """
+    return {**os.environ, "CRAWLER_DOCUMENTS_DIR": str(DOCUMENTS_DIR)}
+
+
 def _compose_base_command() -> list[str]:
     """プロジェクト名と compose ファイルを固定した `docker compose` の前半(常にこの 2 つだけ)。"""
     command = ["docker", "compose", "-p", COMPOSE_PROJECT_NAME]
@@ -1382,6 +1473,516 @@ class ComposeControl:
 
     @staticmethod
     def _environment() -> dict[str, str]:
-        # compose は全サービスを解釈するので、検索対象の mount 元の変数が空だと既定値で解釈される。
-        # 値は stop・start・ps の結果に影響しないが、スクリプトと同じ値にそろえる。
-        return {**os.environ, "CRAWLER_DOCUMENTS_DIR": str(DOCUMENTS_DIR)}
+        return compose_environment()
+
+
+# --- 5 MiB 級の機能テスト・実測(環境変数で有効にしたときだけ動く) ---
+# 既定では skip する(スクリプトと CI はこの 2 つを渡さない。5 MiB 級の文書は Docker のメモリ
+# (約 4 GB)を使い、実測は時間がかかるため)。ローカルの P6 では必ず有効にして実行する。有効にした
+# のに安全条件・スタックの状態・容量などで実行できないときは、skip ではなく失敗にする。
+
+SEARCH_HEAVY_ENV = "LORELEY_IT_SEARCH_HEAVY"
+SEARCH_MEASURE_ENV = "LORELEY_IT_SEARCH_MEASURE"
+SKIP_REASON_HEAVY = f"{SEARCH_HEAVY_ENV}=1 でないため、5 MiB 級の機能テストは行わない"
+SKIP_REASON_MEASURE = f"{SEARCH_MEASURE_ENV}=1 でないため、Search の実測は行わない"
+
+
+def is_search_heavy_enabled() -> bool:
+    return os.environ.get(SEARCH_HEAVY_ENV) == "1"
+
+
+def is_search_measure_enabled() -> bool:
+    return os.environ.get(SEARCH_MEASURE_ENV) == "1"
+
+
+# --- 長文の合成(5 MiB 級) ---
+
+HEAVY_TEXT_UTF8_BYTES = 5 * 1024 * 1024
+LONG_TEXT_KINDS = ("ja_prose", "ascii_prose", "ja_unbroken")
+POSITIONS = ("start", "middle", "end")
+# 種類ごとの、先頭・中央・末尾に 1 回ずつ置く当たりの語(種類をまたいで当たらないよう別の語にする)。
+# 句読点のない連続(`ja_unbroken`)の当たりは、本文と同じ文字種(漢字)の 1 文字にする: 別の文字種
+# (英字など)を挟むと、そこが区切りになって断片が短くなり、最悪の形(本文全体が 1 断片)を作れない。
+LONG_TEXT_MARKERS = {
+    "ja_prose": {"start": "zqjastartmark", "middle": "zqjamiddlemark", "end": "zqjaendmark"},
+    "ascii_prose": {"start": "zqasstartmark", "middle": "zqasmiddlemark", "end": "zqasendmark"},
+    "ja_unbroken": {"start": "\u9fa0", "middle": "\u9f9c", "end": "\u9f98"},
+}
+_KANJI_POOL = [chr(0x4E00 + n) for n in range(1500)]
+# 日本語の文章は漢字約 5 割・ひらがな約 5 割(すべて UTF-8 で 3 バイト)。ひらがなから U+3095・U+3096
+# (ゕ・ゖ)を除く: 実機の unified ハイライタ(Java の BreakIterator)がこの 2 文字を区切りとして扱い、
+# 断片がそこで切れるため。
+_JAPANESE_POOL = [*_KANJI_POOL, *[chr(code) for code in range(0x3041, 0x3095)] * 20]
+_JAPANESE_BYTES_PER_CHAR = 3
+_VOCABULARY_SIZE = 5000
+
+
+@dataclass(frozen=True)
+class LongText:
+    """5 MiB 級の合成本文。`markers` の語が、先頭・中央・末尾に 1 回ずつ現れる。"""
+
+    kind: str
+    content: str
+    utf8_bytes: int
+    markers: dict[str, str]
+
+    def position_of(self, position: str) -> int:
+        """`position`(start・middle・end)の当たりの、本文中のコードポイントの位置。"""
+        return self.content.index(self.markers[position])
+
+
+def make_long_text(
+    kind: str, utf8_bytes: int = HEAVY_TEXT_UTF8_BYTES, *, seed: int = 20261207
+) -> LongText:
+    """`kind` の合成本文を、UTF-8 で約 `utf8_bytes`(多くて数百バイト超)になるまで作る。
+
+    - `ja_prose`: 句点で終わる漢字かな混じりの文の並び(通常の文書に近い)
+    - `ascii_prose`: 空白で区切った英小文字の語の並び(ピリオドで終わる文)
+    - `ja_unbroken`: 漢字だけの連続(句読点・空白・他の文字種がない。`digest` が本文全体に及びうる
+      最悪の形。かな・英字が混じると、文字種の変わり目が区切りになって断片が短くなる)
+    同じ `kind`・`utf8_bytes`・`seed` なら同じ本文になる。
+    """
+    markers = LONG_TEXT_MARKERS[kind]
+    rng = random.Random(f"{seed}-{kind}-{utf8_bytes}")
+    if kind == "ja_prose":
+        content = _japanese_prose(rng, utf8_bytes, markers)
+    elif kind == "ascii_prose":
+        content = _ascii_prose(rng, utf8_bytes, markers)
+    else:
+        content = _japanese_unbroken(rng, utf8_bytes, markers)
+    return LongText(
+        kind=kind, content=content, utf8_bytes=len(content.encode()), markers=dict(markers)
+    )
+
+
+def _japanese_prose(rng: random.Random, utf8_bytes: int, markers: dict[str, str]) -> str:
+    sentences: list[str] = []
+    total_bytes = 0
+    while total_bytes < utf8_bytes:
+        length = rng.randint(20, 60)
+        sentences.append("".join(rng.choices(_JAPANESE_POOL, k=length)) + "。")
+        total_bytes += (length + 1) * _JAPANESE_BYTES_PER_CHAR
+    last = len(sentences) - 1
+    for index, position in ((0, "start"), (last // 2, "middle"), (last, "end")):
+        sentences[index] = f"{markers[position]}を含む一文。"
+    return "".join(sentences)
+
+
+def _ascii_prose(rng: random.Random, utf8_bytes: int, markers: dict[str, str]) -> str:
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    vocabulary = [
+        "".join(rng.choices(letters, k=rng.randint(3, 9))) for _ in range(_VOCABULARY_SIZE)
+    ]
+    sentences: list[str] = []
+    total_bytes = 0
+    while total_bytes < utf8_bytes:
+        sentence = " ".join(rng.choices(vocabulary, k=rng.randint(8, 15))) + ". "
+        sentences.append(sentence)
+        total_bytes += len(sentence)
+    last = len(sentences) - 1
+    for index, position in ((0, "start"), (last // 2, "middle"), (last, "end")):
+        sentences[index] = f"{markers[position]} appears here. "
+    return "".join(sentences)
+
+
+def _japanese_unbroken(rng: random.Random, utf8_bytes: int, markers: dict[str, str]) -> str:
+    num_chars = utf8_bytes // _JAPANESE_BYTES_PER_CHAR - len(markers)
+    body = "".join(rng.choices(_KANJI_POOL, k=num_chars))
+    half = num_chars // 2
+    return markers["start"] + body[:half] + markers["middle"] + body[half:] + markers["end"]
+
+
+# --- 429 由来の 503 の裏付け(0004 S1) ---
+# api は OpenSearch の 429 を、再試行(最大 2 回。呼び出しは最大 3 回)しても続いたときだけ
+# 503 `unavailable` にする。再試行の途中の 429 は、アプリのログに出ない(`opensearch` ロガーは
+# ERROR 以上に固定)。最終失敗は WARNING の `opensearch read failed: ... status=429` が 1 行出る。
+# 裏付けは次の 2 つ。
+#   (a) api のログの `status=429` の行数(最終失敗の件数)。`status=429` 以外の失敗の行が増えて
+#       いれば、429 以外の原因の 503 が混じっている
+#   (b) OpenSearch が数える拒否の累計(`search` の `rejected`、サーキットブレーカの `tripped`。
+#       再試行を含む 429 の総数の目安)。(b) と (a) の差が、再試行で吸収された 429 の目安
+
+READ_FAILED_LOG_MARKER = "opensearch read failed"
+READ_FAILED_STATUS_PATTERN = re.compile(r"\bstatus=(\d+|n/a)\b")
+READ_FAILED_TIMEOUT_MARKER = "kind=timeout"
+# 最終失敗のログが、docker のログに現れるまでの待ち。
+LOG_APPEARANCE_TIMEOUT_SECONDS = 10.0
+LOG_APPEARANCE_POLL_INTERVAL_SECONDS = 0.5
+LOG_WINDOW_MARGIN_SECONDS = 600
+_PROCESS_STARTED_AT = time.monotonic()
+
+
+@dataclass(frozen=True)
+class ReadFailureCounts:
+    """api のログの `opensearch read failed` の行数(最終失敗の件数)。
+
+    `timeout` は `kind=timeout`(読み取りのタイムアウト。ステータスなし)。Search は、タイムアウトも
+    429 も同じ 503 `unavailable` で返すので、応答だけでは区別できず、ログで分ける。
+    """
+
+    status_429: int
+    timeout: int
+    other: int
+
+
+class ApiLogReader:
+    """api コンテナのログを `docker compose logs` で読む(読み取りだけ。プロジェクトを固定)。
+
+    ログの長さが増えても、時刻の比較は使わない(ホストと Docker の時計のずれに左右されないよう、
+    スナップショットの差で数える)。`--since` はこのプロセスの開始より前に遡る相対時間。
+    """
+
+    def lines(self) -> list[str]:
+        since_seconds = int(time.monotonic() - _PROCESS_STARTED_AT) + LOG_WINDOW_MARGIN_SECONDS
+        command = [
+            *_compose_base_command(),
+            "logs",
+            "--no-color",
+            "--no-log-prefix",
+            "--since",
+            f"{since_seconds}s",
+            "api",
+        ]
+        result = subprocess.run(
+            command,
+            cwd=REPOSITORY_ROOT,
+            env=compose_environment(),
+            capture_output=True,
+            text=True,
+            timeout=COMPOSE_COMMAND_TIMEOUT_SECONDS,
+            check=False,
+        )
+        assert result.returncode == 0, (
+            f"docker compose logs api failed ({result.returncode}): {result.stderr[-300:]}"
+        )
+        return result.stdout.splitlines()
+
+    def read_failure_counts(self) -> ReadFailureCounts:
+        status_429 = 0
+        timeout = 0
+        other = 0
+        for line in self.lines():
+            if READ_FAILED_LOG_MARKER not in line:
+                continue
+            match = READ_FAILED_STATUS_PATTERN.search(line)
+            if match is not None and match.group(1) == "429":
+                status_429 += 1
+            elif READ_FAILED_TIMEOUT_MARKER in line:
+                timeout += 1
+            else:
+                other += 1
+        return ReadFailureCounts(status_429=status_429, timeout=timeout, other=other)
+
+    def count_lines_containing(self, text: str) -> int:
+        return sum(1 for line in self.lines() if text in line)
+
+
+@dataclass(frozen=True)
+class RejectionSnapshot:
+    """ある時点の、api のログの最終失敗と OpenSearch の拒否・接続の累計。差を取って使う。"""
+
+    final_failures_429: int
+    final_failures_timeout: int
+    final_failures_other: int
+    search_rejected: int
+    breaker_tripped: int
+    http_total_opened: int
+
+    def __sub__(self, earlier: "RejectionSnapshot") -> "RejectionSnapshot":
+        return RejectionSnapshot(
+            final_failures_429=self.final_failures_429 - earlier.final_failures_429,
+            final_failures_timeout=self.final_failures_timeout - earlier.final_failures_timeout,
+            final_failures_other=self.final_failures_other - earlier.final_failures_other,
+            search_rejected=self.search_rejected - earlier.search_rejected,
+            breaker_tripped=self.breaker_tripped - earlier.breaker_tripped,
+            http_total_opened=self.http_total_opened - earlier.http_total_opened,
+        )
+
+    @property
+    def server_side_429(self) -> int:
+        """OpenSearch が数えた拒否の合計(再試行を含む 429 の総数の目安)。"""
+        return self.search_rejected + self.breaker_tripped
+
+
+class RejectionObserver:
+    def __init__(self, probe: OpenSearchProbe, logs: ApiLogReader) -> None:
+        self._probe = probe
+        self._logs = logs
+
+    def snapshot(self) -> RejectionSnapshot:
+        failures = self._logs.read_failure_counts()
+        counters = self._probe.rejection_counters()
+        return RejectionSnapshot(
+            final_failures_429=failures.status_429,
+            final_failures_timeout=failures.timeout,
+            final_failures_other=failures.other,
+            search_rejected=counters.search_rejected,
+            breaker_tripped=counters.breaker_tripped,
+            http_total_opened=counters.http_total_opened,
+        )
+
+    def wait_for_final_failures(
+        self, baseline: RejectionSnapshot, expected: int, *, allow_timeouts: bool
+    ) -> RejectionSnapshot:
+        """`baseline` から `expected` 件以上の説明できる最終失敗がログに出るのを待つ。
+
+        説明できる失敗は `status=429`(`allow_timeouts` のときは読み取りのタイムアウトも)。
+        """
+
+        def explained(snapshot: RejectionSnapshot) -> int:
+            delta = snapshot - baseline
+            timeouts = delta.final_failures_timeout if allow_timeouts else 0
+            return delta.final_failures_429 + timeouts
+
+        causes = "status=429 or kind=timeout" if allow_timeouts else "status=429"
+        return poll_until(
+            lambda: self.snapshot(),
+            lambda snapshot: explained(snapshot) >= expected,
+            timeout_secs=LOG_APPEARANCE_TIMEOUT_SECONDS,
+            poll_interval_secs=LOG_APPEARANCE_POLL_INTERVAL_SECONDS,
+            what=f"{expected} final failures with {causes} in the api log (503 without evidence)",
+        )
+
+
+def is_unavailable_response(response: httpx.Response) -> bool:
+    """503 `unavailable`・`retryable=true`(OpenSearch の失敗の応答の形。S 2.5)。"""
+    if response.status_code != 503:
+        return False
+    try:
+        error = response.json().get("error")
+    except ValueError:
+        return False
+    return (
+        isinstance(error, dict)
+        and error.get("code") == "unavailable"
+        and error.get("retryable") is True
+    )
+
+
+def assert_unavailable_is_429(
+    unavailable_count: int,
+    observer: RejectionObserver,
+    baseline: RejectionSnapshot,
+    what: str,
+    *,
+    allow_timeouts: bool = False,
+) -> RejectionSnapshot:
+    """503 `unavailable` が `unavailable_count` 件あったとき、すべて 429 由来だと裏付ける。
+
+    裏付けが取れなければ(`status=429` の最終失敗の行が 503 の件数に満たない、または 429 以外の
+    最終失敗の行がある)失敗にする。裏付けに使った `baseline` からの差を返す。
+
+    `allow_timeouts` は実測用: 過負荷で読み取りがタイムアウトした 503(ログの `kind=timeout`)も、
+    原因が分かる 503 として許容する(機能テストでは許容しない。実測では、過負荷の結果として起きうる
+    ので、件数を別に記録する)。
+    """
+    if unavailable_count == 0:
+        return observer.snapshot() - baseline
+    after = observer.wait_for_final_failures(
+        baseline, unavailable_count, allow_timeouts=allow_timeouts
+    )
+    delta = after - baseline
+    timeouts = 0 if allow_timeouts else delta.final_failures_timeout
+    unexplained = delta.final_failures_other + timeouts
+    assert unexplained == 0, (
+        f"{what}: {unexplained} read failures in the api log were not status=429 "
+        f"(a 503 that is not caused by 429: {delta})"
+    )
+    return delta
+
+
+class Unavailable429Tolerance:
+    """機能テストが 503 を許容してよい条件(429 由来と裏付けられた 503 `unavailable` だけ)。
+
+    `send` の応答が 503 `unavailable`・`retryable=true` のときだけ、ログで 429 由来と裏付けて
+    から、少し待って送り直す(裏付けられない 503 と、それ以外の応答は、そのまま返して呼び出し側の
+    検査で失敗させる)。送り直しても 503 が続くときは、検証できないので失敗にする。
+    """
+
+    MAX_ATTEMPTS = 6
+    PAUSE_SECONDS = 5.0
+    # 5 MiB 級の読み取りは、続けて送るとヒープが埋まって 429 になる(設計 B-4 の実測: 1 秒に 2 要求
+    # なら 0 件)。機能テストは 429 を起こすことが目的ではないので、1 要求ごとに間を空ける。
+    PACE_SECONDS = 0.5
+
+    def __init__(self, observer: RejectionObserver) -> None:
+        self._observer = observer
+        self._baseline = observer.snapshot()
+        self.tolerated_responses = 0
+
+    def send(self, send: Callable[[], httpx.Response], what: str) -> httpx.Response:
+        for _ in range(self.MAX_ATTEMPTS):
+            response = send()
+            if not is_unavailable_response(response):
+                time.sleep(self.PACE_SECONDS)
+                return response
+            self.tolerated_responses += 1
+            assert_unavailable_is_429(
+                self.tolerated_responses, self._observer, self._baseline, what
+            )
+            time.sleep(self.PAUSE_SECONDS)
+        raise AssertionError(
+            f"{what}: still 503 after {self.MAX_ATTEMPTS} attempts (all caused by 429; "
+            "the response cannot be verified)"
+        )
+
+    def summary(self) -> RejectionSnapshot:
+        return self._observer.snapshot() - self._baseline
+
+
+# --- コンテナの CPU・メモリのサンプリング ---
+
+_MEMORY_PATTERN = re.compile(r"([\d.]+)\s*([KMG]i?B|B)")
+_MEMORY_UNIT_MIB = {
+    "B": 1 / (1024 * 1024),
+    "KB": 1 / 1024,
+    "KiB": 1 / 1024,
+    "MB": 1.0,
+    "MiB": 1.0,
+    "GB": 1024.0,
+    "GiB": 1024.0,
+}
+SAMPLED_SERVICES = ("api", "opensearch")
+
+
+@dataclass(frozen=True)
+class ContainerSample:
+    elapsed_secs: float
+    service: str
+    cpu_percent: float
+    memory_mib: float
+
+
+def parse_memory_mib(usage: str) -> float:
+    """`docker stats` の `MemUsage`(`71.01MiB / 3.843GiB`)の使用量の側を MiB にする。"""
+    match = _MEMORY_PATTERN.match(usage.strip())
+    assert match is not None, f"unexpected MemUsage: {usage!r}"
+    return float(match.group(1)) * _MEMORY_UNIT_MIB[match.group(2)]
+
+
+class ContainerStatsSampler:
+    """`docker stats --no-stream` を繰り返し、api・opensearch の CPU とメモリを記録する。
+
+    `docker stats --no-stream` 1 回が 1〜2 秒かかるので、間を空けずに繰り返す(実際の間隔は
+    `median_interval_secs`)。`with` 文で囲んだ区間をサンプリングする。
+    """
+
+    def __init__(self, services: Sequence[str] = SAMPLED_SERVICES) -> None:
+        self._container_ids = {
+            service: compose_service_container_id(service) for service in services
+        }
+        self.samples: list[ContainerSample] = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._started_at = 0.0
+
+    def __enter__(self) -> "ContainerStatsSampler":
+        self._started_at = time.monotonic()
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._stop.set()
+        self._thread.join(timeout=DOCKER_INSPECT_TIMEOUT_SECONDS * 2)
+
+    def summary(self, service: str) -> dict[str, float | int]:
+        """`service` のサンプルの件数・CPU(最大・平均 %)・メモリ(最大・平均 MiB)。"""
+        picked = [sample for sample in self.samples if sample.service == service]
+        if not picked:
+            return {"samples": 0}
+        cpus = [sample.cpu_percent for sample in picked]
+        memories = [sample.memory_mib for sample in picked]
+        return {
+            "samples": len(picked),
+            "cpu_max_percent": round(max(cpus), 1),
+            "cpu_mean_percent": round(sum(cpus) / len(cpus), 1),
+            "memory_max_mib": round(max(memories), 1),
+            "memory_mean_mib": round(sum(memories) / len(memories), 1),
+        }
+
+    def median_interval_secs(self) -> float | None:
+        times = sorted({sample.elapsed_secs for sample in self.samples})
+        gaps = [later - earlier for earlier, later in itertools.pairwise(times)]
+        return round(statistics.median(gaps), 2) if gaps else None
+
+    def _run(self) -> None:
+        by_container = {
+            container_id: service for service, container_id in self._container_ids.items()
+        }
+        while not self._stop.is_set():
+            result = subprocess.run(
+                ["docker", "stats", "--no-stream", "--format", "{{json .}}", *by_container],
+                capture_output=True,
+                text=True,
+                timeout=DOCKER_INSPECT_TIMEOUT_SECONDS,
+                check=False,
+            )
+            elapsed = time.monotonic() - self._started_at
+            if result.returncode != 0:
+                continue
+            for line in result.stdout.splitlines():
+                row = json.loads(line)
+                service = next(
+                    (name for cid, name in by_container.items() if cid.startswith(row["ID"])), None
+                )
+                if service is None:
+                    continue
+                self.samples.append(
+                    ContainerSample(
+                        elapsed_secs=elapsed,
+                        service=service,
+                        cpu_percent=float(row["CPUPerc"].rstrip("%")),
+                        memory_mib=parse_memory_mib(row["MemUsage"]),
+                    )
+                )
+
+
+def compose_service_container_id(service: str) -> str:
+    """`loreley-it` プロジェクトの `service` のコンテナ ID(読み取りだけ)。なければ失敗。"""
+    result = subprocess.run(
+        [*_compose_base_command(), "ps", "-q", service],
+        cwd=REPOSITORY_ROOT,
+        env=compose_environment(),
+        capture_output=True,
+        text=True,
+        timeout=DOCKER_INSPECT_TIMEOUT_SECONDS,
+        check=False,
+    )
+    container_id = result.stdout.strip()
+    assert result.returncode == 0 and container_id, (
+        f"{service} has no container in project {COMPOSE_PROJECT_NAME}: {result.stderr[-300:]}"
+    )
+    return container_id
+
+
+def container_run_state(service: str) -> str:
+    """`running 0 False`(状態・再起動の回数・OOM で止められたか)。負荷で落ちていないかの確認。"""
+    result = subprocess.run(
+        [
+            "docker",
+            "inspect",
+            "-f",
+            "{{.State.Status}} {{.RestartCount}} {{.State.OOMKilled}}",
+            compose_service_container_id(service),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=DOCKER_INSPECT_TIMEOUT_SECONDS,
+        check=False,
+    )
+    return result.stdout.strip() or f"inspect failed: {result.stderr.strip()}"
+
+
+def summarize_ms(values: Sequence[float]) -> dict[str, float | int]:
+    """応答時間(ミリ秒)の件数・最小・中央値・95 パーセンタイル(最も近い順位)・最大。"""
+    if not values:
+        return {"n": 0}
+    ordered = sorted(values)
+    p95_index = max(0, math.ceil(0.95 * len(ordered)) - 1)
+    return {
+        "n": len(ordered),
+        "min_ms": round(ordered[0], 1),
+        "p50_ms": round(statistics.median(ordered), 1),
+        "p95_ms": round(ordered[p95_index], 1),
+        "max_ms": round(ordered[-1], 1),
+    }
