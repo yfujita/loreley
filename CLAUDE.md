@@ -29,6 +29,7 @@ CrawlerとIndexerは別コンテナで、メッセージブローカーを介さ
 - 作業ワークフロー: `.claude/rules/task-workflow.md`
 - CI: ワークフローは `.github/workflows/ci.yml`、変更検知と結果集約のスクリプトは `.github/scripts/`、運用はルート `README.md` の「CI」。依存関係の表(どの変更でどのテストを実行するか)の正本は `.github/scripts/ci_changes.py`(変えるときは README の表も更新する)
 - 監査ログ: Hooks(`.claude/settings.json`)が `.claude/hooks/audit.py` で実行イベントを `agent_tasks/{タスク名}/audit/events.jsonl` に自動記録する(gitignore対象。タスク未特定時は `.claude/audit/events.jsonl`)
+- 人間向けの文書: ユーザーが人間向けの文章や既存文書の読みやすい版を求めたときは `human-readable-writing` スキル(`.claude/skills/human-readable-writing/`)を使う。出力先の `human-readable/` は gitignore 対象の派生物で、設計・実装の根拠として参照しない
 
 ## 開発ルール
 

@@ -22,3 +22,6 @@ tests/integration/*/data/
 
 # CI の判定スクリプト(.github/scripts/)のテスト実行で出る
 .github/scripts/__pycache__/
+
+# 人間向けに書き直した派生文書(human-readable-writing スキルの出力先。正式な文書ではない)
+human-readable/
