@@ -13,7 +13,12 @@ from datetime import UTC, datetime, timedelta
 
 from loreley_api.common.timestamps import format_instant
 from loreley_api.search.base.models import LastCrawl, SourceSummary, UnreadableRecord
-from loreley_api.search.derivation.values import read_choice, read_instant_text, read_str
+from loreley_api.search.derivation.values import (
+    read_choice,
+    read_instant_text,
+    read_non_empty_str,
+    read_str,
+)
 
 # `last_crawl.status` の保存値(B 2.11)。この中にない値は、読めない値として `null`。
 CRAWL_JOB_STATUSES: frozenset[str] = frozenset(
@@ -56,6 +61,7 @@ def read_source_summary(
     """`record_id` は `loreley-sources` の文書の `_id`(`source_id`)。
 
     `status` の未知の文字列と `connector_type` の任意の文字列は、除外せずそのまま返す(S 5.2)。
+    `description` の空文字は「持たない」ものとして `None` にする(S 2.6)。
     `schedule_cron`・TTL などの項目は読まない(返さない。S 5.2)。
     """
     connector_type = read_str(source.get("connector_type"))
@@ -70,7 +76,7 @@ def read_source_summary(
     return SourceSummary(
         source_id=record_id,
         connector_type=connector_type,
-        description=read_str(source.get("description")),
+        description=read_non_empty_str(source.get("description")),
         status=status,
         document_count=document_count,
         last_crawl=read_last_crawl(latest_crawl) if latest_crawl is not None else None,

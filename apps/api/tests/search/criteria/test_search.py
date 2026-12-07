@@ -57,6 +57,31 @@ def test_the_keyword_is_normalized_and_blank_means_no_keyword() -> None:
     assert read(q="").keyword is None
 
 
+NFD_GA = "\N{HIRAGANA LETTER KA}\N{COMBINING KATAKANA-HIRAGANA VOICED SOUND MARK}"
+NFC_GA = "\N{HIRAGANA LETTER GA}"
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        NFD_GA * 200,  # 生の長さ 400・NFC の後 200
+        NFD_GA * 256,  # 生の長さ 512・NFC の後 256(上限ちょうど)
+        "a" * 256,
+        " " * 10 + "a" * 256 + " " * 10,  # 空白を除いた後で 256
+    ],
+)
+def test_the_length_of_q_is_judged_after_trimming_and_nfc(q: str) -> None:
+    assert read(q=q).keyword is not None
+
+
+def test_the_keyword_of_nfd_input_is_the_composed_text() -> None:
+    assert read(q=NFD_GA * 200).keyword == NFC_GA * 200
+
+
+def test_q_over_the_limit_after_nfc_is_a_range_violation() -> None:
+    assert violations_of(q=NFD_GA * 257) == [("q", "range")]
+
+
 @pytest.mark.parametrize(
     ("limit", "offset"),
     [("1", "0"), ("100", "0"), ("100", "9900"), ("1", "9999"), ("10", "9990"), ("007", "0010")],

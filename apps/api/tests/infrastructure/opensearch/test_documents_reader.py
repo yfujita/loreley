@@ -117,7 +117,11 @@ def test_search_does_not_build_or_change_the_query(
             "PartialResponseError",
         ),
         (search_response([scored_hit("a")]), "unavailable", "ResponseShapeError"),  # total なし
-        ({"hits": {"hits": "x"}}, "unavailable", "ResponseShapeError"),
+        (
+            {"timed_out": False, "_shards": {"failed": 0}, "hits": {"hits": "x"}},
+            "unavailable",
+            "ResponseShapeError",
+        ),
         ("not an object", "unavailable", "ResponseShapeError"),
     ],
 )

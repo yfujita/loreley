@@ -346,6 +346,8 @@ def test_the_search_fields_and_the_highlight_fields_are_mapped_as_text_with_offs
     for field in multi_match_fields | {HIGHLIGHT_FIELD}:
         assert mapped_type("search-index", field) == "text", field
         assert EXPECTED_FIELD_TYPES["search-index"][field] == "text", field
+        # 検索項目(title・summary・content)はすべて offsets を持つ(SC 13.2)。
+        assert mapped_property("search-index", field)["index_options"] == "offsets", field
 
 
 def test_the_search_bodies_filter_on_keyword_and_sort_on_keyword_or_date() -> None:

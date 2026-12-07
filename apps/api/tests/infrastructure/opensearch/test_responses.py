@@ -324,6 +324,16 @@ def test_an_unreadable_highlight_becomes_empty_instead_of_failing_the_search(
     assert parsed_hit.highlight == ()
 
 
+def test_a_hit_whose_highlight_is_an_explicit_null_has_an_empty_highlight() -> None:
+    """`scored_hit` は `None` をキーの欠落にするので、`null` は応答を直接組んで置く。"""
+    response = search_response([scored_hit("a")], total=1)
+    response["hits"]["hits"][0]["highlight"] = None  # type: ignore[index]
+
+    [parsed_hit] = parse_scored_search(response).hits
+
+    assert parsed_hit.highlight == ()
+
+
 def test_a_hit_without_a_score_key_has_no_score() -> None:
     response = search_response([hit("a", {})], total=1)
 

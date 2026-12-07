@@ -29,7 +29,7 @@ def source_record(**overrides: object) -> dict[str, object]:
     [
         (None, None),
         (0, "1970-01-01T00:00:00.000Z"),
-        # ミリ秒の端数がずれない(浮動小数の秒に直すと `.122` になる値)。
+        # ミリ秒の端数が落ちない(秒に丸めると `.000` になる値)。
         (1_700_000_000_123, "2023-11-14T22:13:20.123Z"),
         (1_700_000_000_999, "2023-11-14T22:13:20.999Z"),
         (1_795_478_400_000, "2026-11-24T00:00:00.000Z"),
@@ -173,8 +173,8 @@ def test_any_connector_type_string_is_returned_as_it_is() -> None:
     assert summary.connector_type == "custom-x"
 
 
-@pytest.mark.parametrize("value", [None, 5, ["a"]])
-def test_a_description_that_is_not_a_string_is_none(value: object) -> None:
+@pytest.mark.parametrize("value", [None, 5, ["a"], ""])
+def test_a_description_that_is_not_a_string_or_is_empty_is_none(value: object) -> None:
     summary = read_source_summary(
         "s",
         source_record(description=value),
@@ -185,6 +185,20 @@ def test_a_description_that_is_not_a_string_is_none(value: object) -> None:
 
     assert isinstance(summary, SourceSummary)
     assert summary.description is None
+
+
+@pytest.mark.parametrize("value", [" ", "社内 Wiki"])
+def test_a_non_empty_description_is_returned_as_it_is(value: str) -> None:
+    summary = read_source_summary(
+        "s",
+        source_record(description=value),
+        latest_crawl=None,
+        last_completed_epoch_millis=None,
+        document_count=1,
+    )
+
+    assert isinstance(summary, SourceSummary)
+    assert summary.description == value
 
 
 @pytest.mark.parametrize(
