@@ -24,3 +24,7 @@
 - 設計書 v0.2 に残る軽微な未反映: 上の S-2・S-3・Nitpick(実装に影響しない)。A(api-base-design-v0.9)・README・結合テストの docstring の Search 設計書の参照は v0.1 のまま(SD' I-163。次の A の改訂で v0.2 にする)。
 - 別タスク: Issue #98(同時実行数・リソース制限の再評価)、#99(Nginx のアクセスログの検索語。HO-93)。
 - 次: PR #97 に push → CI(`ci-result`)の確認 → PR 本文の更新 → 最終報告。
+
+## 追記(push 後)
+
+- 40e49a9 を PR #97 に push。CI は `ci-result`・`it (api)`(8 分 47 秒)・`python (api)`・`openapi` がすべて pass(run 47795884503)。コード・テストを CI のために変えていないので、R6 の再レビューは不要。PR 本文を更新した(digest の最大長・SAPI-P-3 を覆したこと・Issue #98・#99・設計書 v0.2)。
