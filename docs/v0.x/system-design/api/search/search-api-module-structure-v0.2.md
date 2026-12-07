@@ -1,9 +1,9 @@
 # Search API モジュール構成設計書 v0.2
 
-- 版: v0.2(`digest` の 1 断片の最大長を API 側で設ける改訂。ゲート3 回答済み(2026-12-06。回答の正本は作業記録 0018)。実装タスクで SAM-P(ゲート3で回答のなかった案)と SAPI-U・SAA-U・SAM-U を確認する。区分欄が正)
+- 版: v0.2(`digest` の 1 断片の最大長を API 側で設ける改訂。ゲート3 回答済み(2026-12-06。回答の正本は作業記録 0018)。実装タスクで SAM-P(ゲート3で回答のなかった案)と SAPI-U・SAA-U・SAM-U を確認する。区分欄が正。実装タスクでの追加確認 SG3-29〜34(2026-12-07)の回答の正本は、実装タスクの作業記録 0022(SG3-29〜31)・0023(SG3-32〜34))
 - 更新日: 2026-12-07
 - 前版: v0.1(`search-api-module-structure-v0.1.md`)
-- 改訂履歴(v0.2。2026-12-07): S v0.2 の SAPI-P-3(`digest` の 1 断片を最大 300 コードポイントに切る。SG3-29・30)と、SC v0.2 の 5.2・5.4(要求ごとの乱数つきの目印・1 断片の切り出し。SAA-P-34・P-35)の**置き場**を定めた。目印の型は `base/models.py`、目印を作る関数(乱数)は `services/highlight_marks.py`、最大長の定数は `base/constants.py` に置き、`query`・`derivation` は目印を引数で受ける純粋関数のままにする。依存規則(R-S1〜R-S5)・許可表・`main.py` は変えない。変えた箇所: 2.1(図の `derivation` の説明)・3.1・3.3(新設。v0.2 で変える実装)・4.2・4.4〜4.7・5.1・6 章(末尾の注)・7.1〜7.3・7.6(新設。v0.2 で変えるテスト)・10.1(SAM-F-12 の新設)・10.3(SAM-P-5・P-13・P-14 の更新、P-18・P-19 の新設)・10.4(SG3-29〜31 の注)・10.7(SAM-U-7 の新設)。
+- 改訂履歴(v0.2。2026-12-07): S v0.2 の SAPI-P-3(`digest` の 1 断片を最大 300 コードポイントに切る。SG3-29・30)と、SC v0.2 の 5.2・5.4(要求ごとの乱数つきの目印・1 断片の切り出し。SAA-P-34・P-35)の**置き場**を定めた。目印の型は `base/models.py`、目印を作る関数(乱数)は `services/highlight_marks.py`、最大長の定数は `base/constants.py` に置き、`query`・`derivation` は目印を引数で受ける純粋関数のままにする。応答モデルと OpenAPI に `digest` の `maxLength` を出さない(SG3-34)。依存規則(R-S1〜R-S5)・許可表・`main.py` は変えない。変えた箇所: 2.1(図の `derivation` の説明)・3.1・3.3(新設。v0.2 で変える実装)・4.2・4.4〜4.7・5.1・6 章(末尾の注)・7.1〜7.3・7.6(新設。v0.2 で変えるテスト)・10.1(SAM-F-12 の新設)・10.3(SAM-P-5・P-13・P-14 の更新、P-18・P-19 の新設)・10.4(SG3-29〜34 の注)・10.7(SAM-U-7 の新設)。
 - 位置づけ: Search API(`api` コンテナの `search` パッケージ)の**モジュール・ディレクトリ・依存規則・DI・テストの配置**。契約は S(`search-api-v0.2.md`)、内部の設計(クエリ・ハイライト・取得・SEP-03 の導出・設定・並行性・障害時の動作)は SC(`search-api-architecture-v0.2.md`)が正本で、本書は**それを `apps/api` のどこにどう置くか**を決める。共通規約は `../api-base-design-v0.9.md`(以下 A。共通規約の本文は v0.8 と同じ)、構成の手本は `../admin/admin-api-module-structure-v0.4.md`(以下 AM)。MCP Server の接続方式・Tool の設計は含まない。
 - 改訂履歴(v0.1。2026-12-06。SG3-27 は 2026-12-07): 初版。S・SC と、作業記録 0000〜0020、`apps/api` の実装(10.1 に確認した範囲)を入力にした。確定(K)は 0000 §4 の制約だけで、ほかは案・実装で確認した事実・導出。ゲート3(0018)の回答を反映し、回答した項目の区分は「確定(ゲート3。0018 SG3-n)」(ID の接頭辞は変えない)。10.4 は旧仮番号 `C-n`・`N-n` と SG3-n の対応表。SAM-U-2 は取り下げ。
 - 出典の略記: 「0000〜0012」は、タスク `20261206_create_search_api_design_doc` の作業記録。S・SC の ID は `SAPI-*`・`SAA-*`・旧仮番号 `C-n`(SC 14.7)で引用する。実装タスク `20261207_implement_search_api` の作業記録は「実装タスクの作業記録 NNNN」と書く(番号が重なるため)。
@@ -224,7 +224,7 @@ v0.1 の実装(PR #97。現状は SAM-F-12)に対して変えるファイル。*
 | `services/highlight_marks.py`(新) | `new_highlight_marks() -> HighlightMarks`。`secrets.token_hex(8)` で乱数を作り、U+E000・U+E001 を前に付ける(SC 5.2) | 4.5 |
 | `services/document_search.py` | コンストラクタで「目印を作る関数」を受ける。`search` は 1 回の呼び出しで目印を 1 回だけ作り、`build_search_body` と `read_search_hit` の両方に同じ目印を渡す | 4.5 |
 | `dependencies.py` | `build_search_dependencies` に、目印を作る関数の省略できるキーワード引数を足し(既定は `new_highlight_marks`)、`DocumentSearchService` に渡す | 4.2 |
-| `schemas/documents.py` | `digest` の説明文(OpenAPI の `description`)がある場合は最大長を書く。`maxLength`・`max_length` の制約は付けない(4.4) | 4.4 |
+| `schemas/documents.py` | `digest` の説明文(OpenAPI の `description`)に最大長(1 断片は最大 300 コードポイント)を書く(説明文がなければ足す)。`maxLength`・`max_length` の制約は付けず、OpenAPI のスキーマにも `maxLength` を出さない(確定(SG3-34)。4.4) | 4.4 |
 
 ---
 
@@ -275,7 +275,7 @@ create_app(
 - `SearchReaders`(`documents`・`sources`・`jobs`・`search_index` の Protocol 4 つ。`main` が作る)と `SearchDependencies`(`document_search`・`document_fetch`・`source_list` の 3 サービス)の frozen dataclass。`build_search_dependencies(runner, readers)` が組み立てる。
 - **時計を受け取らない**: Search の導出は保存された日時(エポックミリ秒・ISO 文字列)の整形だけで、現在時刻を使わない(`stalled` の導出をしない。S 5.2)。Admin の `SystemClock` 相当は要らない(導出)。
 - サービスは Reader と `runner` を **コンストラクタで受け取る**(自分で作らない。SC 2.4 の条件 3)。
-- **ハイライトの目印を作る関数**(SC 5.2。SAM-P-18。案): `build_search_dependencies(runner, readers, *, new_highlight_marks=new_highlight_marks)` のように、**省略できるキーワード引数**で受け、`DocumentSearchService` に渡す。型は「引数なしで `HighlightMarks` を返す呼び出し可能なもの」(`Callable[[], HighlightMarks]`)。既定は `services/highlight_marks.py` の `new_highlight_marks`(乱数を使う本物)。
+- **ハイライトの目印を作る関数**(SC 5.2。SAM-P-18。案): `build_search_dependencies(runner, readers, *, <目印を作る関数>=new_highlight_marks)` のように、**省略できるキーワード専用引数**で受け、`DocumentSearchService` に渡す。**引数名は実装時に決める**(既定値の関数 `new_highlight_marks` と同じ名前にすると、関数の中で引数が関数を隠して読みにくいので、別の名前にする。SAM-U-7 (2))。型は「引数なしで `HighlightMarks` を返す呼び出し可能なもの」(`Callable[[], HighlightMarks]`)。既定は `services/highlight_marks.py` の `new_highlight_marks`(乱数を使う本物)。
   - `main` は引数を渡さない(本番は必ず既定の本物になる。`main.py` は変えない)。テストは固定の目印を返す関数を渡す(`tests/search/factories.py` の `make_search_dependencies`。7.2)。
   - 採らなかった案: (a) `main` が作って渡す(時計・Reader と同じ形になるが、`main.py`・`test_main.py` の変更が増え、外部の資源でも設定でもない関数 1 つのために組み立てが長くなる)。(b) サービスの中で直接 `secrets` を呼ぶ(差し替えられず、「同じ目印が本文と `digest` の両方に渡る」ことを固定の値で確かめられない)。(c) 乱数の生成元を Protocol・クラスにする(関数 1 つで足りる。SAM-K-3)。
 
@@ -306,11 +306,12 @@ create_app(
 - `documents.py`: `search_documents`(SEP-01)・`fetch_document`(SEP-02)。`sources.py`: `list_search_sources`(SEP-03)。`operationId` はこの関数名(S 7: 「安定した関数名。名前は SD'」。S と食い違わない)。**Admin のルート関数 `list_documents`・`list_sources` と別の名前にする**(将来 `apps/web` で複数の OpenAPI から型・SDK を生成すると、同名の操作が衝突しうるため。案。ゲート3で個別には問うていない。名前の接頭辞は実装時に調整してよいが、Admin と重ならないこと)。重ならないことは `tests/server/test_search_openapi.py` が両サブアプリの `operationId` を突き合わせて固定する。パス上の `document_id` の形式検査(`^[0-9a-f]{64}$`。大文字は 400。S 2.4)は `Depends` で `criteria` を呼ぶ。
 - **ルーターは `services` の返すドメインの型を `schemas` の応答モデルに詰め替える**(SC 2.4 の条件 2)。`derivation`・`infrastructure` を import しない(AM R4 と同じ)。
 
-### 4.4 `search/schemas`(SAM-P-11)
+### 4.4 `search/schemas`(SAM-P-11・P-19)
 
 応答の形(S 3.4・4.2・5.2)を pydantic のモデルにしたもの。`null` 可の項目は S 2.6 の規則どおり(`url`・`path`・`summary`・`source_updated_at`・`score`・`content`・`total_length`・`next_offset`・`description`・`last_crawl.*`・`last_completed_at`)。**S にない項目を足さない**(返さないものは S 3.4・5.2 の一覧)。`schemas` は `base` だけに依存し、`services` から import されない(`services` はドメインの型を返す)。契約テストが S の JSON の例と往復させる(SC 13.2)。
 
-- **`digest` の最大長を応答モデルの制約にしない**(SAM-P-19。案): `digest` は `list[str]` のままで、要素に `max_length`(OpenAPI の `maxLength`)を付けない。最大長を保証するのは `derivation/digest.py`(4.6)で、応答の契約のテスト(SC 13.1。7.6)が固定する。理由: 応答モデルに制約を付けると、切り出しの不具合が応答の検証エラー(500)として現れ、検索全体が失敗する。上限は S 2.7 と、あれば `digest` の説明文で伝える。OpenAPI に `maxLength` を出すかは、OpenAPI を使う側(Search View・MCP)の設計で決める(S の SAPI-U-18 と合わせて見直す)。
+- **`digest` の最大長を応答モデルの制約にせず、OpenAPI にも `maxLength: 300` を出さない**(SAM-P-19。確定(SG3-34)): `digest` は `list[str]` のままで、要素に `max_length`(OpenAPI の `maxLength`)を付けない。最大長を保証するのは `derivation/digest.py`(4.6)で、応答の契約のテスト(SC 13.1。7.6)が固定する。理由: 応答モデルに制約を付けると、切り出しの不具合が応答の検証エラー(500)として現れ、検索全体が失敗する。上限は S 2.7 と、`digest` の説明文(OpenAPI の `description`)で伝える(S 7 章)。
+  - 採らない案: 検証はせず、OpenAPI のスキーマにだけ `maxLength` を出す(pydantic の `json_schema_extra` で要素のスキーマに足す)。実行時の 500 は避けられるが、SG3-34 で「OpenAPI に出さない」と確定したので採らない(スキーマと実際の保証の出所が 2 か所になり、`_adjust_openapi` 相当の調整とテストも増える。導出)。
 
 ### 4.5 `search/services`(SAM-P-3・P-12・P-18。確定(ゲート3。SG3-12)の境界と、SG3-3 の行の除外)
 
@@ -355,8 +356,8 @@ create_app(
 
 ### 4.7 `search/base`(SAM-P-14・P-19)
 
-- `constants.py`: S 2.7 の契約の数値(`limit` の既定・上限、`offset + limit` の上限、`q` の最大長、`source_ids` の最大数、`max_length` の既定・上限、**`digest` の 1 断片の最大長**。定数名は実装時に決める。**値は S 2.7 が正本**で、本書は再掲しない)と、`source_id`・`document_id` の正規表現(S 2.4)。定数と S 2.7 の一致は契約テストが固定する(SC 13.2。7.3)。**設定の仮値**(重み・ハイライト・同時実行の上限)は `base` に置かず、使う側(`query/fields.py`・`query/highlight.py`・`common/concurrency.py`)に置く(SC 9.3)。`digest` の最大長は S 2.7 で「契約(上限)」の行なので、ハイライトの仮値(`fragment_size` ほか。`query/highlight.py`)とは分けて `base` に置く(SAM-P-19。S 2.7 の区分のとおり、契約として扱うこと自体は案)。
-- `models.py`: ドメインの型(frozen dataclass。pydantic を使わない)。応答モデル(`schemas`)とは別(SC 2.4 の条件 2)。**`HighlightMarks`**(`start`・`end` の 2 つの `str`。SAM-P-18)もここに置く: `query`・`derivation`・`services`・直下の `dependencies.py` のすべてが `base` を import でき(6 章の許可表)、`query` と `derivation` が互いを import せずに同じ型を使える。検証はしない(空文字・同じ値でも作れる。本番の値は `new_highlight_marks` だけが作る。評価用スクリプトは任意の値を渡せる)。
+- `constants.py`: S 2.7 の契約の数値(`limit` の既定・上限、`offset + limit` の上限、`q` の最大長、`source_ids` の最大数、`max_length` の既定・上限、**`digest` の 1 断片の最大長**。定数名は実装時に決める。**値は S 2.7 が正本**で、本書は再掲しない)と、`source_id`・`document_id` の正規表現(S 2.4)。定数と S 2.7 の一致は契約テストが固定する(SC 13.2。7.3)。**設定の仮値**(重み・ハイライト・同時実行の上限)は `base` に置かず、使う側(`query/fields.py`・`query/highlight.py`・`common/concurrency.py`)に置く(SC 9.3)。`digest` の最大長は S 2.7 で「契約(上限)」の行なので、ハイライトの仮値(`fragment_size` ほか。`query/highlight.py`)とは分けて `base` に置く(SAM-P-19。置き場は案。契約の上限として扱うことは確定(SG3-32。S 2.7))。
+- `models.py`: ドメインの型(frozen dataclass。pydantic を使わない)。応答モデル(`schemas`)とは別(SC 2.4 の条件 2)。**`HighlightMarks`**(`start`・`end` の 2 つの `str`。SAM-P-18)もここに置く: `query`・`derivation`・`services`・直下の `dependencies.py` のすべてが `base` を import でき(6 章の許可表)、`query` と `derivation` が互いを import せずに同じ型を使える。型は検証をしない(空文字・同じ値でも作れてしまう)が、**空文字の `start`・`end` は想定しない**: `new_highlight_marks` は必ず非空で互いに違う 2 つの文字列を返し、`digest_of`(1 断片の切り出し。SC 5.4)は目印が非空であることを前提にする(空文字だと、目印を除く・位置を探す処理が意味を持たない)。本番の値は `new_highlight_marks` だけが作る。評価用スクリプト・テストは任意の値を渡せるが、非空で互いに違う値を渡す(呼ぶ側の責任。検査を足さないのは SAM-K-3)。
 - `violations.py`: `Reason`(`type`・`format`・`range`・`unknown_field`。S 2.4)・`FieldViolation(field, reason)`(**値を持たない**。A 5.2)。
 - `errors.py`: `InvalidCriteriaError`・`DocumentNotFoundError`・`SearchUnavailableError`(いずれも `common.http` を使わない)。メッセージに入力値を含めない。
 
@@ -596,20 +597,24 @@ v0.1 の実装のテスト(実ファイルで確認した現状は SAM-F-12)に�
 | --- | --- |
 | `search/query/test_highlight.py` | **変える**: `highlight_settings(marks)` の期待。「タグが空」の確認を、「`pre_tags`・`post_tags` が渡した目印そのもの」に置き換える。数値・`encoder` を指定しないこと・対象フィールド・毎回新しい辞書であることは維持 |
 | `search/query/test_builder.py` | **変える**: `build_search_body(criteria, marks)`。SC 4.2 の 2 つの形(キーワードあり・なし)の辞書の一致を、渡した目印で確かめる |
-| `search/derivation/test_digest.py` | **変える・足す**: 「長い断片を切らない」の確認(`test_a_very_long_fragment_is_not_cut`)を除き、SC 13.1 の「`digest` の組み立て」の各分岐を足す(最大長以下は目印だけ除く・目印なしで超過は先頭から・当たりが中央/先頭付近/末尾付近・当たりが最大長以上・終了の目印がない・2 つ目の当たりが窓の外・本文に U+E000・U+E001・別の目印がある・非 BMP 文字と結合文字・空の断片)。件数・並びを変えない・trim しない・連結しない・結果がタプルであることは維持 |
+| `search/derivation/test_digest.py` | **変える・足す**: 「長い断片を切らない」の確認(`test_a_very_long_fragment_is_not_cut`)を除き、SC 13.1 の「`digest` の組み立て」の各分岐を足す(最大長以下は目印だけ除く・目印なしで超過は先頭から・当たりが中央/先頭付近/末尾付近・当たりが最大長以上・終了の目印がない・2 つ目の当たりが窓の外・本文に U+E000・U+E001・別の目印がある・非 BMP 文字と結合文字・空の断片)と、SC 13.1 の**境界値**(目印を除いた長さ 300 と 301、当たりの長さ 299・300・301、`start` がちょうど 0 とちょうど `len − 300`、目印だけの断片、終了の目印だけの断片、最初の開始と終了の間に別の目印がある断片)。件数・並びを変えない・trim しない・連結しない・結果がタプルであることは維持 |
 | `search/derivation/test_document_view.py` | **変える**: `read_search_hit` に目印を渡す。目印つきの断片が `digest` で除かれること |
 | `search/services/test_highlight_marks.py`(新) | **足す**: 形(U+E000・U+E001 + 同じ 16 桁の小文字 16 進)、呼ぶたびに違う値 |
-| `search/services/test_document_search.py` | **変える・足す**: サービスの組み立てに固定の目印を返す関数を渡す。検索 1 回で関数が 1 回だけ呼ばれ、Reader に渡った本文の `pre_tags`・`post_tags` と、`digest` の組み立てに使われた目印が同じであること(台本の断片に同じ目印を埋め、`digest` に目印が残らないことで確かめる)。目印がログに出ないこと |
-| `search/test_dependencies.py` | **足す**: 引数を省くと `new_highlight_marks` が結ばれること(2 回の検索で本文の目印が変わる)、渡した関数が使われること |
+| `search/services/test_document_search.py` | **変える・足す**: `requested_bodies == [build_search_body(criteria)]`(L177)の期待に、固定の目印を渡す。サービスの組み立てに固定の目印を返す関数を渡す。検索 1 回で関数が 1 回だけ呼ばれ、Reader に渡った本文の `pre_tags`・`post_tags` と、`digest` の組み立てに使われた目印が同じであること(台本の断片に同じ目印を埋め、`digest` に目印が残らないことで確かめる)。目印がログに出ないこと |
+| `search/test_dependencies.py` | **変える**: `test_the_builder_takes_the_runner_and_the_readers_and_no_clock`(L57-60)の署名の断言 `list(parameters) == ["runner", "readers"]` を、`["runner", "readers", "<目印を作る関数の引数名>"]`(引数名は実装時に決める。4.2)にし、3 つ目がキーワード専用(`KEYWORD_ONLY`)で既定値を持つことを確かめる(時計を受けないことの確認は維持)。**足す**: 引数を省くと `new_highlight_marks` が結ばれること(2 回の検索で本文の目印が変わる)、渡した関数が使われること |
 | `search/base/test_constants.py` | **足す**: `digest` の最大長の定数が S 2.7 の値(300)と一致 |
-| `search/factories.py` | **変える**: `make_search_dependencies` が固定の目印を返す関数を結ぶ(7.2) |
+| `search/factories.py` | **変える**: `make_search_dependencies` が固定の目印を返す関数を結ぶ(7.2)。**固定の目印(テスト用の `HighlightMarks` の値)をここに 1 つ置き**、期待する本文を `build_search_body(…, marks)` で作るテスト(下の `test_request_input.py`・`test_search_documents.py`・`services/test_document_search.py`)が同じ値を import して使う |
+| `search/routers/test_request_input.py` | **変える**: 送った本文を `build_search_body(search_criteria(…))` と比べる 4 か所(L152・L172・L317・L362)に、`factories.py` の固定の目印を渡す(`marks` が必須の引数になるため。比べる内容は変えない) |
+| `search/routers/test_search_documents.py` | **変える**: 期待する本文を `build_search_body(…)` で作る 2 か所(L161・L172)に、`factories.py` の固定の目印を渡す。あわせて下の行の確認(台本の断片・応答の契約) |
 | `search/routers/test_long_digest.py` | **変える**: 「長い断片がそのまま返る」(`test_a_long_fragment_is_returned_whole_and_the_response_stays_valid_json`)を、「最大長を超える断片は最大長に切り出され、当たりを含み、応答が正しい JSON のまま」に置き換える。マークアップに見える文字列がそのまま返ること(`test_a_fragment_with_markup_like_text_is_returned_as_it_is`)は維持(目印だけが除かれる) |
-| `search/routers/test_search_documents.py`・`test_spec_examples.py`(`s_examples.json`)・`test_secret_output.py` | **確認して必要なら変える**: 台本の断片・期待値が目印の導入で変わる箇所。応答の `digest` の各断片が最大長以下で U+E000・U+E001 を含まないこと(SC 13.1「応答の契約」)。目印が応答・ログに出ないこと(SC 11.2)。S の JSON の例は v0.2 で変わっていないので `s_examples.json` の値は変えない |
+| `search/routers/test_search_documents.py`(上の行に加えて)・`test_spec_examples.py`(`s_examples.json`)・`test_secret_output.py` | **確認して必要なら変える**: 台本の断片・期待値が目印の導入で変わる箇所。応答の `digest` の各断片が最大長以下で U+E000・U+E001 を含まないこと(SC 13.1「応答の契約」)。目印が応答・ログに出ないこと(SC 11.2)。S の JSON の例は v0.2 で変わっていないので `s_examples.json` の値は変えない |
 | `contract/test_schema_contract.py` | **変える**: `search_bodies()` が `build_search_body` に目印を渡す(署名の変更への追従だけ。検査の内容は変えない) |
 | `fakes/in_memory_readers.py`・`fakes/test_in_memory_documents_reader.py` | **確認して必要なら変える**: 偽物が断片を作る場合の目印の扱い(SAM-U-7) |
+| `test_main.py`・`server/test_blocking_isolation.py`・`src/…/search/openapi_export.py` | **変えない**: `build_search_dependencies(runner, readers)` を目印の引数なしで呼んでおり、既定値で動く(実コードで確認。`test_main.py:598-609`・`test_blocking_isolation.py:217`・`openapi_export.py:48`) |
+| `search/test_openapi.py` | **確認して必要なら変える**: `digest` の説明文(`description`)を足したことで期待が変わる箇所。`digest` のスキーマに `maxLength` が出ていないことの確認を足す(確定(SG3-34)) |
 | `architecture/*` | **変えない**(6 章の末尾。全件が通ることを確認する) |
 | 結合 `test_80_search.py` の SIT-86・SIT-87 | **変える**: SIT-86 は `digest` が強調の印・目印のないプレーンな文字列で本文の連続した部分文字列であること(維持 + 目印の確認)。SIT-87(区切りのない長い連続)は「150 を超えて長いまま返る」「キーワードなしの `digest` が OpenSearch の直接のハイライトと一致」を、「各断片が最大長以下・キーワードありは当たりの語を含む・本文の連続した部分文字列・キーワードなしは本文の先頭から最大長」に置き換える(SC 13.6)。本文に U+E000・U+E001 を含む文書の確認を足す(SC 13.3) |
-| 結合 `test_85_search_long_text.py`・`test_86_search_measurements.py` | **変える**: 5 MiB 級の `digest` の assertion を、各断片が最大長以下・本文の連続した部分文字列に直す。応答の大きさ(`response_bytes`)が本文の大きさに比例しなくなることを**記録**する(合否の基準は置かない。SC 13.6)。SAA-U-13 の (1)・(4)(非 BMP 文字・本番の形の目印)の確認を足す |
+| 結合 `test_85_search_long_text.py`・`test_86_search_measurements.py` | **変える**: 5 MiB 級の `digest` の assertion を、各断片が最大長以下・本文の連続した部分文字列に直す。応答の大きさ(`response_bytes`)が本文の大きさに比例しなくなることを**記録**する(合否の基準は置かない。SC 13.6)。SAA-U-13 の (1)・(4)・(5)(非 BMP 文字(目印がサロゲートペアを割らないこと・割れた場合の挙動)・本番の形の目印・切り出しの CPU 時間の記録)の確認を足す |
 | 結合テストの README・`docs/v0.x/test-results/search-api-integration.md` | シナリオの説明(SIT-86・87)と実行結果の更新。本書の範囲外(実装担当・記録の担当が行う) |
 
 - テストの docstring・`apps/api/README.md` が指す設計書の版(`search-api-v0.1.md` ほか)は、実装時に v0.2 に直す(本書の範囲外。実装担当の作業)。
@@ -701,7 +706,7 @@ S 7 は「書き出しと生成物のコミットの要否は SD'」(SAPI-U-10)�
 | SAM-P-16 | テストの配置・偽物の拡張・SC 13 章との対応。v0.2 で変えるテストは 7.6 | SAA-P-31・P-33 の具体 | 7 |
 | SAM-P-17 | OpenAPI の書き出し: 口だけ作り、生成物はコミットせず CI も変えない | 確定(ゲート3。0018 SG3-16)。旧 N-2 の (1)。SAPI-U-10 は解決 | 8 |
 | SAM-P-18 | ハイライトの目印の置き場と注入: (1) 型 `HighlightMarks`(`start`・`end`)は `base/models.py`。(2) 乱数で作る関数 `new_highlight_marks` は `services/highlight_marks.py`(`search` で `secrets` を import するのはここだけ)。(3) `DocumentSearchService` はコンストラクタで「目印を作る関数」を受け、検索 1 回につき 1 回だけ呼んで、同じ目印を `build_search_body` と `read_search_hit`(→ `digest_of`)に渡す。(4) `build_search_dependencies` は省略できるキーワード引数で関数を受け、既定は本物。`main.py` は変えない。(5) `query`・`derivation` は目印を引数で受ける純粋関数のままで、R-S1〜R-S5・許可表・自動検査は変えず、`secrets` の import の場所を固定する新しい検査も足さない | 案。SAA-P-34(作る場所は案)の具体。「要求ごとの乱数つきの目印にする」ことは確定(SG3-29)で、置き場・注入の形は SG3-29 の回答にない | 3.3・4.2・4.5〜4.7・6 |
-| SAM-P-19 | `digest` の 1 断片の最大長の置き場: 定数は `base/constants.py`(契約の数値。S 2.7 が正本)。切り出すのは `derivation/digest.py` で、1 断片の切り出しを別の純粋関数に分ける。応答モデル(`schemas`)の `digest` に `max_length`(OpenAPI の `maxLength`)の制約は付けない | 案。最大長の値と API 側で切ることは確定(SG3-29・30。S の SAPI-P-3 (a))。置き場と、応答モデルに制約を付けないことは案 | 3.3・4.4・4.6・4.7 |
+| SAM-P-19 | `digest` の 1 断片の最大長の置き場: 定数は `base/constants.py`(契約の数値。S 2.7 が正本)。切り出すのは `derivation/digest.py` で、1 断片の切り出しを別の純粋関数に分ける。応答モデル(`schemas`)の `digest` に `max_length` の制約は付けず、OpenAPI にも `maxLength` を出さない(上限は S 2.7 と `digest` の説明文で伝える) | 最大長の値と API 側で切ることは確定(SG3-29・30。S の SAPI-P-3 (a))。契約の上限として扱うことは確定(SG3-32)。応答モデルに制約を付けず OpenAPI に `maxLength` を出さないことは確定(SG3-34)。定数と切り出しの置き場は案 | 3.3・4.4・4.6・4.7 |
 
 ### 10.4 ゲート3の回答(0018。旧仮番号 `C-n`・`N-n` との対応)
 
@@ -726,7 +731,8 @@ S 7 は「書き出しと生成物のコミットの要否は SD'」(SAPI-U-10)�
 | N-1 | 11 | OpenAPI 設定の置き場 | (c') `ApiConfig` に `openapi_enabled: bool` を 1 つ足す | 推奨どおり | 4.1・6 章。SAM-P-6。SAM-U-4 は「設定が増えたとき」の将来項目として残る |
 | N-2 | 16 | OpenAPI の書き出し | (1) 口だけ作る | 推奨どおり | 8 章。SAM-P-17。HO-91 は有効 |
 | N-3 | 17 | OpenAPI の調整処理 | (a) Search 側に複製 | 推奨どおり | 4.2。SAM-P-10 |
-| (追加) | 29・30・31 | 実装タスクでの追加確認(2026-12-07。`digest` の 1 断片の最大長。回答の表の正本は S 8.7) | 要求ごとの乱数つきの目印で当たり位置を保って API 側で切る・最大 300 コードポイント・同じ PR #97 で設計書の改訂と実装を行う | 推奨どおり | 3.3・4.2・4.4〜4.7・5.1・7.6。SAM-P-18・P-19(置き場・注入の形は回答になく、案) |
+| (追加) | 29・30・31 | 実装タスクでの追加確認(2026-12-07。`digest` の 1 断片の最大長。回答の表の正本は S 8.7) | 要求ごとの乱数つきの目印で当たり位置を保って API 側で切る・最大 300 コードポイント・同じ PR #97 で設計書の改訂と実装を行う | 推奨どおり | 3.3・4.2・4.4〜4.7・5.1・7.6。SAM-P-18・P-19(置き場・注入の形は回答になく、案)。回答の正本は実装タスクの作業記録 0022 |
+| (追加) | 32・33・34 | 実装タスクでの追加確認(2026-12-07。回答の表の正本は S 8.7) | 最大長 300 は契約の上限とする(上げるのは `v2`)・省略記号も切り詰めを示す項目も足さない・OpenAPI に `digest` の `maxLength: 300` を出さない | 設計書の案どおり | 3.3・4.4・4.7・7.6。SAM-P-19(応答モデルに制約を付けず OpenAPI に出さないことは確定。定数と切り出しの置き場は案)。回答の正本は実装タスクの作業記録 0023 |
 
 **SG3-25(C・N にない構造上の案)**: SAM-P-2・P-5・P-11・P-13〜16 などは、案のまま記録し、実装時に確認する(0000 の完了条件はこの扱いで満たすとみなす)。
 
@@ -751,7 +757,7 @@ S 7 は「書き出しと生成物のコミットの要否は SD'」(SAPI-U-10)�
 | HO-91 | Search View の設計時に、Search の OpenAPI の書き出し・生成物のコミット・CI の差分検査・型生成(旧 N-2 の (2)(3))を決める | SG3-16((1) に確定) |
 | HO-92 | `apps/api/README.md`(「Search API・MCP Server は未実装」。I-160)を、`search` の実装後に更新する。実装担当の作業(本書の範囲外) | — |
 
-- v0.2 で新しい HO は足していない(A v0.9 は変えない)。A v0.9 が Search の設計書を `search-api-v0.1.md` ほかの版で指している箇所(I-163)は、A の次の改訂で直す。
+- v0.2 で新しい HO は足していない。**理由**: 申し送りの置き場は A の 9 章だけで、HO を足すには A の改訂が要るが、今回は A(v0.9)を改訂しない。A v0.9 が Search の設計書を `search-api-v0.1.md` ほかの版で指している件は、**A の次の改訂で、Search の設計書への参照を v0.2 にする申し送り**として扱い、HO の番号は A の次の改訂で採番する(それまでは I-163 が記録の置き場)。
 
 ### 10.7 未決・実装時確認(SAM-U)
 
@@ -763,7 +769,7 @@ S 7 は「書き出しと生成物のコミットの要否は SD'」(SAPI-U-10)�
 | SAM-U-4 | N-1 は (c') で確定(SG3-11)したので、(a') を選ぶ前提は消えた。将来 Search 固有の設定が増えたときの `SearchSettings`(bool 1 つの dataclass)の妥当性。(c') では作らない。Search 固有の設定が増えたとき(SC 9.1 では増えない)に `SearchSettings` を作り、`config` → `search` の辺を足す | 実装時(設定が増えたとき) |
 | SAM-U-5 | 結合テストと CI の扱い(7.5): CI への影響・実行順・命名・結果の記録先・5 MiB 級と 429 の観察を CI に載せるか | 実装時(結合テストの実装) |
 | SAM-U-6 | SEP-03 の読み取りの並行化(`run_all`)。期限(`deadline_seconds`)と `Abandoned` の扱いを決めてから、将来のゲート候補にする(SAPI-P-39・HO-77 と整合させる) | 将来(必要になったとき) |
-| SAM-U-7 | v0.2 の実装の細部: (1) 偽物の `DocumentsReader` が、本文の `pre_tags`・`post_tags` を読んで断片に目印を付けるか、台本の断片に固定の目印を埋めるだけにするか(7.2)。(2) 名前(`HighlightMarks`・`start`・`end`・`new_highlight_marks`・最大長の定数・1 断片の切り出しの関数)。置き場と依存の向きは変えない。(3) `schemas/documents.py` の `digest` に説明文を足すか(OpenAPI の `description`。足す場合は `tests/search/test_openapi.py` の期待を合わせる) | 実装時(単体テスト) |
+| SAM-U-7 | v0.2 の実装の細部: (1) 偽物の `DocumentsReader` が、本文の `pre_tags`・`post_tags` を読んで断片に目印を付けるか、台本の断片に固定の目印を埋めるだけにするか(7.2)。(2) 名前(`HighlightMarks`・`start`・`end`・`new_highlight_marks`・`build_search_dependencies` の目印を作る関数の引数名・最大長の定数・1 断片の切り出しの関数)。置き場と依存の向きは変えない。(3) `schemas/documents.py` の `digest` の説明文(OpenAPI の `description`)の文面(最大長を書くことは確定(SG3-34)。`tests/search/test_openapi.py` の期待を合わせる) | 実装時(単体テスト) |
 
 ### 10.8 既存設計との不整合(I-n。本書の予約範囲 I-160〜169)
 
@@ -772,7 +778,7 @@ S 7 は「書き出しと生成物のコミットの要否は SD'」(SAPI-U-10)�
 | I-160 | `apps/api/README.md` は「現在は Admin API を提供する。Search API・MCP Server は未実装」で、`api-base-design-v0.7.md` を指す(実際は v0.8 以降)。`search` の実装後に更新が要る | HO-92。本書は変えない |
 | I-161 | (欠番。N-1 を (c') にし(ゲート3で確定)、`config` が `search` を import しなくなったため、`test_only_main_and_config_may_import_the_feature_packages` の更新が不要になった。ID は再利用しない) | — |
 | I-162 | (欠番。`list_all` に `fields` を足す前提は、SC の推奨が C-8 (2) に変わって不要になった。ID は再利用しない) | — |
-| I-163 | A v0.9(`api-base-design-v0.9.md` の冒頭の版の説明・`/api/search/v1/…` の行・9.2.16)、`docs/v0.x/test-results/search-api-integration.md`、`apps/api/README.md`、結合テストの docstring(`tests/integration/api/test_80_search.py`・`test_85_search_long_text.py`・`test_86_search_measurements.py`)が、Search の設計書を v0.1 のファイル名で指している。v0.2 の作成で最新版ではなくなった(v0.1 のファイルは残るのでリンクは切れない) | 本書・S・SC は変えない(既存の版の文書・コード・実行結果の記録は本書の範囲外)。A は次の改訂で、README・docstring は実装時に、実行結果の記録は再実行のときに直す |
+| I-163 | A v0.9(`api-base-design-v0.9.md` の冒頭の版の説明・`/api/search/v1/…` の行・9.2.16)、`docs/v0.x/test-results/search-api-integration.md`、`apps/api/README.md`、結合テストの docstring(`tests/integration/api/test_80_search.py`・`test_85_search_long_text.py`・`test_86_search_measurements.py`)が、Search の設計書を v0.1 のファイル名で指している。v0.2 の作成で最新版ではなくなった(v0.1 のファイルは残るのでリンクは切れない) | 本書・S・SC は変えない(既存の版の文書・コード・実行結果の記録は本書の範囲外)。**A(`api-base-design-v0.9`)の次の改訂で、Search の設計書への参照を v0.2 にする申し送り**(今回は A を改訂しないので HO を足せない。HO は A の次の改訂で採番する。10.6)。README・docstring は実装時に、実行結果の記録は再実行のときに直す |
 | I-164〜169 | (予約。未使用) | — |
 
 ---
