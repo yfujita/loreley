@@ -1,14 +1,15 @@
 # Loreley API
 
-`api` コンポーネント。現在は **Admin API**(管理画面向け。ベースパス `/api/admin/v1`)を提供する。Search API・MCP Server は未実装で、同じ土台に載せる予定。設計は `docs/v0.x/system-design/api/` を正とする(`api-base-design-v0.7.md` が共通の設計、`admin/` が Admin API の仕様書・アーキテクチャ・モジュール構成)。本書は起動・設定・安全上の注意・テストの要点をまとめる。
+`api` コンポーネント。現在は **Admin API**(管理画面向け。ベースパス `/api/admin/v1`)と **Search API**(検索・取得向け。ベースパス `/api/search/v1`)を提供する。MCP Server は未実装で、同じ土台に載せる予定。設計は `docs/v0.x/system-design/api/` を正とする(`api-base-design-v0.7.md` が共通の設計、`admin/` が Admin API、`search/` が Search API の仕様書・アーキテクチャ・モジュール構成)。本書は起動・設定・安全上の注意・テストの要点をまとめる。
 
 実装と設計書(特に `admin/admin-api-module-structure-v0.1.md`)に細部の差がある場合は、差分と設計書の追従改訂の申し送りが `agent_tasks/20261123_implement_admin_api/` の作業記録にある。追従改訂が済むまでは実装を正とする。
 
 ## 1. 概要
 
-- **提供するもの**: Admin API の 14 エンドポイント(3 章)と、ヘルスチェック `GET /healthz`
+- **提供するもの**: Admin API の 14 エンドポイントと Search API の 3 エンドポイント(3 章)、ヘルスチェック `GET /healthz`
 - **Admin API の性格**: 画面向けの窓口。OpenSearch は**読み取りだけ**で、書き込み・操作(データソースの登録・更新・削除ジョブ・クロール起動・取消・ロック解放)はすべて Crawler の HTTP API を経由する。Indexer には `GET /healthz` だけを呼ぶ
-- **構成**: `main`(設定・ログ設定・組み立て・起動)、`config`(環境変数)、`server`(外側のアプリ。機能を載せる口)、`health`(ヘルスチェック)、`admin`(Admin API)、`infrastructure`(OpenSearch・Crawler・死活確認の各クライアント)、`common`(エラー形式・アクセスログ・ログ設定など)
+- **Search API の性格**: 検索画面・AI エージェント向けの窓口。OpenSearch は**読み取りだけ**で、Crawler・Indexer には接続しない。Admin API とは互いに import しない(共通部分は `common`・`infrastructure` に置く)
+- **構成**: `main`(設定・ログ設定・組み立て・起動)、`config`(環境変数)、`server`(外側のアプリ。機能を載せる口)、`health`(ヘルスチェック)、`admin`(Admin API)、`search`(Search API)、`infrastructure`(OpenSearch・Crawler・死活確認の各クライアント)、`common`(エラー形式・アクセスログ・ログ設定など)
 - **共通の挙動**: エラーは `{"error": {"code", "message", "retryable"}}`(任意で `details`)の JSON、未定義のパスは 404 `not_found`、未定義のメソッドは 405 `method_not_allowed`。アクセスログは自前(メソッド・ルートのテンプレート・ステータス・所要時間)で、`/healthz` は DEBUG。エラー応答・ログには入力値・認証情報・原本のパスを出さない。対話型ドキュメント(`/docs`・`/redoc`)と CORS はない
 - **MVP の前提**: 単一ホスト・単一プロセス・**認証なし**
 - **Web UI の配信は `api` の役割ではない**: Web UI(`/admin/`)の静的配信と `/api/` の中継は、`web` コンテナ(Nginx。`apps/web`)が担う。`api` は静的ファイルを配信せず、イメージにも Web の成果物を含まない。EP-13 の `web` は、`LORELEY_API_WEB_URL` の `/admin/` を HTTP で確認した結果(2xx なら normal)を返す
@@ -28,9 +29,12 @@
   - 本文なしの POST(EP-05・EP-06・EP-07)は、`Origin` の有無・値を問わず処理される(テストで確認済み)。ブラウザの単純なリクエストで届くため、他のウェブサイトのページからも呼べる。EP-06 の `force_delete=true` は JSON の本文が要るので、この経路では指定できない
   - EP-03 は `Content-Type: application/json` が要り(それ以外は 400)、EP-04(PUT)・EP-08(DELETE)は CORS を許可していないため、通常のブラウザからは届かない。ただし **DNS rebinding なら、EP-08 を含む全 EP(読み取りを含む)が対象**になる
   - このリスクは設計上、受け入れた未対応のリスクとして扱っている(軽い緩和は足していない)。認証を導入するときに保護を再検討する
+- **Search API も認証なしで、同じ公開範囲に載る**。到達できる全員が、索引に登録された全文書の本文・要約・URL・パスを検索・取得できる(書き込み・操作はない)。公開範囲を広げる判断は Admin API と同じに扱う
 - OpenAPI の定義も同じ公開範囲に載るので、実行時の公開は既定で無効にしている(5 章)
 
 ## 3. 提供する API
+
+### Admin API
 
 ベースパスは `/api/admin/v1`。仕様(リクエスト・レスポンス・エラー)は `docs/v0.x/system-design/api/admin/admin-api-v0.6.md`(1.1 が一覧)を参照。
 
@@ -50,6 +54,20 @@
 | EP-12 | `GET /opensearch/cluster` | OpenSearch のクラスタ状態 |
 | EP-13 | `GET /dashboard` | コンポーネントの死活 |
 | EP-14 | `GET /meta` | cron のタイムゾーン・Dashboards の URL |
+
+### Search API
+
+ベースパスは `/api/search/v1`。仕様(リクエスト・レスポンス・エラー)は `docs/v0.x/system-design/api/search/search-api-v0.1.md` を参照。
+
+| EP | メソッドとパス | 用途 |
+| --- | --- | --- |
+| SEP-01 | `GET /documents` | 文書の検索(`q`・`source_ids`・`offset`・`limit`。キーワードなしは更新日時の降順。`offset + limit` は 10,000 以下) |
+| SEP-02 | `GET /documents/{document_id}` | 文書 1 件の取得(本文の切り出し `offset`・`max_length`) |
+| SEP-03 | `GET /sources` | 検索対象のデータソース一覧(文書数・最終完了日時) |
+
+- 失敗は `400 invalid_request`(入力。`details.errors` に項目ごと)、`404 document_not_found`(SEP-02)、`503 unavailable`(OpenSearch の失敗はすべて。`retryable=true`)。OpenSearch が 429 を返したときは 2 回まで再試行する
+- **`digest`(本文の断片)は API 側で切らない**。句読点・語区切りのない長い連続(漢字のみ・空白なしの ASCII など)では、断片が本文全体になり、応答が非常に大きくなりうる(5 MiB の文書で約 15.7 MB/3 ヒットを実測。`docs/v0.x/test-results/search-api-integration.md`)。クライアントは応答サイズを考慮する。この挙動に合わせた設計書の改訂は別タスクで扱う
+- 5 MiB 級の本文を連続して読むと、OpenSearch の親サーキットブレーカーが 429 を返し、Search・Admin とも 503 になりうる(同じ OpenSearch に依存し、分離されていない)。読み取りのタイムアウトも同じ 503 で返す(区別はログの `kind`・`status`)
 
 ベースパスの外には、`GET /healthz`(`{"status":"ok"}`)がある。何にも接続せず、アプリケーションが受け付けを始めていれば 200 を返す(コンテナの `HEALTHCHECK` 用)。
 
@@ -132,7 +150,7 @@ docker run --restart unless-stopped \
 | `SOURCES_INDEX_NAME` | `loreley-sources` | データソース設定の索引 |
 | `JOBS_INDEX_NAME` | `loreley-jobs` | ジョブ・ロックなどの索引 |
 | `DELETIONS_INDEX_NAME` | `loreley-deletions` | 削除記録の索引 |
-| `SEARCH_INDEX_NAME` | `loreley-documents` | 検索インデックスの**エイリアス**(Indexer の `LORELEY_INDEXER_SEARCH_INDEX_NAME` と同じ値。索引の実体名ではない) |
+| `SEARCH_INDEX_NAME` | `loreley-documents` | 検索インデックスの**エイリアス**(Search API が検索・取得に使う。Indexer の `LORELEY_INDEXER_SEARCH_INDEX_NAME` と同じ値。索引の実体名ではない) |
 
 4 つの索引名は、非空で互いに異なること。Crawler・Indexer の設定と同じ値にする。
 
@@ -145,6 +163,12 @@ docker run --restart unless-stopped \
 | `HEALTH_PROBE_TIMEOUT_SECONDS` | `3` | 死活確認 1 件のタイムアウト(0 より大きく 30 以下)。EP-13 全体の期限はこの値 + 1 秒 |
 | `DASHBOARDS_HEALTH_URL`・`EMBEDDING_HEALTH_URL`・`LLM_HEALTH_URL` | なし | 任意のコンポーネントの確認先(完全な URL。`http`・`https`)。未設定なら EP-13 で `not_configured` になる。クエリに秘密を入れない |
 
+**共通(Admin API・Search API)**
+
+| 変数 | 既定値 | 説明 |
+| --- | --- | --- |
+| `OPENAPI_ENABLED` | `false` | OpenAPI JSON の実行時公開(6 章)。両方の API に効く |
+
 **Admin API 固有**
 
 | 変数 | 既定値 | 説明 |
@@ -152,7 +176,6 @@ docker run --restart unless-stopped \
 | `DASHBOARDS_URL` | なし | ブラウザから到達できる OpenSearch Dashboards の URL(`http`・`https`)。EP-14 で返し、画面がリンクにする。未設定なら `null` |
 | `CRON_TIMEZONE` | なし | cron のタイムゾーン(IANA 名。例 `Asia/Tokyo`)。EP-14 で返す。Crawler の `LORELEY_CRAWLER_TIMEZONE` と同じ値を渡す。未設定なら `null` |
 | `ADMITTING_LOCK_GRACE_SECONDS` | `60` | ロック取得直後の猶予(0 より大きく 3600 以下)。Crawler の `LORELEY_CRAWLER_ADMITTING_LOCK_GRACE_SECONDS` と同じ値を渡す |
-| `OPENAPI_ENABLED` | `false` | OpenAPI JSON の実行時公開(6 章) |
 
 **URL の検証**: scheme は `http`・`https`(`CRAWLER_URL`・`INDEXER_URL`・`WEB_URL` は `http` だけ)、ホストあり、ユーザー情報(`user:pass@`)なし、フラグメント(`#...`)なし。認証情報は専用の変数で渡す。
 
@@ -160,16 +183,17 @@ docker run --restart unless-stopped \
 
 ## 6. OpenAPI
 
-- 実行時の公開は、既定で**無効**(`LORELEY_API_OPENAPI_ENABLED=false`)。無効のとき、`GET /api/admin/v1/openapi.json` は JSON の 404 を返す。`true` にすると、このパスで OpenAPI JSON を返す
+- 実行時の公開は、既定で**無効**(`LORELEY_API_OPENAPI_ENABLED=false`)。無効のとき、`GET /api/admin/v1/openapi.json` と `GET /api/search/v1/openapi.json` は JSON の 404 を返す。`true` にすると、それぞれのパスで OpenAPI JSON を返す
 - `/docs`・`/redoc`(対話型ドキュメント)は、設定にかかわらず常に無効
 - フロントエンドの型生成などのために、**アプリを起動せず、外部に接続せずに**ファイルへ書き出せる。
 
   ```sh
   cd apps/api
-  uv run python -m loreley_api.admin.openapi_export <出力パス>
+  uv run python -m loreley_api.admin.openapi_export <出力パス>    # Admin API
+  uv run python -m loreley_api.search.openapi_export <出力パス>   # Search API
   ```
 
-  書き出した JSON はリポジトリにコミットする(FARC-P-6)。置き場と、再生成の差分検査は、フロントエンドの型生成の手順が決める
+  Admin API の JSON はリポジトリにコミットする(FARC-P-6)。置き場と、再生成の差分検査は、フロントエンドの型生成の手順が決める。Search API の出力は今はコミットしない(使う側がまだない)
 
 ## 7. 開発・テスト
 
@@ -182,4 +206,6 @@ uv run ruff format --check
 uv lock --check              # uv.lock が pyproject.toml と一致していること
 ```
 
-`tests/architecture` は、モジュール間の依存(許可表)と、HTTP の規約(CORS なし・ルートは `async def`・`FastAPI(...)` の既定値)、読み取り専用の規則(OpenSearch へは読み取りだけ・死活確認は GET だけ)を AST で検査する。機能パッケージを足すときは、`tests/architecture/dependency_rules.py` の `FEATURE_PACKAGES` に追加する。
+結合テスト(compose で実 OpenSearch・実 Crawler・実 Indexer と動かす)は `tests/integration/api/`(`scripts/run-api-integration-test.sh`)。Search の 5 MiB 級の機能テスト・実測は環境変数で有効にする(同ディレクトリの README)。
+
+`tests/architecture` は、モジュール間の依存(許可表)と、HTTP の規約(CORS なし・ルートは `async def`・`FastAPI(...)` の既定値)、読み取り専用の規則(OpenSearch へは読み取りだけ・死活確認は GET だけ)を AST で検査する。`admin` と `search` は互いに import しない。`search` の services・criteria・query・derivation は HTTP クライアントを import せず、OpenSearch へは読み取りだけを行う(`search/derivation` は純粋関数)。機能パッケージを足すときは、`tests/architecture/dependency_rules.py` の `FEATURE_PACKAGES` に追加する。
