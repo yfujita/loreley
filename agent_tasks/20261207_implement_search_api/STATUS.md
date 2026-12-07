@@ -3,9 +3,9 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: 実施 P4a(search の services)
+- 現在工程: 実施 P4b(search の HTTP 層)
 - 最終更新: 2026-12-07
-- 最新作業記録: 0009-review-a.md
+- 最新作業記録: 0010-p4a-services.md
 
 ## 有効な作業プラン
 
@@ -13,12 +13,12 @@
 
 ## 現在の状況
 
-ユーザーが 0002・0003 を承認した(2026-12-07)。5 MiB 級の機能テストは CI に載せない。補足 S1〜S4 は 0004 に記録済み。P0 は完了(0005。ブランチ `feature/20261207-implement-search-api`、開始 SHA `ef99555695920ae5368027078da944ba8c7a343b`、ベースライン 3941 passed、SAPI-U-13 は Crawler のコネクタが NFC を保証・Indexer は正規化しない)。P1 も完了(0006。`openapi_enabled` の共通区画化、`search` 区分 16、3946 passed)。P2 も完了(0007。`documents_reader`・`parse_scored_search`、4020 passed)。P3 も完了(0008。search の base・criteria・query・derivation、アーキテクチャ・契約テスト更新、4628 passed)。R-A レビューも完了(0009。code-reviewer 指摘なし、test-reviewer の Important 解消。4652 passed)。P4a に着手する。
+ユーザーが 0002・0003 を承認した(2026-12-07)。5 MiB 級の機能テストは CI に載せない。補足 S1〜S4 は 0004 に記録済み。P0 は完了(0005。ブランチ `feature/20261207-implement-search-api`、開始 SHA `ef99555695920ae5368027078da944ba8c7a343b`、ベースライン 3941 passed、SAPI-U-13 は Crawler のコネクタが NFC を保証・Indexer は正規化しない)。P1 も完了(0006。`openapi_enabled` の共通区画化、`search` 区分 16、3946 passed)。P2 も完了(0007。`documents_reader`・`parse_scored_search`、4020 passed)。P3 も完了(0008。search の base・criteria・query・derivation、アーキテクチャ・契約テスト更新、4628 passed)。R-A レビューも完了(0009。code-reviewer 指摘なし、test-reviewer の Important 解消。4652 passed)。P4a も完了(0010。services・dependencies・Admin との一致テスト、4731 passed)。P4b に着手する。
 
 ## 次のアクション
 
-1. P4a(search の services。code-implementer。0009 の申し送りを渡す)
-2. P4b(HTTP 層)→ P5(main 組み込み)→ R-B レビュー
+1. P4b(schemas・routers・app・openapi_export・入口の export。code-implementer。0010 の持ち越しを渡す)
+2. P5(main 組み込み)→ R-B レビュー
 
 ## 未解決事項
 
