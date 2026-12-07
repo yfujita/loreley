@@ -1,14 +1,17 @@
 """検索の本文(OpenSearch の `_search` の body)の組み立て(SEP-01。SC 4.2)。"""
 
-from loreley_api.search.base.models import SearchCriteria
+from loreley_api.search.base.models import HighlightMarks, SearchCriteria
 from loreley_api.search.query.fields import SEARCH_SOURCE_EXCLUDES, boosted_field_names
 from loreley_api.search.query.filters import build_filters
 from loreley_api.search.query.highlight import highlight_settings
 from loreley_api.search.query.sorting import sort_of
 
 
-def build_search_body(criteria: SearchCriteria) -> dict[str, object]:
-    """毎回新しい辞書を返す(定数の辞書を共有して、呼び出し側の変更が次の呼び出しに残らないように)。"""
+def build_search_body(criteria: SearchCriteria, marks: HighlightMarks) -> dict[str, object]:
+    """毎回新しい辞書を返す(定数の辞書を共有して、呼び出し側の変更が次の呼び出しに残らないように)。
+
+    `marks` は省略できない: 既定値を置くと、固定の目印が本番の経路に入りうる(SD' 4.6)。
+    """
     return {
         "query": _query_of(criteria),
         "from": criteria.offset,
@@ -17,7 +20,7 @@ def build_search_body(criteria: SearchCriteria) -> dict[str, object]:
         "track_total_hits": True,
         "_source": {"excludes": list(SEARCH_SOURCE_EXCLUDES)},
         "sort": sort_of(criteria),
-        "highlight": highlight_settings(),
+        "highlight": highlight_settings(marks),
     }
 
 

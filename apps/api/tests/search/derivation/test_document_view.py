@@ -11,6 +11,7 @@ from loreley_api.search.derivation.document_view import (
     read_document_content,
     read_search_hit,
 )
+from tests.search.factories import HIGHLIGHT_MARKS, marked
 
 DOCUMENT_ID = "a" * 64
 
@@ -41,7 +42,9 @@ def without(source: dict[str, object], *keys: str) -> dict[str, object]:
 def read_hit(
     source: dict[str, object], *, highlight: tuple[str, ...] = (), score: float | None = 1.5
 ):
-    return read_search_hit(DOCUMENT_ID, source, highlight=highlight, score=score)
+    return read_search_hit(
+        DOCUMENT_ID, source, highlight=highlight, marks=HIGHLIGHT_MARKS, score=score
+    )
 
 
 def test_an_indexed_hit_has_every_field_of_the_response() -> None:
@@ -59,6 +62,24 @@ def test_an_indexed_hit_has_every_field_of_the_response() -> None:
         source_updated_at="2026-11-20T01:02:03.456Z",
         score=31.4268,
     )
+
+
+def test_the_marks_in_the_highlight_are_removed_from_the_digest() -> None:
+    hit = read_hit(indexed_source(), highlight=(marked("経費の", "精算", "手順"), "当たりなし"))
+
+    assert isinstance(hit, SearchHit)
+    assert hit.digest == ("経費の精算手順", "当たりなし")
+
+
+def test_a_long_fragment_is_cut_to_the_maximum_length_around_the_hit() -> None:
+    fragment = marked("あ" * 1_000, "当たり", "い" * 1_000)
+
+    hit = read_hit(indexed_source(), highlight=(fragment,))
+
+    assert isinstance(hit, SearchHit)
+    [digest] = hit.digest
+    assert len(digest) == 300
+    assert "当たり" in digest
 
 
 def test_the_content_in_the_source_is_not_part_of_the_hit() -> None:

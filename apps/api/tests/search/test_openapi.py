@@ -329,6 +329,19 @@ def test_every_item_is_required_and_exactly_the_null_able_ones_allow_null(
     assert {name for name, prop in model["properties"].items() if is_nullable(prop)} == nullable
 
 
+def test_the_digest_states_the_maximum_length_in_its_description_and_has_no_max_length(
+    schema: dict[str, Any],
+) -> None:
+    """上限は説明文で伝える。`maxLength` は出さない(応答の検証エラー 500 を避ける。SG3-34)。"""
+    digest = schema["components"]["schemas"]["DocumentSearchItem"]["properties"]["digest"]
+
+    assert digest["type"] == "array"
+    assert digest["items"] == {"type": "string"}
+    assert "300 code points" in digest["description"]
+    assert "maxLength" not in json.dumps(schema)
+    assert "minLength" not in json.dumps(schema)
+
+
 def test_the_top_level_items_of_the_responses_are_required(schema: dict[str, Any]) -> None:
     components = schema["components"]["schemas"]
 

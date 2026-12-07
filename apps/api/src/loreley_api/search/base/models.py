@@ -28,6 +28,18 @@ class FetchCriteria:
 
 
 @dataclass(frozen=True)
+class HighlightMarks:
+    """ハイライトの目印(SC 5.2)。当たりの位置を `digest` の組み立てに伝えるための内部用の文字列。
+
+    検索 1 回ごとに作り、`query`(`pre_tags`・`post_tags`)と `derivation`(目印を除く)に
+    同じ値を渡す。応答・ログに出さない。空文字や同じ値を渡さないのは呼ぶ側の責任(検査しない)。
+    """
+
+    start: str
+    end: str
+
+
+@dataclass(frozen=True)
 class SearchHit:
     """SEP-01 の `items[]` の 1 件。"""
 

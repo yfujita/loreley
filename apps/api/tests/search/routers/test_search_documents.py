@@ -16,6 +16,7 @@ from tests.fakes.in_memory_readers import (
     InMemoryReaders,
 )
 from tests.search.factories import (
+    HIGHLIGHT_MARKS,
     SEARCH_PREFIX,
     errors_of,
     scored_hit,
@@ -159,7 +160,7 @@ def test_the_query_sent_to_opensearch_is_built_from_the_validated_input(
     client.get(DOCUMENTS, params=[("q", "  ガ  "), ("source_ids", "a"), ("source_ids", "b")])
 
     expected = build_search_body(
-        search_criteria(keyword="ガ", source_ids=("a", "b"), limit=10, offset=0)
+        search_criteria(keyword="ガ", source_ids=("a", "b"), limit=10, offset=0), HIGHLIGHT_MARKS
     )
     assert requested_body(readers) == expected
 
@@ -169,7 +170,7 @@ def test_all_the_parameters_omitted_is_a_keywordless_list_of_the_first_ten(
 ) -> None:
     client.get(DOCUMENTS)
 
-    assert requested_body(readers) == build_search_body(search_criteria())
+    assert requested_body(readers) == build_search_body(search_criteria(), HIGHLIGHT_MARKS)
 
 
 # --- 400: S 3.6 の対応表の全行 ---

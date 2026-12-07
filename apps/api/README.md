@@ -57,7 +57,7 @@
 
 ### Search API
 
-ベースパスは `/api/search/v1`。仕様(リクエスト・レスポンス・エラー)は `docs/v0.x/system-design/api/search/search-api-v0.1.md` を参照。
+ベースパスは `/api/search/v1`。仕様(リクエスト・レスポンス・エラー)は `docs/v0.x/system-design/api/search/search-api-v0.2.md` を参照。
 
 | EP | メソッドとパス | 用途 |
 | --- | --- | --- |
@@ -66,7 +66,7 @@
 | SEP-03 | `GET /sources` | 検索対象のデータソース一覧(文書数・最終完了日時) |
 
 - 失敗は `400 invalid_request`(入力。`details.errors` に項目ごと)、`404 document_not_found`(SEP-02)、`503 unavailable`(OpenSearch の失敗はすべて。`retryable=true`)。OpenSearch の一時的な失敗(429・500・502・503・504・接続エラー)は、`OPENSEARCH_MAX_RETRIES`(既定 2)回まで再試行する
-- **`digest`(本文の断片)は API 側で切らない**。句読点・語区切りのない長い連続(漢字のみ・空白なしの ASCII など)では、断片が本文全体になり、応答が非常に大きくなりうる(5 MiB の文書で約 15.7 MB/3 ヒットを実測。`docs/v0.x/test-results/search-api-integration.md`)。クライアントは応答サイズを考慮する。この挙動に合わせた設計書の改訂は別タスクで扱う
+- **`digest`(本文の断片)の 1 断片は最大 300 コードポイント**(契約の上限。API が最初の当たりを中心に切り出し、省略記号は付けず、切り出したことを示す項目もない)。句読点・語区切りのない長い連続(漢字のみ・空白なしの ASCII など)では OpenSearch の断片が本文全体になる(5 MiB の文書で約 15.7 MB/3 ヒットを実測。`docs/v0.x/test-results/search-api-integration.md`)ため、OpenSearch のハイライトの処理と OpenSearch → api の転送量は減らない。減るのは api → クライアントの応答と api の JSON 化の負荷。切り出しのために、検索ごとに乱数つきのハイライトの目印を OpenSearch に渡す(応答・ログには出ない)
 - 5 MiB 級の本文を連続して読むと、OpenSearch の親サーキットブレーカーが 429 を返し、Search・Admin とも 503 になりうる(同じ OpenSearch に依存し、分離されていない)。読み取りのタイムアウトも同じ 503 で返す(区別はログの `kind`・`status`)
 
 ベースパスの外には、`GET /healthz`(`{"status":"ok"}`)がある。何にも接続せず、アプリケーションが受け付けを始めていれば 200 を返す(コンテナの `HEALTHCHECK` 用)。

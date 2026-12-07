@@ -20,7 +20,7 @@ import pytest
 
 from loreley_api.infrastructure.opensearch import JobListQuery, PageRequest, queries
 from loreley_api.infrastructure.opensearch.ports import CountTarget
-from loreley_api.search.base.models import SearchCriteria
+from loreley_api.search.base.models import HighlightMarks, SearchCriteria
 from loreley_api.search.query.builder import build_search_body
 from loreley_api.search.query.fields import SEARCH_FIELDS
 from loreley_api.search.query.highlight import HIGHLIGHT_FIELD
@@ -111,7 +111,8 @@ def search_bodies() -> list[Body]:
     """Search API の `build_search_body` の出力(キーワード・`source_ids` の有無の 4 通り)。"""
     return [
         build_search_body(
-            SearchCriteria(keyword=keyword, source_ids=source_ids, limit=10, offset=0)
+            SearchCriteria(keyword=keyword, source_ids=source_ids, limit=10, offset=0),
+            HighlightMarks(start="\ue0000123456789abcdef", end="\ue0010123456789abcdef"),
         )
         for keyword in ("経費精算 手順", None)
         for source_ids in (("docs-share", "wiki"), ())

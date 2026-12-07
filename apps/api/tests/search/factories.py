@@ -6,7 +6,7 @@ from typing import Any
 from loreley_api.common.concurrency import BlockingRunner
 from loreley_api.common.results import Ok
 from loreley_api.infrastructure.opensearch import ScoredHit, ScoredPage
-from loreley_api.search.base.models import FetchCriteria, SearchCriteria
+from loreley_api.search.base.models import FetchCriteria, HighlightMarks, SearchCriteria
 from loreley_api.search.dependencies import (
     SearchDependencies,
     SearchReaders,
@@ -20,8 +20,23 @@ SEARCH_PREFIX = "/api/search/v1"
 # 64 桁の小文字 16 進(S 2.4)。
 DOCUMENT_ID = "a" * 64
 
+# 本番の形(U+E000・U+E001 + 16 桁の小文字 16 進。SC 5.2)の、テスト用の固定の目印。
+# `make_search_dependencies` が結び、台本の断片(`marked`)と期待する本文
+# (`build_search_body(…, HIGHLIGHT_MARKS)`)が同じ値を使う。
+HIGHLIGHT_MARKS = HighlightMarks(start="\ue0000123456789abcdef", end="\ue0010123456789abcdef")
+
 # 読めなかった値・`q`・本文に仕込んで、ログ・例外に出ないことを確かめる標識。
 SENTINEL = "SENTINEL-SEARCH-VALUE"
+
+
+def fixed_marks() -> HighlightMarks:
+    """`new_highlight_marks` の代わりに結ぶ。毎回同じ目印を返す。"""
+    return HIGHLIGHT_MARKS
+
+
+def marked(before: str, hit: str, after: str = "") -> str:
+    """`HIGHLIGHT_MARKS` で当たりを囲んだ断片(OpenSearch が返す形)。"""
+    return f"{before}{HIGHLIGHT_MARKS.start}{hit}{HIGHLIGHT_MARKS.end}{after}"
 
 
 def search_criteria(
@@ -56,6 +71,7 @@ def make_search_dependencies(
     return build_search_dependencies(
         runner,  # type: ignore[arg-type]
         make_search_readers(readers),
+        new_marks=fixed_marks,
     )
 
 

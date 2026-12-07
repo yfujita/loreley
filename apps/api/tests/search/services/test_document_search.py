@@ -13,7 +13,8 @@ from loreley_api.common.concurrency import CATEGORY_SEARCH
 from loreley_api.common.results import Failed, Ok
 from loreley_api.infrastructure.opensearch import ScoredHit, ScoredPage
 from loreley_api.search.base.errors import SearchUnavailableError
-from loreley_api.search.base.models import SearchHit, SearchPage
+from loreley_api.search.base.models import HighlightMarks, SearchHit, SearchPage
+from loreley_api.search.dependencies import build_search_dependencies
 from loreley_api.search.query.builder import build_search_body
 from loreley_api.search.services.document_search import DocumentSearchService
 from tests.fakes.in_memory_readers import (
@@ -23,7 +24,14 @@ from tests.fakes.in_memory_readers import (
     InMemoryReaders,
 )
 from tests.fakes.inline_runner import InlineRunner
-from tests.search.factories import SENTINEL, make_search_dependencies, search_criteria
+from tests.search.factories import (
+    HIGHLIGHT_MARKS,
+    SENTINEL,
+    make_search_dependencies,
+    make_search_readers,
+    marked,
+    search_criteria,
+)
 from tests.search.services.log_checks import assert_no_extra_or_exception_info, error_records
 
 pytestmark = pytest.mark.anyio
@@ -174,7 +182,7 @@ async def test_the_request_body_is_the_one_the_query_builder_makes(
 
     await service.search(criteria)
 
-    assert readers.documents.requested_bodies == [build_search_body(criteria)]
+    assert readers.documents.requested_bodies == [build_search_body(criteria, HIGHLIGHT_MARKS)]
 
 
 async def test_the_search_is_one_read_in_the_search_category(
@@ -185,6 +193,110 @@ async def test_the_search_is_one_read_in_the_search_category(
     assert inline_runner.categories == [CATEGORY_SEARCH]
     assert len(readers.behavior.calls_of("documents.search")) == 1
     assert len(readers.behavior.calls) == 1
+
+
+# --- ハイライトの目印(SC 5.2) ---
+
+
+async def test_the_marks_are_made_once_per_search_and_given_to_both_the_body_and_the_digest(
+    readers: InMemoryReaders, inline_runner: InlineRunner
+) -> None:
+    made: list[HighlightMarks] = []
+
+    def new_marks() -> HighlightMarks:
+        marks = HighlightMarks(start=f"<{len(made)}>", end=f"</{len(made)}>")
+        made.append(marks)
+        return marks
+
+    service = build_search_dependencies(
+        inline_runner,  # type: ignore[arg-type]
+        make_search_readers(readers),
+        new_marks=new_marks,
+    ).document_search
+    # 台本の断片には、サービスが作った目印(1 回目)を埋める。
+    script_hits(
+        readers,
+        1,
+        ScoredHit(
+            document_id="doc-1",
+            source={"source_id": "docs", "index_status": "indexed"},
+            score=1.0,
+            highlight=("前<0>当たり</0>後",),
+        ),
+    )
+
+    page = await service.search(search_criteria(keyword="当たり"))
+
+    assert len(made) == 1
+    [body] = readers.documents.requested_bodies
+    assert body["highlight"]["pre_tags"] == [made[0].start]
+    assert body["highlight"]["post_tags"] == [made[0].end]
+    # 本文に渡した目印と同じ目印で除かれたので、`digest` に目印が残らない。
+    assert page.items[0].digest == ("前当たり後",)
+
+
+async def test_each_search_makes_new_marks_and_does_not_keep_them(
+    readers: InMemoryReaders, inline_runner: InlineRunner
+) -> None:
+    numbers = iter(range(10))
+    service = build_search_dependencies(
+        inline_runner,  # type: ignore[arg-type]
+        make_search_readers(readers),
+        new_marks=lambda: HighlightMarks(start=f"<{next(numbers)}>", end="</>"),
+    ).document_search
+
+    await service.search(search_criteria())
+    await service.search(search_criteria())
+
+    first, second = readers.documents.requested_bodies
+    assert first["highlight"]["pre_tags"] == ["<0>"]
+    assert second["highlight"]["pre_tags"] == ["<1>"]
+
+
+async def test_the_marks_are_removed_from_a_long_fragment_and_the_hit_stays_in_the_digest(
+    readers: InMemoryReaders, service: DocumentSearchService
+) -> None:
+    fragment = marked("あ" * 1_000, "当たり", "い" * 1_000)
+    script_hits(
+        readers,
+        1,
+        ScoredHit(
+            document_id="doc-1",
+            source={"source_id": "docs", "index_status": "indexed"},
+            score=1.0,
+            highlight=(fragment,),
+        ),
+    )
+
+    page = await service.search(search_criteria(keyword="当たり"))
+
+    [digest] = page.items[0].digest
+    assert len(digest) == 300
+    assert "当たり" in digest
+    assert HIGHLIGHT_MARKS.start not in digest
+    assert HIGHLIGHT_MARKS.end not in digest
+
+
+async def test_the_marks_are_not_in_the_logs_when_a_row_is_dropped(
+    readers: InMemoryReaders, service: DocumentSearchService, caplog: pytest.LogCaptureFixture
+) -> None:
+    script_hits(
+        readers,
+        1,
+        ScoredHit(
+            document_id="doc-1",
+            source={"index_status": "indexed"},
+            score=1.0,
+            highlight=(marked("前", SENTINEL, "後"),),
+        ),
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        await service.search(search_criteria(keyword="x"))
+
+    assert HIGHLIGHT_MARKS.start not in caplog.text
+    assert HIGHLIGHT_MARKS.end not in caplog.text
+    assert SENTINEL not in caplog.text
 
 
 # --- 失敗 ---

@@ -836,7 +836,7 @@ S 7 の「Admin と共有の `LORELEY_API_OPENAPI_ENABLED`」を、実装の事�
 | --- | --- |
 | 文書の用意 | **合成した文書を、テストが検索インデックスのエイリアスへ直接書く**(テスト側の書き込み。アプリの書き込み経路ではない。専用の `source_id` を使い、終了時に消す)。理由: 結合テスト用の compose は原本の上限を 64 KiB に絞っている(`MAX_RAW_BYTES`)ため、**5 MiB 級の文書は実パイプラインでは作れない**。`extract_failed`・要約なし・日本語・ASCII の長文・句読点なしの連続を作れる。加えて、実パイプライン(Crawler → Indexer)で 1 件登録して検索できる**スモーク 1 本**を置く |
 | クエリの意味 | AND・`cross_fields`・フレーズ加点が、0004 B-6 の観察と同じ向きに動く(日本語の `東京都` と `京都`、`経理 手順`)。キーワードなしの並び(`source_updated_at` 降順・日付なしは末尾・同点は `document_id`)。`source_ids` の絞り込みと存在しない ID。`total` が 10,000 超でも正確。`offset + limit` = 10,000 は 200、10,001 は送信前に 400 |
-| ハイライト | `digest` が強調の印・目印(U+E000・U+E001)なしのプレーンな文字列で、本文の連続した部分文字列。各断片が 300 コードポイント以下。`extract_failed` は `[]`。キーワードなしで本文の先頭。通常の日本語・英語の断片は切り出し前と同じ(300 以下)。本文に U+E000・U+E001 を含む文書でも当たりが窓に入る。`_source.includes` と `highlight` の併用(SAA-U-7) |
+| ハイライト | `digest` がその要求の目印・強調の印を含まないプレーンな文字列(本文自体にある U+E000・U+E001 は残る)で、本文の連続した部分文字列。各断片が 300 コードポイント以下。`extract_failed` は `[]`。キーワードなしで本文の先頭。通常の日本語・英語の断片は切り出し前と同じ(300 以下)。本文に U+E000・U+E001 を含む文書でも当たりが窓に入る。`_source.includes` と `highlight` の併用(SAA-U-7) |
 | 取得 | 全文の取得・範囲・`offset` が範囲外・`extract_failed`・存在しない ID は 404 |
 | SEP-03 | OpenSearch を直接読んで独立に計算した `document_count`・`last_completed_at` と一致。Admin の EP-01 と一致 |
 | 障害系 | OpenSearch の停止で 503(`retryable=true`)。Admin API が影響を受けない(Admin の EP は OpenSearch が止まれば 503 だが、Crawler・Indexer の停止は Search に影響しない)。障害系は既存の `LORELEY_IT_ALLOW_COMPOSE_CONTROL` の安全策に従う |

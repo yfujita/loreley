@@ -16,7 +16,8 @@
       - SIT-113: 5 MiB 級の文書の並列取得・検索(ハイライトあり)での api の CPU・メモリと `/healthz`
       - SIT-114: 0004 S2 の最悪ケース(5 MiB 級・キーワードなし・ハイライトあり・`limit=100`)。
         単独と、Search 同時実行 4・8・16、その最中の Admin・`/healthz`、api の CPU・メモリ
-      - SIT-115: 区切りのない漢字だけの 5 MiB 級の本文(`digest` が本文全体になる最悪の形)の同じ測定
+      - SIT-115: 区切りのない漢字だけの 5 MiB 級の本文(OpenSearch の断片が本文全体になる最悪の形。API が
+        `digest` を 300 コードポイントに切る)の同じ測定。`digest` の長さと応答の大きさの記録を含む
 
 測り方(条件はすべて `[observed]` に出す):
     - 負荷は、同じ api(`127.0.0.1:8080`)へ、ホストの Python のスレッドから、**一定時間(`PHASE`)
@@ -35,8 +36,8 @@
       (1 段目が不安定なら、その段階を使う)。裏付けのない 503 などの S1 違反は、段階を止めずに失敗にする。
 
 参照する設計書の章:
-    - search-api-architecture-v0.1.md 10.1・10.2(429・同時実行の枠)、12(負荷)、13.6(長文)
-    - search-api-v0.1.md 6.4(R-1・R-2)、SAPI-U-11・U-14
+    - search-api-architecture-v0.2.md 10.1・10.2(429・同時実行の枠)、12(負荷)、13.6(長文)
+    - search-api-v0.2.md 6.4(R-1・R-2)、SAPI-U-11・U-14
 
 扱うシナリオ: SIT-110〜SIT-115(各テストの docstring)
 """
@@ -779,20 +780,24 @@ def test_worst_case_digest_of_unbroken_5mib_bodies(
     environment: Environment, synthetic_documents: SyntheticDocumentWriter
 ) -> None:
     """【何を確認するか】(SIT-115。P6b の発見事項の影響の実測。0004 S2 の最悪ケースの別の形)
-    区切りのない同じ文字種の連続(漢字だけの 5 MiB 級の本文)は、`digest` が本文全体になる(断片の長さに
-    上限がない)。キーワードなし・ハイライトあり・`limit=100` の検索で、その応答の大きさ・所要時間・
-    api の CPU・メモリを測る。
+    区切りのない同じ文字種の連続(漢字だけの 5 MiB 級の本文)は、OpenSearch の断片が本文全体になる。
+    API は `digest` の 1 断片を 300 コードポイントに切る(SC 5.4)ので、応答は本文の大きさに比例しない
+    が、OpenSearch のハイライトの処理と OpenSearch → api の転送量は減らない。キーワードなし・ハイライト
+    あり・`limit=100` の検索で、その応答の大きさ・所要時間・api の CPU・メモリを測る。
 
     【前提と手順】
     前提: 漢字だけの連続(約 5 MiB。約 175 万コードポイント)の合成文書 `UNBROKEN_DOCUMENTS`(4)件。
-    1 件あたりの `digest` は約 5 MiB(UTF-8)になる。
+    OpenSearch の断片は 1 件あたり約 5 MiB(UTF-8)になるが、`digest` は 300 コードポイントになる。
     手順: `source_ids` を専用の 1 つ、`q` なし、`limit=100` の SEP-01 を、単独(間を 0.5 秒空ける)と、
     背中合わせの同時実行 4 で、`LONG_PHASE_SECONDS`(20 秒)繰り返す。同じ間に Admin・`/healthz` も測る。
 
     【期待する結果とその根拠】
     合否なし。応答は 200 か、429 由来と裏付けられた 503 だけ。値(応答サイズ・所要時間・CPU・メモリ)は
     `[observed]`。件数は Docker のメモリ(約 4 GB)で投入・応答できる範囲に抑えた値で、`limit=100` の
-    全件がこの形の場合は測っていない。
+    全件がこの形の場合は測っていない。測定の後に、1 回だけ `digest` の断片の長さと応答の大きさを
+    `[observed]` に記録する(値への assertion は置かない。300 以下かどうかは `test_85_search_long_text.py` と
+    `test_80_search.py` の SIT-87 が確かめる。切り出しの CPU 時間は、SIT-115 の api の CPU の値で見る。
+    SAA-U-13 (5))。
     """
     text = make_long_text("ja_unbroken", 5 * MIB)
     with synthetic_documents.owned_source("measure-unbroken") as source_id:
@@ -822,3 +827,23 @@ def test_worst_case_digest_of_unbroken_5mib_bodies(
                 sample_containers=True,
                 cool_down_seconds=LONG_COOL_DOWN_SECONDS,
             )
+        record_digest_lengths(environment, source_id)
+
+
+def record_digest_lengths(environment: Environment, source_id: str) -> None:
+    """`digest` の断片の長さと応答の大きさを 1 回記録する(値には assertion を置かない)。"""
+    response = environment.search.search_documents(source_ids=[source_id], limit=100)
+    if response.status_code != 200:
+        observed("SIT-115 digest lengths (not recorded)", {"status_code": response.status_code})
+        return
+    fragment_lengths = [
+        len(fragment) for item in response.json()["items"] for fragment in item["digest"]
+    ]
+    observed(
+        "SIT-115 digest fragment lengths and response size",
+        {
+            "items": len(response.json()["items"]),
+            "max_fragment_code_points": max(fragment_lengths, default=0),
+            "response_bytes": len(response.content),
+        },
+    )

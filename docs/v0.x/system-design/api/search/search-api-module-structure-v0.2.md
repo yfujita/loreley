@@ -607,13 +607,13 @@ v0.1 の実装のテスト(実ファイルで確認した現状は SAM-F-12)に�
 | `search/routers/test_request_input.py` | **変える**: 送った本文を `build_search_body(search_criteria(…))` と比べる 4 か所(L152・L172・L317・L362)に、`factories.py` の固定の目印を渡す(`marks` が必須の引数になるため。比べる内容は変えない) |
 | `search/routers/test_search_documents.py` | **変える**: 期待する本文を `build_search_body(…)` で作る 2 か所(L161・L172)に、`factories.py` の固定の目印を渡す。あわせて下の行の確認(台本の断片・応答の契約) |
 | `search/routers/test_long_digest.py` | **変える**: 「長い断片がそのまま返る」(`test_a_long_fragment_is_returned_whole_and_the_response_stays_valid_json`)を、「最大長を超える断片は最大長に切り出され、当たりを含み、応答が正しい JSON のまま」に置き換える。マークアップに見える文字列がそのまま返ること(`test_a_fragment_with_markup_like_text_is_returned_as_it_is`)は維持(目印だけが除かれる) |
-| `search/routers/test_search_documents.py`(上の行に加えて)・`test_spec_examples.py`(`s_examples.json`)・`test_secret_output.py` | **確認して必要なら変える**: 台本の断片・期待値が目印の導入で変わる箇所。応答の `digest` の各断片が最大長以下で U+E000・U+E001 を含まないこと(SC 13.1「応答の契約」)。目印が応答・ログに出ないこと(SC 11.2)。S の JSON の例は v0.2 で変わっていないので `s_examples.json` の値は変えない |
+| `search/routers/test_search_documents.py`(上の行に加えて)・`test_spec_examples.py`(`s_examples.json`)・`test_secret_output.py` | **確認して必要なら変える**: 台本の断片・期待値が目印の導入で変わる箇所。応答の `digest` の各断片が最大長以下で、その要求の目印(渡した開始・終了の文字列)を含まないこと(本文にある U+E000・U+E001 は残る)(SC 13.1「応答の契約」)。目印が応答・ログに出ないこと(SC 11.2)。S の JSON の例は v0.2 で変わっていないので `s_examples.json` の値は変えない |
 | `contract/test_schema_contract.py` | **変える**: `search_bodies()` が `build_search_body` に目印を渡す(署名の変更への追従だけ。検査の内容は変えない) |
 | `fakes/in_memory_readers.py`・`fakes/test_in_memory_documents_reader.py` | **確認して必要なら変える**: 偽物が断片を作る場合の目印の扱い(SAM-U-7) |
 | `test_main.py`・`server/test_blocking_isolation.py`・`src/…/search/openapi_export.py` | **変えない**: `build_search_dependencies(runner, readers)` を目印の引数なしで呼んでおり、既定値で動く(実コードで確認。`test_main.py:598-609`・`test_blocking_isolation.py:217`・`openapi_export.py:48`) |
 | `search/test_openapi.py` | **確認して必要なら変える**: `digest` の説明文(`description`)を足したことで期待が変わる箇所。`digest` のスキーマに `maxLength` が出ていないことの確認を足す(確定(SG3-34)) |
 | `architecture/*` | **変えない**(6 章の末尾。全件が通ることを確認する) |
-| 結合 `test_80_search.py` の SIT-86・SIT-87 | **変える**: SIT-86 は `digest` が強調の印・目印のないプレーンな文字列で本文の連続した部分文字列であること(維持 + 目印の確認)。SIT-87(区切りのない長い連続)は「150 を超えて長いまま返る」「キーワードなしの `digest` が OpenSearch の直接のハイライトと一致」を、「各断片が最大長以下・キーワードありは当たりの語を含む・本文の連続した部分文字列・キーワードなしは本文の先頭から最大長」に置き換える(SC 13.6)。本文に U+E000・U+E001 を含む文書の確認を足す(SC 13.3) |
+| 結合 `test_80_search.py` の SIT-86・SIT-87 | **変える**: SIT-86 は `digest` がその要求の目印・強調の印を含まないプレーンな文字列で本文の連続した部分文字列であること(維持 + 目印の確認)。SIT-87(区切りのない長い連続)は「150 を超えて長いまま返る」「キーワードなしの `digest` が OpenSearch の直接のハイライトと一致」を、「各断片が最大長以下・キーワードありは当たりの語を含む・本文の連続した部分文字列・キーワードなしは本文の先頭から最大長」に置き換える(SC 13.6)。本文に U+E000・U+E001 を含む文書の確認を足す(SC 13.3) |
 | 結合 `test_85_search_long_text.py`・`test_86_search_measurements.py` | **変える**: 5 MiB 級の `digest` の assertion を、各断片が最大長以下・本文の連続した部分文字列に直す。応答の大きさ(`response_bytes`)が本文の大きさに比例しなくなることを**記録**する(合否の基準は置かない。SC 13.6)。SAA-U-13 の (1)・(4)・(5)(非 BMP 文字(目印がサロゲートペアを割らないこと・割れた場合の挙動)・本番の形の目印・切り出しの CPU 時間の記録)の確認を足す |
 | 結合テストの README・`docs/v0.x/test-results/search-api-integration.md` | シナリオの説明(SIT-86・87)と実行結果の更新。本書の範囲外(実装担当・記録の担当が行う) |
 

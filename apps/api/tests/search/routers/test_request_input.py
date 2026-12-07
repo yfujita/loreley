@@ -18,6 +18,7 @@ from tests.fakes.in_memory_readers import InMemoryReaders
 from tests.fakes.inline_runner import InlineRunner
 from tests.search.factories import (
     DOCUMENT_ID,
+    HIGHLIGHT_MARKS,
     SEARCH_PREFIX,
     errors_of,
     make_search_dependencies,
@@ -149,7 +150,7 @@ def test_only_the_last_value_is_validated(client: TestClient) -> None:
 def test_a_repeated_q_uses_the_last_value(client: TestClient, readers: InMemoryReaders) -> None:
     client.get(DOCUMENTS, params=[("q", "最初"), ("q", "最後")])
 
-    assert sent_body(readers) == build_search_body(search_criteria(keyword="最後"))
+    assert sent_body(readers) == build_search_body(search_criteria(keyword="最後"), HIGHLIGHT_MARKS)
 
 
 def test_a_repeated_fetch_parameter_uses_the_last_value(
@@ -169,7 +170,7 @@ def test_source_ids_accepts_repetition_and_keeps_the_order_and_the_duplicates(
 ) -> None:
     client.get(DOCUMENTS, params=[("source_ids", "b"), ("source_ids", "a"), ("source_ids", "b")])
 
-    expected = build_search_body(search_criteria(source_ids=("b", "a", "b")))
+    expected = build_search_body(search_criteria(source_ids=("b", "a", "b")), HIGHLIGHT_MARKS)
     assert sent_body(readers) == expected
 
 
@@ -314,7 +315,7 @@ def test_invalid_utf8_percent_encoding_in_q_is_replaced_by_the_replacement_chara
     response = client.get(f"{DOCUMENTS}?q=%FF%FE")
 
     assert response.status_code == 200
-    assert sent_body(readers) == build_search_body(search_criteria(keyword="��"))
+    assert sent_body(readers) == build_search_body(search_criteria(keyword="��"), HIGHLIGHT_MARKS)
 
 
 def test_invalid_utf8_percent_encoding_in_source_ids_is_a_format_violation(
@@ -359,7 +360,9 @@ async def test_raw_non_ascii_bytes_in_the_query_are_decoded_as_latin1_by_starlet
 
     assert status == 200
     expected_keyword = "経費".encode().decode("latin-1")
-    assert sent_body(readers) == build_search_body(search_criteria(keyword=expected_keyword))
+    assert sent_body(readers) == build_search_body(
+        search_criteria(keyword=expected_keyword), HIGHLIGHT_MARKS
+    )
 
 
 async def asgi_get(app: FastAPI, path: str, raw_query: bytes) -> int:

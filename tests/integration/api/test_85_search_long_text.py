@@ -21,11 +21,12 @@
     漢字だけの連続)を、`SyntheticDocumentWriter`(安全条件つき)で Bulk 投入し、テストの後に消す。
     本文の先頭・中央・末尾に、その本文だけが持つ当たりの語を 1 回ずつ置く(support.py の
     `LONG_TEXT_MARKERS`)。漢字だけの連続は、`digest` が本文全体(約 1.75M コードポイント)になりうる
-    最悪の形(P6b の実測。区切りのない同じ文字種の連続は、断片の長さに上限がない)。
+    最悪の形(P6b の実測。区切りのない同じ文字種の連続は、OpenSearch の断片が本文全体になる。API が
+    `digest` の 1 断片を 300 コードポイントに切る)。
 
 参照する設計書の章:
-    - search-api-architecture-v0.1.md 13.6(長文)・5(ハイライト)・6(取得)・10.1(429)
-    - search-api-v0.1.md 3(SEP-01)・4(SEP-02)・6.4(R-1・R-2)
+    - search-api-architecture-v0.2.md 13.6(長文)・5(ハイライト)・6(取得)・10.1(429)
+    - search-api-v0.2.md 3(SEP-01)・4(SEP-02)・6.4(R-1・R-2)
 
 扱うシナリオ: SIT-100〜SIT-102(各テストの docstring)
 """
@@ -86,6 +87,8 @@ CONTENT_KEYS = {
     "truncated",
 }
 DEFAULT_MAX_LENGTH = 10_000
+# `digest` の 1 断片の最大長(S 2.7。契約の上限)。結合テストはアプリのコードを import しない。
+MAX_DIGEST_FRAGMENT_LENGTH = 300
 PAGE_MAX_LENGTH = 100_000
 
 
@@ -161,7 +164,8 @@ def assert_search_body(body: dict[str, Any]) -> None:
 
 
 def assert_digest_is_plain_parts_of(digest: Any, content: str, what: str) -> list[str]:
-    """`digest` が空でない文字列の配列で、各断片が本文の連続した一部(強調の印のないプレーン)。"""
+    """`digest` が空でない文字列の配列で、各断片が本文の連続した一部(強調の印のないプレーン)で、
+    300 コードポイント以下。"""
     assert isinstance(digest, list) and digest, f"{what}: digest must be a non-empty list"
     assert all(isinstance(fragment, str) and fragment for fragment in digest), (
         f"{what}: every fragment must be a non-empty string"
@@ -169,6 +173,9 @@ def assert_digest_is_plain_parts_of(digest: Any, content: str, what: str) -> lis
     for fragment in digest:
         assert fragment in content, (
             f"{what}: a fragment of {len(fragment)} chars is not in the body"
+        )
+        assert len(fragment) <= MAX_DIGEST_FRAGMENT_LENGTH, (
+            f"{what}: a fragment of {len(fragment)} chars exceeds {MAX_DIGEST_FRAGMENT_LENGTH}"
         )
     return list(digest)
 
@@ -195,12 +202,15 @@ def test_keyword_search_finds_a_marker_anywhere_in_a_5mib_body(
     - 200 で、`total`=1・`items` が 1 件(対象の文書)・項目は 10 個すべて。429 由来の 503 は許容する
       (裏付けは `Unavailable429Tolerance`。許容した場合は送り直す)。
     - `digest` は空でない文字列の配列で、各断片が本文の連続した一部(強調の印のないプレーン)で、
-      当たりの語を含む(5 MiB 級の本文の後ろの方の当たりも、`offsets` で取れる)。
+      300 コードポイント以下(API が切る。SC 5.4)、当たりの語を含む(5 MiB 級の本文の後ろの方の当たりも、
+      `offsets` で取れ、切り出しの窓に入る)。漢字だけの連続(`ja_unbroken`)は、OpenSearch の断片が本文全体
+      (約 175 万コードポイント)でも、先頭・中央・末尾のどの当たりも窓に入る。
     - 応答の JSON が壊れずに読め、`content`(本文)は含まれない(`_source` から除く)。
 
     【単体テストでは確認できず実機で確認する点】
-    実 OpenSearch の unified ハイライタが、5 MiB 級の本文の末尾の当たりまで処理できること、api が
-    断片を欠けなく JSON にして返すこと(`digest` の長さは断片の取り方に依存し、`[observed]` に記録する)。
+    実 OpenSearch の unified ハイライタが、5 MiB 級の本文の末尾の当たりまで処理できること、本文全体に
+    及ぶ断片でも api が当たり位置を保って 300 コードポイントに切り、応答が壊れないこと(`digest` の長さは
+    `[observed]` に記録する)。
     """
     document = heavy_corpus.documents[kind]
     marker = document.text.markers[position]
@@ -249,8 +259,10 @@ def test_keyword_less_search_with_highlight_succeeds_for_all_5mib_bodies(
 
     【期待する結果とその根拠】
     - 200 で `total`=3、`items` 3 件(更新日時の降順)。429 由来の 503 は許容する(送り直す)。
-    - 各 `digest` は空でない文字列の配列で、各断片が本文の連続した一部、先頭の断片は本文の先頭から
-      始まる(キーワードなしは本文の先頭を返す。SC 5.3)。応答の形・JSON が壊れていない。
+    - 各 `digest` は空でない文字列の配列で、各断片が本文の連続した一部で 300 コードポイント以下、
+      先頭の断片は本文の先頭から始まる(キーワードなしは本文の先頭を返す。SC 5.3)。漢字だけの連続
+      (`ja_unbroken`。OpenSearch の断片が本文全体)は、本文の先頭の 300 コードポイントそのもの
+      (目印がないので先頭から。SC 5.4)。応答の形・JSON が壊れていない。
 
     【単体テストでは確認できず実機で確認する点】
     5 MiB 級の `_source` を読んで先頭のハイライトを作る処理が、3 件同時でも成功すること。
@@ -275,6 +287,11 @@ def test_keyword_less_search_with_highlight_succeeds_for_all_5mib_bodies(
         assert document.text.content.startswith(digest[0]), (
             f"{kind}: the first fragment is the head"
         )
+        if kind == "ja_unbroken":
+            assert digest[0] == document.text.content[:MAX_DIGEST_FRAGMENT_LENGTH], (
+                f"{kind}: without a keyword the digest is the first {MAX_DIGEST_FRAGMENT_LENGTH} "
+                "code points of the body"
+            )
         lengths[kind] = [len(fragment) for fragment in digest]
     observed(
         "SIT-101 keyword-less search",

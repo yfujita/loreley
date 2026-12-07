@@ -26,6 +26,10 @@ DEFAULT_MAX_LENGTH = 10_000
 MIN_MAX_LENGTH = 1
 MAX_MAX_LENGTH = 100_000
 
+# `digest` の 1 断片の最大長(コードポイント)。契約の上限(S 2.7)。
+# 上げるのは `v2`、下げるのは互換(S 2.3)。
+MAX_DIGEST_FRAGMENT_LENGTH = 300
+
 # いずれも全体一致で使う(`fullmatch`。末尾の改行も不一致。S 2.4)。
 SOURCE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,255}")
 DOCUMENT_ID_PATTERN = re.compile(r"[0-9a-f]{64}")

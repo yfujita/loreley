@@ -1,6 +1,8 @@
 """SEP-01・SEP-02 の応答(S 3.4・4.2)。S にない項目は足さない。"""
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from loreley_api.search.base.constants import MAX_DIGEST_FRAGMENT_LENGTH
 
 
 class ResponseModel(BaseModel):
@@ -16,8 +18,17 @@ class DocumentSearchItem(ResponseModel):
     source_id: str
     # 空文字がありうる(S 2.6 の注)。
     title: str
-    # 強調の印のないプレーンな文字列。本文がなければ `[]`(S 2.2)。
-    digest: list[str]
+    # 強調の印のないプレーンな文字列。本文がなければ `[]`(S 2.2)。1 断片の最大長は契約の上限。
+    # `maxLength` は付けない: 切り出しの不具合が応答の検証エラー(500)になり、検索全体が失敗するため
+    # (SD' 4.4)。上限はこの説明文で伝える。
+    digest: list[str] = Field(
+        description=(
+            "Plain-text fragments of the document body around the matched terms, without any "
+            "highlight markup. Empty when the document has no body. "
+            f"Each fragment is at most {MAX_DIGEST_FRAGMENT_LENGTH} code points "
+            "(a contract limit that clients can rely on); no ellipsis is added."
+        )
+    )
     summary: str | None
     url: str | None
     path: str | None

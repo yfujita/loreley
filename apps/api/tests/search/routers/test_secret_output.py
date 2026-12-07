@@ -19,7 +19,13 @@ from fastapi.testclient import TestClient
 
 from tests.fakes.in_memory_readers import SEARCH_UNAVAILABLE, STORE_UNAVAILABLE, InMemoryReaders
 from tests.log_records import server_side_records
-from tests.search.factories import SEARCH_PREFIX, scored_hit, script_search
+from tests.search.factories import (
+    HIGHLIGHT_MARKS,
+    SEARCH_PREFIX,
+    marked,
+    scored_hit,
+    script_search,
+)
 from tests.secret_assertions import assert_secret_absent
 
 Q_SENTINEL = "SENTINEL-Q-KEYWORD"
@@ -27,6 +33,9 @@ SOURCE_ID_SENTINEL = "SENTINEL-SOURCE-ID"
 # 64 桁の小文字 16 進(形式として正しい `document_id`)。
 DOCUMENT_ID_SENTINEL = "feedc0de" * 8
 BODY_SENTINEL = "SENTINEL-BODY-TEXT"
+# ハイライトの目印(SC 11.2)。応答・ログに出ない(OpenSearch への要求の本文にだけ入る)。
+MARK_SECRETS = (HIGHLIGHT_MARKS.start, HIGHLIGHT_MARKS.end, "0123456789abcdef")
+
 ALL_SENTINELS = (Q_SENTINEL, SOURCE_ID_SENTINEL, DOCUMENT_ID_SENTINEL, BODY_SENTINEL)
 
 DOCUMENTS = f"{SEARCH_PREFIX}/documents"
@@ -79,7 +88,7 @@ def seed_nothing(readers: InMemoryReaders) -> None:
 
 
 def search_ok(readers: InMemoryReaders) -> None:
-    script_search(readers, [scored_hit(highlight=["断片"])], total=1)
+    script_search(readers, [scored_hit(highlight=[marked("前", "断片", "後")])], total=1)
 
 
 def search_failed(readers: InMemoryReaders) -> None:
@@ -117,7 +126,7 @@ CASES = [
         url=DOCUMENTS,
         params=SEARCH_PARAMS,
         status=200,
-        secrets=(Q_SENTINEL, SOURCE_ID_SENTINEL),
+        secrets=(Q_SENTINEL, SOURCE_ID_SENTINEL, *MARK_SECRETS),
         seed=search_ok,
     ),
     Case(
@@ -139,7 +148,7 @@ CASES = [
         url=DOCUMENTS,
         params=SEARCH_PARAMS,
         status=503,
-        secrets=(Q_SENTINEL, SOURCE_ID_SENTINEL),
+        secrets=(Q_SENTINEL, SOURCE_ID_SENTINEL, *MARK_SECRETS),
         seed=search_failed,
     ),
     Case(
@@ -147,7 +156,7 @@ CASES = [
         url=DOCUMENTS,
         params=SEARCH_PARAMS,
         status=500,
-        secrets=(Q_SENTINEL, SOURCE_ID_SENTINEL),
+        secrets=(Q_SENTINEL, SOURCE_ID_SENTINEL, *MARK_SECRETS),
         seed=search_bug,
     ),
     # SEP-02

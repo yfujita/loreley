@@ -18,11 +18,12 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from loreley_api.common.results import Ok
+from loreley_api.search.base.constants import MAX_DIGEST_FRAGMENT_LENGTH
 from loreley_api.search.schemas.documents import DocumentContentResponse, DocumentSearchResponse
 from loreley_api.search.schemas.errors import ErrorResponse
 from loreley_api.search.schemas.sources import SearchSourceListResponse
 from tests.fakes.in_memory_readers import SEARCH_UNAVAILABLE, InMemoryReaders
-from tests.search.factories import SEARCH_PREFIX, scored_hit, script_search
+from tests.search.factories import SEARCH_PREFIX, marked, scored_hit, script_search
 
 EXAMPLES: dict[str, Any] = json.loads(
     (Path(__file__).parent / "s_examples.json").read_text(encoding="utf-8")
@@ -61,15 +62,25 @@ def test_the_example_round_trips_through_the_response_model(key: str) -> None:
     assert dumped == example
 
 
+@pytest.mark.parametrize("key", [key for key in KEYS if key.startswith("sep01_")])
+def test_every_digest_fragment_of_the_examples_is_within_the_maximum_length(key: str) -> None:
+    """S の例の断片は、いずれも最大長(S 2.7)以下(切り出しの対象にならない)。"""
+    for item in EXAMPLES[key].get("items", []):
+        assert all(len(fragment) <= MAX_DIGEST_FRAGMENT_LENGTH for fragment in item["digest"])
+
+
 # --- 例の入力を再現する ---
 
 
 def script_hits_of(readers: InMemoryReaders, example: dict[str, Any]) -> None:
-    """例の `items[]` を、`documents.search` の台本のヒットにする(`digest` はハイライト)。"""
+    """例の `items[]` を、`documents.search` の台本のヒットにする(`digest` はハイライト)。
+
+    断片は OpenSearch が返す形(要求の目印つき)にする。API が目印を除いて、例の `digest` に戻る。
+    """
     hits = [
         scored_hit(
             item["document_id"],
-            highlight=item["digest"],
+            highlight=[marked("", fragment) for fragment in item["digest"]],
             score=item["score"],
             **{
                 name: item[name]

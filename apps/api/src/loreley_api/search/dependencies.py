@@ -5,6 +5,7 @@
 現在時刻を使わない(`stalled` の導出をしない。S 5.2)。
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from loreley_api.common.concurrency import BlockingRunner
@@ -14,8 +15,10 @@ from loreley_api.infrastructure.opensearch import (
     SearchIndexReader,
     SourcesReader,
 )
+from loreley_api.search.base.models import HighlightMarks
 from loreley_api.search.services.document_fetch import DocumentFetchService
 from loreley_api.search.services.document_search import DocumentSearchService
+from loreley_api.search.services.highlight_marks import new_highlight_marks
 from loreley_api.search.services.source_list import SourceListService
 
 
@@ -36,9 +39,18 @@ class SearchDependencies:
     source_list: SourceListService
 
 
-def build_search_dependencies(runner: BlockingRunner, readers: SearchReaders) -> SearchDependencies:
+def build_search_dependencies(
+    runner: BlockingRunner,
+    readers: SearchReaders,
+    *,
+    new_marks: Callable[[], HighlightMarks] = new_highlight_marks,
+) -> SearchDependencies:
+    """`new_marks` は、検索 1 回ごとのハイライトの目印を作る関数。`main.py` は渡さない(本番は
+    乱数を使う本物)。テストは固定の目印を返す関数を渡して、本文と `digest` の目印を確かめる。"""
     return SearchDependencies(
-        document_search=DocumentSearchService(documents=readers.documents, runner=runner),
+        document_search=DocumentSearchService(
+            documents=readers.documents, runner=runner, new_marks=new_marks
+        ),
         document_fetch=DocumentFetchService(documents=readers.documents, runner=runner),
         source_list=SourceListService(
             sources=readers.sources,

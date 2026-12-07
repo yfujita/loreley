@@ -7,8 +7,9 @@
     独立に決める。
       - クエリの意味: AND・`cross_fields`・フレーズ加点(`東京都`・`京都`、`経理 手順`)、キーワードなしの
         並び、`source_ids`、`total` が 10,000 超でも正確なこと、`offset + limit` の 10,000 / 10,001
-      - ハイライト: `digest` が強調の印のないプレーンな文字列、`extract_failed` は `[]`、キーワードなしで
-        本文の先頭、句読点・語区切りのない長い連続でも応答が壊れないこと
+      - ハイライト: `digest` が強調の印・要求の目印のないプレーンな文字列、`extract_failed` は `[]`、
+        キーワードなしで本文の先頭、句読点・語区切りのない長い連続でも各断片が 300 コードポイント以下で
+        当たりの語を含み、応答が壊れないこと
       - 取得(SEP-02)の切り出し(コードポイント単位)・範囲外・`extract_failed`・404・400
       - SEP-03 を OpenSearch の直読みと Admin の EP-01 に突き合わせる
       - 実パイプライン(Crawler → Indexer)で 1 件登録した文書を検索・取得でき、NFD のファイル名が
@@ -24,12 +25,13 @@
     5 MiB 級の文書はここでは扱わない(`LORELEY_IT_SEARCH_HEAVY` の別ファイル)。
 
 参照する設計書の章:
-    - search-api-v0.1.md 2.2〜2.6(用語・入力・エラー・null)、3 章(SEP-01)、4 章(SEP-02)、5 章(SEP-03)
-    - search-api-architecture-v0.1.md 4 章(クエリ)、5 章(ハイライト)、6 章(取得)、13.3・13.5〜13.7
+    - search-api-v0.2.md 2.2〜2.7(用語・入力・エラー・null・数値)、3 章(SEP-01)、4 章(SEP-02)、5 章(SEP-03)
+    - search-api-architecture-v0.2.md 4 章(クエリ)、5 章(ハイライト)、6 章(取得)、13.3・13.5〜13.7
 
 扱うシナリオ: SIT-80〜SIT-96(各テストの docstring)
 """
 
+import re
 import time
 import unicodedata
 from contextlib import ExitStack
@@ -122,6 +124,10 @@ def search_body(search_api: SearchApi, **query: Any) -> dict[str, Any]:
 
 def hit_ids(body: dict[str, Any]) -> list[str]:
     return [item["document_id"] for item in body["items"]]
+
+
+# 要求の目印の形(U+E000 または U+E001 の直後に 16 桁の小文字 16 進。SC 5.2)。
+REQUEST_MARK_PATTERN = re.compile(r"[\ue000\ue001][0-9a-f]{16}")
 
 
 def head_of(content: str, fragment: str) -> bool:
@@ -474,16 +480,18 @@ def test_digest_is_a_plain_string_taken_from_the_body_and_empty_without_a_body(
     search_api: SearchApi, synthetic_documents: SyntheticDocumentWriter
 ) -> None:
     """【何を確認するか】(SIT-86)
-    `digest` が強調の印のないプレーンな文字列(本文の断片そのもの。HTML のエスケープも加工もなし)であること、
+    `digest` が強調の印のないプレーンな文字列(本文の断片そのもの。HTML のエスケープも加工もなし)で、
+    要求の目印(U+E000・U+E001 + 16 桁の 16 進)を含まないこと(本文自体にある U+E000・U+E001 は残る)、
     当たりが本文になくタイトル・要約だけのときは本文の先頭になること、`extract_failed` は `[]`(`summary` も
     `null`)であること、キーワードなしでも本文の先頭が返ること。
 
     【前提と手順】
-    前提: 専用の `source_id` に 4 件。MARKUP(本文に `<script>`・`<em>`・`&amp;` と `invoicekeyword`)、
+    前提: 専用の `source_id` に 6 件。MARKUP(本文に `<script>`・`<em>`・`&amp;` と `invoicekeyword`)、
     PLAIN(複数の文からなる本文。要約あり)、TITLE_ONLY(語はタイトルにだけあり、本文は別の話題)、
-    BROKEN(`extract_failed`。タイトルだけ)。
+    BROKEN(`extract_failed`。タイトルだけ)、PUA(本文に U+E000・U+E001 の文字そのものと
+    `puakeyword`)、EMOJI(語の前後に 4 バイトの絵文字と `emojikeyword`)。
     手順: `q=invoicekeyword`・`q=概要語`(PLAIN の要約だけにある語)・`q=壊れた`(BROKEN のタイトルにだけある語)・
-    TITLE_ONLY を当てる語・キーワードなしの一覧を取る。
+    TITLE_ONLY を当てる語・`q=puakeyword`・`q=emojikeyword`・キーワードなしの一覧を取る。
 
     【期待する結果とその根拠】
     - MARKUP の `digest` は本文の断片で、`<script>`・`&amp;` が元のまま(`&lt;`・`&amp;amp;` にならない。
@@ -492,10 +500,15 @@ def test_digest_is_a_plain_string_taken_from_the_body_and_empty_without_a_body(
       PLAIN の `digest` に強調の印(`<em>` など)は付かない。
     - BROKEN は `digest=[]`・`summary=null`・`index_status=extract_failed`・`score` は数値(タイトルだけが対象)。
     - キーワードなしは、PLAIN・MARKUP・TITLE_ONLY で本文の先頭、BROKEN は `[]`(SC 5.3)。
+    - どの `digest` にも、要求の目印の形(U+E000 または U+E001 の直後に 16 桁の 16 進)が現れない。
+      PUA の `digest` は本文にある U+E000・U+E001 を残す(除くのは要求の目印だけ。SC 5.4)。
+    - EMOJI の `digest` は絵文字を含み、各断片が本文の部分文字列で UTF-8 に変換できる(目印が
+      サロゲートペアを割らない。SAA-U-13 (1))。
 
     【単体テストでは確認できず実機で確認する点】
-    実 OpenSearch の unified ハイライタが、空の `pre_tags`・`post_tags`・`no_match_size` で実際にこの形の
-    断片を返すこと(`highlight` の欠落を `[]` にするアプリ側の処理を含む。SC 5)。
+    実 OpenSearch の unified ハイライタが、要求ごとの目印(`pre_tags`・`post_tags`)と `no_match_size` で
+    実際にこの形の断片を返し、目印を除いた断片が元の本文の一部になること(`highlight` の欠落を `[]` にする
+    アプリ側の処理を含む。SC 5。SAA-U-13 (4))。
     """
     # 断片は文の区切りで切られるので、マークアップと検索語を同じ文に置く。
     markup_content = (
@@ -503,14 +516,20 @@ def test_digest_is_a_plain_string_taken_from_the_body_and_empty_without_a_body(
     )
     plain_content = "第一の文はここにあります。第二の文が続きます。第三の文で終わります。"
     title_only_content = "別の話題の本文です。語はここには出てきません。"
+    pua_content = "前置き。本文に\ue000\ue001が含まれる puakeyword の文。"
+    emoji_content = (
+        "前置き。\N{GRINNING FACE}\N{GRINNING FACE} emojikeyword \N{GRINNING FACE}\U0002a6d6 の文。"
+    )
     with synthetic_documents.owned_source("digest") as source_id:
-        markup_id, plain_id, title_only_id, broken_id = synthetic_documents.write(
+        markup_id, plain_id, title_only_id, broken_id, pua_id, emoji_id = synthetic_documents.write(
             source_id,
             [
                 make_document("markup.txt", "マークアップ", markup_content),
                 make_document("plain.txt", "平文", plain_content, summary="概要語を含む要約"),
                 make_document("title-only.txt", "titleonlyword の文書", title_only_content),
                 make_document("broken.txt", "壊れた PDF", None),
+                make_document("pua.txt", "pua document", pua_content),
+                make_document("emoji.txt", "emoji document", emoji_content),
             ],
         )
 
@@ -559,122 +578,194 @@ def test_digest_is_a_plain_string_taken_from_the_body_and_empty_without_a_body(
         )
         assert item_of(None, broken_id)["digest"] == []
 
+        # 本文自体の U+E000・U+E001 は残る。除かれるのは、要求の目印(乱数つき)だけ。
+        pua = item_of("puakeyword", pua_id)
+        pua_joined = "".join(pua["digest"])
+        assert "puakeyword" in pua_joined and "\ue000\ue001" in pua_joined, (
+            f"U+E000 and U+E001 in the body must stay: {pua['digest']!r}"
+        )
+        # 4 バイトの絵文字が割れない(割れると、応答の JSON への変換で失敗するか、本文と一致しない)。
+        emoji = item_of("emojikeyword", emoji_id)
+        assert emoji["digest"] and all(fragment in emoji_content for fragment in emoji["digest"])
+        assert "emojikeyword" in "".join(emoji["digest"])
+        for fragment in emoji["digest"]:
+            fragment.encode("utf-8")
 
-def direct_highlight(opensearch: OpenSearchProbe, source_id: str, document_id: str) -> list[str]:
-    """キーワードなしのときの `highlight.content` を、OpenSearch を直接検索して読む(API と同じ設定)。"""
-    body = opensearch.search_with_body(
-        SEARCH_INDEX,
-        {
-            "query": {"bool": {"filter": [{"term": {"source_id": source_id}}]}},
-            "size": 100,
-            "_source": {"excludes": ["content"]},
-            "highlight": {
-                "type": "unified",
-                "fields": {"content": {}},
-                "fragment_size": 150,
-                "number_of_fragments": 3,
-                "no_match_size": 150,
-                "pre_tags": [""],
-                "post_tags": [""],
-            },
-        },
-    )
-    (hit,) = [hit for hit in body["hits"]["hits"] if hit["_id"] == document_id]
-    return list(hit["highlight"]["content"])
+        # どの `digest` にも、要求の目印の形が残らない。
+        for q in ("invoicekeyword", "概要語", "titleonlyword", "puakeyword", "emojikeyword", None):
+            for item in search_body(search_api, q=q, source_ids=[source_id])["items"]:
+                for fragment in item["digest"]:
+                    assert not REQUEST_MARK_PATTERN.search(fragment), (
+                        f"a mark of the request must not remain: {fragment!r}"
+                    )
+
+
+# `digest` の 1 断片の最大長(S 2.7。契約の上限)。結合テストはアプリのコードを import しない。
+MAX_DIGEST_FRAGMENT_LENGTH = 300
+# 標準アナライザの 1 語の最大長。これより長い連続は、この長さごとの語に分かれる。
+TOKEN_MAX_LENGTH = 255
+UNBROKEN_RUN_LENGTH = 3000
+MIDDLE_INDEX = 1500
+TAIL_INDEX = 2900
+# 連続の中に 1 か所だけ置く、その連続の文字の並びに出てこない文字(当たりの位置を中央・末尾に置くため)。
+RARE_CHARACTERS = {
+    "kanji": ("\u9fa0", "\u9fa1"),
+    "hiragana": ("\u3093", "\u3092"),
+    "kanji_ext_b": ("\U0002a6d6", "\U0002a6d5"),
+}
+# 本文にある U+E000・U+E001 そのもの(要求の目印ではないので `digest` に残る。SC 5.4)。
+PUA_PAIR = "\ue000\ue001"
+PUA_INDEX = 1400
 
 
 def long_runs() -> dict[str, str]:
     """句読点・語区切りのない長い連続(3,000 コードポイント)。種類ごとに、決まった文字の並び。"""
-    length = 3000
+    length = UNBROKEN_RUN_LENGTH
+    hex_digits = "0123456789abcdef"
+    fullwidth_alphanumerics = "".join(chr(0xFF41 + n) for n in range(26)) + "".join(
+        chr(0xFF10 + n) for n in range(10)
+    )
     return {
         "kanji": "".join(chr(0x4E00 + (n * 37) % 4000) for n in range(length)),
         "hiragana": "".join(chr(0x3042 + (n * 7) % 80) for n in range(length)),
         "katakana": "".join(chr(0x30A2 + (n * 5) % 80) for n in range(length)),
         "ascii": "".join(chr(ord("a") + (n * 7) % 26) for n in range(length)),
+        "hex": "".join(hex_digits[(n * 7 + n // 16) % 16] for n in range(length)),
+        "digits": "".join(str((n * n + n // 7) % 10) for n in range(length)),
+        "fullwidth": "".join(
+            fullwidth_alphanumerics[(n * 7) % len(fullwidth_alphanumerics)] for n in range(length)
+        ),
+        # 4 バイト文字(サロゲートペア)の漢字。コードポイントで数えて切ること。
+        "kanji_ext_b": "".join(chr(0x20000 + (n * 37) % 4000) for n in range(length)),
     }
 
 
-def test_digest_with_a_long_unbroken_run_keeps_the_long_fragment_and_the_response_is_intact(
-    search_api: SearchApi,
-    opensearch: OpenSearchProbe,
-    synthetic_documents: SyntheticDocumentWriter,
+def with_planted(text: str, replacements: dict[int, str]) -> str:
+    """`text` の指定した位置の 1 文字を置き換える(長さは変えない)。"""
+    characters = list(text)
+    for index, character in replacements.items():
+        characters[index] = character
+    return "".join(characters)
+
+
+def long_run_documents() -> dict[str, tuple[str, dict[str, str | None]]]:
+    """種類ごとの本文と、検索の `q`(キーワードなし、先頭・中央・末尾の当たり)。
+
+    1 文字が 1 語になる種類(漢字・ひらがな・4 バイトの漢字)は、先頭は最初の文字、中央・末尾は
+    本文に 1 か所だけ置いた珍しい文字を `q` にする。連続が 1 語になる種類(カタカナ・ASCII・16 進・数字・
+    全角英数)は、`TOKEN_MAX_LENGTH` ごとに語が分かれるので、その語(中央・末尾はその位置を含む語)を `q`
+    にする。どの `q` も、本文の中で最初に当たる位置の周りが `digest` に入る。
+    """
+    documents: dict[str, tuple[str, dict[str, str | None]]] = {}
+    for kind, text in long_runs().items():
+        if kind in RARE_CHARACTERS:
+            middle, tail = RARE_CHARACTERS[kind]
+            text = with_planted(text, {MIDDLE_INDEX: middle, TAIL_INDEX: tail})
+            if kind == "kanji":
+                text = text[:PUA_INDEX] + PUA_PAIR + text[PUA_INDEX:]
+            queries: dict[str, str | None] = {
+                "no_keyword": None,
+                "head": text[0],
+                "middle": middle,
+                "tail": tail,
+            }
+        else:
+            middle_start = (MIDDLE_INDEX // TOKEN_MAX_LENGTH) * TOKEN_MAX_LENGTH
+            tail_start = (TAIL_INDEX // TOKEN_MAX_LENGTH) * TOKEN_MAX_LENGTH
+            queries = {
+                "no_keyword": None,
+                "head": text[:TOKEN_MAX_LENGTH],
+                "middle": text[middle_start : middle_start + TOKEN_MAX_LENGTH],
+                "tail": text[tail_start : tail_start + TOKEN_MAX_LENGTH],
+            }
+        documents[kind] = (text, queries)
+    return documents
+
+
+def test_digest_with_a_long_unbroken_run_is_cut_to_the_maximum_around_the_hit(
+    search_api: SearchApi, synthetic_documents: SyntheticDocumentWriter
 ) -> None:
     """【何を確認するか】(SIT-87。search-api-architecture 13.6 の 2 行目)
-    句読点・語区切りのない長い連続(漢字のみ・ひらがなのみ・カタカナの連続・空白なしの ASCII。各 3,000
-    コードポイント)の `digest` の断片が、API によって切られず(`fragment_size` の 150 を超えて)長いまま
-    返ること、応答が壊れない(JSON として読め、断片は本文の一部)こと。
+    句読点・語区切りのない長い連続(漢字・ひらがな・カタカナ・空白なしの ASCII・16 進・数字・全角英数・
+    4 バイトの漢字。各 3,000 コードポイント)の `digest` の断片が、最大長(300 コードポイント。S 2.7 の
+    契約の上限)以下に切られ、当たりの語が断片に入ること。応答が壊れない(JSON として読め、断片は本文の
+    連続した部分文字列)こと。
 
     【前提と手順】
-    前提: 専用の `source_id` に、4 種類の連続をそれぞれ本文にした 4 件(小さな文書)。
-    手順: 種類ごとに、キーワードなし、および、その本文に当たる `q`(漢字・ひらがなは先頭の 1 文字、
-    カタカナ・ASCII は先頭の 255 文字 = 標準アナライザの 1 語の最大長)で検索する。
+    前提: 専用の `source_id` に、種類ごとの連続を本文にした文書(小さな文書)。1 文字が 1 語になる種類は、
+    中央・末尾の当たりに使う珍しい文字を 1 か所ずつ置く。漢字の本文の中央付近には、U+E000・U+E001 の
+    文字そのものを置く。
+    手順: 種類ごとに、キーワードなしと、先頭・中央・末尾に当たる `q` で検索する(`long_run_documents`)。
 
     【期待する結果とその根拠】
-    - どの検索も 200 で、対象の文書が当たり、`digest` の各断片が本文の連続した一部(部分文字列)。
-    - 最も長い断片が 1,000 コードポイント以上(`fragment_size`・`no_match_size` の 150 では抑えられず、
-      API 側でも切らない。SC 5.4・S 6.4 R-1)。キーワードなしの `digest` は、OpenSearch を直接検索した
-      `highlight.content`(同じ設定。テストが書いた)と一致する(API が切らない・変えない)。
-      設計は約 1,500 コードポイントと見積もる(V-2)が、実測の長さ(`[observed]`。この実機では本文全体の
-      3,000)を記録する。
-    - この 2 つは現行の設計(`digest` の長さに上限がない)を固定する。**`digest` の長さに上限を入れる設計
-      改訂のタスクでは、`max >= 1000` の assertion を変更する**(0016・test-results 8 章)。
-      `direct_highlight` はハイライト設定(`search/query/highlight.py` の仮値)の複製なので、アプリの
-      設定を変えたときは、これも直す(一致が落ちたときは、まず更新漏れを疑う)。
+    - どの検索も 200 で、対象の文書が当たり、`digest` の各断片が本文の連続した部分文字列で、300 コード
+      ポイント以下(API が切る。SC 5.4)。
+    - キーワードありは、`q` が断片に含まれる(当たり位置を保つ。窓の中心が最初の当たり)。
+    - キーワードなしは、本文の先頭の 300 コードポイント(目印がないので先頭から。SC 5.3・5.4)。
+    - 漢字の中央の当たりの断片に、本文にある U+E000・U+E001 が残る(要求の目印ではないので除かれず、
+      窓もずれない)。
+    - 断片は UTF-8 に変換できる(4 バイトの漢字の途中で割れない)。応答はそれが JSON として読めたことで確かめる。
+    - 断片の長さは `[observed]` に記録する(合否の基準ではない)。
 
     【単体テストでは確認できず実機で確認する点】
-    実 OpenSearch の unified ハイライタが、区切りのない長い連続で実際にどの長さの断片を返すか(設計の
-    見積もりとの照合)と、その長さの `digest` を api が欠けなく JSON にして返すこと。
+    実 OpenSearch の unified ハイライタが、本番の形の目印(U+E000・U+E001 + 16 桁の 16 進)を、区切りの
+    ない連続の中の当たりの語の位置に付けること(目印を除いた断片が、空のタグのときと同じ。SAA-U-13 (4))、
+    4 バイト文字の途中に目印を入れないこと(同 (1))。
     """
-    runs = long_runs()
+    documents = long_run_documents()
     with synthetic_documents.owned_source("longrun") as source_id:
         ids = dict(
             zip(
-                runs,
+                documents,
                 synthetic_documents.write(
                     source_id,
                     [
                         make_document(f"{kind}.txt", f"{kind} run", text)
-                        for kind, text in runs.items()
+                        for kind, (text, _) in documents.items()
                     ],
                 ),
                 strict=True,
             )
         )
-        keyword_of: dict[str, str] = {
-            "kanji": runs["kanji"][0],
-            "hiragana": runs["hiragana"][0],
-            "katakana": runs["katakana"][:255],
-            "ascii": runs["ascii"][:255],
-        }
         lengths: dict[str, dict[str, list[int]]] = {}
-        for kind, text in runs.items():
+        for kind, (text, queries) in documents.items():
             lengths[kind] = {}
-            for label, q in (("no_keyword", None), ("keyword", keyword_of[kind])):
+            for label, q in queries.items():
                 response = search_api.search_documents(q=q, source_ids=[source_id])
                 body = expect_json(response, 200)
                 hits = [item for item in body["items"] if item["document_id"] == ids[kind]]
                 assert len(hits) == 1, f"{kind} ({label}) must hit its document: {body['items']}"
                 digest = hits[0]["digest"]
-                assert digest, f"{kind} ({label}): the digest must not be empty"
+                where = f"{kind} ({label})"
+                assert digest, f"{where}: the digest must not be empty"
                 assert all(isinstance(fragment, str) and fragment for fragment in digest)
                 assert all(fragment in text for fragment in digest), (
-                    f"{kind} ({label}): every fragment must be a part of the body"
+                    f"{where}: every fragment must be a part of the body"
                 )
+                assert all(len(fragment) <= MAX_DIGEST_FRAGMENT_LENGTH for fragment in digest), (
+                    f"{where}: every fragment must be at most {MAX_DIGEST_FRAGMENT_LENGTH} "
+                    f"code points: {[len(fragment) for fragment in digest]}"
+                )
+                for fragment in digest:
+                    fragment.encode("utf-8")  # 孤立サロゲートがあれば失敗する
                 if q is None:
-                    assert digest == direct_highlight(opensearch, source_id, ids[kind]), (
-                        f"{kind}: the digest must be exactly what OpenSearch highlights. "
-                        "If this fails, check first whether `direct_highlight` (a copy of the "
-                        "highlight settings in search/query/highlight.py, which are provisional "
-                        "values) was left out of date after the app's settings changed"
+                    assert digest[0] == text[:MAX_DIGEST_FRAGMENT_LENGTH], (
+                        f"{where}: without a keyword the digest is the head of the body"
+                    )
+                else:
+                    assert any(q in fragment for fragment in digest), (
+                        f"{where}: the matched word must be in a fragment (the window keeps the "
+                        f"hit): {[len(fragment) for fragment in digest]}"
                     )
                 lengths[kind][label] = [len(fragment) for fragment in digest]
-                assert max(lengths[kind][label]) >= 1000, (
-                    f"{kind} ({label}): an unbroken run gives a long fragment the API must not cut: "
-                    f"{lengths[kind][label]}. This assertion encodes the current design (no upper "
-                    "bound on the digest length). A task that revises the design to put an upper "
-                    "bound on the digest length must change this assertion (0016, test-results "
-                    "chapter 8)"
-                )
+        # 本文にある U+E000・U+E001 は、要求の目印ではないので残る(窓がずれず、除かれない)。
+        kanji_text, kanji_queries = documents["kanji"]
+        middle_hit = search_body(search_api, q=kanji_queries["middle"], source_ids=[source_id])
+        [kanji_item] = [item for item in middle_hit["items"] if item["document_id"] == ids["kanji"]]
+        assert any(PUA_PAIR in fragment for fragment in kanji_item["digest"]), (
+            "U+E000 and U+E001 in the body must stay in the digest"
+        )
+        assert kanji_text.count(PUA_PAIR) == 1
         observed("SIT-87 digest fragment lengths (code points)", lengths)
 
 

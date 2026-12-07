@@ -11,7 +11,12 @@ SEP-02 は、形の異常として `services` が 503 にする。
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from loreley_api.search.base.models import DocumentContent, SearchHit, UnreadableRecord
+from loreley_api.search.base.models import (
+    DocumentContent,
+    HighlightMarks,
+    SearchHit,
+    UnreadableRecord,
+)
 from loreley_api.search.derivation.digest import digest_of
 from loreley_api.search.derivation.slice import slice_content
 from loreley_api.search.derivation.values import (
@@ -30,6 +35,7 @@ def read_search_hit(
     source: Mapping[str, object],
     *,
     highlight: Sequence[str],
+    marks: HighlightMarks,
     score: float | None,
 ) -> SearchHit | UnreadableRecord:
     """SEP-01 の 1 行。`index_status` の未知の文字列は除外せず、そのまま返す(S 2.6)。"""
@@ -46,7 +52,7 @@ def read_search_hit(
         document_id=document_id,
         source_id=source_id,
         title=read_str(source.get("title")) or "",
-        digest=digest_of(highlight),
+        digest=digest_of(highlight, marks),
         summary=read_non_empty_str(source.get("summary")),
         url=read_non_empty_str(source.get("url")),
         path=read_non_empty_str(source.get("path")),
