@@ -2,24 +2,23 @@
 
 ## 基本情報
 
-- 状態: in_progress
-- 現在工程: フェーズ 6(PR と CI)。プランは 2026-12-07 にユーザーが承認した
+- 状態: done
+- 現在工程: 完了(PR #104 のマージ待ち)
 - 最終更新: 2026-12-08
-- 最新作業記録: 0006-task-review.md
+- 最新作業記録: 0007-pr-and-ci.md
 
 ## 現在の状況
 
-要件確認が完了した(0001)。ユーザー回答により、module-structure を v0.8 として差分改訂すること(Q1)と、`unmockedApi.test.ts` のサンプル URL を行ごとの無効化コメントで例外にすること(Q2)が決まった。planner がプランを作成し(0002)、2026-12-07 にユーザーが承認した。フェーズ 1・2 で設計書 module-structure v0.8 を起草し、document-reviewer のレビューで指摘なしになった(0003。ユーザー回答・メイン判断も 0003 に記録)。フェーズ 3 で実装・検証を終えた(0004。比較基準 `491f02e`、未コミット。lint・test 3188 件成功)。フェーズ 4 のコード・テストレビューは Critical・Important なしで、テストの境界の Suggestion・Nitpick 4 件に対応した(0005。dependencyRules.test.ts 239 件成功)。フェーズ 5 のタスクレビューは Critical・Important なしで、記録の正確さの指摘に対応した(0006。全件 3193 件成功)。作業ブランチは `task/check-shared-support-dependency`。
+`apps/web/tests/support/shared/` から admin への依存を ESLint の専用ゾーン `tests-support-shared` と回帰テスト(`dependencyRules.test.ts`)で検査するようにした。設計書 module-structure v0.8 と `apps/web/README.md` に検査の内容と例外を記載した。要件確認(0001)・プラン(0002。2026-12-07 承認)・設計書(0003)・実装(0004)・コード/テストレビュー(0005)・タスクレビュー(0006)・PR と CI(0007)を完了した。PR #104 の `ci-result` は成功。作業ブランチは `task/check-shared-support-dependency`。
 
 ## 次のアクション
 
-1. フェーズ 6: コミット・PR 作成・ci-result の確認(実施中)
-2. ci-result の成功後、作業記録を残して状態を done にする。PR のマージはユーザーが行う
+1. PR #104(https://github.com/yfujita/loreley/pull/104)をマージする(ユーザー)
 
 ## 未解決事項
 
-- なし
+- なし(対応しないと判断した Nitpick 2 件と、E・A の版参照を v0.7 のままにした判断は 0007 に記録)
 
 ## ユーザー判断待ち
 
-- なし
+- PR #104 のマージ
