@@ -616,6 +616,10 @@ def test_digest_with_a_long_unbroken_run_keeps_the_long_fragment_and_the_respons
       `highlight.content`(同じ設定。テストが書いた)と一致する(API が切らない・変えない)。
       設計は約 1,500 コードポイントと見積もる(V-2)が、実測の長さ(`[observed]`。この実機では本文全体の
       3,000)を記録する。
+    - この 2 つは現行の設計(`digest` の長さに上限がない)を固定する。**`digest` の長さに上限を入れる設計
+      改訂のタスクでは、`max >= 1000` の assertion を変更する**(0016・test-results 8 章)。
+      `direct_highlight` はハイライト設定(`search/query/highlight.py` の仮値)の複製なので、アプリの
+      設定を変えたときは、これも直す(一致が落ちたときは、まず更新漏れを疑う)。
 
     【単体テストでは確認できず実機で確認する点】
     実 OpenSearch の unified ハイライタが、区切りのない長い連続で実際にどの長さの断片を返すか(設計の
@@ -658,12 +662,18 @@ def test_digest_with_a_long_unbroken_run_keeps_the_long_fragment_and_the_respons
                 )
                 if q is None:
                     assert digest == direct_highlight(opensearch, source_id, ids[kind]), (
-                        f"{kind}: the digest must be exactly what OpenSearch highlights"
+                        f"{kind}: the digest must be exactly what OpenSearch highlights. "
+                        "If this fails, check first whether `direct_highlight` (a copy of the "
+                        "highlight settings in search/query/highlight.py, which are provisional "
+                        "values) was left out of date after the app's settings changed"
                     )
                 lengths[kind][label] = [len(fragment) for fragment in digest]
                 assert max(lengths[kind][label]) >= 1000, (
                     f"{kind} ({label}): an unbroken run gives a long fragment the API must not cut: "
-                    f"{lengths[kind][label]}"
+                    f"{lengths[kind][label]}. This assertion encodes the current design (no upper "
+                    "bound on the digest length). A task that revises the design to put an upper "
+                    "bound on the digest length must change this assertion (0016, test-results "
+                    "chapter 8)"
                 )
         observed("SIT-87 digest fragment lengths (code points)", lengths)
 

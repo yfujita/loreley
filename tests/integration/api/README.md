@@ -42,7 +42,7 @@ Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`d
 リポジトリのルートで、スクリプトを実行する。スタックの起動、起動の待機、pytest、後始末(`down -v` と `data/` の削除)までを行う。
 
 ```sh
-scripts/run-api-integration-test.sh                  # 全件(86 テスト。Admin 41 + Search 16 + 基盤の確認 29。5 MiB 級・実測の 19 テストは既定で skip)
+scripts/run-api-integration-test.sh                  # 全件(135 テスト。Admin 41 + Search 16 + 基盤の確認 78。5 MiB 級・実測の 19 テストは既定で skip)
 scripts/run-api-integration-test.sh --keep           # 終了後もスタックと data/ を残す(デバッグ用)
 scripts/run-api-integration-test.sh -k test_30       # 1 ファイルだけ(ファイル名の語で絞る)
 scripts/run-api-integration-test.sh -k "test_30 or test_40"   # 複数ファイル
@@ -144,7 +144,7 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 41 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 16 テスト(`test_80_search.py`)。合計 57 テスト。スタックに接続しない基盤の確認(`test_05_guards.py`。29 テスト。下の「基盤の確認」)があり、通常の全件は 86 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 41 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 16 テスト(`test_80_search.py`)。合計 57 テスト。スタックに接続しない基盤の確認(`test_05_guards.py`。78 テスト。下の「基盤の確認」)があり、通常の全件は 135 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
 
 | ID | ファイル | EP | 何を確認するか |
 | --- | --- | --- | --- |
@@ -202,11 +202,14 @@ SEP-01 は `GET /api/search/v1/documents`、SEP-02 は `GET /api/search/v1/docum
 | SIT-94 | SEP-01 | SAA-U-6: NFC 後に 256 コードポイントの `q`(異なる CJK 256 個・絵文字 256 個・CJK + 結合文字 128 組・CJK 128 語の空白区切り)の挙動を `[observed]`(assertion は 200 か 503 `unavailable`・`retryable=true`) |
 | SIT-95 | SEP-01 | SAA-U-8: api に直接送った長い URL(`source_ids` 50 件 × 256 文字、未知のパラメータ名を 8・20・60 KiB)の挙動を `[observed]`(assertion は HTTP の応答があり 500 でない) |
 
-### 基盤の確認(`test_05_guards.py`。29 テスト。スタックに接続しない)
+### 基盤の確認(`test_05_guards.py`。78 テスト。スタックに接続しない)
 
-SIT・AIT のシナリオではない。`docker` と OpenSearch への HTTP を差し替えて、テスト基盤の安全装置を確かめる。スタックが起動していなくても動く(このファイルだけ `conftest.py` の自動のフィクスチャを何もしないものに差し替えている。`-k test_05` で単独に実行できる)。
+SIT・AIT のシナリオではない。`docker` と OpenSearch への HTTP(`httpx` のトランスポートを記録用の偽物に差し替える)を差し替えて、テスト基盤の安全装置を確かめる。実際のネットワークには接続しない。スタックが起動していなくても動く(このファイルだけ `conftest.py` の自動のフィクスチャを何もしないものに差し替えている。`-k test_05` で単独に実行できる)。
 
 - `verify_loreley_it_opensearch`(合成文書の書き込み先の確認。「合成文書の安全条件」の 1)の許可 1 件と拒否: URL(`localhost`・`::1`・10.0.0.5・ドメイン名・https・ポートなし・http 以外。docker も HTTP も呼ばずに拒否)、docker を実行できない・失敗する、コンテナが 0 個・2 個、プロジェクトまたはサービスのラベルが違う、接続先ポートの publish がない(別ポート・別の `HostIp`・publish なし)、ノード名とコンテナのホスト名の不一致、エイリアスが 2 つの索引を指す
+- `docker ps` の絞り込み: `label=com.docker.compose.project=loreley-it`・`label=com.docker.compose.service=opensearch`・`status=running` の 3 つの `--filter` を渡すこと。拒否のメッセージが、実際の値(publish の一覧、ノード名とコンテナのホスト名の両方)を含むこと(CI で安全条件が通らないときの原因の切り分け用)
+- `SyntheticDocumentWriter`(「合成文書の安全条件」の 2〜6)の**書き込み・削除側**: `delete_source` が `{"query": {"term": {"source_id": <id>}}}` と完全一致する本文を `/loreley-documents/_delete_by_query`(`refresh=true`)へ送ること、`it-search-` で始まらない ID・この書き込み口で作っていない ID・所有の集合に入れた接頭辞のない ID は `write`・`delete_source`・`count` のどれも `SyntheticWriteRefusedError` で拒否され HTTP を 1 回も送らないこと、`_delete_by_query` が 200 でも残存件数が 1 以上なら失敗すること、削除の失敗(200 以外・`failures`)、テスト本体が失敗しても `owned_source` が削除すること、Bulk の各アクション行が `{"create": {"_id": ...}}` だけで `_index` を含まず `/loreley-documents/_bulk` へ送ること、`SYNTHETIC_SOURCE_ID_PREFIX` が `it-search-` であること。`cleanup_all` は 1 件の削除に失敗しても残りの `source_id` を消し、最後にまとめて送出すること(クライアントは必ず閉じる)
+- `make_long_text`(5 MiB 級の合成本文): 小さいサイズで、当たりの語が各 1 回・位置が先頭 < 中央 < 末尾、同じ seed で同じ本文、種類ごとの文字種(日本語の文章は漢字・ひらがな・U+3095・U+3096 を含まない、英語の文章は ASCII のみ、漢字の連続は漢字のみ)
 - `count_read_failures`(429 由来の 503 の裏付けに使う api のログの数え方。上の「429 由来の 503 の区別」): `status=429`・`kind=timeout` の分け方、`other` に数える行(`status=503`・応答の形の異常・400 の拒否・`mget` の失敗・読めない値のある文書・ソース)、`OTHER_UNAVAILABLE_LOG_MARKERS` の文言がすべて試料の行に当たること
 - 実機のログに対する集計の確認は、`test_85_*`・`test_86_*` の実行(ログの実際の文言との一致)が担う
 
@@ -228,7 +231,7 @@ SIT・AIT のシナリオではない。`docker` と OpenSearch への HTTP を�
 
 - **機能テスト(SIT-100〜102)**は、合否がある。合格は、200 で応答の形・内容が正しいこと(取得した本文が投入した本文と一致、切り出しの範囲・`next_offset`・`total_length` が S のとおり、`digest` の断片が本文の部分文字列)。許容する例外は、**429 由来と裏付けられた 503 `unavailable`・`retryable=true` だけ**(下の「429 由来の 503 の区別」)。裏付けられない 503・500・応答の破損・不正な JSON は失敗。許容した 503 は、5 秒待って送り直す(6 回まで。続くなら検証できないので失敗)。
 - **実測(SIT-110〜115)**は、**値に対する assertion を置かない**。確認するのは、Search・Admin・`/healthz` の応答が 200 か、429 由来と裏付けられた 503 であることだけ。値は条件(並列度・時間・件数・文書のサイズ)と一緒に `[observed]` で出力する(`-rP`)。応答時間はホストの Python のスレッドから見た値(スレッド・GIL の影響を含む)。負荷は、同じ api へ一定時間(10 秒。長い文書は 20 秒)背中合わせに送り(「単独の基準」は、512 MB のヒープの 429 を避けるため、要求の間を 0.5 秒空ける)、Admin・`/healthz` は別のスレッドが 0.2 秒おきに測る。`docker stats --no-stream` は 1 回が 1〜2 秒かかるので、間を空けずに繰り返す(間隔の中央値を記録する)。失敗(終了コード非 0・タイムアウト・解釈できない出力)は 1 秒待って続け、回数を `failed_attempts` に記録する(サンプルが 0 件のときの切り分けに使う)。
-- 5 MiB 級の文書は、1 MiB × 4 件から、5 MiB × 4・10・20 件へ**段階的に増やす**(SIT-114 の `stage`)。段階ごとに最悪ケースの単独実行を測り、200 以外(429 由来の 503 を含む)・再起動・OOM・応答時間が 30 秒超になったら「不安定」とし、その段階を捨てて直前の段階で残りを測る(`[observed]` の `unstable_reasons` に理由を出す)。**1 段目が不安定なときは、直前の段階がないので、その段階を使う**(値への assertion は置かない)。段階を止めてよいのは「不安定」の判定のときだけで、裏付けのない 503・500・接続断・文書の書き込みの失敗・書き込みの安全条件の拒否は、段階を止めずにテストを失敗にする。`limit=100` の全件(100 件 = 約 500 MiB)は Docker のメモリ(約 4 GB)では投入できない。
+- 5 MiB 級の文書は、1 MiB × 4 件から、5 MiB × 4・10・20 件へ**段階的に増やす**(SIT-114 の `stage`)。段階ごとに最悪ケースの単独実行を測り、200 以外(429 由来の 503 を含む)・再起動・OOM・応答時間が 30 秒超になったら「不安定」とし、その段階を捨てて直前の段階で残りを測る(`[observed]` の `unstable_reasons` に理由を出す)。**1 段目が不安定なときは、直前の段階がないので、その段階を使う**(値への assertion は置かない)。段階を止めてよいのは「不安定」の判定のときだけで、裏付けのない 503・500・接続断・文書の書き込みの失敗・書き込みの安全条件の拒否は、段階を止めずにテストを失敗にする。**HTTP 層の失敗(クライアントのタイムアウト・接続エラー。`status=0`)も、「不安定」ではなく失敗のまま**にする(意図した扱い。応答が返らない失敗は 429 由来と裏付けられず、過負荷なのかスタックの異常なのかを区別できない。「不安定」として吸収すると失敗が隠れる)。`limit=100` の全件(100 件 = 約 500 MiB)は Docker のメモリ(約 4 GB)では投入できない。
 - 文書の本文は決まった種(seed)から作る(同じ条件なら同じ本文)。日本語の乱数の本文は、ひらがなから U+3095・U+3096(ゕ・ゖ)を除く(実機の unified ハイライタがこの 2 文字を区切りとして扱い、「句読点のない連続」でも断片が切れてしまうため)。
 
 #### 429 由来の 503 の区別(0004 S1)
@@ -263,6 +266,8 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 6. **Bulk(`_bulk`)で投入する**(1 リクエスト 1,000 件または本文の合計 16 MiB までずつ。10,001 件や 5 MiB 級の文書を 1 回で送らない)。文書の形は Indexer が書く形(`build_source`)に合わせる(`source_id`・`document_id`・`external_id`・`title`・`content`・`summary`・`url`・`path`・`index_status`・`truncated`・`source_updated_at` ほか。`dynamic: strict` なので `search-index.json` の項目だけ)。`create` で書くので、同じ ID の既存の文書を上書きしない。
 
 障害系の確認用の文書(AIT-90〜92 の `search_probe_document`)も同じ書き込み口を使い、停止区間を抜けて復旧した後に消す。
+
+**Linux の CI では初回実行で確認する**(安全条件 1 のノード名 = コンテナのホスト名、`HostIp` が `127.0.0.1` になる前提は macOS・compose v2.3.3 でだけ確認した)。安全条件が通らないと、合成文書を使うテスト(SIT と、`search_probe_document` を使う AIT-90〜92)が ERROR になる(fail-closed)。原因は拒否メッセージの値(publish の一覧、ノード名とホスト名)で分かる。
 
 **`it-search-` で始まる `source_id`**: 合成文書のためだけの専用の名前。実パイプラインで索引する文書(`it-src-`・`it-q-` など、フィクスチャが作るソース)はこれを使わない。SIT-92 は、合成文書を持たせるために `it-search-sources-…` のデータソースを EP-03 で登録する(登録は Admin API の操作で、ソース設定は削除しない。他のテストと同じ)。**テストが終わると、`it-search-` で始まる `source_id` の文書は 0 件になる**(登録したソース設定は残る)。
 
@@ -308,6 +313,7 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 - 入れ子のマウント・`root_path`(BAPI-U-2)、AAPI-U-7(Crawler が書いたスキップ記録の `existence`)、`summary_pending`(LLM 要約の実装後)
 - EP-07 の、終了通知の送信前の実行中取消(`cancel_after_finish_notice=false`。登録途中は `partial=true`)、ソース削除でのスキップ記録の削除(AIT-60)
 - EP-15 の、OpenSearch の認証・TLS を有効にした環境での動作と、権限を絞った OpenSearch ユーザーでの 403(`status` に入ること)(この IT の OpenSearch は認証なし・HTTP)
+- Search の、search-api-architecture 13.5(ログに `q`・`source_ids`・`document_id` が出ない)と 13.7 の一部(`ー`・半角カナ・全角空白のみ・257 コードポイントの `q`)は、api の単体テストで確認し、**結合テストでは確認していない**
 
 ## ファイル構成
 

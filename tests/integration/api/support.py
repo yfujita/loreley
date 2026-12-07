@@ -1186,12 +1186,24 @@ class SyntheticDocumentWriter:
         return int(response.json()["count"])
 
     def cleanup_all(self) -> None:
-        """セッションの最後の確認。作った `source_id` をもう一度消し、0 件を確認して閉じる。"""
+        """セッションの最後の確認。作った `source_id` をもう一度消し、0 件を確認して閉じる。
+
+        1 件の失敗で残りの `source_id` の削除を諦めない(合成文書を残さないため)。全件を試してから、
+        失敗をまとめて送出する。
+        """
+        failures: list[Exception] = []
         try:
             for source_id in sorted(self._owned_source_ids):
-                self.delete_source(source_id)
+                try:
+                    self.delete_source(source_id)
+                except Exception as error:
+                    failures.append(error)
         finally:
             self._http.close()
+        if failures:
+            raise ExceptionGroup(
+                f"{len(failures)} synthetic source_ids could not be cleaned up", failures
+            )
 
     def _require_owned(self, source_id: str) -> None:
         if not source_id.startswith(SYNTHETIC_SOURCE_ID_PREFIX):
