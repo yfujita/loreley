@@ -3,12 +3,15 @@ import logging
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import certifi
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from loreley_api.admin import build_admin_dependencies
+from loreley_api.common.concurrency import BlockingRunner
 from loreley_api.infrastructure.crawler_client import CrawlerClientConfig, HttpCrawlerClient
 from loreley_api.infrastructure.opensearch import (
     IndexNames,
@@ -18,7 +21,15 @@ from loreley_api.infrastructure.opensearch import (
     ReadOnlyOpenSearch,
 )
 from loreley_api.infrastructure.probes import HttpHealthProbe
-from loreley_api.main import ADMIN_API_PREFIX, build_app, build_lifespan, close_all, main
+from loreley_api.main import (
+    ADMIN_API_PREFIX,
+    SEARCH_API_PREFIX,
+    build_app,
+    build_lifespan,
+    close_all,
+    main,
+)
+from loreley_api.search import build_search_dependencies
 from tests.api_config import SENTINEL_PASSWORD, make_admin_settings, make_api_config
 from tests.fakes.fake_opensearch_client import FakeOpenSearchClient
 from tests.fakes.local_http_server import StubReply, local_http_server
@@ -28,6 +39,7 @@ from tests.infrastructure.opensearch.sample_responses import (
     mget_doc,
     mget_response,
     msearch_response,
+    scored_hit,
     search_response,
 )
 from tests.log_records import server_side_text
@@ -493,6 +505,158 @@ def test_the_opensearch_client_is_closed_when_the_app_stops(
         assert fake_opensearch.close_count == 0
 
     assert fake_opensearch.close_count == 1
+
+
+# --- Search API の配線(Reader・索引名・共有するクライアント・OpenAPI の設定) ---
+
+DOCUMENT_ID = "a" * 64
+
+
+def test_the_search_api_is_mounted_and_answers_an_unknown_path_with_a_json_404() -> None:
+    response = TestClient(build_app(make_api_config())).get(f"{SEARCH_API_PREFIX}/NO-SUCH-PATH")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == "application/json"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "error": {"code": "not_found", "message": "the path is not defined", "retryable": False}
+    }
+
+
+def test_the_search_api_searches_the_configured_search_index(
+    fake_opensearch: FakeOpenSearchClient,
+) -> None:
+    source = {
+        "source_id": "docs",
+        "title": "経費精算",
+        "index_status": "indexed",
+        "source_updated_at": "2026-11-20T01:02:03.456Z",
+    }
+    fake_opensearch.script("search", search_response([scored_hit(DOCUMENT_ID, source)], total=1))
+
+    response = TestClient(build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))).get(
+        f"{SEARCH_API_PREFIX}/documents", params={"q": "経費"}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert [item["document_id"] for item in body["items"]] == [DOCUMENT_ID]
+    assert [request.index for request in fake_opensearch.requests] == ["configured-documents"]
+
+
+def test_the_search_api_fetches_a_document_from_the_configured_search_index(
+    fake_opensearch: FakeOpenSearchClient,
+) -> None:
+    fake_opensearch.script("mget", mget_response(mget_doc(DOCUMENT_ID, found=False)))
+
+    response = TestClient(build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))).get(
+        f"{SEARCH_API_PREFIX}/documents/{DOCUMENT_ID}"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "document_not_found"
+    assert [request.index for request in fake_opensearch.requests] == ["configured-documents"]
+
+
+def test_the_search_api_lists_the_sources_through_the_configured_indices(
+    fake_opensearch: FakeOpenSearchClient,
+) -> None:
+    fake_opensearch.script(
+        "search",
+        search_response(
+            [hit("docs", {"connector_type": "file_system", "status": "active"})], total=1
+        ),
+    )
+    fake_opensearch.script("search", search_response(aggregations={"by_source": {"buckets": []}}))
+    fake_opensearch.script(
+        "search",
+        search_response(
+            total=2, aggregations={"by_source": {"buckets": [{"key": "docs", "doc_count": 2}]}}
+        ),
+    )
+
+    response = TestClient(build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))).get(
+        f"{SEARCH_API_PREFIX}/sources"
+    )
+
+    assert response.status_code == 200
+    [item] = response.json()["items"]
+    assert (item["source_id"], item["document_count"]) == ("docs", 2)
+    # 設定・ジョブはそれぞれの索引、登録文書数は検索インデックスのエイリアスを読む(Admin と同じ)。
+    assert [request.index for request in fake_opensearch.requests] == [
+        "configured-sources",
+        "configured-jobs",
+        "configured-documents",
+    ]
+
+
+def test_admin_and_search_share_one_blocking_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+    """区分ごとの上限は 1 つの `BlockingRunner` が持つ。2 つ作ると、上限が機能ごとに別々になる。"""
+    runners: dict[str, BlockingRunner] = {}
+    original_admin = build_admin_dependencies
+    original_search = build_search_dependencies
+
+    def spy_admin(**kwargs: Any) -> Any:
+        runners["admin"] = kwargs["runner"]
+        return original_admin(**kwargs)
+
+    def spy_search(**kwargs: Any) -> Any:
+        runners["search"] = kwargs["runner"]
+        return original_search(**kwargs)
+
+    monkeypatch.setattr("loreley_api.main.build_admin_dependencies", spy_admin)
+    monkeypatch.setattr("loreley_api.main.build_search_dependencies", spy_search)
+
+    build_app(make_api_config())
+
+    assert set(runners) == {"admin", "search"}
+    assert isinstance(runners["search"], BlockingRunner)
+    assert runners["search"] is runners["admin"]
+
+
+def test_the_search_api_shares_the_read_client_and_closes_it_only_once_on_stop(
+    fake_opensearch: FakeOpenSearchClient,
+) -> None:
+    """読み取りクライアントは Admin と共有する(Search 用に足さない)。停止で 1 度だけ閉じる。"""
+    fake_opensearch.script("search", search_response(total=0))
+    fake_opensearch.script("search", search_response(total=0))
+
+    with TestClient(build_app(make_api_config())) as client:
+        assert client.get(f"{SEARCH_API_PREFIX}/documents", params={"q": "経費"}).status_code == 200
+        assert client.get(f"{ADMIN_API_PREFIX}/jobs").status_code == 200
+        assert fake_opensearch.close_count == 0
+
+    assert fake_opensearch.close_count == 1
+
+
+def test_building_and_running_the_app_with_the_search_api_makes_no_network_access(
+    forbid_network_connections: None,
+) -> None:
+    with TestClient(build_app(make_api_config())) as client:
+        assert client.get(f"{SEARCH_API_PREFIX}/NO-SUCH-PATH").status_code == 404
+
+
+def test_the_search_api_has_no_documentation_or_openapi_by_default() -> None:
+    client = TestClient(build_app(make_api_config()))
+
+    for path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
+        response = client.get(f"{SEARCH_API_PREFIX}{path}")
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "not_found"
+
+
+def test_the_openapi_setting_publishes_the_search_openapi_only_under_the_search_prefix() -> None:
+    """`config.openapi_enabled` が Search に届く。Admin は `config.admin` の設定のまま。"""
+    client = TestClient(build_app(make_api_config(openapi_enabled=True)))
+
+    published = client.get(f"{SEARCH_API_PREFIX}/openapi.json")
+
+    assert published.status_code == 200
+    assert published.json()["info"]["title"] == "Loreley Search API"
+    assert client.get(f"{ADMIN_API_PREFIX}/openapi.json").status_code == 404
+    for path in ("/openapi.json", "/docs", "/redoc", f"{SEARCH_API_PREFIX}/docs"):
+        assert client.get(path).status_code == 404
 
 
 # --- main()(uvicorn を差し替える。実際には起動しない) ---

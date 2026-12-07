@@ -33,6 +33,7 @@ from loreley_api.infrastructure.opensearch import (
     OpenSearchClusterReader,
     OpenSearchCountsReader,
     OpenSearchDeletionsReader,
+    OpenSearchDocumentsReader,
     OpenSearchHealthProbe,
     OpenSearchJobsReader,
     OpenSearchRequestRelay,
@@ -43,6 +44,12 @@ from loreley_api.infrastructure.opensearch import (
     resolve_ca_certs,
 )
 from loreley_api.infrastructure.probes import HttpHealthProbe
+from loreley_api.search import (
+    SEARCH_API_PREFIX,
+    SearchReaders,
+    build_search_dependencies,
+    create_search_app,
+)
 from loreley_api.server import SubAppMount, create_app
 
 logger = logging.getLogger(__name__)
@@ -82,6 +89,8 @@ def build_app(config: ApiConfig) -> FastAPI:
     """
     # 生成したクライアントの `close` をここに足す(終了時に lifespan が閉じる)。
     closers: list[Callable[[], None]] = []
+    # Admin と Search で 1 つを共有する(区分ごとの上限を 2 つの機能で別々に持たないため)。
+    runner = BlockingRunner()
     opensearch = create_read_connection(config.opensearch)
     closers.append(opensearch.close)
     index_names = config.index_names
@@ -120,19 +129,35 @@ def build_app(config: ApiConfig) -> FastAPI:
     admin_dependencies = build_admin_dependencies(
         settings=config.admin,
         clock=SystemClock(),
-        runner=BlockingRunner(),
+        runner=runner,
         readers=readers,
         crawler=crawler,
         probes=probes,
         request_relay=request_relay,
     )
+    # 読み取りクライアントは Admin と共有する(足さないので、`closers` も増えない)。
+    search_readers = SearchReaders(
+        documents=OpenSearchDocumentsReader(
+            opensearch.client, search_index_alias=index_names.search
+        ),
+        sources=OpenSearchSourcesReader(opensearch.client, sources_index=index_names.sources),
+        jobs=OpenSearchJobsReader(opensearch.client, jobs_index=index_names.jobs),
+        search_index=OpenSearchSearchIndexReader(
+            opensearch.client, search_index_alias=index_names.search
+        ),
+    )
+    search_dependencies = build_search_dependencies(runner=runner, readers=search_readers)
     return create_app(
         routers=[create_health_router()],
         mounts=[
             SubAppMount(
                 ADMIN_API_PREFIX,
                 create_admin_app(admin_dependencies, openapi_enabled=config.admin.openapi_enabled),
-            )
+            ),
+            SubAppMount(
+                SEARCH_API_PREFIX,
+                create_search_app(search_dependencies, openapi_enabled=config.openapi_enabled),
+            ),
         ],
         debug_access_log_paths={HEALTH_PATH},
         lifespan=build_lifespan(closers),
