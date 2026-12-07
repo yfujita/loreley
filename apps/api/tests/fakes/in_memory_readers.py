@@ -4,10 +4,12 @@
 作る。**検索は古いスナップショット、`mget` はリアルタイム**を再現する(`stalled` の偽陽性が
 出ないことの確認用):
 
-- `get_locks`・`get_jobs`・`get`(ソース)・`get_result` は、書き込んだ直後の状態を読む(`mget`)。
+- `get_locks`・`get_jobs`・`get`(ソース・文書)・`get_result` は、書き込んだ直後の状態を読む
+  (`mget`)。
 - 一覧・集計・件数(`sources.list_all`、`jobs.list_jobs`・`latest_by_source`・`latest_crawl_id`・
-  `list_skipped`・`list_oversize`、検索インデックスの全メソッド、`counts`)は、`refresh_search()` を
-  呼んだ時点の状態を読む(検索。最大で約 1 秒古い)。書き込みだけでは検索に現れない。
+  `list_skipped`・`list_oversize`、検索インデックスの全メソッド、`documents.search`、`counts`)は、
+  `refresh_search()` を呼んだ時点の状態を読む(検索。最大で約 1 秒古い)。書き込みだけでは検索に
+  現れない。
 
 障害の注入(`behavior` は `FakeBehavior`):
 - 呼び出し全体の失敗: `readers.behavior.inject("jobs.get_locks", failed, times=None)`
@@ -15,7 +17,8 @@
   `jobs.list_jobs`・`jobs.latest_by_source`・`jobs.latest_crawl_id`・`jobs.list_skipped`・
   `jobs.list_oversize`・`deletions.get_result`・`search_index.count_by_source`・
   `search_index.list_extract_failed`・`search_index.list_summary_pending`・
-  `search_index.existing_ids`・`counts.count_for_source`・`cluster.read`)。`mget` の操作では、
+  `search_index.existing_ids`・`documents.search`・`documents.get`・`counts.count_for_source`・
+  `cluster.read`)。`mget` の操作では、
   すべての ID が同じ失敗になる(本物の Reader と同じ)。`counts.count_for_source` は、すべての
   対象が同じ失敗になる(`msearch` 全体の失敗)。
 - 文書単位の失敗(`mget` だけ): `readers.fail_document("jobs.get_locks", "source-b", failed)`。
@@ -45,6 +48,8 @@ from loreley_api.infrastructure.opensearch import (
     Page,
     PageRequest,
     RecordResults,
+    ScoredHit,
+    ScoredPage,
     SourceJobsSummary,
     StoredRecord,
 )
@@ -98,6 +103,8 @@ OPERATIONS = frozenset(
         "search_index.list_extract_failed",
         "search_index.list_summary_pending",
         "search_index.existing_ids",
+        "documents.search",
+        "documents.get",
         "counts.count_for_source",
         "cluster.read",
     }
@@ -169,6 +176,7 @@ class InMemoryReaders:
         self.jobs = _InMemoryJobsReader(self._store)
         self.deletions = _InMemoryDeletionsReader(self._store)
         self.search_index = _InMemorySearchIndexReader(self._store)
+        self.documents = _InMemoryDocumentsReader(self._store)
         self.counts = _InMemoryCountsReader(self._store)
         self.cluster = _InMemoryClusterReader(self._store)
 
@@ -593,6 +601,54 @@ class _InMemorySearchIndexReader:
                 page=page,
             )
         )
+
+
+class _InMemoryDocumentsReader:
+    """Search API の文書の読み取り。
+
+    `search` は全文検索をしない。渡された本文の `query`・`sort` を解釈せず、登録した文書
+    (最後の `refresh_search()` の時点の状態)を `document_id` の昇順に並べ、本文の `from`・`size`
+    の窓を切り出す(`content` は除く。SEP-01 の `_source.excludes` の再現)。スコアは `None`、
+    `highlight` は空。クエリの意味に合わせたヒットは、`behavior.inject("documents.search", ...)` で
+    `Ok(ScoredPage(...))` を台本にして返す。渡された本文は `requested_bodies` に残る。
+    """
+
+    def __init__(self, store: _Store) -> None:
+        self._store = store
+        self.requested_bodies: list[Mapping[str, object]] = []
+
+    def search(self, body: Mapping[str, object]) -> Result[ScoredPage]:
+        self.requested_bodies.append(copy.deepcopy(dict(body)))
+        intercepted = self._store.behavior.enter("documents.search")
+        if intercepted is not None:
+            return intercepted.value
+        matched = sorted(self._store.searchable.search_index.items())
+        offset = body.get("from", 0)
+        size = body.get("size", len(matched))
+        assert isinstance(offset, int) and isinstance(size, int)
+        hits = tuple(
+            ScoredHit(
+                document_id=document_id,
+                source={k: copy.deepcopy(v) for k, v in source.items() if k != "content"},
+                score=None,
+                highlight=(),
+            )
+            for document_id, source in matched[offset : offset + size]
+        )
+        return Ok(ScoredPage(total=len(matched), hits=hits))
+
+    def get(self, document_id: str, fields: Sequence[str]) -> Result[StoredRecord | None]:
+        """`mget`(書き込んだ直後の状態)。"""
+        intercepted = self._store.behavior.enter("documents.get", document_id)
+        if intercepted is not None:
+            return intercepted.value
+        failure = _document_failure(self._store, "documents.get", document_id)
+        if failure is not None:
+            return failure
+        source = self._store.live.search_index.get(document_id)
+        if source is None:
+            return Ok(None)
+        return Ok(StoredRecord(document_id, _project(source, fields)))
 
 
 class _InMemoryCountsReader:

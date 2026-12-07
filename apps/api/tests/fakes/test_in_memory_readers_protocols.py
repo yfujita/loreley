@@ -26,6 +26,7 @@ PROTOCOLS: dict[str, type] = {
     "jobs": ports.JobsReader,
     "deletions": ports.DeletionsReader,
     "search_index": ports.SearchIndexReader,
+    "documents": ports.DocumentsReader,
     "counts": ports.CountsReader,
     "cluster": ports.ClusterReader,
 }

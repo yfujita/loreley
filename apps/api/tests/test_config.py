@@ -97,6 +97,7 @@ def test_the_defaults() -> None:
     assert admin.dashboards_url is None
     assert admin.admitting_lock_grace_seconds == 60
     assert admin.openapi_enabled is False
+    assert config.openapi_enabled is False
 
 
 def test_the_settings_are_exactly_the_documented_variables() -> None:
@@ -182,6 +183,20 @@ def test_environment_variables_override_the_defaults(monkeypatch: pytest.MonkeyP
     assert admin.cron_timezone == "Asia/Tokyo"
     assert admin.admitting_lock_grace_seconds == 3600
     assert admin.openapi_enabled is True
+    assert config.openapi_enabled is True
+
+
+@pytest.mark.parametrize(("value", "expected"), [("true", True), ("false", False), ("1", True)])
+def test_openapi_enabled_is_shared_by_the_config_and_the_admin_settings(
+    monkeypatch: pytest.MonkeyPatch, value: str, expected: bool
+) -> None:
+    """出所は `LORELEY_API_OPENAPI_ENABLED` の 1 つ。Search は `config.openapi_enabled` を使う。"""
+    set_environment(monkeypatch, openapi_enabled=value)
+
+    config = load_config()
+
+    assert config.openapi_enabled is expected
+    assert config.admin.openapi_enabled is expected
 
 
 @pytest.mark.parametrize(("value", "expected"), [("debug", "DEBUG"), ("Warning", "WARNING")])

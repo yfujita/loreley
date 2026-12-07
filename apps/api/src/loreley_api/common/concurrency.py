@@ -27,11 +27,15 @@ CATEGORY_PROBE = "probe"
 # EP-15(任意の GET/HEAD の中継)専用。内容が予測できず、1 回で最大約 20 秒スレッドを占有しうるので、
 # 既存の管理機能の読み取り(`opensearch`)の枠を食わないよう分け、上限も小さくする。
 CATEGORY_OPENSEARCH_REQUEST = "opensearch_request"
+# Search API の読み取り(SEP-01〜03)専用。Admin の `opensearch` の枠を食わないよう分け、
+# 値 16 は仮値(実測で見直す)。
+CATEGORY_SEARCH = "search"
 DEFAULT_CATEGORY_LIMITS: Mapping[str, int] = {
     CATEGORY_OPENSEARCH: 16,
     CATEGORY_CRAWLER: 4,
     CATEGORY_PROBE: 8,
     CATEGORY_OPENSEARCH_REQUEST: 4,
+    CATEGORY_SEARCH: 16,
 }
 
 

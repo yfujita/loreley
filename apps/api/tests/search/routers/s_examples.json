@@ -1,0 +1,276 @@
+{
+  "sep01_1": {
+    "items": [
+      {
+        "document_id": "00000000000000000000000000000000000000000000000000000000000000a1",
+        "source_id": "docs-share",
+        "title": "経費精算の手順",
+        "digest": [
+          "経費精算の手順は、申請書の作成から始まる。",
+          "経費精算は、月末の締め日までに申請する。"
+        ],
+        "summary": "経費精算の申請から承認、振り込みまでの手順をまとめた文書。",
+        "url": "https://wiki.example.com/pages/1001",
+        "path": null,
+        "index_status": "indexed",
+        "source_updated_at": "2026-11-20T01:02:03.456Z",
+        "score": 31.4268
+      },
+      {
+        "document_id": "00000000000000000000000000000000000000000000000000000000000000a2",
+        "source_id": "docs-share",
+        "title": "精算ガイド",
+        "digest": [
+          "経費精算の手順は、次のとおり。まず申請書を用意する。"
+        ],
+        "summary": null,
+        "url": null,
+        "path": "規程/経費/精算ガイド.txt",
+        "index_status": "indexed",
+        "source_updated_at": "2026-10-02T09:30:00.000Z",
+        "score": 18.9021
+      },
+      {
+        "document_id": "00000000000000000000000000000000000000000000000000000000000000a3",
+        "source_id": "docs-share",
+        "title": "経費精算手順(旧).pdf",
+        "digest": [],
+        "summary": null,
+        "url": null,
+        "path": "旧/経費精算手順.pdf",
+        "index_status": "extract_failed",
+        "source_updated_at": "2025-04-01T00:00:00.000Z",
+        "score": 6.1482
+      }
+    ],
+    "total": 37,
+    "limit": 3,
+    "offset": 0
+  },
+  "sep01_2": {
+    "items": [
+      {
+        "document_id": "00000000000000000000000000000000000000000000000000000000000000a4",
+        "source_id": "wiki-sample",
+        "title": "オンボーディング資料",
+        "digest": [
+          "新しく参加するメンバーが最初の 1 週間で行うことを、日ごとにまとめる。"
+        ],
+        "summary": "入社後 1 週間の流れの説明。",
+        "url": "https://wiki.example.com/pages/2001",
+        "path": null,
+        "index_status": "indexed",
+        "source_updated_at": "2026-11-18T05:00:00.000Z",
+        "score": null
+      },
+      {
+        "document_id": "00000000000000000000000000000000000000000000000000000000000000a5",
+        "source_id": "wiki-sample",
+        "title": "用語集",
+        "digest": [
+          "社内で使う用語と略語の一覧。"
+        ],
+        "summary": null,
+        "url": "https://wiki.example.com/pages/2002",
+        "path": null,
+        "index_status": "indexed",
+        "source_updated_at": "2026-09-01T00:00:00.000Z",
+        "score": null
+      },
+      {
+        "document_id": "00000000000000000000000000000000000000000000000000000000000000a6",
+        "source_id": "wiki-sample",
+        "title": "メモ",
+        "digest": [
+          "メモ書き。"
+        ],
+        "summary": null,
+        "url": null,
+        "path": "memo.txt",
+        "index_status": "indexed",
+        "source_updated_at": null,
+        "score": null
+      }
+    ],
+    "total": 3,
+    "limit": 10,
+    "offset": 0
+  },
+  "sep01_3": {
+    "items": [],
+    "total": 0,
+    "limit": 10,
+    "offset": 0
+  },
+  "sep01_4": {
+    "items": [],
+    "total": 37,
+    "limit": 10,
+    "offset": 100
+  },
+  "sep01_5": {
+    "error": {
+      "code": "invalid_request",
+      "message": "the request is invalid",
+      "retryable": false,
+      "details": {
+        "errors": [
+          {
+            "field": "sort",
+            "reason": "unknown_field"
+          },
+          {
+            "field": "source_ids[0]",
+            "reason": "format"
+          },
+          {
+            "field": "limit",
+            "reason": "type"
+          }
+        ]
+      }
+    }
+  },
+  "sep01_6": {
+    "error": {
+      "code": "unavailable",
+      "message": "the data store is unavailable",
+      "retryable": true
+    }
+  },
+  "sep02_1": {
+    "document_id": "00000000000000000000000000000000000000000000000000000000000000a1",
+    "source_id": "docs-share",
+    "title": "経費精算の手順",
+    "url": "https://wiki.example.com/pages/1001",
+    "path": null,
+    "index_status": "indexed",
+    "content": "経費精算の手順\n\n1. 申請書を作成する。\n2. 上長の承認を得る。\n3. 経理",
+    "offset": 0,
+    "length": 40,
+    "total_length": 1523,
+    "next_offset": 40,
+    "truncated": false
+  },
+  "sep02_2": {
+    "document_id": "00000000000000000000000000000000000000000000000000000000000000a1",
+    "source_id": "docs-share",
+    "title": "経費精算の手順",
+    "url": "https://wiki.example.com/pages/1001",
+    "path": null,
+    "index_status": "indexed",
+    "content": "",
+    "offset": 5000,
+    "length": 0,
+    "total_length": 1523,
+    "next_offset": null,
+    "truncated": false
+  },
+  "sep02_3": {
+    "document_id": "00000000000000000000000000000000000000000000000000000000000000b1",
+    "source_id": "docs-share",
+    "title": "議事録アーカイブ(全期間)",
+    "url": null,
+    "path": "議事録/archive.txt",
+    "index_status": "indexed",
+    "content": "以上で手続きは完了です。",
+    "offset": 1747614,
+    "length": 12,
+    "total_length": 1747626,
+    "next_offset": null,
+    "truncated": true
+  },
+  "sep02_4": {
+    "document_id": "00000000000000000000000000000000000000000000000000000000000000a3",
+    "source_id": "docs-share",
+    "title": "経費精算手順(旧).pdf",
+    "url": null,
+    "path": "旧/経費精算手順.pdf",
+    "index_status": "extract_failed",
+    "content": null,
+    "offset": 0,
+    "length": 0,
+    "total_length": null,
+    "next_offset": null,
+    "truncated": false
+  },
+  "sep02_5": {
+    "error": {
+      "code": "invalid_request",
+      "message": "the request is invalid",
+      "retryable": false,
+      "details": {
+        "errors": [
+          {
+            "field": "document_id",
+            "reason": "format"
+          }
+        ]
+      }
+    }
+  },
+  "sep02_6": {
+    "error": {
+      "code": "document_not_found",
+      "message": "the document is not found",
+      "retryable": false
+    }
+  },
+  "sep03_1": {
+    "items": [
+      {
+        "source_id": "docs-share",
+        "connector_type": "file_system",
+        "description": "全社共有の規程・手順書。\n毎晩更新される。",
+        "status": "active",
+        "document_count": 1284,
+        "last_crawl": {
+          "status": "succeeded",
+          "started_at": "2026-11-22T18:00:01.020Z",
+          "finished_at": "2026-11-22T18:10:04.500Z"
+        },
+        "last_completed_at": "2026-11-22T18:10:04.500Z"
+      },
+      {
+        "source_id": "new-source",
+        "connector_type": "file_system",
+        "description": null,
+        "status": "active",
+        "document_count": 0,
+        "last_crawl": null,
+        "last_completed_at": null
+      },
+      {
+        "source_id": "wiki-sample",
+        "connector_type": "file_system",
+        "description": null,
+        "status": "deleting",
+        "document_count": 3,
+        "last_crawl": {
+          "status": "failed",
+          "started_at": "2026-11-01T18:00:01.020Z",
+          "finished_at": "2026-11-01T18:03:00.000Z"
+        },
+        "last_completed_at": "2026-10-30T18:07:12.300Z"
+      }
+    ]
+  },
+  "sep03_2": {
+    "items": []
+  },
+  "sep03_3": {
+    "error": {
+      "code": "invalid_request",
+      "message": "the request is invalid",
+      "retryable": false,
+      "details": {
+        "errors": [
+          {
+            "field": "q",
+            "reason": "unknown_field"
+          }
+        ]
+      }
+    }
+  }
+}

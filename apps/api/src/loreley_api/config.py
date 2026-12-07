@@ -109,11 +109,13 @@ class Settings(BaseSettings):
     embedding_health_url: OptionalText = None
     llm_health_url: OptionalText = None
 
+    # --- 共通(Admin API・Search API) ---
+    openapi_enabled: bool = False
+
     # --- Admin API 固有 ---
     dashboards_url: OptionalText = None
     cron_timezone: OptionalText = None
     admitting_lock_grace_seconds: float = Field(60.0, gt=0, le=3600)
-    openapi_enabled: bool = False
 
     @field_validator(
         "opensearch_url",
@@ -203,6 +205,8 @@ class ApiConfig:
     index_names: IndexNames
     crawler_client: CrawlerClientConfig
     http_probe: HttpProbeConfig
+    # Admin API と Search API が共通で使う(出所は `Settings.openapi_enabled` の 1 つ)。
+    openapi_enabled: bool
     admin: AdminSettings
 
 
@@ -234,6 +238,7 @@ def build_config(settings: Settings) -> ApiConfig:
             response_timeout_seconds=settings.crawler_response_timeout_seconds,
         ),
         http_probe=HttpProbeConfig(timeout_seconds=settings.health_probe_timeout_seconds),
+        openapi_enabled=settings.openapi_enabled,
         admin=AdminSettings(
             crawler_url=settings.crawler_url,
             indexer_url=settings.indexer_url,

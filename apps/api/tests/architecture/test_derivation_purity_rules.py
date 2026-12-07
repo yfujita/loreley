@@ -1,7 +1,11 @@
-"""`admin/derivation` は純粋(D 6章 R7。C 5章冒頭)。
+"""`admin/derivation` と、`search` の `criteria`・`query`・`derivation` は純粋(D 6章 R7。C 5章冒頭。
+SD' 6章 R-S2)。
 
 時計・I/O・乱数・環境変数・pydantic を使わない。時刻は引数 `now` で受ける。実ソースの検査と、
 検査器自体が違反を検出できることの合成ソースでの確認(正例・負例。ルールが空振りしていないこと)。
+検査のキーは、パッケージルートからの相対パス(`admin/derivation/source_summary.py`)。ファイル名だけ
+では、`admin/derivation` と `search/derivation` の同名のファイル(`source_summary.py`・
+`document_view.py`・`__init__.py`)が衝突し、片方が検査から静かに外れる。
 
 検査は import 文(相対 import は絶対名に直す)と、呼び出しの名前(`now()`・`open()` など)の AST。
 `schemas`・`services`・`infrastructure` を import しないことは、依存ルール(R4)のテストが検査する。
@@ -18,7 +22,13 @@ import pytest
 from tests.architecture.dependency_rules import absolute_base_of_from_import
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "src" / "loreley_api"
-DERIVATION_DIRECTORY = PACKAGE_ROOT / "admin" / "derivation"
+# 検査の対象のディレクトリ(パッケージルートからの相対)。
+PURE_DIRECTORIES: tuple[str, ...] = (
+    "admin/derivation",
+    "search/criteria",
+    "search/query",
+    "search/derivation",
+)
 # 合成ソースの、置かれている場所(相対 import の解決に使う)。
 SYNTHETIC_PATH = "admin/derivation/synthetic.py"
 
@@ -107,19 +117,21 @@ def purity_violations(source: str, relative_path: str = SYNTHETIC_PATH) -> list[
 
 
 def derivation_sources() -> dict[str, str]:
+    """検査の対象のソース(パッケージルートからの相対パス → ソース)。"""
     return {
-        path.name: path.read_text(encoding="utf-8")
-        for path in sorted(DERIVATION_DIRECTORY.glob("*.py"))
+        path.relative_to(PACKAGE_ROOT).as_posix(): path.read_text(encoding="utf-8")
+        for directory in PURE_DIRECTORIES
+        for path in sorted((PACKAGE_ROOT / directory).glob("*.py"))
     }
 
 
 # --- 実際のソース ---
 
-
-def test_the_derivation_files_are_found() -> None:
-    names = set(derivation_sources())
-
-    assert {
+# Admin の純粋性検査の対象(これまでファイル名で列挙していた 10 件)。キーを相対パスにしても、
+# Admin の対象は変わらない。
+ADMIN_DERIVATION_FILES = frozenset(
+    f"admin/derivation/{name}"
+    for name in (
         "values.py",
         "lock_state.py",
         "stalled.py",
@@ -130,14 +142,52 @@ def test_the_derivation_files_are_found() -> None:
         "settings_view.py",
         "units.py",
         "cluster_view.py",
-    } <= names
+    )
+)
+SEARCH_PURE_FILES = frozenset(
+    f"search/{directory}/{name}"
+    for directory, names in {
+        "criteria": ("keyword.py", "search.py", "fetch.py", "integers.py"),
+        "query": ("fields.py", "filters.py", "sorting.py", "highlight.py", "builder.py"),
+        "derivation": (
+            "digest.py",
+            "document_view.py",
+            "slice.py",
+            "source_summary.py",
+            "values.py",
+        ),
+    }.items()
+    for name in names
+)
+
+
+def test_the_derivation_files_are_found() -> None:
+    paths = set(derivation_sources())
+
+    assert paths >= ADMIN_DERIVATION_FILES
+    assert paths >= SEARCH_PURE_FILES
+
+
+def test_every_directory_contributes_files_with_a_distinct_key() -> None:
+    """名前の衝突で検査から外れるファイルがない(キーの数 = ファイルの数)。"""
+    file_count = sum(
+        len(list((PACKAGE_ROOT / directory).glob("*.py"))) for directory in PURE_DIRECTORIES
+    )
+
+    assert len(derivation_sources()) == file_count
+    for directory in PURE_DIRECTORIES:
+        # 同名のファイル(`__init__.py`)が、ディレクトリごとに別のキーとして残っている。
+        assert f"{directory}/__init__.py" in derivation_sources()
+    assert {"admin/derivation/source_summary.py", "search/derivation/source_summary.py"} <= set(
+        derivation_sources()
+    )
 
 
 def test_actual_derivation_sources_are_pure() -> None:
     violations = {
-        name: found
-        for name, source in derivation_sources().items()
-        if (found := purity_violations(source, f"admin/derivation/{name}"))
+        path: found
+        for path, source in derivation_sources().items()
+        if (found := purity_violations(source, path))
     }
 
     assert violations == {}
@@ -254,3 +304,26 @@ def test_the_message_names_the_line_of_a_call() -> None:
     assert purity_violations("\n\nx = datetime.now()\n") == [
         "line 3: calls .now() (reads the clock)"
     ]
+
+
+@pytest.mark.parametrize("directory", PURE_DIRECTORIES)
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import os",
+        "from time import monotonic",
+        "import pydantic",
+        "from loreley_api.config import x",
+    ],
+)
+def test_a_forbidden_import_is_detected_in_every_directory(directory: str, statement: str) -> None:
+    assert purity_violations(statement, f"{directory}/synthetic.py") != []
+
+
+@pytest.mark.parametrize("directory", PURE_DIRECTORIES)
+def test_a_relative_import_is_resolved_from_every_directory(directory: str) -> None:
+    """`admin/derivation` 以外でも、相対 import を絶対名に直して検査する。"""
+    path = f"{directory}/synthetic.py"
+
+    assert purity_violations("from ...common import clock", path) != []
+    assert purity_violations("from ...common import timestamps", path) == []

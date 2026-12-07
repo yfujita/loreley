@@ -15,6 +15,9 @@ from tests.architecture.dependency_rules import (
     FEATURE_PACKAGES,
     INFRASTRUCTURE_MODULES,
     OPENSEARCH,
+    SEARCH_DIRECT_FILES,
+    SEARCH_MODULES_WITHOUT_HTTP,
+    SEARCH_SUBMODULES,
     build_allowed,
     dotted_name_of_file,
     find_cycles,
@@ -48,6 +51,7 @@ def test_package_sources_are_found() -> None:
     )
     assert "common/http/middleware.py" in sources
     assert "admin/routers/request_input.py" in sources
+    assert "search/criteria/search.py" in sources
     assert "infrastructure/opensearch/config.py" in sources
 
 
@@ -68,8 +72,8 @@ def test_every_actual_file_is_classified() -> None:
     assert unclassified == []
 
 
-def test_health_and_admin_are_feature_packages() -> None:
-    assert {"health", "admin"} <= FEATURE_PACKAGES
+def test_health_admin_and_search_are_feature_packages() -> None:
+    assert {"health", "admin", "search"} <= FEATURE_PACKAGES
 
 
 def test_server_does_not_import_a_feature_package() -> None:
@@ -105,10 +109,10 @@ def test_only_main_and_config_may_import_the_feature_packages() -> None:
 
 
 def test_the_allowed_table_is_fixed() -> None:
-    """許可表の全辺。辺を足す・減らすときは、この期待値を意図して更新する(R1〜R6・R12)。"""
+    """許可表の全辺。辺を足す・減らすときは、この期待値を意図して更新する(R1〜R6・R12・R-S3・R-S4)。"""
     infrastructure = set(INFRASTRUCTURE_MODULES)
     expected = {
-        "main": {"config", "server", "health", "admin", *infrastructure},
+        "main": {"config", "server", "health", "admin", "search", *infrastructure},
         "config": {"admin", *infrastructure},
         "server": set(),
         "health": set(),
@@ -135,6 +139,30 @@ def test_the_allowed_table_is_fixed() -> None:
         "admin.derivation": {"admin.base"},
         "admin.schemas": {"admin.base"},
         "admin.base": set(),
+        "search": {
+            "search.routers",
+            "search.services",
+            "search.schemas",
+            "search.base",
+            *infrastructure,
+        },
+        "search.routers": {
+            "search.services",
+            "search.schemas",
+            "search.criteria",
+            "search.base",
+        },
+        "search.services": {
+            "search.query",
+            "search.derivation",
+            "search.base",
+            *infrastructure,
+        },
+        "search.criteria": {"search.base"},
+        "search.query": {"search.base"},
+        "search.derivation": {"search.base"},
+        "search.schemas": {"search.base"},
+        "search.base": set(),
         "infrastructure.opensearch": set(),
         "infrastructure.crawler_client": set(),
         "infrastructure.probes": set(),
@@ -646,3 +674,263 @@ def test_modules_without_cycles_are_not_reported() -> None:
         "health/__init__.py": "",
     }
     assert find_cycles(sources) == []
+
+
+# --- search(R-S1〜R-S4。SD' 6章) ---
+
+
+def test_search_files_are_classified_by_their_place() -> None:
+    assert module_of("search") == "search"
+    assert module_of("search.app") == "search"
+    assert module_of("search.dependencies") == "search"
+    assert module_of("search.openapi_export") == "search"
+    for name in SEARCH_SUBMODULES:
+        assert module_of(f"search.{name}") == f"search.{name}"
+        assert module_of(f"search.{name}.deep.module") == f"search.{name}"
+    # 未知のファイル・ディレクトリは、ルールの更新を促すため分類しない。
+    assert module_of("search.unknown") is None
+    assert module_of("search.unknown.x") is None
+    assert module_of("search.app.x") is None
+    # 分類できる直下のファイルは、入口の 3 つだけ(`admin` の `settings` は持たない)。
+    assert {"app", "dependencies", "openapi_export"} == SEARCH_DIRECT_FILES
+    assert module_of("search.settings") is None
+
+
+def test_search_is_unclassified_until_it_is_a_feature_package() -> None:
+    """`FEATURE_PACKAGES` に含めない設定では、`search` のファイルは分類されない(`admin` と同じ)。"""
+    assert module_of("search.base", frozenset({"health", "admin"})) is None
+
+
+def test_an_unclassified_search_file_is_a_violation() -> None:
+    sources = {"search/unknown/x.py": "", "search/settings.py": ""}
+    assert violations_of(sources) == [
+        "search/settings.py: unclassified file (update dependency rules)",
+        "search/unknown/x.py: unclassified file (update dependency rules)",
+    ]
+
+
+def test_the_http_free_search_modules_are_the_five_modules_of_r_s1() -> None:
+    assert {
+        "search.base",
+        "search.criteria",
+        "search.query",
+        "search.derivation",
+        "search.services",
+    } == SEARCH_MODULES_WITHOUT_HTTP
+
+
+# R-S3: search の内部は一方向
+@pytest.mark.parametrize(
+    ("importer", "imported"),
+    [
+        ("search/routers/x.py", "infrastructure.opensearch"),
+        ("search/routers/x.py", "search.derivation"),
+        ("search/routers/x.py", "search.query"),
+        ("search/routers/x.py", "search"),  # 直下(`dependencies.py` など)への逆向きの依存
+        ("search/services/x.py", "search.routers"),
+        ("search/services/x.py", "search.schemas"),
+        # `criteria` を import するのは routers だけ(services は検証済みの型を受ける)。
+        ("search/services/x.py", "search.criteria"),
+        ("search/services/x.py", "search"),
+        ("search/criteria/x.py", "search.query"),
+        ("search/criteria/x.py", "search.derivation"),
+        ("search/criteria/x.py", "search.services"),
+        ("search/criteria/x.py", "infrastructure.opensearch"),
+        ("search/query/x.py", "search.criteria"),
+        ("search/query/x.py", "search.derivation"),
+        ("search/query/x.py", "infrastructure.opensearch"),
+        ("search/derivation/x.py", "search.query"),
+        ("search/derivation/x.py", "search.criteria"),
+        ("search/derivation/x.py", "search.schemas"),
+        ("search/derivation/x.py", "infrastructure.opensearch"),
+        ("search/schemas/x.py", "search.derivation"),
+        ("search/schemas/x.py", "search.services"),
+        ("search/base/x.py", "search.criteria"),
+        ("search/base/x.py", "search.schemas"),
+        ("search/base/x.py", "infrastructure.opensearch"),
+    ],
+)
+def test_search_internal_dependencies_run_in_one_direction(importer: str, imported: str) -> None:
+    importer_module = module_of(dotted_name_of_file(importer))
+    sources = {importer: f"import loreley_api.{imported}"}
+    [violation] = violations_of(sources)
+    assert violation.startswith(f"{importer}: {importer_module} must not import ")
+
+
+@pytest.mark.parametrize(
+    ("importer", "imported"),
+    [
+        ("search/app.py", "search.routers"),
+        ("search/app.py", "search.base"),
+        ("search/dependencies.py", "search.services"),
+        ("search/dependencies.py", "infrastructure.opensearch"),
+        ("search/openapi_export.py", "search.schemas"),
+        ("search/routers/x.py", "search.services"),
+        ("search/routers/x.py", "search.schemas"),
+        ("search/routers/x.py", "search.criteria"),
+        ("search/routers/x.py", "search.base"),
+        ("search/services/x.py", "search.query"),
+        ("search/services/x.py", "search.derivation"),
+        ("search/services/x.py", "search.base"),
+        ("search/services/x.py", "infrastructure.opensearch"),
+        ("search/criteria/x.py", "search.base"),
+        ("search/query/x.py", "search.base"),
+        ("search/derivation/x.py", "search.base"),
+        ("search/schemas/x.py", "search.base"),
+        ("search/base/x.py", "common.results"),
+        ("search/derivation/x.py", "common.timestamps"),
+        ("search/routers/x.py", "common.http.errors"),
+        ("main.py", "search"),
+    ],
+)
+def test_search_allowed_dependencies_have_no_violations(importer: str, imported: str) -> None:
+    sources = {
+        importer: f"import loreley_api.{imported}",
+        "search/__init__.py": "",
+        "infrastructure/__init__.py": "",
+    }
+    assert violations_of(sources) == []
+
+
+def test_other_modules_must_not_import_the_search_internals() -> None:  # R-S4
+    for importer in ("server/app.py", "health/router.py", "common/x.py", "main.py", "config.py"):
+        sources = {importer: "from loreley_api.search.routers import create_search_router"}
+        [violation] = violations_of(sources)
+        assert f"{importer}: " in violation
+        assert "must not import search.routers" in violation
+
+
+def test_config_must_not_import_search() -> None:
+    """設定型を持つのは `admin` だけ(SD' 4.1。`search` 専用の設定型は作らない)。"""
+    [violation] = violations_of({"config.py": "from loreley_api.search import SearchSettings"})
+    assert violation.startswith("config.py: config must not import search")
+
+
+# R-S4: admin と search は互いに import しない
+@pytest.mark.parametrize(
+    ("importer", "imported"),
+    [
+        ("admin/app.py", "search"),
+        ("admin/services/x.py", "search.services"),
+        ("admin/derivation/x.py", "search.derivation"),
+        ("admin/base/x.py", "search.base"),
+        ("search/app.py", "admin"),
+        ("search/services/x.py", "admin.services"),
+        ("search/derivation/x.py", "admin.derivation"),
+        ("search/base/x.py", "admin.base"),
+    ],
+)
+def test_admin_and_search_must_not_import_each_other(importer: str, imported: str) -> None:
+    sources = {importer: f"import loreley_api.{imported}"}
+    [violation] = violations_of(sources)
+    importer_module = module_of(dotted_name_of_file(importer))
+    imported_module = module_of(imported)
+    assert violation.startswith(f"{importer}: {importer_module} must not import {imported_module}")
+
+
+def test_a_mutual_import_between_admin_and_search_is_two_violations() -> None:
+    sources = {
+        "admin/app.py": "from loreley_api.search import create_search_app",
+        "search/app.py": "from loreley_api.admin import create_admin_app",
+        "admin/__init__.py": "",
+        "search/__init__.py": "",
+    }
+    violations = violations_of(sources)
+    assert len(violations) == 2
+    assert violations[0].startswith("admin/app.py: admin must not import search")
+    assert violations[1].startswith("search/app.py: search must not import admin")
+    assert find_cycles(sources) == [["admin", "search", "admin"]]
+
+
+def test_a_cycle_inside_search_is_detected() -> None:
+    sources = {
+        "search/routers/a.py": "from loreley_api.search.services import y",
+        "search/services/b.py": "from loreley_api.search.routers import x",
+        "search/routers/__init__.py": "",
+        "search/services/__init__.py": "",
+    }
+    assert find_cycles(sources) == [["search.routers", "search.services", "search.routers"]]
+
+
+# R-S1: HTTP に依存しない 5 モジュールは、`common.http`・`fastapi`・`starlette` を import しない
+@pytest.mark.parametrize("module", sorted(SEARCH_MODULES_WITHOUT_HTTP))
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "from loreley_api.common.http import install_common_http",
+        "from loreley_api.common.http.errors import ApiError",
+        "import loreley_api.common.http.handlers",
+        "from loreley_api.common import http",
+        "from ...common import http",
+    ],
+)
+def test_the_http_free_search_modules_must_not_import_common_http(
+    module: str, statement: str
+) -> None:
+    path = f"{module.replace('.', '/')}/x.py"
+    sources = {path: statement, "common/http/__init__.py": ""}
+    [violation] = violations_of(sources)
+    assert violation.startswith(f"{path}: {module} must not import common.http ")
+    assert "fastapi and starlette" in violation
+
+
+def test_search_services_must_not_import_common_http() -> None:
+    """プランの受け入れ基準: `search.services` → `common.http` は違反になる(R-S1)。"""
+    sources = {"search/services/document_search.py": "from loreley_api.common.http import errors"}
+    [violation] = violations_of(sources)
+    assert violation.startswith(
+        "search/services/document_search.py: search.services must not import common.http"
+    )
+
+
+@pytest.mark.parametrize("library", ["fastapi", "starlette"])
+@pytest.mark.parametrize("module", sorted(SEARCH_MODULES_WITHOUT_HTTP))
+def test_the_http_free_search_modules_must_not_import_the_http_framework(
+    module: str, library: str
+) -> None:
+    path = f"{module.replace('.', '/')}/x.py"
+    for statement in (f"import {library}", f"from {library}.responses import JSONResponse"):
+        [violation] = violations_of({path: statement})
+        assert violation == f"{path}: {module} must not import {library} (HTTP framework)"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "search/routers/x.py",
+        "search/schemas/x.py",
+        "search/app.py",
+        "search/dependencies.py",
+        "search/openapi_export.py",
+    ],
+)
+def test_the_http_layers_of_search_may_import_the_http_framework(path: str) -> None:
+    sources = {
+        path: (
+            "from fastapi import APIRouter\n"
+            "from starlette.requests import Request\n"
+            "from loreley_api.common.http.errors import ApiError\n"
+        ),
+        "common/http/__init__.py": "",
+        "common/http/errors.py": "",
+    }
+    assert violations_of(sources) == []
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "from loreley_api.common.results import Ok, Failed",
+        "from loreley_api.common import timestamps",
+        "import unicodedata",
+        "import re",
+    ],
+)
+def test_the_http_free_search_modules_may_import_the_other_common_parts(statement: str) -> None:
+    sources = {
+        "search/services/x.py": statement,
+        "common/http/__init__.py": "",
+        "common/results.py": "",
+        "common/timestamps.py": "",
+    }
+    assert violations_of(sources) == []

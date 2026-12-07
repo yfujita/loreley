@@ -4,11 +4,12 @@
 ルールの実体。検査は AST で行い、import 文を実行しない。関数内・`TYPE_CHECKING` 内・`try` 内の
 import も検査する。
 
-モジュールの単位は、トップレベルのパッケージ(またはファイル)が基本。ただし `admin` は内部の
-サブパッケージ(`admin.routers` など。R4)、`infrastructure` は 3 つのモジュール
-(`infrastructure.opensearch` など。R6)が単位。`admin` 直下のファイル(`app.py` など)は `admin`。
+モジュールの単位は、トップレベルのパッケージ(またはファイル)が基本。ただし `admin`・`search` は
+内部のサブパッケージ(`admin.routers`・`search.services` など。R4・R-S3)、`infrastructure` は
+3 つのモジュール(`infrastructure.opensearch` など。R6)が単位。`admin`・`search` 直下のファイル
+(`app.py` など)は、それぞれ `admin`・`search`。
 
-機能パッケージ(`health`・`admin`、将来の `search`・`mcp`)は `FEATURE_PACKAGES` に足す。足すと
+機能パッケージ(`health`・`admin`・`search`、将来の `mcp`)は `FEATURE_PACKAGES` に足す。足すと
 許可表に行ができ、`main` だけがその入口を import できる。機能パッケージどうしと `server` は、
 機能パッケージを import できない(R2・R3)。
 
@@ -24,7 +25,7 @@ from pathlib import PurePosixPath
 
 PACKAGE = "loreley_api"
 
-FEATURE_PACKAGES: frozenset[str] = frozenset({"health", "admin"})
+FEATURE_PACKAGES: frozenset[str] = frozenset({"health", "admin", "search"})
 
 # 常にどのモジュールからも import してよい(R12: 共通部品。`common` は葉で、誰にも依存しない)。
 COMMON = "common"
@@ -50,6 +51,20 @@ ADMIN_SUBMODULES: tuple[str, ...] = (
 ADMIN_DIRECT_FILES: frozenset[str] = frozenset(
     {"app", "dependencies", "settings", "openapi_export"}
 )
+
+SEARCH = "search"
+# `search` の内部のサブパッケージ(R-S3)。`search/` 直下のファイルは `search` 自身。
+SEARCH_SUBMODULES: tuple[str, ...] = (
+    "routers",
+    "services",
+    "schemas",
+    "criteria",
+    "query",
+    "derivation",
+    "base",
+)
+# `search/` 直下に置いてよいファイル(入口。`search/__init__.py` も含む)。
+SEARCH_DIRECT_FILES: frozenset[str] = frozenset({"app", "dependencies", "openapi_export"})
 INFRASTRUCTURE = "infrastructure"
 OPENSEARCH = "infrastructure.opensearch"
 CRAWLER_CLIENT = "infrastructure.crawler_client"
@@ -59,6 +74,18 @@ INFRASTRUCTURE_MODULES: tuple[str, ...] = (OPENSEARCH, CRAWLER_CLIENT, PROBES)
 
 def admin_module(name: str) -> str:
     return f"{ADMIN}.{name}"
+
+
+def search_module(name: str) -> str:
+    return f"{SEARCH}.{name}"
+
+
+# R-S1: HTTP に依存しない `search` の 5 モジュール。MCP が同じサービスを使える境界で、
+# `fastapi`・`starlette`・`common.http` を import しない。`routers`・`schemas`・直下(`app` など)
+# は HTTP の層なので対象外。
+SEARCH_MODULES_WITHOUT_HTTP: frozenset[str] = frozenset(
+    search_module(name) for name in ("base", "criteria", "query", "derivation", "services")
+)
 
 
 @dataclass(frozen=True)
@@ -103,9 +130,13 @@ EXTERNAL_LIBRARY_OWNERS: dict[str, LibraryOwners] = {
     "aiohttp": LibraryOwners(),
 }
 
-# R5: `infrastructure` は HTTP の枠組み(`fastapi`・`starlette`)を import しない。
-# `common.http` 経由の間接 import も、`_check_internal_import` が禁じる(R12)。
+# R5・R-S1: `infrastructure` と、HTTP に依存しない `search` の 5 モジュールは、HTTP の枠組み
+# (`fastapi`・`starlette`)を import しない。`common.http` 経由の間接 import も、
+# `_check_internal_import` が禁じる(R12・R-S1)。
 LIBRARIES_FORBIDDEN_IN_INFRASTRUCTURE: frozenset[str] = frozenset({"fastapi", "starlette"})
+MODULES_WITHOUT_HTTP: frozenset[str] = frozenset(
+    {*INFRASTRUCTURE_MODULES, *SEARCH_MODULES_WITHOUT_HTTP}
+)
 
 
 def build_allowed(
@@ -157,6 +188,42 @@ def build_allowed(
         admin_module("derivation"): frozenset({admin_module("base")}),
         admin_module("schemas"): frozenset({admin_module("base")}),
         admin_module("base"): frozenset(),
+        # R-S3: search の内部は一方向。routers は infrastructure・derivation・query を
+        # import しない。criteria・query・derivation・schemas は base に、base は common だけに
+        # 依存する。
+        # `search`(直下)・services が infrastructure から import するのは Protocol と型だけ(慣習)。
+        # `criteria` を import するのは routers だけ(services・query は検証済みの型を受ける)。
+        # R-S4: `admin` と `search` は互いに import しない(許可表に行がなければ違反)。
+        SEARCH: frozenset(
+            {
+                search_module("routers"),
+                search_module("services"),
+                search_module("schemas"),
+                search_module("base"),
+                *infrastructure,
+            }
+        ),
+        search_module("routers"): frozenset(
+            {
+                search_module("services"),
+                search_module("schemas"),
+                search_module("criteria"),
+                search_module("base"),
+            }
+        ),
+        search_module("services"): frozenset(
+            {
+                search_module("query"),
+                search_module("derivation"),
+                search_module("base"),
+                *infrastructure,
+            }
+        ),
+        search_module("criteria"): frozenset({search_module("base")}),
+        search_module("query"): frozenset({search_module("base")}),
+        search_module("derivation"): frozenset({search_module("base")}),
+        search_module("schemas"): frozenset({search_module("base")}),
+        search_module("base"): frozenset(),
         # R6: infrastructure の 3 モジュールは互いに依存しない(共有する型は common)。
         **{module: frozenset() for module in INFRASTRUCTURE_MODULES},
     }
@@ -179,8 +246,9 @@ def module_of(dotted: str, feature_packages: Collection[str] = FEATURE_PACKAGES)
     """パッケージからの相対のドット名(例: `health.router`)を、モジュール名にする。
 
     各モジュールは、トップレベルのパッケージ(またはファイル)1つが単位。サブパッケージは
-    親のモジュールに含む。ただし `admin` の内部と `infrastructure` は、サブパッケージが単位
-    (`admin.routers`、`infrastructure.opensearch`)。分類できなければ None(未知のディレクトリ・
+    親のモジュールに含む。ただし `admin`・`search` の内部と `infrastructure` は、サブパッケージが
+    単位(`admin.routers`、`search.services`、`infrastructure.opensearch`)。分類できなければ None
+    (未知のディレクトリ・
     ファイルは、ルールの更新を促すため違反にする)。
     """
     parts = dotted.split(".") if dotted else []
@@ -191,6 +259,8 @@ def module_of(dotted: str, feature_packages: Collection[str] = FEATURE_PACKAGES)
         return _infrastructure_module_of(parts)
     if top == ADMIN and ADMIN in feature_packages:
         return _admin_module_of(parts)
+    if top == SEARCH and SEARCH in feature_packages:
+        return _search_module_of(parts)
     if top in {MAIN, CONFIG, SERVER, COMMON, *feature_packages}:
         return top
     return None
@@ -211,6 +281,18 @@ def _admin_module_of(parts: list[str]) -> str | None:
     # 直下のファイルは、2 要素のドット名(`admin.app`)。ディレクトリ(`admin.unknown.x`)は分類しない。
     if len(parts) == 2 and parts[1] in ADMIN_DIRECT_FILES:
         return ADMIN
+    return None
+
+
+def _search_module_of(parts: list[str]) -> str | None:
+    if len(parts) == 1:
+        return SEARCH
+    if parts[1] in SEARCH_SUBMODULES:
+        return search_module(parts[1])
+    # 直下のファイルは、2 要素のドット名(`search.app`)。ディレクトリ(`search.unknown.x`)は
+    # 分類しない。
+    if len(parts) == 2 and parts[1] in SEARCH_DIRECT_FILES:
+        return SEARCH
     return None
 
 
@@ -344,9 +426,10 @@ def _check_internal_import(
     target_module = module_of(imported, feature_packages)
     if target_module is None:
         return [Violation(path, f"imports unclassified module {imported!r}")]
-    # R12: infrastructure は `common.http` を import しない(`fastapi`・`starlette` を間接的に引く)。
-    # `common` の他の部品(`results`・`clock` など)は import してよい。
-    if own_module in INFRASTRUCTURE_MODULES and _is_common_http(imported):
+    # R12・R-S1: infrastructure と、HTTP に依存しない search の 5 モジュールは `common.http` を
+    # import しない(`fastapi`・`starlette` を間接的に引く)。`common` の他の部品(`results`・
+    # `clock` など)は import してよい。
+    if own_module in MODULES_WITHOUT_HTTP and _is_common_http(imported):
         return [
             Violation(
                 path,
@@ -398,7 +481,7 @@ def _external_import_names(node: ast.AST) -> list[str]:
 def _check_external_name(path: str, own_module: str, name: str) -> list[Violation]:
     violations: list[Violation] = []
     top_level_name = name.split(".")[0]
-    if own_module in INFRASTRUCTURE_MODULES and top_level_name in (
+    if own_module in MODULES_WITHOUT_HTTP and top_level_name in (
         LIBRARIES_FORBIDDEN_IN_INFRASTRUCTURE
     ):
         violations.append(

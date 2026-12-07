@@ -118,6 +118,7 @@ READER_FILES: dict[str, tuple[str, str]] = {
     "jobs_reader.py": ("OpenSearchJobsReader", "JobsReader"),
     "deletions_reader.py": ("OpenSearchDeletionsReader", "DeletionsReader"),
     "search_index_reader.py": ("OpenSearchSearchIndexReader", "SearchIndexReader"),
+    "documents_reader.py": ("OpenSearchDocumentsReader", "DocumentsReader"),
     "counts_reader.py": ("OpenSearchCountsReader", "CountsReader"),
     "cluster_reader.py": ("OpenSearchClusterReader", "ClusterReader"),
 }

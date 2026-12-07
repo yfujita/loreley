@@ -421,3 +421,7 @@ scripts/run-api-integration-test.sh --keep -k test_30   # 反復用。終了後�
 - 孤立サロゲートを Admin API から実 Crawler まで通す結合テストは追加していない(作業記録 0009)
 - この章の実行は 2026-12-02 の記録で、今の `main` での再実行ではない(Issue #48 のユーザー回答 Q3。2026-12-06)
 - 出典: `agent_tasks/_archive/20261202_add_datasource_description/` の 0008・0011
+
+---
+
+(2026-12-07 追記)Search API の結合テスト(`tests/integration/api/test_80_search.py` 以降)を同じスタック・同じスクリプトに足した。既存の Admin のシナリオの期待値は変えていない。結果は `docs/v0.x/test-results/search-api-integration.md`。

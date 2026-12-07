@@ -15,6 +15,7 @@ from loreley_api.common.concurrency import (
     CATEGORY_OPENSEARCH,
     CATEGORY_OPENSEARCH_REQUEST,
     CATEGORY_PROBE,
+    CATEGORY_SEARCH,
     DEFAULT_CATEGORY_LIMITS,
     Abandoned,
     BlockingRunner,
@@ -48,19 +49,21 @@ class ConcurrencyProbe:
             self.running -= 1
 
 
-def test_the_default_limits_are_16_4_8_and_4() -> None:
+def test_the_default_limits_are_16_4_8_4_and_16() -> None:
     assert dict(DEFAULT_CATEGORY_LIMITS) == {
         CATEGORY_OPENSEARCH: 16,
         CATEGORY_CRAWLER: 4,
         CATEGORY_PROBE: 8,
         CATEGORY_OPENSEARCH_REQUEST: 4,
+        CATEGORY_SEARCH: 16,
     }
     assert (
         CATEGORY_OPENSEARCH,
         CATEGORY_CRAWLER,
         CATEGORY_PROBE,
         CATEGORY_OPENSEARCH_REQUEST,
-    ) == ("opensearch", "crawler", "probe", "opensearch_request")
+        CATEGORY_SEARCH,
+    ) == ("opensearch", "crawler", "probe", "opensearch_request", "search")
 
 
 def test_run_returns_the_value_and_passes_the_arguments_in_another_thread() -> None:
@@ -136,12 +139,14 @@ def test_a_blocked_category_does_not_delay_another_category() -> None:
     [
         (CATEGORY_OPENSEARCH_REQUEST, CATEGORY_OPENSEARCH),
         (CATEGORY_OPENSEARCH, CATEGORY_OPENSEARCH_REQUEST),
+        (CATEGORY_SEARCH, CATEGORY_OPENSEARCH),
+        (CATEGORY_OPENSEARCH, CATEGORY_SEARCH),
     ],
 )
-def test_the_opensearch_request_category_and_the_opensearch_category_do_not_share_slots(
+def test_the_opensearch_related_categories_do_not_share_slots(
     full_category: str, other_category: str
 ) -> None:
-    """EP-15 が枠を使い切っても、既存の OpenSearch 読み取りは待たされない(その逆も)。"""
+    """EP-15・Search API が枠を使い切っても、既存の OpenSearch 読み取りは待たされない(その逆も)。"""
     runner = BlockingRunner(DEFAULT_CATEGORY_LIMITS)
     release = threading.Event()
     full_limit = DEFAULT_CATEGORY_LIMITS[full_category]

@@ -6,11 +6,17 @@ import pytest
 
 from loreley_api.common.results import Failed, Ok
 from loreley_api.infrastructure.opensearch.failure import PartialResponseError, ResponseShapeError
-from loreley_api.infrastructure.opensearch.ports import RecordResults, StoredRecord
+from loreley_api.infrastructure.opensearch.ports import (
+    RecordResults,
+    ScoredHit,
+    ScoredPage,
+    StoredRecord,
+)
 from loreley_api.infrastructure.opensearch.responses import (
     parse_counted_search,
     parse_mget,
     parse_msearch,
+    parse_scored_search,
     parse_search,
     parse_uncounted_search,
 )
@@ -18,6 +24,7 @@ from tests.infrastructure.opensearch.sample_responses import (
     hit,
     mget_doc,
     mget_response,
+    scored_hit,
     search_response,
     with_capped_total,
 )
@@ -249,3 +256,139 @@ def test_a_document_without_a_source_is_found_with_an_empty_source() -> None:
     response = mget_response(mget_doc("a"))
 
     assert parse(response, ["a"]) == {"a": Ok(StoredRecord("a", {}))}
+
+
+# --- Search API の検索の応答(`parse_scored_search`) ---
+
+
+def test_a_scored_search_keeps_the_score_and_the_highlight_of_each_hit() -> None:
+    response = search_response(
+        [
+            scored_hit("a", {"title": "t"}, score=2, highlight={"content": ["x", "y"]}),
+            scored_hit("b", score=None),
+        ],
+        total=12_345,
+    )
+
+    assert parse_scored_search(response) == ScoredPage(
+        total=12_345,  # 窓(10,000)を超えても正確
+        hits=(
+            ScoredHit("a", {"title": "t"}, score=2.0, highlight=("x", "y")),
+            ScoredHit("b", {}, score=None, highlight=()),
+        ),
+    )
+
+
+def test_a_scored_search_does_not_read_the_sort_values() -> None:
+    """`sort` の値(`document_id` を含む)は応答に出さないので、ヒットに持たない。"""
+    response = search_response(
+        [scored_hit("a", {}, sort=[1.5, 1_700_000_000_000, "SENTINEL-SORT-VALUE"])], total=1
+    )
+
+    [parsed_hit] = parse_scored_search(response).hits
+
+    assert parsed_hit == ScoredHit("a", {}, score=1.5, highlight=())
+    assert "SENTINEL-SORT-VALUE" not in repr(parsed_hit)
+
+
+def test_the_highlight_content_is_kept_as_is_without_trimming_or_joining() -> None:
+    fragments = [" leading and trailing ", "", "あ" * 1_500]
+    response = search_response([scored_hit("a", highlight={"content": fragments})], total=1)
+
+    [parsed_hit] = parse_scored_search(response).hits
+
+    assert parsed_hit.highlight == tuple(fragments)
+
+
+@pytest.mark.parametrize(
+    "highlight",
+    [
+        None,  # `highlight` キーなし(`extract_failed`・`no_match_size` なし)
+        {},
+        {"title": ["x"]},  # `content` 以外はハイライトの対象外
+        {"content": None},
+        {"content": "not an array"},
+        {"content": ["x", 1]},  # 一部が文字列でなければ、一部だけを使わず空にする
+        {"content": [None]},
+        "not an object",
+        ["x"],
+    ],
+)
+def test_an_unreadable_highlight_becomes_empty_instead_of_failing_the_search(
+    highlight: object,
+) -> None:
+    response = search_response([scored_hit("a", highlight=highlight)], total=1)
+
+    [parsed_hit] = parse_scored_search(response).hits
+
+    assert parsed_hit.highlight == ()
+
+
+def test_a_hit_whose_highlight_is_an_explicit_null_has_an_empty_highlight() -> None:
+    """`scored_hit` は `None` をキーの欠落にするので、`null` は応答を直接組んで置く。"""
+    response = search_response([scored_hit("a")], total=1)
+    response["hits"]["hits"][0]["highlight"] = None  # type: ignore[index]
+
+    [parsed_hit] = parse_scored_search(response).hits
+
+    assert parsed_hit.highlight == ()
+
+
+def test_a_hit_without_a_score_key_has_no_score() -> None:
+    response = search_response([hit("a", {})], total=1)
+
+    assert parse_scored_search(response).hits[0].score is None
+
+
+@pytest.mark.parametrize("score", ["1.5", True, [1.5], {"value": 1}])
+def test_a_score_that_is_not_a_number_is_a_shape_error(score: object) -> None:
+    with pytest.raises(ResponseShapeError):
+        parse_scored_search(search_response([scored_hit("a", score=score)], total=1))
+
+
+def test_a_scored_search_without_a_total_is_a_shape_error() -> None:
+    with pytest.raises(ResponseShapeError):
+        parse_scored_search(search_response([scored_hit("a")]))
+
+
+def test_a_scored_search_with_a_capped_total_is_a_shape_error() -> None:
+    response = with_capped_total(search_response([scored_hit("a")], total=10_000))
+
+    with pytest.raises(ResponseShapeError):
+        parse_scored_search(response)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        search_response([hit("a")], total=1, timed_out=True),
+        search_response([hit("a")], total=1, failed_shards=1),
+        None,
+        [],
+        {},
+        {"timed_out": False, "hits": {"hits": []}},
+        {"timed_out": False, "_shards": {"failed": "0"}, "hits": {"hits": []}},
+        {"timed_out": "false", "_shards": {"failed": 0}, "hits": {"hits": []}},
+        {"timed_out": False, "_shards": {"failed": 0}},
+        {"timed_out": False, "_shards": {"failed": 0}, "hits": {"hits": "x"}},
+        {"timed_out": False, "_shards": {"failed": 0}, "hits": {"hits": ["x"], "total": {}}},
+        {"timed_out": False, "_shards": {"failed": 0}, "hits": {"hits": [{}], "total": {}}},
+        {"timed_out": False, "_shards": {"failed": 0}, "hits": {"hits": [], "total": 5}},
+        {"timed_out": False, "_shards": {"failed": 0}, "hits": {"hits": [{"_id": 1}], "total": {}}},
+        {
+            "timed_out": False,
+            "_shards": {"failed": 0},
+            "hits": {"hits": [{"_id": "a", "_source": 1}], "total": {"value": 1}},
+        },
+    ],
+)
+def test_a_scored_search_rejects_the_same_responses_as_a_counted_search(response: object) -> None:
+    """検証は既存の `parse_counted_search` と共通(部分的な結果・形の異常は使わない)。"""
+    with pytest.raises((PartialResponseError, ResponseShapeError)) as counted:
+        parse_counted_search(response)
+
+    with pytest.raises(type(counted.value)) as scored:
+        parse_scored_search(response)
+
+    if isinstance(counted.value, PartialResponseError):
+        assert scored.value.timed_out == counted.value.timed_out  # type: ignore[attr-defined]

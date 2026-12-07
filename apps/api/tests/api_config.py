@@ -56,6 +56,7 @@ def make_api_config(**overrides: object) -> ApiConfig:
             response_timeout_seconds=60.0,
         ),
         http_probe=HttpProbeConfig(timeout_seconds=3.0),
+        openapi_enabled=False,
         admin=make_admin_settings(),
     )
     return dataclasses.replace(config, **overrides)
