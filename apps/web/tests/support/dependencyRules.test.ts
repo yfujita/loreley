@@ -1,5 +1,5 @@
 // @vitest-environment node
-// 依存ルール R1〜R17(F 6 章)と、それを表す eslint.config.js のゾーンの回帰テスト。
+// 依存ルール R1〜R17(F 6 章)・tests/support/shared/ の依存の制限(F 6 章の注記)と、それを表す eslint.config.js のゾーンの回帰テスト。
 // `npm run lint` は実ファイルしか検査しないので、規則を変えたときに、違反が止まらなくなることをここで検出する。
 // 各行は「ファイルの場所(ゾーンが決まる)・コード・期待する違反」。違反を期待しない行は、例外として許される書き方。
 import { readdirSync } from 'node:fs'
@@ -31,6 +31,9 @@ const IMPORT = 'no-restricted-imports'
 const GLOBALS = 'no-restricted-globals'
 const PROPERTIES = 'no-restricted-properties'
 const SYNTAX = 'no-restricted-syntax'
+/** tests/support/shared/ の依存の制限(R 番号を付けない規則。F 6 章の注記) */
+const SHARED_SUPPORT = 'tests/support/shared'
+const SHARED_SUPPORT_MESSAGE = '依存ルール(tests/support/shared)'
 
 const violates = (rule: string, ruleId: string, message = rule): Violation => ({
   rule,
@@ -870,6 +873,227 @@ const SAMPLES: Sample[] = [
     code: importing('../../src/admin/api'),
   },
 
+  // ── tests/support/shared/ の依存の制限(F 6 章の注記。R 番号なし): admin 固有のものに依存しない
+  {
+    title: 'shared が tests/support/admin/ を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('../admin/mount'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/support/admin/ の型を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importingType('../admin/fixtures/jobs'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/support/admin/ から re-export',
+    path: 'tests/support/shared/sample.ts',
+    code: `export { x } from '../admin/mount'\n`,
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/e2e/admin/ を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('../../e2e/admin/jobs/jobsHelpers'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が shared の中の admin ディレクトリを import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('./admin/x'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が src/admin/ を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('../../../src/admin/lib/viewState'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が src/admin/api(公開口)の型を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importingType('../../../src/admin/api'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が @/admin/** を import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('@/admin/lib/viewState'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が @/admin を import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('@/admin'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が公開口 @/admin/api の型だけを import',
+    path: 'tests/support/shared/sample.ts',
+    code: importingType('@/admin/api'),
+    violation: violates(SHARED_SUPPORT, IMPORT, '公開口 @/admin/api の型も使えません'),
+  },
+  {
+    title: 'shared の *.test.ts が @/admin/** を import',
+    path: 'tests/support/shared/sample.test.ts',
+    code: importing('@/admin/lib/viewState'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/support/admin/ を動的 import',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const load = () => import('../admin/mount')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が src/admin/ を相対パスで動的 import',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const load = () => import('../../../src/admin/lib/viewState')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が @/admin/** を動的 import',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const load = () => import('@/admin/lib/viewState')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が @/admin を動的 import',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const load = () => import('@/admin')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: "shared が文字列 '/api/admin/v1' を持つ",
+    path: 'tests/support/shared/sample.ts',
+    code: `export const base = '/api/admin/v1/jobs'\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: "shared がテンプレートリテラルに '/api/admin/v1' を持つ",
+    path: 'tests/support/shared/sample.ts',
+    code: 'export const url = `/api/admin/v1/${1}`\n',
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: "shared がテンプレートリテラルの途中に '/api/admin/v1' を持つ",
+    path: 'tests/support/shared/sample.ts',
+    code: 'export const url = `http://localhost:15173/api/admin/v1/${1}`\n',
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared がモックのパス(**/api/admin/v1/**)を持つ',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const pattern = '**/api/admin/v1/**'\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が型の位置の import() で @/admin/api を参照',
+    path: 'tests/support/shared/sample.ts',
+    code: `export type Status = import('@/admin/api').JobStatus\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が typeof import() で tests/support/admin/ を参照',
+    path: 'tests/support/shared/sample.ts',
+    code: `export type MountModule = typeof import('../admin/mount')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が typeof import() で @/admin を参照',
+    path: 'tests/support/shared/sample.ts',
+    code: `export type AdminModule = typeof import('@/admin')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  // tests の規則の引き継ぎ(shared の新しい規則の報告で通らないよう、R 番号を含むメッセージで判定する)
+  {
+    title: 'shared が生成コードを @/ で import(tests の規則を引き継ぐ)',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('@/admin/api/generated/client.gen'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title: 'shared が admin/api の中身を相対パスで import(tests の規則を引き継ぐ)',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('../../../src/admin/api/errors/toApiError'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title: 'shared が生成コードを動的 import(tests の規則を引き継ぐ)',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const load = () => import('../../../src/admin/api/generated/client.gen')\n`,
+    violation: violates('R2', SYNTAX, '依存ルール(R2)'),
+  },
+  {
+    title: 'shared が @hey-api/* を import(tests の規則を引き継ぐ)',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('@hey-api/client-fetch'),
+    violation: violates('R3', IMPORT, '依存ルール(R3)'),
+  },
+  {
+    title: 'shared が fetch を呼ぶ(tests の規則を引き継ぐ)',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const response = fetch('/x')\n`,
+    violation: violates('R3', GLOBALS, '依存ルール(R3)'),
+  },
+  {
+    title: 'shared が XMLHttpRequest を使う(tests の規則を引き継ぐ)',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const request = new XMLHttpRequest()\n`,
+    violation: violates('R3', GLOBALS, '依存ルール(R3)'),
+  },
+  {
+    title: 'shared が e2eServer.ts と同じ形の /admin/ を含む URL を持つ(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: "export const E2E_HOST = 'localhost:15173'\nexport const E2E_BASE_URL = `http://${E2E_HOST}/admin/`\n",
+  },
+  {
+    title: 'shared が Admin API 以外の /admin/ を含む URL を持つ(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const url = 'http://localhost:15173/admin/src/admin/api/index.ts'\n`,
+  },
+  {
+    title: 'shared が shared の中を相対パスで import(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('./unmockedApi'),
+  },
+  {
+    title: 'shared が名前に admin を含むだけのファイルを import(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('./adminLikeName'),
+  },
+  {
+    title: 'shared が admin で終わるだけのディレクトリを import(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('./sysadmin/x'),
+  },
+  {
+    title: 'shared が shared の中を動的 import(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const load = () => import('./unmockedApi')\n`,
+  },
+  {
+    title: 'shared が外部パッケージを import(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: `import { test } from '@playwright/test'\nimport { QueryClient } from '@tanstack/vue-query'\nexport { test, QueryClient }\n`,
+  },
+  {
+    title: 'shared が fetch を差し替える(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: `globalThis.fetch = (() => Promise.resolve(new Response())) as typeof fetch\n`,
+  },
+  {
+    title: 'tests/support/admin/ が shared を import(許される)',
+    path: 'tests/support/admin/sample.ts',
+    code: importing('../shared/unmockedApi'),
+  },
+  {
+    title: 'tests/support/admin/ は公開口の型とモックのパスを使ってよい(許される)',
+    path: 'tests/support/admin/sample.ts',
+    code: `${importingType('@/admin/api')}export const pattern = '**/api/admin/v1/**'\n`,
+  },
+
   // ── 未所属: ts 以外の拡張子も対象(scss・css・画像などは対象外)
   {
     title: '未所属の .mts',
@@ -995,6 +1219,12 @@ describe('ゾーンの所属', () => {
     ['src/admin/api/errors/errorTable.contract.test.ts', 'tests'],
     ['tests/support/admin/mount.ts', 'tests'],
     ['tests/e2e/admin/shell/shell.spec.ts', 'tests'],
+    ['tests/support/setup.ts', 'tests'],
+    ['tests/support/shared/e2eTest.ts', 'tests-support-shared'],
+    // `**/*.test.ts`(tests ゾーンの files)にも一致するが、tests ゾーンの ignores で除く。
+    ['tests/support/shared/unmockedApi.test.ts', 'tests-support-shared'],
+    // shared の下のサブディレクトリも新ゾーンに属する(tests ゾーンの ignores とずれると、どのゾーンにも属さなくなる)。
+    ['tests/support/shared/sub/sample.ts', 'tests-support-shared'],
     ['src/admin/foo/sample.ts', 'unclassified'],
     ['src/admin/features/sample.ts', 'unclassified'],
     ['src/admin/lib/Sample.vue', 'unclassified'],

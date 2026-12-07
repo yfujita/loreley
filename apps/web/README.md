@@ -88,7 +88,7 @@ npx playwright test tests/e2e/infrastructure/ --list             # 実行せず�
 `tests/support/` はテストの共通部品。置き場は依存先で決める。
 
 - `admin/`: Admin View 固有。`@/admin/**` の型・実装や、Admin API(`/api/admin/v1`)に依存するもの。`mount.ts`・`composableTesting.ts`(本番に近い Router・QueryClient・Vuetify の土台でのマウント)、`fetchStub.ts`(`fetch` を差し替えて生成クライアントを実際に通す)、`apiErrors.ts`・`mockApi.ts`(エラー応答のビルダーと E2E の API モック)、`blankPage.ts`、`screenCases.ts`(横断確認の画面一覧)、`fixtures/`(API 応答のサンプル。Vitest と E2E で共有)など
-- `shared/`: アプリ固有の実装・型・フィクスチャに依存しない、共通利用を想定したテスト基盤。`e2eTest.ts`・`unmockedApi.ts`(`test` の拡張と、未モックの `/api/` を失敗にするガード。実環境への誤接続を防ぐ要)、`e2eServer.ts`、`browser.ts`、`layout.ts`、`queryTesting.ts`、`resizeObserverStub.ts`。現時点の実行環境に固有の設定値(`e2eServer.ts` の `/admin/` を含む base URL など)は許容する。アプリを追加するときに必要な汎用化はそのとき行う
+- `shared/`: アプリ固有の実装・型・フィクスチャに依存しない、共通利用を想定したテスト基盤。`e2eTest.ts`・`unmockedApi.ts`(`test` の拡張と、未モックの `/api/` を失敗にするガード。実環境への誤接続を防ぐ要)、`e2eServer.ts`、`browser.ts`、`layout.ts`、`queryTesting.ts`、`resizeObserverStub.ts`。現時点の実行環境に固有の設定値(`e2eServer.ts` の `/admin/` を含む base URL、`unmockedApi.test.ts` の URL のサンプル)は許容する。アプリを追加するときに必要な汎用化はそのとき行う。admin に依存しないことは `npm run lint` が検査する(下の「依存ルール」)
 - 直下: Vitest の基盤とルールの検査。`setup.ts`(Vitest の共通設定)、`dependencyRules.test.ts`・`dependencyMatrix.test.ts`・`eslintInstance.ts`(依存ルールの検査)、`environment.test.ts`
 
 新しい部品は、`admin/` の型・実装・API パスに依存するなら `admin/`、依存しないなら `shared/` に置く。`fetchStub.ts` は `apiErrors.ts` の型を使うため `admin/` にある。
@@ -134,7 +134,25 @@ E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対
 
 ## 依存ルール
 
-モジュール間の依存(層の向き、`@/` 別名の使用、Vuetify・Vue Query・`@mdi/js`・HTTP の使用場所など。R1〜R17)は、`eslint.config.js` の `no-restricted-imports` などで機械検査する。`npm run lint` が検査する。規則を変えたときに違反が止まらなくならないよう、違反サンプルのテストが `tests/support/dependencyRules.test.ts`(と `dependencyMatrix.test.ts`)にある。設計は `docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.7.md` の 6 章。
+モジュール間の依存(層の向き、`@/` 別名の使用、Vuetify・Vue Query・`@mdi/js`・HTTP の使用場所など。R1〜R17)は、`eslint.config.js` の `no-restricted-imports` などで機械検査する。`npm run lint` が検査する。規則を変えたときに違反が止まらなくならないよう、違反サンプルのテストが `tests/support/dependencyRules.test.ts`(と `dependencyMatrix.test.ts`)にある。設計は `docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.8.md` の 6 章。
+
+### `tests/support/shared/` の依存の制限
+
+`tests/support/shared/` は admin 固有のものに依存しない共通のテスト基盤なので、テストの規則(R2 と R3 の一部)に加えて、次を禁止する(設計は同じ 6 章の注記「`tests/support/shared/` の依存の制限」。R 番号は付けていない)。
+
+- admin という名前のディレクトリへの相対 import(`../admin/mount`・`../../../src/admin/lib/viewState`・`../../e2e/admin/…` など)
+- `@/admin`・`@/admin/**` の import。`import type` も禁止で、公開口 `@/admin/api` の型も使えない
+- 上の 2 つを指す動的 `import()` と、型の位置の `import()`(`import('@/admin/api').JobStatus`・`typeof import('../admin/mount')`)
+- 文字列 `/api/admin/v1`(文字列リテラルとテンプレートリテラル。モックのパス `**/api/admin/v1/**` も含む)
+
+仕組み: `eslint.config.js` のゾーン `tests-support-shared`(`tests/support/shared/**/*.ts`。`*.test.ts` を含む)が、テストのゾーン `tests` の規則のオプションに上の禁止を足した 1 つのブロックで検査する(flat config では同じ規則を持つブロックが後のものに置き換わるため)。`tests` ゾーンは `tests/support/shared/**` を `ignores` で除く。メッセージは `依存ルール(tests/support/shared):` で始まる。`dependencyRules.test.ts` に、違反の行・テストの規則を引き継いでいることの行・許される行・ゾーンの所属の行がある。
+
+例外:
+
+- `e2eServer.ts` の base URL(`` `http://${E2E_HOST}/admin/` ``)は `/api/admin/v1` を含まないので、検査にかからない(設定・無効化コメントでの例外はない)
+- `unmockedApi.test.ts` の URL のサンプルのうち `/api/admin/v1` を含む行は、行ごとに理由つきの `// eslint-disable-next-line no-restricted-syntax -- …` で許している(URL の判定に使うサンプルで、Admin API への依存ではない)。例外を足すときも、ファイル単位・ゾーン単位では除外せず、行ごとに理由を書く
+
+検査の限界: 動的 `import()` は指定が文字列リテラルのときだけ検査する。admin を指す `vi.mock('<パス>')` などの文字列の引数(`/api/admin/v1` を含めば検査にかかる)、`import.meta.glob` のパターン、コメント、`.ts` 以外のファイルは対象外。
 
 ## ディレクトリ構成
 
@@ -172,7 +190,7 @@ nginx/                 web コンテナの Nginx 設定
 
 ## 設計書
 
-- `docs/v0.x/system-design/ui-admin/frontend/`: アーキテクチャ(`ui-admin-frontend-architecture-v0.6.md`)とモジュール構成(`ui-admin-frontend-module-structure-v0.7.md`)。版番号が最大のものが最新
+- `docs/v0.x/system-design/ui-admin/frontend/`: アーキテクチャ(`ui-admin-frontend-architecture-v0.6.md`)とモジュール構成(`ui-admin-frontend-module-structure-v0.8.md`)。版番号が最大のものが最新
 - `docs/v0.x/system-design/ui-admin/`: Admin 画面の機能設計(機能一覧・MVP と将来拡張の区分)
 - `docs/v0.x/ui-design/`: UI デザイン仕様・ワイヤーフレーム・静的 HTML モック(`mockups/`)
 
