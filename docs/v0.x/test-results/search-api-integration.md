@@ -118,6 +118,6 @@
 
 ## 9. 未検証・未確認
 
-- ヒープが大きい環境、OpenSearch が別ホストの環境での挙動。CI(GitHub Actions)・Linux ホストでの実行。
+- ヒープが大きい環境、OpenSearch が別ホストの環境での挙動。HEAVY・MEASURE を有効にした Linux ホストでの実行(通常範囲は Linux の CI で成功済み)。
 - `limit=100` の全件が 5 MiB 級(100 件)の実測。`type=plain` + `max_analyzer_offset` を実際の API の設定に組み込んだときの api 経由の挙動。
 - `total_opened` の増分の揺れの原因。urllib3「Connection pool is full」の実発生数。設計書の 1,506 を出したコーパス。
