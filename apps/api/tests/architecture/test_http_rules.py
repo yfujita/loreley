@@ -300,7 +300,9 @@ def test_no_module_imports_cors_middleware() -> None:
 def test_route_functions_are_found_and_all_are_async() -> None:
     sources = load_package_sources()
 
-    assert "health/router.py:healthz" in find_route_functions(sources)  # 空振りしていない
+    route_functions = find_route_functions(sources)
+    assert "health/router.py:healthz" in route_functions  # 空振りしていない
+    assert "search/routers/documents.py:search_documents" in route_functions
     assert find_sync_route_functions(sources) == []
 
 
@@ -309,7 +311,7 @@ def test_dependencies_passed_to_depends_are_all_async() -> None:  # R9
 
     # 空振りしていないことの確認(`request_input.py` の `Depends(...)` が見つかる)。
     used_in = {use.path for use in find_dependency_uses(sources)}
-    assert "admin/routers/request_input.py" in used_in
+    assert {"admin/routers/request_input.py", "search/routers/request_input.py"} <= used_in
     assert find_sync_dependencies(sources) == []
 
 
@@ -332,7 +334,7 @@ def test_every_fastapi_call_states_the_http_defaults_explicitly() -> None:
 
     # 空振りしていないことの確認(外側の `create_app` とサブアプリの `FastAPI(...)` が見つかる)。
     found_in = [call.split(":")[0] for call in find_fastapi_calls(sources)]
-    assert {"server/app.py", "admin/app.py"} <= set(found_in)
+    assert {"server/app.py", "admin/app.py", "search/app.py"} <= set(found_in)
     assert find_fastapi_calls_missing_arguments(sources) == []
 
 
