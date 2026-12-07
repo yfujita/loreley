@@ -3,9 +3,9 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: P7 完了。R-C(P6a〜P7 のレビュー)へ
+- 現在工程: R-C(code-reviewer の指摘対応済み。test-reviewer へ)
 - 最終更新: 2026-12-07
-- 最新作業記録: 0016-p7-readme-and-open-items.md
+- 最新作業記録: 0017-review-c-code-fixes.md
 
 ## 有効な作業プラン
 
@@ -13,12 +13,13 @@
 
 ## 現在の状況
 
-ユーザーが 0002・0003 を承認した(2026-12-07)。5 MiB 級の機能テストは CI に載せない。補足 S1〜S4 は 0004 に記録済み。P0 は完了(0005。ブランチ `feature/20261207-implement-search-api`、開始 SHA `ef99555695920ae5368027078da944ba8c7a343b`、ベースライン 3941 passed、SAPI-U-13 は Crawler のコネクタが NFC を保証・Indexer は正規化しない)。P1 も完了(0006。`openapi_enabled` の共通区画化、`search` 区分 16、3946 passed)。P2 も完了(0007。`documents_reader`・`parse_scored_search`、4020 passed)。P3 も完了(0008。search の base・criteria・query・derivation、アーキテクチャ・契約テスト更新、4628 passed)。R-A レビューも完了(0009。code-reviewer 指摘なし、test-reviewer の Important 解消。4652 passed)。P4a も完了(0010。services・dependencies・Admin との一致テスト、4731 passed)。P4b も完了(0011。schemas・routers・app・openapi_export、5051 passed)。P5 も完了(0012。main への組み込み、5088 passed、admin の OpenAPI 出力は開始 SHA とバイト一致)。R-B レビューも完了(0013。両レビュアー要修正なし、採用した軽微な指摘は対応済み、5089 passed)。P6a も完了(0014。結合テスト 57 passed・0 skipped、合成文書の安全条件は fail-closed)。**digest の長さが本文長に比例しうる件(設計書の約 1,500 文字と食い違い)が見つかり、P6b で実測してユーザーに判断を仰ぐ**。P6b も完了(0015。HEAVY ありの全件 70 passed・必須の skipped 0、MEASURE 6 passed。結果は `docs/v0.x/test-results/search-api-integration.md`)。**digest の断片は区切りのない連続で本文全体になり上限がない**ことを実測で確認(設計書の約 1,500 文字は不成立。API の不具合ではない)。**ユーザーの判断: 現行の契約のまま実装を完了し、設計書の改訂は別タスク**(0016)。P7 も完了(`apps/api/README.md` 更新、実装時確認事項の整理)。
+ユーザーが 0002・0003 を承認した(2026-12-07)。5 MiB 級の機能テストは CI に載せない。補足 S1〜S4 は 0004 に記録済み。P0 は完了(0005。ブランチ `feature/20261207-implement-search-api`、開始 SHA `ef99555695920ae5368027078da944ba8c7a343b`、ベースライン 3941 passed、SAPI-U-13 は Crawler のコネクタが NFC を保証・Indexer は正規化しない)。P1 も完了(0006。`openapi_enabled` の共通区画化、`search` 区分 16、3946 passed)。P2 も完了(0007。`documents_reader`・`parse_scored_search`、4020 passed)。P3 も完了(0008。search の base・criteria・query・derivation、アーキテクチャ・契約テスト更新、4628 passed)。R-A レビューも完了(0009。code-reviewer 指摘なし、test-reviewer の Important 解消。4652 passed)。P4a も完了(0010。services・dependencies・Admin との一致テスト、4731 passed)。P4b も完了(0011。schemas・routers・app・openapi_export、5051 passed)。P5 も完了(0012。main への組み込み、5088 passed、admin の OpenAPI 出力は開始 SHA とバイト一致)。R-B レビューも完了(0013。両レビュアー要修正なし、採用した軽微な指摘は対応済み、5089 passed)。P6a も完了(0014。結合テスト 57 passed・0 skipped、合成文書の安全条件は fail-closed)。**digest の長さが本文長に比例しうる件(設計書の約 1,500 文字と食い違い)が見つかり、P6b で実測してユーザーに判断を仰ぐ**。P6b も完了(0015。HEAVY ありの全件 70 passed・必須の skipped 0、MEASURE 6 passed。結果は `docs/v0.x/test-results/search-api-integration.md`)。**digest の断片は区切りのない連続で本文全体になり上限がない**ことを実測で確認(設計書の約 1,500 文字は不成立。API の不具合ではない)。**ユーザーの判断: 現行の契約のまま実装を完了し、設計書の改訂は別タスク**(0016)。P7 も完了(`apps/api/README.md` 更新、実装時確認事項の整理)。R-C の code-reviewer(修正後可・Important 3)の指摘は 0017 のとおり対応済み(結合テスト 86 passed・19 skipped=HEAVY/MEASURE のみ)。
 
 ## 次のアクション
 
-1. メインが共通検証と結合テスト全件(HEAVY あり)を再実行
-2. R-C(code-reviewer → test-reviewer。差分 `ad3cc39..HEAD`)→ タスクレビュー → P8(PR・CI)
+1. R-C の test-reviewer(結合テストの変異確認では Docker・結合テストを回さない)
+2. メインが共通検証と結合テスト全件(HEAVY あり)を再実行
+3. タスクレビュー → P8(PR・CI)
 
 ## 未解決事項
 

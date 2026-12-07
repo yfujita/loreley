@@ -400,13 +400,26 @@ def wait_for_idle(api: "AdminApi") -> dict[str, Any]:
     Job Runner は直列なので、前のテストのジョブが残っていると、次のテストの実行の窓を乱す。
     """
 
+    unavailable_count = 0
+
     def fetch_active_jobs() -> dict[str, Any]:
+        nonlocal unavailable_count
         response = api.list_jobs(status="active")
-        if is_unavailable_response(response):
-            # 5 MiB 級の文書を読んだ直後は、OpenSearch のヒープが埋まって 429 由来の 503 に
-            # なりうる。アイドルの確認の失敗にせず、回復を待つ(続けば、最後の状態つきで上限の超過)。
-            return {"total": None, "unavailable": response.text[:200]}
-        return dict(expect_json(response, 200))
+        # 5 MiB 級の文書を読んだ直後は、OpenSearch のヒープが埋まって 429 由来の 503 になりうる。
+        # その負荷をかける実行(HEAVY・MEASURE)のときだけ、アイドルの確認の失敗にせず回復を待つ。
+        # 通常の実行では 503 を許さず、そのまま失敗にする。
+        if is_unavailable_response(response) and is_heavy_or_measure_enabled():
+            unavailable_count += 1
+            # 続けば、観測した回数と最後の状態つきで上限の超過になる。
+            return {
+                "total": None,
+                "unavailable": response.text[:200],
+                "unavailable_count": unavailable_count,
+            }
+        jobs = dict(expect_json(response, 200))
+        if unavailable_count > 0:
+            jobs["unavailable_count"] = unavailable_count
+        return jobs
 
     return poll_until(
         fetch_active_jobs,
@@ -906,7 +919,9 @@ WRITER_429_PAUSE_SECONDS = 3.0
 WRITER_429_RETRIES = 20
 # OpenSearch コンテナが公開するポートの、コンテナ側。
 OPENSEARCH_CONTAINER_PORT = "9200/tcp"
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
+# `localhost` は許さない。`::1` に解決され、同じポートを使う別のプロセスへ書くおそれがある
+# (compose は 127.0.0.1 だけに publish するので、`localhost` を許す理由もない)。
+OPENSEARCH_HOST = "127.0.0.1"
 
 
 class SyntheticWriteRefusedError(AssertionError):
@@ -940,20 +955,25 @@ def verify_loreley_it_opensearch(opensearch_url: str) -> str:
     """接続先が `loreley-it` の compose プロジェクトの OpenSearch であることを確認する。
 
     次をすべて満たすときだけ通る。満たさない・確認できないときは `SyntheticWriteRefusedError`。
-      - URL が `http` で、ホストが 127.0.0.1 か localhost(compose は 127.0.0.1 だけに publish する)
+      - URL が `http` で、ホストが 127.0.0.1(compose は 127.0.0.1 だけに publish する。
+        `localhost` は別のプロセスに解決されうるので拒否する)
       - `com.docker.compose.project=loreley-it` かつ `com.docker.compose.service=opensearch` の、
         実行中のコンテナがちょうど 1 つあり、`inspect` でもラベルが同じ
       - そのコンテナが、ホストの 127.0.0.1 の接続先ポートを、コンテナの 9200 に publish している
         (別プロジェクトの OpenSearch・Fess など、同じポートを使う別の相手には届かない)
+      - 接続先の `GET /` の `name`(ノード名)が、そのコンテナのホスト名と一致する(compose は
+        `node.name` を指定しないので、OpenSearch のノード名はコンテナのホスト名になる。接続先が
+        そのコンテナの OpenSearch であることを、応答の側からも確かめる)
       - 検索インデックスのエイリアスが、ちょうど 1 つの索引を指している(書き込み先が曖昧にならない)
     エイリアスが指す実体の索引名を返す。
     """
     parsed = urlsplit(opensearch_url)
     port = parsed.port
-    if parsed.scheme != "http" or parsed.hostname not in LOOPBACK_HOSTS or port is None:
+    if parsed.scheme != "http" or parsed.hostname != OPENSEARCH_HOST or port is None:
         raise SyntheticWriteRefusedError(
-            f"LORELEY_IT_OPENSEARCH_URL={opensearch_url!r} は、127.0.0.1 または localhost の "
-            "ポートつき http の URL ではありません(合成文書は書きません)"
+            f"LORELEY_IT_OPENSEARCH_URL={opensearch_url!r} は、{OPENSEARCH_HOST} のポートつき "
+            "http の URL ではありません(localhost・他のホスト・https は拒否します。"
+            "合成文書は書きません)"
         )
 
     container_ids = _docker_output(
@@ -976,19 +996,31 @@ def verify_loreley_it_opensearch(opensearch_url: str) -> str:
         )
     container = json.loads(_docker_output(["inspect", "--format", "{{json .}}", container_ids[0]]))
     labels = container["Config"]["Labels"] or {}
-    if labels.get("com.docker.compose.project") != COMPOSE_PROJECT_NAME:
+    if (
+        labels.get("com.docker.compose.project") != COMPOSE_PROJECT_NAME
+        or labels.get("com.docker.compose.service") != "opensearch"
+    ):
         raise SyntheticWriteRefusedError(
-            f"コンテナのラベルが project={COMPOSE_PROJECT_NAME} ではありません"
+            f"コンテナのラベルが project={COMPOSE_PROJECT_NAME}・service=opensearch ではありません"
             "(合成文書は書きません)"
         )
     bindings = (container["NetworkSettings"]["Ports"] or {}).get(OPENSEARCH_CONTAINER_PORT) or []
     if not any(
-        binding.get("HostIp") == "127.0.0.1" and binding.get("HostPort") == str(port)
+        binding.get("HostIp") == OPENSEARCH_HOST and binding.get("HostPort") == str(port)
         for binding in bindings
     ):
         raise SyntheticWriteRefusedError(
-            f"{COMPOSE_PROJECT_NAME} の opensearch は 127.0.0.1:{port} に publish されていません"
-            f"(publish: {bindings}。接続先は別の相手の可能性があります。合成文書は書きません)"
+            f"{COMPOSE_PROJECT_NAME} の opensearch は {OPENSEARCH_HOST}:{port} に publish されて"
+            f"いません(publish: {bindings}。接続先は別の相手の可能性があります。"
+            "合成文書は書きません)"
+        )
+
+    node_name = httpx.get(f"{opensearch_url}/", timeout=10.0).json().get("name")
+    if node_name != container["Config"]["Hostname"]:
+        raise SyntheticWriteRefusedError(
+            f"接続先の OpenSearch のノード名 {node_name!r} が、{COMPOSE_PROJECT_NAME} の "
+            f"opensearch コンテナのホスト名 {container['Config']['Hostname']!r} と一致しません"
+            "(接続先は別の相手の可能性があります。合成文書は書きません)"
         )
 
     response = httpx.get(f"{opensearch_url}/_alias/{SEARCH_INDEX}", timeout=10.0)
@@ -1495,6 +1527,10 @@ def is_search_measure_enabled() -> bool:
     return os.environ.get(SEARCH_MEASURE_ENV) == "1"
 
 
+def is_heavy_or_measure_enabled() -> bool:
+    return is_search_heavy_enabled() or is_search_measure_enabled()
+
+
 # --- 長文の合成(5 MiB 級) ---
 
 HEAVY_TEXT_UTF8_BYTES = 5 * 1024 * 1024
@@ -1597,12 +1633,31 @@ def _japanese_unbroken(rng: random.Random, utf8_bytes: int, markers: dict[str, s
 # 503 `unavailable` にする。再試行の途中の 429 は、アプリのログに出ない(`opensearch` ロガーは
 # ERROR 以上に固定)。最終失敗は WARNING の `opensearch read failed: ... status=429` が 1 行出る。
 # 裏付けは次の 2 つ。
-#   (a) api のログの `status=429` の行数(最終失敗の件数)。`status=429` 以外の失敗の行が増えて
-#       いれば、429 以外の原因の 503 が混じっている
+#   (a) api のログの `status=429` の行数(最終失敗の件数)。`status=429` 以外の失敗の行(下の
+#       `OTHER_UNAVAILABLE_LOG_MARKERS` を含む)が増えていれば、429 以外の原因の 503 が混じっている
 #   (b) OpenSearch が数える拒否の累計(`search` の `rejected`、サーキットブレーカの `tripped`。
 #       再試行を含む 429 の総数の目安)。(b) と (a) の差が、再試行で吸収された 429 の目安
 
 READ_FAILED_LOG_MARKER = "opensearch read failed"
+# 503 `unavailable` になりうる、`opensearch read failed` 以外の経路のログの文言(`other` に数える)。
+# アプリのコードは import せず、文言を文字列で持つ。アプリ側の文言を変えたら、ここも直す
+# (直し忘れると、その経路の 503 が「裏付けのない 503」として検出されなくなる)。
+# 出典(apps/api/src/loreley_api/ 以下):
+#   - infrastructure/opensearch/failure.py `failed_from_exception`: 400(`RequestError`)は ERROR
+#     `opensearch rejected a request: ... status=400`(応答は他の失敗と同じ 503)
+#   - infrastructure/opensearch/responses.py: `mget` の一部の文書の失敗は WARNING
+#     `opensearch mget had failed documents: ...`(その文書は `unavailable` の失敗になる)
+#   - search/services/unreadable_log.py: ERROR `search document has unreadable fields: ...`
+#     (SEP-01 は行を除外、SEP-02 は形の異常として拒否)
+#   - search/services/source_list.py: ERROR `search source has unreadable fields: ...`
+#     (SEP-03 の行の除外)
+# 除外(`outcome=excluded`)は 503 にならないが、同じ窓にあれば安全側に疑う(原因不明として数える)。
+OTHER_UNAVAILABLE_LOG_MARKERS = (
+    "opensearch rejected a request",
+    "opensearch mget had failed documents",
+    "search document has unreadable fields",
+    "search source has unreadable fields",
+)
 READ_FAILED_STATUS_PATTERN = re.compile(r"\bstatus=(\d+|n/a)\b")
 READ_FAILED_TIMEOUT_MARKER = "kind=timeout"
 # 最終失敗のログが、docker のログに現れるまでの待ち。
@@ -1614,15 +1669,38 @@ _PROCESS_STARTED_AT = time.monotonic()
 
 @dataclass(frozen=True)
 class ReadFailureCounts:
-    """api のログの `opensearch read failed` の行数(最終失敗の件数)。
+    """api のログの、503 `unavailable` になりうる最終失敗の行数。
 
-    `timeout` は `kind=timeout`(読み取りのタイムアウト。ステータスなし)。Search は、タイムアウトも
-    429 も同じ 503 `unavailable` で返すので、応答だけでは区別できず、ログで分ける。
+    `status_429` は `opensearch read failed ... status=429`。`timeout` は同じ行の `kind=timeout`
+    (読み取りのタイムアウト。ステータスなし)。Search は、タイムアウトも 429 も同じ 503
+    `unavailable` で返すので、応答だけでは区別できず、ログで分ける。`other` は、それ以外の
+    `opensearch read failed`(`status=429` でも `kind=timeout` でもない)と、
+    `OTHER_UNAVAILABLE_LOG_MARKERS` の行(400 の拒否・`mget` の失敗・読めない値のある文書)。
     """
 
     status_429: int
     timeout: int
     other: int
+
+
+def count_read_failures(lines: Iterable[str]) -> ReadFailureCounts:
+    """api のログの行から、503 `unavailable` になりうる最終失敗を、原因ごとに数える。"""
+    status_429 = 0
+    timeout = 0
+    other = 0
+    for line in lines:
+        if READ_FAILED_LOG_MARKER not in line:
+            if any(marker in line for marker in OTHER_UNAVAILABLE_LOG_MARKERS):
+                other += 1
+            continue
+        match = READ_FAILED_STATUS_PATTERN.search(line)
+        if match is not None and match.group(1) == "429":
+            status_429 += 1
+        elif READ_FAILED_TIMEOUT_MARKER in line:
+            timeout += 1
+        else:
+            other += 1
+    return ReadFailureCounts(status_429=status_429, timeout=timeout, other=other)
 
 
 class ApiLogReader:
@@ -1658,20 +1736,7 @@ class ApiLogReader:
         return result.stdout.splitlines()
 
     def read_failure_counts(self) -> ReadFailureCounts:
-        status_429 = 0
-        timeout = 0
-        other = 0
-        for line in self.lines():
-            if READ_FAILED_LOG_MARKER not in line:
-                continue
-            match = READ_FAILED_STATUS_PATTERN.search(line)
-            if match is not None and match.group(1) == "429":
-                status_429 += 1
-            elif READ_FAILED_TIMEOUT_MARKER in line:
-                timeout += 1
-            else:
-                other += 1
-        return ReadFailureCounts(status_429=status_429, timeout=timeout, other=other)
+        return count_read_failures(self.lines())
 
     def count_lines_containing(self, text: str) -> int:
         return sum(1 for line in self.lines() if text in line)
@@ -1843,6 +1908,8 @@ _MEMORY_UNIT_MIB = {
     "GiB": 1024.0,
 }
 SAMPLED_SERVICES = ("api", "opensearch")
+# `docker stats` が失敗したときの、次の試行までの待ち。
+STATS_RETRY_PAUSE_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -1872,6 +1939,8 @@ class ContainerStatsSampler:
             service: compose_service_container_id(service) for service in services
         }
         self.samples: list[ContainerSample] = []
+        # `docker stats` の失敗・解釈できない出力の回数。サンプルが 0 件のときの切り分けに使う。
+        self.failed_attempts = 0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._started_at = 0.0
@@ -1889,7 +1958,7 @@ class ContainerStatsSampler:
         """`service` のサンプルの件数・CPU(最大・平均 %)・メモリ(最大・平均 MiB)。"""
         picked = [sample for sample in self.samples if sample.service == service]
         if not picked:
-            return {"samples": 0}
+            return {"samples": 0, "failed_attempts": self.failed_attempts}
         cpus = [sample.cpu_percent for sample in picked]
         memories = [sample.memory_mib for sample in picked]
         return {
@@ -1898,6 +1967,7 @@ class ContainerStatsSampler:
             "cpu_mean_percent": round(sum(cpus) / len(cpus), 1),
             "memory_max_mib": round(max(memories), 1),
             "memory_mean_mib": round(sum(memories) / len(memories), 1),
+            "failed_attempts": self.failed_attempts,
         }
 
     def median_interval_secs(self) -> float | None:
@@ -1910,31 +1980,43 @@ class ContainerStatsSampler:
             container_id: service for service, container_id in self._container_ids.items()
         }
         while not self._stop.is_set():
-            result = subprocess.run(
-                ["docker", "stats", "--no-stream", "--format", "{{json .}}", *by_container],
-                capture_output=True,
-                text=True,
-                timeout=DOCKER_INSPECT_TIMEOUT_SECONDS,
-                check=False,
+            try:
+                self._sample_once(by_container)
+            except (subprocess.TimeoutExpired, ValueError, KeyError, AssertionError):
+                # 1 回の失敗で測定を止めない(ValueError は JSON の解釈、AssertionError は
+                # `parse_memory_mib` の想定外の形)。
+                self.failed_attempts += 1
+                self._stop.wait(STATS_RETRY_PAUSE_SECONDS)
+
+    def _sample_once(self, by_container: dict[str, str]) -> None:
+        result = subprocess.run(
+            ["docker", "stats", "--no-stream", "--format", "{{json .}}", *by_container],
+            capture_output=True,
+            text=True,
+            timeout=DOCKER_INSPECT_TIMEOUT_SECONDS,
+            check=False,
+        )
+        elapsed = time.monotonic() - self._started_at
+        if result.returncode != 0:
+            # 失敗が続いても、`docker` を休みなく呼び続けないよう、短く待つ。
+            self.failed_attempts += 1
+            self._stop.wait(STATS_RETRY_PAUSE_SECONDS)
+            return
+        for line in result.stdout.splitlines():
+            row = json.loads(line)
+            service = next(
+                (name for cid, name in by_container.items() if cid.startswith(row["ID"])), None
             )
-            elapsed = time.monotonic() - self._started_at
-            if result.returncode != 0:
+            if service is None:
                 continue
-            for line in result.stdout.splitlines():
-                row = json.loads(line)
-                service = next(
-                    (name for cid, name in by_container.items() if cid.startswith(row["ID"])), None
+            self.samples.append(
+                ContainerSample(
+                    elapsed_secs=elapsed,
+                    service=service,
+                    cpu_percent=float(row["CPUPerc"].rstrip("%")),
+                    memory_mib=parse_memory_mib(row["MemUsage"]),
                 )
-                if service is None:
-                    continue
-                self.samples.append(
-                    ContainerSample(
-                        elapsed_secs=elapsed,
-                        service=service,
-                        cpu_percent=float(row["CPUPerc"].rstrip("%")),
-                        memory_mib=parse_memory_mib(row["MemUsage"]),
-                    )
-                )
+            )
 
 
 def compose_service_container_id(service: str) -> str:

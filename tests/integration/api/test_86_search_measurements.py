@@ -31,7 +31,8 @@
       起きていない証拠にならない)。代わりに `_nodes/stats/http` の `total_opened`(OpenSearch への
       接続の累計)の増加を、同じ長さの無負荷の時間の増加と並べて記録する。
     - 5 MiB 級の文書は、1 MiB・4 件から段階的に増やす(`LONG_STAGES`)。段階ごとに最悪ケースの
-      単独実行を測り、不安定(200 以外・再起動・OOM)なら増やすのをやめ、直前の段階で残りを測る。
+      単独実行を測り、不安定(200 以外・再起動・OOM)なら増やすのをやめ、直前の段階で残りを測る
+      (1 段目が不安定なら、その段階を使う)。裏付けのない 503 などの S1 違反は、段階を止めずに失敗にする。
 
 参照する設計書の章:
     - search-api-architecture-v0.1.md 10.1・10.2(429・同時実行の枠)、12(負荷)、13.6(長文)
@@ -261,6 +262,10 @@ def run_measured_phase(
         "final_failures_status_429_in_api_log": delta.final_failures_429,
         "final_failures_timeout_in_api_log": delta.final_failures_timeout,
         "final_failures_other_in_api_log": delta.final_failures_other,
+        # 429 の行数 - 503 の件数。余り(正)は、応答が 503 になっていない失敗(クライアントが待ちきれず
+        # 切った要求など)か、ほかのクライアントの失敗。負は、429 でなく読み取りのタイムアウトが 503 の
+        # 一部を占めたとき。
+        "status_429_lines_minus_503_responses": delta.final_failures_429 - unavailable_count,
         "opensearch_search_rejected_delta": delta.search_rejected,
         "opensearch_breaker_tripped_delta": delta.breaker_tripped,
         "opensearch_http_total_opened_delta": delta.http_total_opened,
@@ -533,7 +538,11 @@ def long_corpus(
 
     段階ごとに最悪ケースの単独実行(`LONG_PHASE_SECONDS` 秒、1 ワーカー、要求の間を
     `SINGLE_PACE_SECONDS` 空ける)を測り、200 以外(429 由来の 503 を含む)・再起動・OOM・応答時間が
-    `STAGE_UNSTABLE_P95_MS` 超なら、その段階を捨てて直前の段階を使う。
+    `STAGE_UNSTABLE_P95_MS` 超なら「不安定」とし、その段階を捨てて直前の段階を使う(段階を上げるのを
+    やめてよいのは、この判定のときだけ)。1 段目が不安定なら、直前の段階がないので、その段階を使う。
+
+    裏付けのない 503・500・接続断(0004 S1 の違反)、文書の書き込みの失敗、書き込みの安全条件の拒否は、
+    段階を止める理由にせず、そのまま例外にして失敗させる。
     """
     final_stack = ExitStack()
     final: tuple[str, tuple[str, ...], int] | None = None
@@ -563,39 +572,54 @@ def long_corpus(
                     sample_containers=True,
                     cool_down_seconds=LONG_COOL_DOWN_SECONDS,
                 )
-            except AssertionError as error:
+            except BaseException:
                 stage_stack.close()
-                stages_observed.append(
-                    {"stage": [utf8_bytes // MIB, count], "stopped_because": str(error)[:300]}
-                )
-                observed(
-                    "SIT-114 stage stopped (not raised: the ascent ends here)", stages_observed[-1]
-                )
-                break
+                raise
             worst = describe(results["search_worst_case"], LONG_PHASE_SECONDS)
             states = summary["containers_before_after"]
             p95 = worst["latency_of_200"].get("p95_ms", float("inf"))
-            stable = (
-                set(worst["statuses"]) == {"200"}
-                and states["before"] == states["after"]
-                and p95 <= STAGE_UNSTABLE_P95_MS
-            )
+            unstable_reasons = [
+                reason
+                for reason, is_unstable in (
+                    (
+                        f"statuses {sorted(worst['statuses'])} are not only 200",
+                        set(worst["statuses"]) != {"200"},
+                    ),
+                    (
+                        f"container state changed {states['before']} -> {states['after']}",
+                        states["before"] != states["after"],
+                    ),
+                    (
+                        f"p95 {p95} ms exceeds {STAGE_UNSTABLE_P95_MS} ms",
+                        p95 > STAGE_UNSTABLE_P95_MS,
+                    ),
+                )
+                if is_unstable
+            ]
             stages_observed.append(
                 {
                     "stage": [utf8_bytes // MIB, count],
-                    "stable": stable,
+                    "stable": not unstable_reasons,
+                    "unstable_reasons": unstable_reasons,
                     "worst_case_single": worst,
                     "per_hit_ms_p50": round(worst["latency_of_200"].get("p50_ms", 0) / count, 1),
                 }
             )
-            if not stable:
+            if unstable_reasons and final is not None:
                 stage_stack.close()
                 observed("SIT-114 stage judged unstable; the ascent ends here", stages_observed[-1])
                 break
             final_stack.close()
             final_stack = stage_stack
             final = (source_id, document_ids, utf8_bytes)
-        assert final is not None, f"no stage was stable: {stages_observed}"
+            if unstable_reasons:
+                # 直前の段階がないので、この段階を測定の相手にする(値への assertion は置かない)。
+                observed(
+                    "SIT-114 the first stage was unstable; it is used as the corpus anyway",
+                    stages_observed[-1],
+                )
+                break
+        assert final is not None, "LONG_STAGES must not be empty"
         yield LongCorpus(
             source_id=final[0],
             utf8_bytes_each=final[2],

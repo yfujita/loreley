@@ -65,7 +65,7 @@
 | SEP-02 | `GET /documents/{document_id}` | 文書 1 件の取得(本文の切り出し `offset`・`max_length`) |
 | SEP-03 | `GET /sources` | 検索対象のデータソース一覧(文書数・最終完了日時) |
 
-- 失敗は `400 invalid_request`(入力。`details.errors` に項目ごと)、`404 document_not_found`(SEP-02)、`503 unavailable`(OpenSearch の失敗はすべて。`retryable=true`)。OpenSearch が 429 を返したときは 2 回まで再試行する
+- 失敗は `400 invalid_request`(入力。`details.errors` に項目ごと)、`404 document_not_found`(SEP-02)、`503 unavailable`(OpenSearch の失敗はすべて。`retryable=true`)。OpenSearch の一時的な失敗(429・500・502・503・504・接続エラー)は、`OPENSEARCH_MAX_RETRIES`(既定 2)回まで再試行する
 - **`digest`(本文の断片)は API 側で切らない**。句読点・語区切りのない長い連続(漢字のみ・空白なしの ASCII など)では、断片が本文全体になり、応答が非常に大きくなりうる(5 MiB の文書で約 15.7 MB/3 ヒットを実測。`docs/v0.x/test-results/search-api-integration.md`)。クライアントは応答サイズを考慮する。この挙動に合わせた設計書の改訂は別タスクで扱う
 - 5 MiB 級の本文を連続して読むと、OpenSearch の親サーキットブレーカーが 429 を返し、Search・Admin とも 503 になりうる(同じ OpenSearch に依存し、分離されていない)。読み取りのタイムアウトも同じ 503 で返す(区別はログの `kind`・`status`)
 

@@ -2,7 +2,7 @@
 
 compose で起動した**実 OpenSearch・実 Indexer・実 Crawler・実 api(Admin API・Search API)・実 web(Nginx)**に対して、ホストの pytest から実行する結合テスト。テストは Admin API(`127.0.0.1:8080`、`/api/admin/v1`)と Search API(同じ `api` の `/api/search/v1`)の HTTP を呼び、必要に応じて OpenSearch を直接読んで期待値を独立に計算し、API の応答と突き合わせる。Search のシナリオ(SIT-80 以降。`test_80_search.py`)は、検索インデックスへ**合成文書を直接書く**ので、書き込み先を専用スタックに限る安全条件がある(「合成文書の安全条件」)。障害系では、`docker compose -p loreley-it stop/start` で Crawler・Indexer・OpenSearch・web を止めて戻す。
 
-> **確認状況**: 実行結果(passed 件数・所要時間・環境・観測値)は、Admin API は [docs/v0.x/test-results/admin-api-integration.md](../../../docs/v0.x/test-results/admin-api-integration.md)、Search API は `docs/v0.x/test-results/search-api-integration.md`(Search API 実装の P6 で作成する)に書く。この文書には書かない。
+> **確認状況**: 実行結果(passed 件数・所要時間・環境・観測値)は、Admin API は [docs/v0.x/test-results/admin-api-integration.md](../../../docs/v0.x/test-results/admin-api-integration.md)、Search API は [docs/v0.x/test-results/search-api-integration.md](../../../docs/v0.x/test-results/search-api-integration.md)に書く。この文書には書かない。
 > macOS(x86_64)・compose v2.3.3・uv 0.13.8 でのみ確認した。Linux ホストなどは未確認。
 > 2026-11-26 に、実行スクリプトを共通化し排他ロックなどを入れた版で再実行し、23 passed(終了コード 0、実行後の残骸なし。同環境。詳細は結果文書の 10 章)。
 
@@ -42,7 +42,7 @@ Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`d
 リポジトリのルートで、スクリプトを実行する。スタックの起動、起動の待機、pytest、後始末(`down -v` と `data/` の削除)までを行う。
 
 ```sh
-scripts/run-api-integration-test.sh                  # 全シナリオ(57 テスト。Admin 41 + Search 16。5 MiB 級・実測の 19 テストは既定で skip)
+scripts/run-api-integration-test.sh                  # 全件(86 テスト。Admin 41 + Search 16 + 基盤の確認 29。5 MiB 級・実測の 19 テストは既定で skip)
 scripts/run-api-integration-test.sh --keep           # 終了後もスタックと data/ を残す(デバッグ用)
 scripts/run-api-integration-test.sh -k test_30       # 1 ファイルだけ(ファイル名の語で絞る)
 scripts/run-api-integration-test.sh -k "test_30 or test_40"   # 複数ファイル
@@ -135,6 +135,8 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 ## 結果の見方
 
 - 失敗したテストの詳細は、`results/` のログの `FAILURES` の節にある。スタックの状態は、同じ実行の最後に出る `docker compose ps -a` と各サービスのログの末尾(異常終了のとき)を見る。`--keep` で残したスタックなら、`docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration/api/compose.test.yaml logs api`(`crawler`・`indexer` も同様)で全体を見られる
+- `wait_for_idle`(各テストの前後のジョブの待ち)は、通常は 503 を許さず失敗にする。`LORELEY_IT_SEARCH_HEAVY=1` か `LORELEY_IT_SEARCH_MEASURE=1` のときだけ、5 MiB 級の文書を読んだ後の 429 由来の 503 を回復待ちとして許し、時間切れのメッセージに観測した 503 の回数(`unavailable_count`)を含める
+- Search の結果の記録は [docs/v0.x/test-results/search-api-integration.md](../../../docs/v0.x/test-results/search-api-integration.md)(5 MiB 級の機能テスト・実測の `[observed]`、429 の裏付けの結果を含む)
 - `--keep` で残したスタックに対して pytest を繰り返すと、テストが作るソース(`it-` で始まる。削除しない。Search のシナリオも 1 回の実行で 3 つ足す(SIT-92 の 2 つと SIT-93 の 1 つ)。合成文書は削除される)が積み上がる。`support.py` の `OpenSearchProbe` は、ソースの全件を 1 回の検索(上限 100 件)で読み、上限に達するとアサートで失敗する(AIT-30 の全行照合など)。**100 件に達する前に、`down -v` でスタックごと作り直す**
 - 窓を見逃したときのテスト(AIT-20・50・60)は、見逃したことが分かるメッセージで失敗する。待ちが上限を超えたときは、最後に観測した状態が付く
 - 障害系は、設計が複数の値を許す箇所の実測値を `[observed]` 付きで出力する(`-rP` でログに残る)
@@ -142,7 +144,7 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 41 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 16 テスト(`test_80_search.py`)。合計 57 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 41 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 16 テスト(`test_80_search.py`)。合計 57 テスト。スタックに接続しない基盤の確認(`test_05_guards.py`。29 テスト。下の「基盤の確認」)があり、通常の全件は 86 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
 
 | ID | ファイル | EP | 何を確認するか |
 | --- | --- | --- | --- |
@@ -200,6 +202,14 @@ SEP-01 は `GET /api/search/v1/documents`、SEP-02 は `GET /api/search/v1/docum
 | SIT-94 | SEP-01 | SAA-U-6: NFC 後に 256 コードポイントの `q`(異なる CJK 256 個・絵文字 256 個・CJK + 結合文字 128 組・CJK 128 語の空白区切り)の挙動を `[observed]`(assertion は 200 か 503 `unavailable`・`retryable=true`) |
 | SIT-95 | SEP-01 | SAA-U-8: api に直接送った長い URL(`source_ids` 50 件 × 256 文字、未知のパラメータ名を 8・20・60 KiB)の挙動を `[observed]`(assertion は HTTP の応答があり 500 でない) |
 
+### 基盤の確認(`test_05_guards.py`。29 テスト。スタックに接続しない)
+
+SIT・AIT のシナリオではない。`docker` と OpenSearch への HTTP を差し替えて、テスト基盤の安全装置を確かめる。スタックが起動していなくても動く(このファイルだけ `conftest.py` の自動のフィクスチャを何もしないものに差し替えている。`-k test_05` で単独に実行できる)。
+
+- `verify_loreley_it_opensearch`(合成文書の書き込み先の確認。「合成文書の安全条件」の 1)の許可 1 件と拒否: URL(`localhost`・`::1`・10.0.0.5・ドメイン名・https・ポートなし・http 以外。docker も HTTP も呼ばずに拒否)、docker を実行できない・失敗する、コンテナが 0 個・2 個、プロジェクトまたはサービスのラベルが違う、接続先ポートの publish がない(別ポート・別の `HostIp`・publish なし)、ノード名とコンテナのホスト名の不一致、エイリアスが 2 つの索引を指す
+- `count_read_failures`(429 由来の 503 の裏付けに使う api のログの数え方。上の「429 由来の 503 の区別」): `status=429`・`kind=timeout` の分け方、`other` に数える行(`status=503`・応答の形の異常・400 の拒否・`mget` の失敗・読めない値のある文書・ソース)、`OTHER_UNAVAILABLE_LOG_MARKERS` の文言がすべて試料の行に当たること
+- 実機のログに対する集計の確認は、`test_85_*`・`test_86_*` の実行(ログの実際の文言との一致)が担う
+
 ### 5 MiB 級の機能テストと実測(`test_85_*`・`test_86_*`。環境変数で有効にしたときだけ動く)
 
 通常の実行(スクリプト・CI)では skip する。ローカルで Search API の結合テストを確認するとき(P6)は、必ず有効にして実行する(`LORELEY_IT_SEARCH_HEAVY=1` は全件実行に付ける。`LORELEY_IT_SEARCH_MEASURE=1` は別の起動で付ける)。**環境変数が未設定のときだけ skip する**。有効なのに、合成文書の安全条件(「合成文書の安全条件」)・スタックの状態・容量などで実行できないときは、skip ではなく失敗にする(必須の機能テストを skip のまま完了にしない)。
@@ -217,15 +227,19 @@ SEP-01 は `GET /api/search/v1/documents`、SEP-02 は `GET /api/search/v1/docum
 | SIT-115 | `test_86_search_measurements.py` | 実測: 区切りのない漢字だけの 5 MiB 級の本文 4 件(`digest` が本文全体になる最悪の形)の、キーワードなし・`limit=100` の単独(間を 0.5 秒空ける)と同時実行 4。応答サイズ・所要時間・CPU・メモリ |
 
 - **機能テスト(SIT-100〜102)**は、合否がある。合格は、200 で応答の形・内容が正しいこと(取得した本文が投入した本文と一致、切り出しの範囲・`next_offset`・`total_length` が S のとおり、`digest` の断片が本文の部分文字列)。許容する例外は、**429 由来と裏付けられた 503 `unavailable`・`retryable=true` だけ**(下の「429 由来の 503 の区別」)。裏付けられない 503・500・応答の破損・不正な JSON は失敗。許容した 503 は、5 秒待って送り直す(6 回まで。続くなら検証できないので失敗)。
-- **実測(SIT-110〜115)**は、**値に対する assertion を置かない**。確認するのは、Search・Admin・`/healthz` の応答が 200 か、429 由来と裏付けられた 503 であることだけ。値は条件(並列度・時間・件数・文書のサイズ)と一緒に `[observed]` で出力する(`-rP`)。応答時間はホストの Python のスレッドから見た値(スレッド・GIL の影響を含む)。負荷は、同じ api へ一定時間(10 秒。長い文書は 20 秒)背中合わせに送り(「単独の基準」は、512 MB のヒープの 429 を避けるため、要求の間を 0.5 秒空ける)、Admin・`/healthz` は別のスレッドが 0.2 秒おきに測る。`docker stats --no-stream` は 1 回が 1〜2 秒かかるので、間を空けずに繰り返す(間隔の中央値を記録する)。
-- 5 MiB 級の文書は、1 MiB × 4 件から、5 MiB × 4・10・20 件へ**段階的に増やす**(SIT-114 の `stage`)。段階ごとに最悪ケースの単独実行を測り、200 以外・再起動・OOM・応答時間が 30 秒超になったら、その段階を捨てて直前の段階で残りを測る。`limit=100` の全件(100 件 = 約 500 MiB)は Docker のメモリ(約 4 GB)では投入できない。
+- **実測(SIT-110〜115)**は、**値に対する assertion を置かない**。確認するのは、Search・Admin・`/healthz` の応答が 200 か、429 由来と裏付けられた 503 であることだけ。値は条件(並列度・時間・件数・文書のサイズ)と一緒に `[observed]` で出力する(`-rP`)。応答時間はホストの Python のスレッドから見た値(スレッド・GIL の影響を含む)。負荷は、同じ api へ一定時間(10 秒。長い文書は 20 秒)背中合わせに送り(「単独の基準」は、512 MB のヒープの 429 を避けるため、要求の間を 0.5 秒空ける)、Admin・`/healthz` は別のスレッドが 0.2 秒おきに測る。`docker stats --no-stream` は 1 回が 1〜2 秒かかるので、間を空けずに繰り返す(間隔の中央値を記録する)。失敗(終了コード非 0・タイムアウト・解釈できない出力)は 1 秒待って続け、回数を `failed_attempts` に記録する(サンプルが 0 件のときの切り分けに使う)。
+- 5 MiB 級の文書は、1 MiB × 4 件から、5 MiB × 4・10・20 件へ**段階的に増やす**(SIT-114 の `stage`)。段階ごとに最悪ケースの単独実行を測り、200 以外(429 由来の 503 を含む)・再起動・OOM・応答時間が 30 秒超になったら「不安定」とし、その段階を捨てて直前の段階で残りを測る(`[observed]` の `unstable_reasons` に理由を出す)。**1 段目が不安定なときは、直前の段階がないので、その段階を使う**(値への assertion は置かない)。段階を止めてよいのは「不安定」の判定のときだけで、裏付けのない 503・500・接続断・文書の書き込みの失敗・書き込みの安全条件の拒否は、段階を止めずにテストを失敗にする。`limit=100` の全件(100 件 = 約 500 MiB)は Docker のメモリ(約 4 GB)では投入できない。
 - 文書の本文は決まった種(seed)から作る(同じ条件なら同じ本文)。日本語の乱数の本文は、ひらがなから U+3095・U+3096(ゕ・ゖ)を除く(実機の unified ハイライタがこの 2 文字を区切りとして扱い、「句読点のない連続」でも断片が切れてしまうため)。
 
 #### 429 由来の 503 の区別(0004 S1)
 
 応答が 503 `unavailable`・`retryable=true` というだけでは、429 由来と判定しない。次の 2 つで裏付ける(`support.py` の `ApiLogReader`・`RejectionObserver`)。
 
-- **最終的な失敗**(api が再試行を尽くして 503 を返した件数): api のログ(`docker compose -p loreley-it ... logs api`。読み取りだけ)の WARNING `opensearch read failed: operation=... status=429` の行数。`status=429` 以外の `opensearch read failed` の行が増えていたら、429 以外の原因の 503 が混じっているので失敗にする。ログの件数は、スナップショットの差で数える(時計のずれに左右されない)。
+- **最終的な失敗**(api が再試行を尽くして 503 を返した件数): api のログ(`docker compose -p loreley-it ... logs api`。読み取りだけ)の行を、次のとおりに数える(`support.py` の `count_read_failures`)。ログの件数は、スナップショットの差で数える(時計のずれに左右されない)。
+  - `status_429`: WARNING `opensearch read failed: operation=... status=429`。429 由来の 503 の裏付けになるのは、この行だけ
+  - `timeout`: 同じ `opensearch read failed` の行のうち `kind=timeout`(読み取りのタイムアウト。ステータスなし)
+  - `other`: 上の 2 つ以外の `opensearch read failed`(`status=503` や、応答の形の異常による `status=n/a` など)と、503 `unavailable` になりうる次の経路の行(`support.py` の `OTHER_UNAVAILABLE_LOG_MARKERS`。**アプリのコードは import せず文言を文字列で持つ**ので、アプリ側の文言を変えたら直す。出典は `apps/api/src/loreley_api/` 以下の `infrastructure/opensearch/failure.py`(`opensearch rejected a request`。400)・`infrastructure/opensearch/responses.py`(`opensearch mget had failed documents`)・`search/services/unreadable_log.py`(`search document has unreadable fields`)・`search/services/source_list.py`(`search source has unreadable fields`)。読めない値のある文書の除外(`outcome=excluded`)は 503 にならないが、同じ窓にあれば安全側に疑う)
+  - `other` の行が増えていたら、429 以外の原因の 503 が混じっているので失敗にする。「`status_429` の行数 ≥ 503 の件数」を満たしていても、`other` が増えていれば失敗になる。実測は、`status_429` の行数から 503 の件数を引いた値を `[observed]`(`status_429_lines_minus_503_responses`)に出す。正の余りは、応答が 503 になっていない失敗(クライアントが待ちきれず切った要求など)か、ほかのクライアントの失敗。負は、読み取りのタイムアウトが 503 の一部を占めたとき
 - **再試行を含む 429 の総数**: OpenSearch が数える `thread_pool.search.rejected` と `breakers.*.tripped` の増加(`_nodes/stats/thread_pool,breaker,http`。読み取りだけ)。再試行の途中の 429 は、api のログに出ない(`opensearch` ロガーは ERROR 以上に固定)ので、こちらでしか分からない。総数と最終失敗の件数の差が、再試行で吸収された 429 の目安(opensearch-py は呼び出しを最大 3 回行う)。機能テストは、こちらでの裏付けを**記録するだけ**で必須にしない(拒否は `search` のスレッドプール以外のサーキットブレーカでも起きうる)。
 - **Search は、読み取りのタイムアウトも 429 も同じ 503 `unavailable` で返す**ので、応答だけでは区別できない。api のログでは、タイムアウトは `kind=timeout`(`status=n/a`)、429 は `status=429` で分かれる。**機能テストは、`status=429` だけを許容する**(タイムアウトは失敗)。**実測は、過負荷の結果として起きうる読み取りのタイムアウトの 503(`kind=timeout`)も、原因が分かる 503 として許容し、件数を別に記録する**(`final_failures_timeout_in_api_log`)。どちらでもない最終失敗(`status=429` でも `kind=timeout` でもない)が増えたら、実測でも失敗にする。
 - 接続の作り直し(urllib3 の "Connection pool is full, discarding connection")は WARNING で、api の `urllib3` ロガーが ERROR 以上に固定されているため、ログに出ない。実測は `_nodes/stats/http` の `total_opened` の増加で観測する(無負荷の同じ長さの時間の増加と並べる)。
@@ -236,9 +250,10 @@ SEP-01 は `GET /api/search/v1/documents`、SEP-02 は `GET /api/search/v1/docum
 Search のシナリオは、検索インデックスのエイリアス(`loreley-documents`)へ**合成文書をテストが直接書く**(アプリの書き込み経路ではない)。理由は、結合テスト用の compose が原本の上限を 64 KiB にしていて、`extract_failed`・日付なし・句読点なしの長い連続・10,001 件などを、実パイプラインでは作れないため(search-api-architecture 13.3)。書き込みの範囲が広い(最大で 10,001 件超)ので、`support.py` の `SyntheticDocumentWriter` に集約し、次の条件を **fail-closed**(確認できなければ書かずに失敗する。**skip にしない**)で守る。
 
 1. **書き込み先が `loreley-it` の専用スタックの OpenSearch である**ことを、セッションに 1 回(`synthetic_documents` フィクスチャ。最初に使われたとき)確認する。確認の方法(`verify_loreley_it_opensearch`):
-   - `LORELEY_IT_OPENSEARCH_URL` が `http://127.0.0.1:<ポート>` か `http://localhost:<ポート>` である(他のホスト・https は拒否)
-   - `docker ps` で、ラベル `com.docker.compose.project=loreley-it` と `com.docker.compose.service=opensearch` を持つ**実行中のコンテナがちょうど 1 つ**あり、`docker inspect` でも同じプロジェクトのラベルである
+   - `LORELEY_IT_OPENSEARCH_URL` が `http://127.0.0.1:<ポート>` である(`localhost`・他のホスト・https は拒否する。`localhost` は `::1` などに解決されて、同じポートを使う別のプロセスへ書くおそれがあるため。スクリプトと既定の接続先は 127.0.0.1)
+   - `docker ps` で、ラベル `com.docker.compose.project=loreley-it` と `com.docker.compose.service=opensearch` を持つ**実行中のコンテナがちょうど 1 つ**あり、`docker inspect` でも同じ 2 つのラベルを持つ
    - そのコンテナが、ホストの `127.0.0.1:<接続先のポート>` をコンテナの 9200 に publish している(同じポートを別のアプリ(別プロジェクトの OpenSearch・Fess など)が使っていても、接続先がそちらでないことを確かめる)
+   - 接続先の `GET /` の `name`(ノード名)が、そのコンテナの `Config.Hostname` と一致する(compose は `node.name` を指定しないので、ノード名はコンテナのホスト名になる)。接続先がそのコンテナの OpenSearch であることを、応答の側から確かめる
    - 検索インデックスのエイリアスが、ちょうど 1 つの索引(実体 `loreley-documents-000001`)を指している
    - docker を実行できない・上のどれかを満たさない・確認できないときは `SyntheticWriteRefusedError`(`AssertionError`)。書き込みの口(`SyntheticDocumentWriter`)が作られないので、合成文書を使うテストは**エラーで止まる**
 2. **`source_id` は `it-search-` で始まり、実行ごとに一意**(`new_source_id`。`unique_id` の流儀)。書き込み・削除・件数の確認は、その実行で作った `source_id` 以外を拒否する。
