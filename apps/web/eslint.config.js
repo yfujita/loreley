@@ -1,6 +1,6 @@
 // ESLint(flat config)。整形は Prettier だけが行うので、衝突する規則は eslint-config-prettier で無効にする。
 //
-// 依存ルール R1〜R17(docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.7.md 6 章)は
+// 依存ルール R1〜R17(docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.8.md 6 章)は
 // `no-restricted-imports`・`no-restricted-globals`・`no-restricted-properties`・`no-restricted-syntax` で表す。
 //
 // flat config では、同じ規則を設定するブロックが複数あると、後のブロックのオプションが前のブロックを
@@ -40,6 +40,7 @@ const ALL_FEATURES = FEATURES.map((name) => `feature-${name}`)
 const withChildren = (moduleName) => [moduleName, `${moduleName}/**`]
 
 const TEST_FILES = ['**/*.test.ts', 'tests/**/*.ts']
+const TESTS_SUPPORT_SHARED_DIR = 'tests/support/shared/'
 const PARENT_RELATIVE_IMPORT = '(?:^|/)\\.\\.(?:/|$)'
 // タイマーは `window.setTimeout`・`window.setInterval` で書く。`src/` の非テストには Node の型が効かないが、
 // テストの型検査(tsconfig.test.json)では効くため、素の `setTimeout` は戻り値の型が環境で変わる(number と Timeout)。
@@ -345,6 +346,63 @@ function buildTestRules() {
 }
 
 /**
+ * tests/support/shared/ に適用する規則(F 6 章の注記「tests/support/shared/ の依存の制限」)。
+ * shared は admin に依存しない共通のテスト基盤なので、tests の規則に加えて admin への依存(公開口の型を含む)を禁止する。
+ * 同じ規則を設定するブロックが複数あると後が前を置き換えるため、tests の規則のオプションに足して 1 ブロックにする。
+ */
+function buildTestsSupportSharedRules() {
+  const testRules = buildTestRules()
+  const [, testImportOptions] = testRules['no-restricted-imports']
+  const [, ...testSyntaxRules] = testRules['no-restricted-syntax']
+
+  const prefix = '依存ルール(tests/support/shared):'
+  // `@/admin`・`@/admin/**` か、`./`・`../` で始まり `admin` という区切りを含む指定(esquery の正規表現)。
+  const adminSpecifierRegex = '/^(?:@\\/admin(?:\\/|$)|\\.{1,2}\\/(?:.*\\/)?admin(?:\\/|$))/'
+  const adminApiPathMessage = `${prefix} shared には Admin API のパス '/api/admin/v1' を書きません(モックのパスも。admin 固有のものは tests/support/admin/ に置く)。`
+
+  return {
+    ...testRules,
+    'no-restricted-imports': [
+      'error',
+      {
+        ...testImportOptions,
+        patterns: [
+          ...testImportOptions.patterns,
+          {
+            // tests/support/admin/・src/admin/ のほか、tests/e2e/admin/ なども止める。
+            regex: '^\\.{1,2}/(?:.*/)?admin(?:/|$)',
+            message: `${prefix} shared から admin という名前のディレクトリへの相対 import はしません(shared は admin に依存しない共通基盤)。`,
+          },
+          {
+            // allowTypeImports は付けない(型だけの import も禁止)。
+            group: withChildren('@/admin'),
+            message: `${prefix} shared は @/admin・@/admin/** を import しません。shared では公開口 @/admin/api の型も使えません。`,
+          },
+        ],
+      },
+    ],
+    'no-restricted-syntax': [
+      'error',
+      ...testSyntaxRules,
+      {
+        selector: `ImportExpression[source.value=${adminSpecifierRegex}]`,
+        message: `${prefix} shared から admin(@/admin/**・admin という名前のディレクトリ)を動的 import() しません。`,
+      },
+      {
+        // `type T = import('…').X` と `typeof import('…')`。typescript-eslint 8.74 では source が Literal そのもの。
+        selector: `TSImportType[source.value=${adminSpecifierRegex}]`,
+        message: `${prefix} shared は型の位置の import() でも admin(@/admin/**・admin という名前のディレクトリ)を参照しません。shared では公開口 @/admin/api の型も使えません。`,
+      },
+      { selector: 'Literal[value=/\\/api\\/admin\\/v1/]', message: adminApiPathMessage },
+      {
+        selector: 'TemplateElement[value.raw=/\\/api\\/admin\\/v1/]',
+        message: adminApiPathMessage,
+      },
+    ],
+  }
+}
+
+/**
  * ゾーン: ソースのファイルの集合と、その規則。`files` は互いに重ならないようにする。
  * `.vue` と `.ts` で vuetify の扱いが違うゾーン(R13)は、2 つに分ける。
  */
@@ -575,8 +633,15 @@ export default defineConfig([
   {
     name: 'loreley/zone/tests',
     files: TEST_FILES,
+    ignores: [TESTS_SUPPORT_SHARED_DIR + '**'],
     settings: { 'loreley-zone:tests': true },
     rules: buildTestRules(),
+  },
+  {
+    name: 'loreley/zone/tests-support-shared',
+    files: [TESTS_SUPPORT_SHARED_DIR + '**/*.ts'],
+    settings: { 'loreley-zone:tests-support-shared': true },
+    rules: buildTestsSupportSharedRules(),
   },
   prettier,
 ])
