@@ -114,6 +114,18 @@ def test_an_empty_title_stays_empty() -> None:
 
 
 @pytest.mark.parametrize("key", ["url", "path", "summary"])
+def test_an_empty_string_is_none_and_a_blank_string_is_kept_in_a_hit(key: str) -> None:
+    """S 2.6: 空は「持たない」ので null。空白だけの文字列は変えない。"""
+    empty = read_hit(indexed_source(**{key: ""}))
+    blank = read_hit(indexed_source(**{key: " "}))
+
+    assert isinstance(empty, SearchHit)
+    assert getattr(empty, key) is None
+    assert isinstance(blank, SearchHit)
+    assert getattr(blank, key) == " "
+
+
+@pytest.mark.parametrize("key", ["url", "path", "summary"])
 def test_a_wrong_typed_nullable_text_field_is_none(key: str) -> None:
     hit = read_hit(indexed_source(**{key: 123}))
 
@@ -406,6 +418,24 @@ def test_a_missing_url_and_path_are_none_in_a_fetch(key: str) -> None:
 
     assert isinstance(result, DocumentContent)
     assert getattr(result, key) is None
+
+
+@pytest.mark.parametrize("key", ["url", "path"])
+def test_an_empty_string_is_none_and_a_blank_string_is_kept_in_a_fetch(key: str) -> None:
+    empty = read_content(indexed_source(**{key: ""}))
+    blank = read_content(indexed_source(**{key: " "}))
+
+    assert isinstance(empty, DocumentContent)
+    assert getattr(empty, key) is None
+    assert isinstance(blank, DocumentContent)
+    assert getattr(blank, key) == " "
+
+
+def test_an_empty_title_stays_empty_in_a_fetch() -> None:
+    result = read_content(indexed_source(title=""))
+
+    assert isinstance(result, DocumentContent)
+    assert result.title == ""
 
 
 def test_a_missing_title_is_an_empty_string_in_a_fetch() -> None:

@@ -50,7 +50,8 @@ def read_bounded_integer(
     """表記の違反(`type`)と範囲の違反(`range`)は、同じパラメータで両方は出ない。"""
     if raw is None:
         return IntegerReading(default, None)
-    if isinstance(raw, NotAnInteger):
+    # `bool` は `int` の子だが、真偽値であって整数ではない。
+    if isinstance(raw, NotAnInteger | bool):
         return IntegerReading(default, FieldViolation(field, Reason.TYPE))
     if not minimum <= raw <= maximum:
         return IntegerReading(default, FieldViolation(field, Reason.RANGE))

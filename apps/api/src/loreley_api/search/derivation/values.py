@@ -13,6 +13,14 @@ def read_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def read_non_empty_str(value: object) -> str | None:
+    """空文字は「持たない」ものとして `None` に揃える(S 2.6 の `summary`・`url`・`path`)。
+
+    空白だけの文字列は変えない(空ではないため)。
+    """
+    return value if isinstance(value, str) and value != "" else None
+
+
 def read_bool(value: object) -> bool | None:
     return value if isinstance(value, bool) else None
 

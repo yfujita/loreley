@@ -1,8 +1,10 @@
 """検索ヒット・取得結果のドメインの型への変換(SC 7.1。S 2.6・4.2)。
 
 `_source` の欠落と `null` は同じ「なし」で、`url`・`path`・`summary`・`source_updated_at` は
-`None`、`title` は `""` に揃える。契約で非 null の項目が読めない(キーなし・型違い)ときは、
-読めなかった項目名を持つ `UnreadableRecord` を返す(値は持たない)。一覧は、その行を除外する。
+`None`、`title` は `""` に揃える。`url`・`path`・`summary` の空文字も「持たない」ので `None` に
+揃える(S 2.6。`title` の空文字は契約上ありうるので、そのまま)。
+契約で非 null の項目が読めない(キーなし・型違い)ときは、読めなかった項目名を持つ
+`UnreadableRecord` を返す(値は持たない)。一覧は、その行を除外する。
 SEP-02 は、形の異常として `services` が 503 にする。
 """
 
@@ -12,7 +14,12 @@ from dataclasses import dataclass
 from loreley_api.search.base.models import DocumentContent, SearchHit, UnreadableRecord
 from loreley_api.search.derivation.digest import digest_of
 from loreley_api.search.derivation.slice import slice_content
-from loreley_api.search.derivation.values import read_bool, read_instant_text, read_str
+from loreley_api.search.derivation.values import (
+    read_bool,
+    read_instant_text,
+    read_non_empty_str,
+    read_str,
+)
 
 INDEX_STATUS_INDEXED = "indexed"
 INDEX_STATUS_EXTRACT_FAILED = "extract_failed"
@@ -40,9 +47,9 @@ def read_search_hit(
         source_id=source_id,
         title=read_str(source.get("title")) or "",
         digest=digest_of(highlight),
-        summary=read_str(source.get("summary")),
-        url=read_str(source.get("url")),
-        path=read_str(source.get("path")),
+        summary=read_non_empty_str(source.get("summary")),
+        url=read_non_empty_str(source.get("url")),
+        path=read_non_empty_str(source.get("path")),
         index_status=index_status,
         source_updated_at=read_instant_text(source.get("source_updated_at")),
         score=score,
@@ -90,8 +97,8 @@ def read_document_content(
         document_id=document_id,
         source_id=source_id,
         title=read_str(source.get("title")) or "",
-        url=read_str(source.get("url")),
-        path=read_str(source.get("path")),
+        url=read_non_empty_str(source.get("url")),
+        path=read_non_empty_str(source.get("path")),
         index_status=index_status,
         content=content_range.text,
         offset=offset,

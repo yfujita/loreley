@@ -125,6 +125,13 @@ def test_each_row_of_the_input_table_is_a_violation(
     assert violations_of(**kwargs) == expected
 
 
+def test_a_boolean_limit_is_a_type_violation() -> None:
+    with pytest.raises(InvalidCriteriaError) as raised:
+        read_search_criteria(q=None, source_ids=(), limit=True, offset=None)
+
+    assert [(v.field, v.reason.value) for v in raised.value.violations] == [("limit", "type")]
+
+
 def test_the_largest_offset_alone_is_out_of_the_window_not_a_type_violation() -> None:
     assert violations_of(offset="9223372036854775807") == [("offset", "range")]
 

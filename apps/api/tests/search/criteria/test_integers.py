@@ -115,3 +115,11 @@ def test_a_number_outside_the_bounds_is_a_range_violation(raw: int) -> None:
 @pytest.mark.parametrize("raw", [1, 100])
 def test_the_bounds_are_inclusive(raw: int) -> None:
     assert read_bounded_integer("limit", raw, default=10, minimum=1, maximum=100).violation is None
+
+
+@pytest.mark.parametrize("raw", [True, False])
+def test_a_boolean_is_a_type_violation_not_a_number(raw: bool) -> None:
+    """`bool` は `int` の子だが、`1`・`0` として受けない。"""
+    reading = read_bounded_integer("limit", raw, default=10, minimum=0, maximum=100)
+
+    assert reading.violation == FieldViolation("limit", Reason.TYPE)

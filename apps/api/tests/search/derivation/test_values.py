@@ -2,7 +2,13 @@
 
 import pytest
 
-from loreley_api.search.derivation.values import read_bool, read_choice, read_instant_text, read_str
+from loreley_api.search.derivation.values import (
+    read_bool,
+    read_choice,
+    read_instant_text,
+    read_non_empty_str,
+    read_str,
+)
 
 
 @pytest.mark.parametrize(("value", "expected"), [("a", "a"), ("", ""), (None, None), (1, None)])
@@ -13,6 +19,15 @@ def test_a_string_is_read_and_anything_else_is_missing(value: object, expected: 
 @pytest.mark.parametrize("value", [["a"], {"a": 1}, b"a", 1.5, True])
 def test_a_non_string_is_not_read_as_a_string(value: object) -> None:
     assert read_str(value) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [("a", "a"), (" ", " "), ("", None), (None, None), (1, None)]
+)
+def test_a_non_empty_string_is_read_and_an_empty_one_is_missing(
+    value: object, expected: str | None
+) -> None:
+    assert read_non_empty_str(value) == expected
 
 
 @pytest.mark.parametrize(

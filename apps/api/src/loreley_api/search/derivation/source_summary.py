@@ -1,10 +1,11 @@
 """SEP-03 の元になる値(S 5.2。SC 8.1)。
 
 `admin/derivation`(`source_summary.py`・`settings_view.py`・`job_view.py`)と同じ定義を、Search 内に
-持つ(`admin` を import できないため。SC 8.2 (a))。違いは、読めない値の扱いだけ: `connector_type`・
-`status` は契約で非 null なので、読めなければ行を除外する(Admin は `null`)。`last_crawl.status` が
-保存値で、リース切れの導出(`stalled`)はしない。定義の本体(最新の `crawl`・最大の `finished_at`・
-文書数)は Reader のクエリにあり、共有している。
+持つ(`admin` を import できないため。SC 8.2 (a))。Admin との違いは 2 つ。(a) `connector_type`・
+`status` は契約で非 null なので、読めなければ行を除外する(Admin は `null`)。(b) 未知の `status` の
+文字列は、Admin の `read_choice` は `null` だが、Search は S 2.6・SC 8.5 の案どおりそのまま返す。
+`last_crawl.status` が保存値で、リース切れの導出(`stalled`)はしない。定義の本体(最新の `crawl`・
+最大の `finished_at`・文書数)は Reader のクエリにあり、共有している。
 """
 
 from collections.abc import Mapping
