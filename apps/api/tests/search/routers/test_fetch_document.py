@@ -254,7 +254,13 @@ def test_an_unexpected_exception_is_not_caught_and_becomes_a_500(
     response = client.get(DOCUMENT)
 
     assert response.status_code == 500
-    assert response.json()["error"]["code"] == "internal_error"
+    assert response.json() == {
+        "error": {
+            "code": "internal_error",
+            "message": "an internal error occurred",
+            "retryable": False,
+        }
+    }
     assert "SENTINEL-DETAIL" not in response.text
 
 

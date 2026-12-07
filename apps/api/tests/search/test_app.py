@@ -146,6 +146,19 @@ def test_the_openapi_json_is_published_only_when_enabled() -> None:
     assert set(schema["paths"]) == {"/documents", "/documents/{document_id}", "/sources"}
 
 
+def test_the_published_servers_do_not_follow_the_root_path_of_a_reverse_proxy() -> None:
+    """FastAPI は公開時に `root_path` を `servers` へ足す。書き出し(足さない)と食い違うので固定。"""
+    app = create_search_app(make_dependencies(), openapi_enabled=True)
+    client = TestClient(
+        create_app(mounts=[SubAppMount(SEARCH_API_PREFIX, app)]), root_path="/proxy"
+    )
+
+    response = client.get(f"/proxy{OPENAPI_URL}")
+
+    assert response.status_code == 200
+    assert response.json()["servers"] == [{"url": "/api/search/v1"}]
+
+
 def test_the_published_openapi_is_the_same_as_the_one_the_app_generates() -> None:
     app = create_search_app(make_dependencies(), openapi_enabled=True)
     client = TestClient(create_app(mounts=[SubAppMount(SEARCH_API_PREFIX, app)]))

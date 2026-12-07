@@ -2,7 +2,7 @@
 
 返さないもの(安全性。S 5.2): `job_id`・`failure_reason`・`stalled`・ロック・`schedule_cron`・TTL・
 しきい値・`min_delete_count`・`connector_config`・認証情報・`delete_job`・`updated_at`。
-項目を足すときは、`tests/search/routers/test_sources.py` のキー集合の検査も直す。
+項目を足すときは、`tests/search/routers/test_list_search_sources.py` のキー集合の検査も直す。
 """
 
 from loreley_api.search.schemas.documents import ResponseModel

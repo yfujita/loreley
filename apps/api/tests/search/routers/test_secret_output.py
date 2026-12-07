@@ -2,8 +2,9 @@
 出ないこと(SC 11.2・13.5。SAA-K-6)。
 
 センチネル値を入力に仕込み、200・400・404・503・500 のそれぞれで、応答の本文(エラー応答のとき)と
-サーバー側のログ記録(DEBUG まで。引数・`extra`・例外を含む)に出ないことを確かめる。200 の応答は
-本文・要約を持つので、応答の本文は対象にしない(ログだけを見る)。
+サーバー側のログ記録(DEBUG まで。引数・`extra`・例外を含む)に出ないことを確かめる。SEP-01 の 200
+は `q`・`source_ids` を応答にエコーしないので、応答の本文も見る。SEP-02 の 200 は本文・`document_id`
+を持つので、応答の本文は対象にしない(ログだけを見る)。
 
 例外: SEP-02 の形の異常の ERROR ログだけは、索引の `_id`(`document_id`)を出す(S 2.6)。そのテスト
 では、`document_id` ではなく本文のセンチネルだけを見る。
@@ -110,7 +111,7 @@ def sources_failed(readers: InMemoryReaders) -> None:
 
 
 CASES = [
-    # SEP-01(200 は応答に本文・要約が入るので、応答の本文は見ない)
+    # SEP-01
     Case(
         "search-200",
         url=DOCUMENTS,
@@ -118,7 +119,6 @@ CASES = [
         status=200,
         secrets=(Q_SENTINEL, SOURCE_ID_SENTINEL),
         seed=search_ok,
-        check_response=False,
     ),
     Case(
         "search-400",
@@ -151,6 +151,7 @@ CASES = [
         seed=search_bug,
     ),
     # SEP-02
+    # 200 は応答に本文・`document_id` が入るので、応答の本文は見ない
     Case(
         "fetch-200",
         url=DOCUMENT,

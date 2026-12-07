@@ -308,6 +308,8 @@ def test_invalid_utf8_percent_encoding_in_q_is_replaced_by_the_replacement_chara
     """Starlette は不正な UTF-8 の列を U+FFFD に置換する(エラーにも 500 にもしない)。
 
     `q` は置換後の文字列がそのまま検索語になる(`%FF%FE` → `\\ufffd\\ufffd`)。
+    落ちたときは契約の変更ではなく、依存の挙動の観測の更新で足りる
+    (0011 の観測。S の契約は応答に値が出ないこと)。
     """
     response = client.get(f"{DOCUMENTS}?q=%FF%FE")
 
@@ -328,7 +330,11 @@ def test_invalid_utf8_percent_encoding_in_source_ids_is_a_format_violation(
 def test_a_lone_surrogate_in_percent_encoding_is_replaced_and_never_reaches_the_json(
     client: TestClient,
 ) -> None:
-    """`%ED%A0%80`(UTF-8 では不正な、サロゲートの符号化)も置換される。応答の JSON が壊れない。"""
+    """`%ED%A0%80`(UTF-8 では不正な、サロゲートの符号化)も置換される。応答の JSON が壊れない。
+
+    落ちたときは契約の変更ではなく、依存の挙動の観測の更新で足りる
+    (0011 の観測。S の契約は応答に値が出ないこと)。
+    """
     response = client.get(f"{DOCUMENTS}?%ED%A0%80=1")
 
     assert errors_of(response) == [{"field": "�" * 3, "reason": "unknown_field"}]
@@ -344,6 +350,8 @@ async def test_raw_non_ascii_bytes_in_the_query_are_decoded_as_latin1_by_starlet
     ブラウザ・HTTP クライアントは非 ASCII をパーセント符号化するので通常は起きないが、符号化せずに
     送る `curl 'http://…/documents?q=経費'` のようなリクエストでは、`q` が文字化けして検索される。
     Search API 側では直さない(Starlette の挙動。設計書の確認事項 SAPI-U-12 (a) の報告に載せる)。
+    落ちたときは契約の変更ではなく、依存の挙動の観測の更新で足りる
+    (0011 の観測。S の契約は応答に値が出ないこと)。
     """
     app = create_search_app(make_search_dependencies(readers, inline_runner))
 
