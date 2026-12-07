@@ -2,224 +2,295 @@
 
 ## プロジェクト概要
 
-社内ドキュメントを巡回・索引化し、Web UI や AI エージェントから検索できるようにするサービスです。
+Loreley は、社内ドキュメントを巡回して索引を作り、Web UI や AI エージェントから検索できるようにするサービスです。
 
-現在は、ドキュメントの取り込みと、管理画面(Admin View)での運用までが動きます。検索 UI と MCP Server は未実装です。
+現在動くのは、ドキュメントの取り込みと、管理画面(Admin View)での運用までです。検索 UI と MCP Server はまだ実装していません。
 
 ## Quick Start
 
 ### 事前準備
 
-- Docker と docker compose v2
-- Docker に割り当てるメモリは 4GB 以上を推奨
-- Linux では `sysctl -w vm.max_map_count=262144` が必要な場合がある(OpenSearch の要件。Mac では不要だった)
-- ホストのポート `9200`・`8000`・`8090` が空いていること
+- Docker と docker compose v2 が必要です。
+- Docker に割り当てるメモリは 4GB 以上を推奨します。
+- Linux では、`sysctl -w vm.max_map_count=262144` の実行が必要な場合があります。これは OpenSearch の要件です(Mac では不要でした)。
+- ホストのポート `9200`・`8000`・`8090` が空いている必要があります。
 
 ### 起動
 
+まず、検索対象のファイルを置くディレクトリを用意します。Crawler はコンテナ内で uid 10001 のユーザーとしてファイルを読むので、所有者以外(others)にも読み取り権限を付けておきます。
+
 ```sh
-# 1. 検索対象のファイルを置くディレクトリを用意する(Crawler は uid 10001 で読むので、others が読める権限にする)
 mkdir -p ~/loreley-docs/sample && chmod -R a+rX ~/loreley-docs
 echo "Loreley のサンプル文書" > ~/loreley-docs/sample/hello.md
+```
 
-# 2. 起動する(初回はイメージのビルドで数分かかる)
+次に、環境変数 `CRAWLER_DOCUMENTS_DIR` に用意したディレクトリを指定して起動します。初回はイメージのビルドがあるので、数分かかります。
+
+```sh
 cd deploy/compose
 CRAWLER_DOCUMENTS_DIR=$HOME/loreley-docs docker compose up -d --build
+```
 
-# 3. opensearch・indexer・crawler・api・web が healthy になるまで待つ(opensearch-init は Exited (0) になる。数分かかることがある)
+最後に、`docker compose ps` で状態を確認します。`opensearch`・`indexer`・`crawler`・`api`・`web` の 5 つが healthy になれば起動完了です。初期化用の `opensearch-init` は、処理を終えると `Exited (0)` になります。healthy になるまで数分かかることがあります。
+
+```sh
 docker compose ps
 ```
 
-`CRAWLER_DOCUMENTS_DIR` は、再起動のときも同じ値で指定してください(未指定だと空のディレクトリが対象になります)。毎回指定したくない場合は `deploy/compose/.env` に書きます。`up -d --wait` は、compose v2.3.3 で戻らないことがあるため使いません。設定を変えるときは [deploy/compose/README.md](deploy/compose/README.md) を参照してください。
+`CRAWLER_DOCUMENTS_DIR` は、再起動するときも同じ値を指定してください。指定しないと、空のディレクトリが取り込みの対象になります。毎回指定したくない場合は、`deploy/compose/.env` に書いておけます。
+
+起動の完了を待つ `up -d --wait` は使いません。compose v2.3.3 では、このコマンドが戻らないことがあるためです。設定を変えるときは、[deploy/compose/README.md](deploy/compose/README.md) を参照してください。
 
 ### 使い方
 
-1. ブラウザで <http://127.0.0.1:8090/admin/> を開く。
-2. 「データソース」から「データソースを登録」を選び、次のように入力して登録する。
-   - 識別子(`source_id`): 任意の名前(例 `sample`)
+1. ブラウザで <http://127.0.0.1:8090/admin/> を開きます。
+2. 「データソース」から「データソースを登録」を選び、次のように入力して登録します。
+   - 識別子(`source_id`): 任意の名前(例: `sample`)
    - 種別: ローカルディレクトリ / ファイル共有(既定のまま)
-   - 取得元のパス: `/data/documents/sample`(コンテナ内のパス。`CRAWLER_DOCUMENTS_DIR` が `/data/documents` に対応する)
+   - 取得元のパス: `/data/documents/sample`。これはコンテナ内のパスで、ホストの `CRAWLER_DOCUMENTS_DIR` がコンテナ内の `/data/documents` に対応します。
    - 削除の判断: TTL `30`(日)、削除の割合しきい値 `20`(%)、最小件数 `10`(件)
-3. データソースの詳細で「クロール起動」を実行する。
-4. 「ジョブ」で成功を確認し、「文書の確認」で取り込まれた文書を確認する。
+3. データソースの詳細画面で「クロール起動」を実行します。
+4. 「ジョブ」でクロールが成功したことを確認し、「文書の確認」で取り込まれた文書を確認します。
 
 ### 停止
 
+停止のコマンドは、起動と同じ `deploy/compose` ディレクトリで実行します。`down` だけならデータは残り、`-v` を付けるとデータも削除されます。
+
 ```sh
-cd deploy/compose         # 起動と同じディレクトリで実行する
+cd deploy/compose
 docker compose down       # データは残る
 docker compose down -v    # データも削除する
 ```
 
-> **注意**: Admin View と各 API に認証はありません。ポートは `127.0.0.1` にだけ公開しているので、ホストの外には公開しないでください。
+> **注意**: Admin View と各 API には認証がありません。ポートは `127.0.0.1` にだけ公開しているので、ホストの外には公開しないでください。
 
 ## サービス構成
 
-| サービス | 役割 | ホストの公開 | 詳細 |
+Loreley は次の 5 つのサービスで構成されています。
+
+| サービス | 役割 | ホストへの公開 | 詳細 |
 | --- | --- | --- | --- |
-| `crawler` | 社内ドキュメントを巡回して原本を取得し、ジョブとロックを管理する | なし | [apps/crawler](apps/crawler/README.md) |
-| `indexer` | 抽出・正規化を行い、検索インデックスに登録する。削除の判断・実行も担う | `127.0.0.1:8000` | [apps/indexer](apps/indexer/README.md) |
-| `api` | Admin API(管理画面向け) | なし(`web` が中継) | [apps/api](apps/api/README.md) |
-| `web` | Admin View(管理画面)の配信と `api` への中継 | `127.0.0.1:8090` | [apps/web](apps/web/README.md) |
+| `crawler` | 社内ドキュメントを巡回して原本を取得する。ジョブとロックも管理する | なし | [apps/crawler](apps/crawler/README.md) |
+| `indexer` | 抽出と正規化を行い、検索インデックスに登録する。削除の判断と実行も担う | `127.0.0.1:8000` | [apps/indexer](apps/indexer/README.md) |
+| `api` | Admin API(管理画面向けの API) | なし(`web` が中継する) | [apps/api](apps/api/README.md) |
+| `web` | Admin View(管理画面)を配信し、`api` へのリクエストを中継する | `127.0.0.1:8090` | [apps/web](apps/web/README.md) |
 | `opensearch` | 検索インデックスと、設定・ジョブなどの保存先 | `127.0.0.1:9200` | [deploy/compose](deploy/compose/README.md) |
 
-`crawler` と `indexer` は、HTTP で直接通信します。設計は [docs/v0.x/](docs/v0.x/) にあります。
+`crawler` と `indexer` は、メッセージブローカーを使わず、HTTP で直接通信します。設計書は [docs/v0.x/](docs/v0.x/) にあります。
 
 ## CI
 
-GitHub Actions(`.github/workflows/ci.yml`)で、テスト・品質検査を自動実行する。変更箇所の判定と結果の集約は `.github/scripts/` の Python スクリプト(標準ライブラリだけ)が行う。ローカルでの変更に対応する検証(各コンポーネントの README のコマンド)は、CI があっても続ける。
+CI は GitHub Actions で動きます。ワークフローは `.github/workflows/ci.yml` にあり、テストと品質検査を自動で実行します。どの変更でどのテストを実行するかの判定と、結果の集約は、`.github/scripts/` にある Python スクリプトが行います。これらのスクリプトは標準ライブラリだけを使っています。
 
-### 概要
+CI があっても、ローカルでの検証は省略しません。変更に対応する検証(各コンポーネントの README に書かれたコマンド)は、これまでどおりローカルでも実行してください。
+
+### CI が動くタイミング
+
+CI は次の 4 つのトリガーで動きます。PR と `main` への push では、変更箇所に応じて必要なテストだけを選んで実行します。定期実行と手動実行では、すべてのテスト(全件)を実行します。
 
 | トリガー | 実行範囲 |
 | --- | --- |
-| `pull_request`(ブランチの絞り込みなし) | 変更箇所から選んで実行 |
-| `push`(`main` のみ) | 変更箇所から選んで実行(比較基準は push 前のコミット) |
-| `schedule`(毎日 2:15 JST。cron `15 17 * * *`) | 全件 |
+| `pull_request`(ブランチの絞り込みなし) | 変更箇所から選んで実行する |
+| `push`(`main` のみ) | 変更箇所から選んで実行する(比較の基準は push 前のコミット) |
+| `schedule`(毎日 2:15 JST。cron は `15 17 * * *`) | 全件 |
 | `workflow_dispatch`(手動) | 全件 |
 
-- `pull_request` の判定は、PR の base ブランチ(通常は `main`)との差分で行う。PR に `.github/**` の変更を含む間は、後続の push が `.md` だけでも全件になる。差分が空の PR は、テストを実行せず(`changes` と `ci-result` だけが動き)、`ci-result` が成功する。
-- 判定は `changes` ジョブ(`ci_changes.py`)が行う。判定に失敗したとき(git の失敗、比較基準を取得できない、未対応のイベントなど)も全件を実行する。判定の理由は、`ci-result` の Step Summary の「変更検知の判定理由」に出る。
-- トリガーに `paths` フィルタは付けない。付けると、ドキュメントだけの PR で必須チェックが報告されず、マージできなくなる。
-- Runner は `ubuntu-24.04`、uv は 0.13.7(`apps/*/Dockerfile` の `UV_VERSION` と同じ)、Node は `apps/web/.nvmrc` の版。
+`pull_request` では、PR の base ブランチ(通常は `main`)との差分で、実行するテストを判定します。PR が `.github/**` の変更を含んでいる間は、その後の push が `.md` の変更だけでも、全件を実行します。差分が空の PR では、テストを実行しません。このとき動くのは `changes` と `ci-result` の 2 つのジョブだけで、`ci-result` は成功します。
+
+判定は `changes` ジョブが `ci_changes.py` を使って行います。判定に失敗したとき(git のコマンドが失敗した、比較の基準を取得できない、未対応のイベントだった、など)も、全件を実行します。どう判定したかは、`ci-result` の Step Summary の「変更検知の判定理由」で確認できます。
+
+トリガーには `paths` フィルタを付けていません。付けると、ドキュメントだけを変えた PR では CI が動かず、必須チェックが報告されないので、PR をマージできなくなるためです。
+
+Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `UV_VERSION` と同じ版です。Node は `apps/web/.nvmrc` に書かれた版を使います。
 
 ### 依存関係の表(どの変更で何を実行するか)
 
-> **表の正本は `.github/scripts/ci_changes.py` の `RULES`**。表を変えるときは、`RULES` とこの表の両方を更新する(単体テストは `ci_changes.py` の挙動を確かめるが、この表は確かめない)。
+> **この表の正本は `.github/scripts/ci_changes.py` の `RULES` です**。表を変えるときは、`RULES` とこの表の両方を更新してください。単体テストは `ci_changes.py` の挙動を確かめますが、この表の内容までは確かめません。
 
-判定はファイル単位で行う。変更された各ファイルに、次の規則を**上から順に**当てはめ、最初に当たった規則だけを使う(first-match)。変更された全ファイルの結果の**和集合**が、実行するものになる。
+判定はファイルごとに行います。変更された各ファイルに、下の表の規則を**上から順に**当てはめ、最初に当てはまった規則だけを使います(first-match)。そして、変更されたすべてのファイルの結果を**合わせたもの(和集合)**を実行します。
 
 | 優先 | 変更ファイル | 実行するもの |
 | --- | --- | --- |
 | 1 | `.github/**` | 全件(`ci-scripts` を含む) |
-| 2 | `apps/web/**/*.md` | `web` だけ(`apps/web` の Prettier は `.md` も検査するため。E2E・IT は実行しない) |
-| 3 | `apps/indexer/**` | `python (indexer)`、`it` 3 種すべて |
-| 3 | `apps/crawler/**` | `python (crawler)`、`it (crawler)`・`it (api)` |
+| 2 | `apps/web/**/*.md` | `web` だけ。`apps/web` の Prettier は `.md` も検査するためです。E2E と IT は実行しません |
+| 3 | `apps/indexer/**` | `python (indexer)` と、`it` の 3 種すべて |
+| 3 | `apps/crawler/**` | `python (crawler)`、`it (crawler)`、`it (api)` |
 | 3 | `apps/api/**` | `python (api)`、`openapi`、`it (api)` |
-| 3 | `apps/web/**`(優先 2 を除く) | `web`、`openapi`、`e2e`(全件・4 シャード)と `e2e-report`、`it (api)` |
+| 3 | `apps/web/**`(優先 2 に当たるものを除く) | `web`、`openapi`、`e2e`(全件を 4 シャードで実行)と `e2e-report`、`it (api)` |
 | 3 | `tests/integration/<x>/**`(`samples/*.md` などのデータを含む) | `it (<x>)` |
-| 3 | `deploy/compose/**` | `it` 3 種すべて |
+| 3 | `deploy/compose/**` | `it` の 3 種すべて |
 | 3 | `scripts/run-<x>-integration-test.sh` | `it (<x>)` |
-| 3 | `scripts/lib/**` | `it` 3 種すべて |
-| 3 | `infra/opensearch/**` | `python (api)`(単体テストがスキーマを読むため)、`it` 3 種すべて |
-| 4 | `docs/**`、`agent_tasks/**`、`.claude/**`、リポジトリ直下の `*.md`、`scripts/new-task.sh`、`scripts/archive_task.sh` | テストは実行しない(`changes` と `ci-result` だけが動き、`ci-result` は成功する) |
-| 5 | 上のどれにも当たらないファイル(例: リポジトリ直下の `.gitignore`・`LICENSE` など `*.md` 以外、新設したディレクトリ) | 全件(影響範囲を限定できないため) |
+| 3 | `scripts/lib/**` | `it` の 3 種すべて |
+| 3 | `infra/opensearch/**` | `python (api)`(単体テストがスキーマを読むため)と、`it` の 3 種すべて |
+| 4 | `docs/**`、`agent_tasks/**`、`.claude/**`、リポジトリ直下の `*.md`、`scripts/new-task.sh`、`scripts/archive_task.sh` | テストは実行しない。動くのは `changes` と `ci-result` だけで、`ci-result` は成功する |
+| 5 | 上のどれにも当てはまらないファイル(例: リポジトリ直下の `.gitignore` や `LICENSE` など `*.md` 以外のファイル、新しく作ったディレクトリ) | 全件。影響範囲を限定できないためです |
 
-- `<x>` は `indexer`・`crawler`・`api`。`apps/<x>/README.md` など、コンポーネント配下の `.md` も優先 3 に当たり、そのコンポーネントのテストを実行する(拡張子では除外しない。安全側の仕様)。
-- リネームは、変更前と変更後の両方のパスを数える。
-- 変更ファイルが 0 件(空コミットなど)のときは、何も実行しない。差分を取れなかったときは、0 件ではなく判定の失敗として全件を実行する。
-- 例: `docs/` と `apps/crawler/` を一緒に変えると、crawler の分だけが実行される。`apps/web/README.md` と `apps/web/src/` を一緒に変えると、`apps/web/src/` の分(E2E・api IT を含む)が加わる。
+- `<x>` は `indexer`・`crawler`・`api` のいずれかを表します。
+- `apps/<x>/README.md` のように、コンポーネントの下にある `.md` ファイルも優先 3 に当たり、そのコンポーネントのテストを実行します。拡張子による除外はしていません。これは安全側に倒した仕様です。
+- ファイルをリネームした場合は、変更前と変更後の両方のパスを判定の対象にします。
+- 変更ファイルが 0 件の場合(空コミットなど)は、何も実行しません。一方、差分を取得できなかった場合は、0 件とは扱わず、判定の失敗として全件を実行します。
+
+例えば、`docs/` と `apps/crawler/` を同時に変えた場合は、`docs/` ではテストが選ばれないので、crawler の分だけが実行されます。`apps/web/README.md` と `apps/web/src/` を同時に変えた場合は、`apps/web/src/` の分(E2E と api の IT を含む)も実行されます。
 
 ### ジョブ
+
+「実行する条件」の列にある「表の〜」は、前の節の依存関係の表でそのジョブが選ばれた場合を指します。
 
 | ジョブ | 実行する条件 | 内容 | timeout(分) |
 | --- | --- | --- | --- |
 | `changes` | 常に | 全履歴を取得し、`ci_changes.py` で実行するジョブを決める | 5 |
-| `ci-scripts` | `.github/**` の変更、または全件 | `python3 -m unittest discover -s .github/scripts` | 5 |
-| `python (<x>)` | 表の `python (<x>)` | `uv sync --locked`、`ruff check`、`ruff format --check`、`pytest -rs`(crawler は `LORELEY_REQUIRE_LINUX_NAMES=1` を付け、Linux 専用のテストが skip でなく失敗になるようにする) | 15 |
+| `ci-scripts` | `.github/**` を変更したとき、または全件のとき | `python3 -m unittest discover -s .github/scripts` | 5 |
+| `python (<x>)` | 表の `python (<x>)` | `uv sync --locked`、`ruff check`、`ruff format --check`、`pytest -rs`。crawler では `LORELEY_REQUIRE_LINUX_NAMES=1` を付けて、Linux 専用のテストが skip ではなく失敗になるようにする | 15 |
 | `web` | 表の `web` | `npm ci`、`lint`、`format:check`、`build`(`typecheck` を含む)、`test` | 20 |
-| `openapi` | 表の `openapi` | `apps/api` と `apps/web` の依存を入れ、`npm run gen:api:check` | 15 |
-| `e2e (shard <i>)` | 表の `e2e` | Playwright を `--shard=<i>/4` で実行する。結果の blob を `blob-report-shard-<i>` として保存する(キャンセルを除き、成否にかかわらず) | 30 |
-| `e2e-report` | `e2e` が必要なとき(`e2e` の成否によらない) | 全シャードの blob を結合して HTML・JSON にし、件数(成功・失敗・flaky・skipped)と欠損を集計する | 10 |
-| `it (<x>)` | 表の `it (<x>)` | `sudo sysctl -w vm.max_map_count=262144` のあと、`scripts/run-<x>-integration-test.sh` を実行する | 45 |
-| `ci-result` | 常に(`always()`) | 上のすべてのジョブの結果を集約して判定する(品質ゲート。次の節) | 5 |
+| `openapi` | 表の `openapi` | `apps/api` と `apps/web` の依存をインストールし、`npm run gen:api:check` を実行する | 15 |
+| `e2e (shard <i>)` | 表の `e2e` | Playwright を `--shard=<i>/4` で実行する。結果の blob を `blob-report-shard-<i>` として保存する(キャンセルされた場合を除き、成否にかかわらず保存する) | 30 |
+| `e2e-report` | `e2e` が必要なとき(`e2e` の成否によらない) | 全シャードの blob を結合して HTML と JSON を作り、件数(成功・失敗・flaky・skipped)と、欠けているシャードを集計する | 10 |
+| `it (<x>)` | 表の `it (<x>)` | `sudo sysctl -w vm.max_map_count=262144` を実行してから、`scripts/run-<x>-integration-test.sh` を実行する | 45 |
+| `ci-result` | 常に(`always()`) | 上のすべてのジョブの結果を集約して、合否を判定する(品質ゲート。次の節で説明します) | 5 |
 
-- 並列化の単位は、Python と IT がコンポーネント、E2E が 4 シャード(ファイル単位ではなく、全件をテスト数で 4 分割)。コンポーネントやシャードの 1 つが失敗しても、残りは最後まで実行する(`fail-fast: false`)。
-- `concurrency`: 同じ PR の古い実行だけをキャンセルする。`main` への push・定期実行・手動実行は、実行ごとに独立していて、キャンセルされない(夜間の全件実行が、別の実行に置き換えられて失われないようにするため)。
-- 権限はワークフロー全体で `contents: read` だけ。
+- Python のジョブと IT のジョブは、コンポーネントごとに並列に実行します。E2E は、ファイル単位ではなく、テスト数を基準に全件を 4 つのシャードに分けて、並列に実行します。
+- コンポーネントやシャードの 1 つが失敗しても、残りは最後まで実行します(`fail-fast: false`)。
+- `concurrency` の設定により、同じ PR の古い実行だけをキャンセルします。`main` への push、定期実行、手動実行は、実行ごとに独立していてキャンセルされません。夜間の全件実行が別の実行に置き換えられて失われないようにするためです。
+- ワークフローの権限は、全体で `contents: read` だけです。
 
 ### 品質ゲート(`ci-result`)
 
-- **必須チェックは `ci-result` ただ 1 つ**。条件で skipped になったジョブは、必須チェックでは合格(Success)として扱われるので、「必要なのにスキップされた」を検出できない。また、matrix のジョブの名前は動的に決まる。そのため、各ジョブの結果と「必要かどうか」を突き合わせる集約ジョブ 1 つ(`ci-result`)だけを必須にする。**ジョブ名 `ci-result` を変えると、Ruleset の必須チェックが報告されなくなり、すべての PR がマージできなくなる**。名前を変えるときは、Ruleset も同時に直す。
-- `ci-result` が失敗する条件(`ci_result.py`):
-  - `changes` が成功していない
-  - いずれかのジョブが `failure` または `cancelled`
-  - 必要なジョブが `success` 以外(`skipped` を含む)。不要で `skipped` なら成功
-  - 入力が不正(ジョブが足りない、出力の値が想定外など)。成功を確認できないものは成功扱いにしない
-- E2E が必要なときは、`e2e` と `e2e-report` の両方が必須になる(`e2e-report` が skipped のまま通ると、失敗の集計を飛ばして成功になってしまうため)。
-- `e2e-report` が失敗する条件: blob がシャード数(4)に満たない(欠けたシャードの結果を集計できていない)、結合結果の JSON を読めない、**実行されたテストが 0 件**(何も確かめていない)。テストの失敗そのものは `e2e` ジョブの失敗として `ci-result` に伝わる。
-- `ci-result` の Step Summary に、各ジョブの結果・必要かどうか・flaky の件数が出る。
+**必須チェックは `ci-result` ただ 1 つです**。各ジョブを個別に必須チェックにせず、集約ジョブ 1 つだけを必須にしているのには、2 つの理由があります。
+
+1 つ目の理由は、条件によって skipped になったジョブを、GitHub の必須チェックは合格(Success)として扱うことです。そのため、個々のジョブを必須にしても、「本当は必要なのにスキップされた」状態を検出できません。2 つ目の理由は、matrix のジョブの名前が動的に決まることです。そこで、各ジョブの結果と「そのジョブが必要だったかどうか」を突き合わせる `ci-result` だけを必須にしています。
+
+**ジョブ名 `ci-result` を変えると、Ruleset の必須チェックが報告されなくなり、すべての PR がマージできなくなります**。名前を変えるときは、Ruleset も同時に直してください。
+
+`ci-result`(`ci_result.py`)は、次のいずれかに当てはまると失敗します。
+
+- `changes` が成功していない。
+- いずれかのジョブが `failure` または `cancelled` になっている。
+- 必要なジョブが `success` 以外(`skipped` を含む)になっている。不要なジョブが `skipped` なのは問題ありません。
+- 入力が不正である(ジョブが足りない、出力の値が想定外である、など)。成功したと確認できないものは、成功として扱いません。
+
+E2E が必要なときは、`e2e` と `e2e-report` の両方が必須になります。`e2e-report` が skipped のまま通ってしまうと、失敗の集計を経ずに成功になってしまうためです。
+
+`e2e-report` 自体は、次の場合に失敗します。
+
+- blob の数がシャード数(4)に満たない。つまり、欠けたシャードの結果を集計できていない。
+- 結合した結果の JSON を読めない。
+- **実行されたテストが 0 件である**。この場合は何も確かめていないことになるためです。
+
+なお、テストそのものの失敗は、`e2e` ジョブの失敗として `ci-result` に伝わります。
+
+`ci-result` の Step Summary には、各ジョブの結果、そのジョブが必要だったかどうか、flaky の件数が表示されます。
 
 ### E2E の不安定さへの対処
 
-- CI のときだけ(`CI` 環境変数あり)、`playwright.config.ts` が `retries: 2` と blob reporter を使う。ローカルは、失敗を隠さないよう、リトライなし・`list` reporter のまま。
-- リトライで成功したテストは flaky として集計し、`e2e-report` と `ci-result` の Step Summary に件数を出す。flaky だけでは CI は失敗しない(Step Summary に件数が出るだけで、通知はしない)。
-- flaky の修正は、このタスクの範囲外。見つかったら別の Issue にする。
+CI で実行するとき(環境変数 `CI` があるとき)だけ、`playwright.config.ts` は `retries: 2` と blob reporter を使います。ローカルでは失敗を隠さないように、リトライなしで `list` reporter のままにしています。
+
+リトライして成功したテストは flaky として集計し、その件数を `e2e-report` と `ci-result` の Step Summary に表示します。flaky があるだけでは CI は失敗しません。件数は Step Summary に出るだけで、通知もしません。
+
+flaky なテストの修正は、CI を導入した作業(PR #63)の範囲外としました。見つけたら別の Issue にしてください。
 
 ### 失敗したときの調査
 
-1. 失敗したジョブのログを見る: Actions 画面、または `gh run view <run-id> --log-failed`。`ci-result` の Step Summary で、どのジョブが原因かが分かる。
-2. 成果物(保存期間 14 日)をダウンロードする。`gh run download` は、`-D` を付けないとカレントディレクトリに直接展開するので、`-D` で出力先を指定する(`blob-report-shard-<i>`・`it-<x>-logs` も同様)。
+最初に、失敗したジョブのログを確認します。ログは Actions 画面で見るか、`gh run view <run-id> --log-failed` で取得できます。どのジョブが失敗の原因かは、`ci-result` の Step Summary で分かります。
+
+次に、成果物をダウンロードします。成果物の保存期間は 14 日です。`gh run download` は、`-D` を付けないとカレントディレクトリに直接展開するので、`-D` で出力先を指定してください(`blob-report-shard-<i>` や `it-<x>-logs` も同様です)。
 
 ```sh
 gh run download <run-id> -n playwright-report -D /tmp/playwright-report
 gh run download <run-id> -n it-api-logs -D /tmp/it-api-logs
 ```
 
+保存される成果物は次の 3 種類です。
+
 | 成果物 | 中身 | 保存されるとき |
 | --- | --- | --- |
-| `blob-report-shard-<i>`(i=1〜4) | E2E のシャードごとの blob | `e2e` が必要なとき、常に(キャンセルを除く) |
-| `playwright-report` | 結合した HTML レポート(Trace を含む) | E2E に失敗・flaky があるとき、または `e2e-report` が失敗したとき(blob の欠損、結合結果の JSON を読めない、実行されたテストが 0 件)。blob が 1 つもないときは、HTML を作れないので保存されない |
-| `it-<x>-logs` | IT の出力(`it-<x>.log`)と `tests/integration/<x>/results/` | IT が失敗またはキャンセルされたとき |
+| `blob-report-shard-<i>`(i=1〜4) | E2E のシャードごとの blob | `e2e` が必要なときは常に(キャンセルされた場合を除く) |
+| `playwright-report` | 結合した HTML レポート(Trace を含む) | E2E に失敗または flaky があるとき。または `e2e-report` が失敗したとき(blob が欠けている、結合結果の JSON を読めない、実行されたテストが 0 件)。ただし、blob が 1 つもないときは HTML を作れないので、保存されない |
+| `it-<x>-logs` | IT の出力(`it-<x>.log`)と `tests/integration/<x>/results/` | IT が失敗したとき、またはキャンセルされたとき |
 
-- `it-<x>.log` には、失敗時に、後始末(`down -v`)の前に出力される `compose ps -a` と各サービスのログの末尾 100 行が入る。タイムアウトで強制終了されたときは、この診断出力が入らないことがある。
-- Trace の開き方: ダウンロードした `playwright-report` を `apps/web` から開く(`cd apps/web && npx playwright show-report /tmp/playwright-report`)。HTML のテスト詳細から Trace を開ける。Trace のファイル(`data/` 内の zip)を直接開くときは `npx playwright show-trace <trace.zip>`。
-- 同じ検査をローカルで再現する(コマンドは各 README を参照):
+`it-<x>.log` には、IT が失敗したときの診断情報として、`compose ps -a` の出力と、各サービスのログの末尾 100 行が入ります。これらは後始末(`down -v`)の前に出力されます。ただし、タイムアウトで強制終了された場合は、この診断情報が入らないことがあります。
 
-| CI のジョブ | ローカルでの再現 |
+Trace を見るには、ダウンロードした `playwright-report` を `apps/web` から開きます(`cd apps/web && npx playwright show-report /tmp/playwright-report`)。HTML のテスト詳細から Trace を開けます。Trace のファイル(`data/` 内の zip)を直接開くときは、`npx playwright show-trace <trace.zip>` を使います。
+
+CI と同じ検査は、ローカルでも再現できます。コマンドの詳細は、それぞれの README を参照してください。
+
+| CI のジョブ | ローカルでの再現方法 |
 | --- | --- |
-| `python (<x>)` | `apps/<x>` で `uv sync --locked` のあと `uv run ruff check`、`uv run ruff format --check`、`uv run pytest -rs`([indexer](apps/indexer/README.md)・[crawler](apps/crawler/README.md)・[api](apps/api/README.md))。crawler の Linux 専用テストは、`LORELEY_REQUIRE_LINUX_NAMES=1` を付けた実行の手順が [crawler の README](apps/crawler/README.md) にある |
-| `web`・`openapi` | `apps/web` で `npm run lint`・`format:check`・`build`・`test`・`gen:api:check`([web の README](apps/web/README.md)の「品質ゲートの実行順」) |
-| `e2e` | `apps/web` で `npx playwright test <範囲>`([web の README](apps/web/README.md)の「E2E の実行範囲」)。CI と同じリトライ・blob にするときは `CI=1` を付ける(blob は `apps/web/blob-report/` に出る) |
-| `it (<x>)` | `scripts/run-<x>-integration-test.sh`([indexer](tests/integration/indexer/README.md)・[crawler](tests/integration/crawler/README.md)・[api](tests/integration/api/README.md))。3 種は排他で、同時には実行できない |
-| `ci-scripts` | `python3 -m unittest discover -s .github/scripts` |
+| `python (<x>)` | `apps/<x>` で `uv sync --locked` を実行してから、`uv run ruff check`、`uv run ruff format --check`、`uv run pytest -rs` を実行する([indexer](apps/indexer/README.md)・[crawler](apps/crawler/README.md)・[api](apps/api/README.md))。crawler の Linux 専用テストを `LORELEY_REQUIRE_LINUX_NAMES=1` 付きで実行する手順は、[crawler の README](apps/crawler/README.md) にある |
+| `web`・`openapi` | `apps/web` で `npm run lint`・`format:check`・`build`・`test`・`gen:api:check` を実行する([web の README](apps/web/README.md) の「品質ゲートの実行順」) |
+| `e2e` | `apps/web` で `npx playwright test <範囲>` を実行する([web の README](apps/web/README.md) の「E2E の実行範囲」)。CI と同じリトライと blob にするときは `CI=1` を付ける(blob は `apps/web/blob-report/` に出力される) |
+| `it (<x>)` | `scripts/run-<x>-integration-test.sh` を実行する([indexer](tests/integration/indexer/README.md)・[crawler](tests/integration/crawler/README.md)・[api](tests/integration/api/README.md))。3 種は排他なので、同時には実行できない |
+| `ci-scripts` | `python3 -m unittest discover -s .github/scripts` を実行する |
 
 ### シャード数を変えるとき
 
-E2E のシャード数は `ci.yml` の次の **2 か所**にあり、一致させる。
+E2E のシャード数は、`ci.yml` の次の **2 か所**に書かれています。変えるときは、両方を同じ値にしてください。
 
-1. `e2e` ジョブの `matrix.shard`(例: `[1, 2, 3, 4]`)。`--shard` の分母は `strategy.job-total`(この配列の要素数)から取るので、分母は直さなくてよい
-2. `e2e-report` ジョブの環境変数 `E2E_EXPECTED_SHARDS`(blob の欠損の検知に使う)
+1. `e2e` ジョブの `matrix.shard`(例: `[1, 2, 3, 4]`)。`--shard` の分母はこの配列の要素数(`strategy.job-total`)から取るので、分母を別に直す必要はありません。
+2. `e2e-report` ジョブの環境変数 `E2E_EXPECTED_SHARDS`。blob が欠けていないかの検知に使います。
 
-2 か所が食い違うと、`.github/scripts/test_ci_workflow.py` が失敗する(`ci-scripts` ジョブで検出される)。
+2 か所の値が食い違うと、`.github/scripts/test_ci_workflow.py` が失敗します。この失敗は `ci-scripts` ジョブで検出されます。
 
 ### 全件実行の所要時間
 
-ローカルで直列に実行した過去の計測(比較用の目安):
+#### ローカルでの計測
 
-- E2E の全件 約 18 分(`agent_tasks/20261204_improve_e2e/0008-p7b-full-e2e-runs.md`(アーカイブ後は `agent_tasks/_archive/` 以下)の全件実行 17.9〜18.5 分)
-- api の IT 約 9 分(スクリプト全体。23 件の時点で、レビュー対応後は 7.8〜9.0 分(466〜542 秒)。41 件では、pytest のみの 467 秒の記録がある。`docs/v0.x/test-results/admin-api-integration.md`)
+過去にローカルで直列に実行したときの計測値です。比較用の目安にしてください。
 
-ローカルと Runner は環境が違うので、CI との差のすべてが並列化の効果ではない。
+- E2E の全件: 約 18 分。`agent_tasks/20261204_improve_e2e/0008-p7b-full-e2e-runs.md`(アーカイブ後は `agent_tasks/_archive/` の下)にある全件実行で、17.9〜18.5 分でした。
+- api の IT: 約 9 分(スクリプト全体)。テストが 23 件の時点で、レビュー対応後は 7.8〜9.0 分(466〜542 秒)でした。41 件の時点では、pytest だけで 467 秒という記録があります(`docs/v0.x/test-results/admin-api-integration.md`)。
 
-CI の実測値(2026-12-04、PR #63 の全件実行 run 47287816206。環境のばらつきがあるので目安。壁時計は run の開始から終了まで):
+ローカルと GitHub の Runner は環境が違います。そのため、ローカルと CI の時間の差が、すべて並列化の効果というわけではありません。
+
+#### CI での実測値
+
+2026-12-04 に、PR #63 で全件を実行したとき(run 47287816206)の実測値です。環境によるばらつきがあるので、目安として見てください。壁時計の時間は、run の開始から終了までを測っています。
 
 | 指標 | 値 |
 | --- | --- |
 | 全件実行の全体(壁時計) | 8 分 04 秒 |
-| 各ジョブの実行時間の合計 | 33 分 05 秒(ジョブの開始から終了まで。セットアップを含む) |
-| E2E の各シャード(1〜4) | 3 分 12 秒 / 4 分 08 秒 / 4 分 04 秒 / 4 分 08 秒(ジョブ全体。Playwright の実行は 2.5〜3.4 分) |
+| 各ジョブの実行時間の合計 | 33 分 05 秒(各ジョブの開始から終了まで。セットアップを含む) |
+| E2E の各シャード(1〜4) | 3 分 12 秒 / 4 分 08 秒 / 4 分 04 秒 / 4 分 08 秒(ジョブ全体の時間。Playwright の実行自体は 2.5〜3.4 分) |
 | IT(indexer・crawler・api) | 1 分 22 秒 / 1 分 43 秒 / 7 分 47 秒 |
 
-同じ全件実行の別の 2 回(2026-12-04): `main` への push(run 47348516208)は壁時計 8 分 23 秒・ジョブの合計 34 分 29 秒、手動実行(run 47352520657)は壁時計 8 分 37 秒・ジョブの合計 35 分 36 秒。E2E の最長シャードは 5 分 11〜12 秒、api の IT は 7 分 59 秒〜8 分 04 秒。3 回の壁時計は 8 分 04 秒〜8 分 37 秒に収まる。
+同じ日(2026-12-04)に、全件実行をさらに 2 回計測しました。
 
-全体の時間は、最も長い api の IT(3 回で 7 分 47 秒〜8 分 04 秒)で決まる。E2E の最長シャードは 3 回で 4 分 08 秒〜5 分 12 秒で、IT(api)より短く、全体の時間を決めていない。シャード間の差は 3 回で 56〜100 秒だった。IT(api)を短縮できるまでは、E2E のシャードを増やしても全体は短くならないので、シャード数は 4 のままにしている。
+- `main` への push(run 47348516208): 壁時計 8 分 23 秒、ジョブの合計 34 分 29 秒
+- 手動実行(run 47352520657): 壁時計 8 分 37 秒、ジョブの合計 35 分 36 秒
+
+この 2 回では、E2E の最も長いシャードが 5 分 11〜12 秒、api の IT が 7 分 59 秒〜8 分 04 秒でした。3 回の壁時計は、8 分 04 秒〜8 分 37 秒の範囲に収まっています。
+
+#### シャード数を 4 にしている理由
+
+全体の時間は、最も長いジョブである api の IT(3 回で 7 分 47 秒〜8 分 04 秒)で決まっています。E2E の最も長いシャードは、3 回で 4 分 08 秒〜5 分 12 秒で、api の IT より短く、全体の時間を決めていません。シャード間の時間の差は、3 回で 56〜100 秒でした。
+
+api の IT を短縮できるまでは、E2E のシャードを増やしても全体の時間は短くならないので、シャード数は 4 のままにしています。
 
 ### Ruleset の設定(ユーザーが手動で行う)
 
-エージェントは設定しない。GitHub の Settings → Rules → Rulesets で、`main` を対象にするブランチの Ruleset を作り、有効(Active)にする。
+`main` を保護する Ruleset は、ユーザーが手動で設定します。エージェントは設定しません。
 
-1. **Require status checks to pass**: 必須チェックに `ci-result` を追加し、チェックの提供元(source)を **GitHub Actions** に限定する(同名のチェックを別のアプリが報告して、ゲートを通せないようにするため)。そのチェックが一度も実行されていないと、候補の検索に出ないことがある。出ないときは、先に PR で CI を 1 回実行するか、名前 `ci-result` を直接入力する。
-   - 「Require branches to be up to date before merging」は任意(ユーザーが決める)。有効にすると、base が進むたびに CI の再実行が要る。
-2. **Require a pull request before merging**: `main` への直接 push を禁止し、PR を必須にする。
-3. **Bypass list** は原則として空にする。入れた対象(ロール・チームなど)には、「直接 push の禁止」が効かなくなる。入れる場合は、バイパスのモード(Always allow と For pull requests only がある)を選べるので、直接 push の禁止を保つなら For pull requests only にする。緊急時は、バイパスではなく、必須チェックを外す手順(「緊急時の無効化とロールバック」の節)を使う。
-4. (推奨。所有者が複数いるときだけ)**`.github/**` を変更する PR は、レビューを必須にする**。`CODEOWNERS` に `.github/` の所有者を書き、Ruleset の「Require a pull request before merging」の中にある「Require review from Code Owners」を有効にする。理由: CI は `pull_request` で動くので、PR 自身が `ci.yml` や `ci_result.py` を書き換えると、`ci-result` を無条件に成功させられる。レビューなしでマージできると、品質ゲートが形だけになる。
-   - 注意: GitHub では、PR の作成者は自分の PR を承認できない。コードオーナーがユーザー 1 人だけだと、`.github/` を変更する PR を自分では承認できず、マージできなくなる(バイパスすれば回避できるが、形だけになる)。単独で運用するときは、この項目を設定しない(または自分を Bypass list に For pull requests only で入れる)。
-   - **`CODEOWNERS` ファイルは、このタスクでは追加していない**(任意の運用。導入するかはユーザーが決める)。
+GitHub の Settings → Rules → Rulesets で、`main` を対象とするブランチの Ruleset を作り、有効(Active)にして、次の項目を設定します。
 
-現在の設定(2026-12-04 に確認): Ruleset `protect_main`(Active、Bypass なし)。必須チェック `ci-result`(GitHub Actions)、base との同期(strict)は有効、PR 必須(必要な承認数は 0。単独運用のため)、削除禁止・force push 禁止。
+1. **Require status checks to pass**: 必須チェックに `ci-result` を追加し、チェックの提供元(source)を **GitHub Actions** に限定します。限定するのは、別のアプリが同じ名前のチェックを報告して、ゲートを通過できてしまうのを防ぐためです。
+   - そのチェックが一度も実行されていないと、候補の検索に出てこないことがあります。その場合は、先に PR で CI を 1 回実行するか、名前 `ci-result` を直接入力してください。
+   - 「Require branches to be up to date before merging」を有効にするかは任意で、ユーザーが決めます。有効にすると、base ブランチが進むたびに CI の再実行が必要になります。
+2. **Require a pull request before merging**: `main` への直接 push を禁止し、PR を必須にします。
+3. **Bypass list**: 原則として空にします。ここに入れた対象(ロール・チームなど)には、直接 push の禁止が効かなくなります。
+   - 入れる場合は、バイパスのモード(Always allow と For pull requests only がある)を選べます。直接 push の禁止を保つなら、For pull requests only を選んでください。
+   - 緊急時は、バイパスを使わず、必須チェックを外す手順を使います(「緊急時の無効化とロールバック」の節を参照)。
+4. **`.github/**` を変更する PR のレビュー必須化**(推奨。ただし、所有者が複数いる場合だけ): `CODEOWNERS` に `.github/` の所有者を書き、Ruleset の「Require a pull request before merging」の中にある「Require review from Code Owners」を有効にします。
+   - CI は `pull_request` イベントで動くので、PR 自身が `ci.yml` や `ci_result.py` を書き換えると、`ci-result` を無条件に成功させることができます。そのような PR がレビューなしでマージできると、品質ゲートが形だけになってしまいます。これが、レビューの必須化を推奨する理由です。
+   - ただし、GitHub では PR の作成者が自分の PR を承認できません。コードオーナーがユーザー 1 人だけだと、`.github/` を変更する PR を承認できず、マージできなくなります。バイパスすれば回避できますが、それではゲートが形だけになります。そのため、1 人で運用するときは、この項目を設定しないか、自分を Bypass list に For pull requests only で入れてください。
+   - **`CODEOWNERS` ファイルは、CI を導入した作業(PR #63)では追加していません**。導入は任意の運用で、導入するかどうかはユーザーが決めます。
 
-設定後の確認(読み取りだけ):
+2026-12-04 に確認した現在の設定は次のとおりです。
+
+- Ruleset `protect_main`(Active、Bypass なし)
+- 必須チェック `ci-result`(提供元は GitHub Actions)。base との同期(strict)は有効
+- PR 必須(必要な承認数は 0。1 人で運用しているため)
+- ブランチの削除禁止、force push 禁止
+
+設定した後は、次のコマンドで内容を確認できます。いずれも読み取りだけのコマンドです。
 
 ```sh
 gh api repos/{owner}/{repo}/rulesets        # 一覧。enforcement が active であること
@@ -227,38 +298,63 @@ gh api repos/{owner}/{repo}/rulesets/<id>   # 詳細。ルールの内容
 gh api repos/{owner}/{repo}/rules/branches/main   # main に実際に効いているルール
 ```
 
-詳細で、`ci-result` が必須チェックとして入っていること(提供元の `integration_id` を含む)と、PR 必須のルールがあることを確かめる。
+詳細の出力で、`ci-result` が必須チェックとして入っていること(提供元の `integration_id` を含む)と、PR を必須にするルールがあることを確かめてください。
 
 ### `ci-result` が報告されず、PR がマージできなくなるとき
 
-必須チェックが報告されない PR は、マージできない。次の場合に起きる。
+必須チェックが報告されない PR は、マージできません。これは次の場合に起きます。
 
-- 最後(HEAD)のコミットのメッセージに、CI をスキップする指定がある。キーワードは `[skip ci]`・`[ci skip]`・`[no ci]`・`[skip actions]`・`[actions skip]`、またはトレーラー `skip-checks: true`。対象は `push` と `pull_request` のイベントで、PR では HEAD コミットのメッセージが見られる。コミットメッセージを直して push し直す(GitHub のドキュメントによる。実 Runner では未確認)。squash マージのメッセージにこれらが混ざると、`main` への push の実行もスキップされる。
-- PR に `main` とのコンフリクトがある。`pull_request` の実行は merge ref を使うので、コンフリクトがあると実行されない。解消して push する。
-- 将来、merge queue を有効にする場合は、`ci.yml` に `merge_group` トリガーの追加が必要(今はない)。加えて、`ci_changes.py` は `merge_group` を未対応のイベントとして全件に倒す動きになる。トリガーを確かめる単体テスト(`test_ci_workflow.py`)も更新する。
+- **最後(HEAD)のコミットのメッセージに、CI をスキップする指定が含まれている場合**。スキップのキーワードは `[skip ci]`・`[ci skip]`・`[no ci]`・`[skip actions]`・`[actions skip]` と、トレーラーの `skip-checks: true` です。これらは `push` と `pull_request` のイベントで有効で、PR では HEAD のコミットのメッセージが見られます。対処するには、コミットメッセージを直して push し直してください。この挙動は GitHub のドキュメントに基づくもので、実際の Runner では確認していません。また、squash マージのメッセージにこれらのキーワードが混ざると、`main` への push での実行もスキップされます。
+- **PR に `main` とのコンフリクトがある場合**。`pull_request` の実行は merge ref を使うので、コンフリクトがあると CI が実行されません。コンフリクトを解消して push してください。
+
+将来 merge queue を有効にする場合は、`ci.yml` に `merge_group` トリガーを追加する必要があります(現在はありません)。なお、現状の `ci_changes.py` は `merge_group` を未対応のイベントとして扱い、全件を実行します。トリガーを確かめる単体テスト(`test_ci_workflow.py`)も合わせて更新してください。
 
 ### 定期実行
 
-- **失敗の通知**: 定期実行の失敗の通知(メール・Web)は、`ci.yml` の cron の行を**最後に変更したユーザー**に届く(GitHub の仕様)。cron を変えたら、そのユーザーの通知設定(Settings → Notifications → Actions)を確認する。外部通知(Slack など)は導入していない。通知に頼らず、週 1 回程度、`gh run list --workflow ci.yml --event schedule --limit 7` で結果を確認する運用にする。定期実行は、ワークフローがデフォルトブランチ(`main`)にマージされてから動く。
-- **失敗したとき**:
-  1. `gh run list --workflow ci.yml --event schedule` で失敗した実行を探し、`gh run view <run-id> --log-failed` で原因を見る(調査は「失敗したときの調査」と同じ)。
-  2. 切り分け: 直近の `main` の push の実行(`gh run list --branch main`)が成功しているか。`gh run rerun <run-id> --failed` で再実行して再現するか。再現しなければ一時的な障害や flaky の可能性が高い。再現するなら、`main` の変更、依存・Runner イメージの更新、外部サービスの障害を疑う。
-  3. 原因が `main` にあるときは、修正を PR で出す。
-- **無効化されたとき**: 公開リポジトリでは、60 日間リポジトリに更新がないと、定期実行が自動で無効になる。Actions 画面の CI ワークフローから再有効化するか、`gh workflow enable ci.yml` を実行する。
+#### 失敗の通知
+
+定期実行が失敗したときの通知(メール・Web)は、`ci.yml` の cron の行を**最後に変更したユーザー**に届きます。これは GitHub の仕様です。cron を変えたら、そのユーザーの通知設定(Settings → Notifications → Actions)を確認してください。
+
+Slack などへの外部通知は導入していません。通知に頼らず、週に 1 回程度、`gh run list --workflow ci.yml --event schedule --limit 7` で結果を確認する運用にしています。
+
+なお、定期実行が動き始めるのは、ワークフローがデフォルトブランチ(`main`)にマージされてからです。
+
+#### 失敗したときの対応
+
+1. `gh run list --workflow ci.yml --event schedule` で失敗した実行を探し、`gh run view <run-id> --log-failed` で原因を調べます。調べ方は「失敗したときの調査」の節と同じです。
+2. 原因を切り分けます。まず、直近の `main` への push の実行(`gh run list --branch main`)が成功しているかを確認します。次に、`gh run rerun <run-id> --failed` で再実行して、失敗が再現するかを確かめます。再現しなければ、一時的な障害か flaky の可能性が高いです。再現する場合は、`main` の変更、依存関係や Runner イメージの更新、外部サービスの障害を疑います。
+3. 原因が `main` にある場合は、修正を PR で出します。
+
+#### 定期実行が無効になったとき
+
+公開リポジトリでは、リポジトリに 60 日間更新がないと、定期実行が自動で無効になります。Actions 画面の CI ワークフローから再び有効にするか、`gh workflow enable ci.yml` を実行してください。
 
 ### 緊急時の無効化とロールバック
 
-- **緊急時の無効化**: `gh workflow disable ci.yml` で CI の実行を止める。無効にすると `ci-result` が報告されず、必須チェックが待機中(Pending)のまま残り、PR をマージできなくなる(ワークフローの挙動からの推論。実際の挙動は、導入後の実 Runner での検証で確かめる)。マージするには、先にユーザーが Ruleset の必須チェック `ci-result`(または Ruleset 全体)を一時的に外す。
-  - 復旧: `gh workflow enable ci.yml` で戻し、必須チェックも戻す。無効化中に作られた・更新された PR には `ci-result` の実行がないので、空コミットの push か、PR の close / reopen で CI を再実行する(これも推論。実 Runner での確認の対象)。
-- **ロールバック**(CI の導入コミットの revert。導入 PR #63 は squash マージの `eeb5a9e` で、README・`CLAUDE.md`・`.claude/rules/` の変更も同じコミットに含まれるので、revert するとそれらも戻る。CI 以外を残したいときは、`ci.yml` と `.github/scripts/` だけを削除する PR にする): revert の PR は `ci.yml` を削除するので、その PR では `ci-result` が報告されない(同じく推論。導入後の検証で確かめる)。次の順に行う。
-  1. ユーザーが、Ruleset の必須チェック `ci-result`(または Ruleset 全体)を一時的に外す。
-  2. CI の導入 PR を revert する PR を出し、マージする。
-  3. revert 後は `ci-result` が報告されないので、Ruleset から `ci-result` を削除したままにする(PR 必須・直接 push の禁止は、残してよい)。
+#### 緊急時の無効化
+
+CI の実行を止めるには、`gh workflow disable ci.yml` を実行します。
+
+ただし、CI を無効にすると `ci-result` が報告されないので、必須チェックが待機中(Pending)のまま残り、PR をマージできなくなります。そのため、マージする前に、ユーザーが Ruleset の必須チェック `ci-result`(または Ruleset 全体)を一時的に外す必要があります。この挙動はワークフローの動きからの推論です。実際の挙動は、導入後の実 Runner での検証で確かめる対象です。
+
+復旧するときは、`gh workflow enable ci.yml` で CI を有効に戻し、必須チェックも元に戻します。無効にしている間に作られた PR や更新された PR には `ci-result` の実行がないので、空コミットを push するか、PR を close して reopen して、CI を再実行してください。これも推論で、実 Runner での確認の対象です。
+
+#### ロールバック
+
+CI を導入する前の状態に戻すには、CI の導入コミットを revert します。導入した PR #63 は、squash マージのコミット `eeb5a9e` です。
+
+このコミットには、README・`CLAUDE.md`・`.claude/rules/` の変更も含まれているので、revert するとそれらも元に戻ります。CI 以外の変更を残したいときは、revert ではなく、`ci.yml` と `.github/scripts/` だけを削除する PR を出してください。
+
+revert の PR は `ci.yml` を削除するので、その PR 自身では `ci-result` が報告されません(これも推論で、導入後の検証で確かめる対象です)。そのため、次の順に作業します。
+
+1. ユーザーが、Ruleset の必須チェック `ci-result`(または Ruleset 全体)を一時的に外します。
+2. CI の導入 PR を revert する PR を出し、マージします。
+3. revert した後は `ci-result` が報告されないので、Ruleset から `ci-result` を削除したままにします。PR の必須化と直接 push の禁止は、残してかまいません。
 
 ### 運用上の注意
 
-- リポジトリは公開なので、ワークフローに秘密情報を使わない。権限は `contents: read` だけにする。
-- `pull_request_target` は使わない(`test_ci_workflow.py` が検査する)。
-- Action はすべてコミット SHA で固定し、コメントに版を書く。更新はユーザーが判断して行う。Dependabot などの自動更新は導入していない。
-- `it` ジョブは OpenSearch を起動するため、Runner で `vm.max_map_count` を引き上げている(ローカルの Linux でも同じ設定が要る。「事前準備」)。
-- `ci.yml` や `.github/scripts/` を変えると、全件が実行される(優先 1)。変更後は `python3 -m unittest discover -s .github/scripts` を通す。
+- リポジトリは公開されているので、ワークフローでは秘密情報を使いません。権限は `contents: read` だけにします。
+- `pull_request_target` は使いません。使っていないことは `test_ci_workflow.py` が検査しています。
+- Action はすべてコミット SHA で固定し、コメントに版を書いています。更新するかどうかはユーザーが判断します。Dependabot などによる自動更新は導入していません。
+- `it` ジョブは OpenSearch を起動するので、Runner で `vm.max_map_count` を引き上げています。ローカルの Linux でも同じ設定が必要です(「事前準備」を参照)。
+- `ci.yml` や `.github/scripts/` を変えると、全件が実行されます(依存関係の表の優先 1)。変更した後は、`python3 -m unittest discover -s .github/scripts` が通ることを確認してください。
