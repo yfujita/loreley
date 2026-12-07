@@ -6,6 +6,10 @@
 
 クエリの本文から項目を取り出して検査するので、`queries.py` に新しい項目を足すと、このテストの
 期待表(`EXPECTED_FIELD_TYPES`)の更新が要る。
+
+Search API の本文(`search.query.builder.build_search_body`)は、`bodies_by_index()` に混ぜず
+`search_bodies()` に置く。`bodies_by_index()` は Admin 用の不変条件(`content`・`summary` を読まない)
+の対象で、Search の本文(`content` を検索・ハイライトする)を混ぜるとその検査が弱まる(SD' 6章 6)。
 """
 
 import json
@@ -16,6 +20,10 @@ import pytest
 
 from loreley_api.infrastructure.opensearch import JobListQuery, PageRequest, queries
 from loreley_api.infrastructure.opensearch.ports import CountTarget
+from loreley_api.search.base.models import SearchCriteria
+from loreley_api.search.query.builder import build_search_body
+from loreley_api.search.query.fields import SEARCH_FIELDS
+from loreley_api.search.query.highlight import HIGHLIGHT_FIELD
 
 SCHEMA_DIR = Path(__file__).resolve().parents[4] / "infra" / "opensearch" / "schema"
 
@@ -44,8 +52,15 @@ EXPECTED_FIELD_TYPES: dict[str, dict[str, str]] = {
         "document_id": "keyword",
         "last_seen_at": "date",
         "indexed_at": "date",
+        # Search API(SC 3.5・4.3): 検索・ハイライトの対象(`text`)と、キーワードなしの並び。
+        "title": "text",
+        "summary": "text",
+        "content": "text",
+        "source_updated_at": "date",
     },
 }
+# `sort` に現れるが、マッピングの項目ではない擬似項目(`_score`)。Admin の本文は使わない。
+SORT_PSEUDO_FIELDS = frozenset({"_score"})
 EXPECTED_DYNAMIC = {"sources": "strict", "jobs": False, "search-index": "strict"}
 
 COUNT_TARGETS: tuple[CountTarget, ...] = (
@@ -90,6 +105,17 @@ def bodies_by_index() -> dict[str, list[Body]]:
             ),
         ],
     }
+
+
+def search_bodies() -> list[Body]:
+    """Search API の `build_search_body` の出力(キーワード・`source_ids` の有無の 4 通り)。"""
+    return [
+        build_search_body(
+            SearchCriteria(keyword=keyword, source_ids=source_ids, limit=10, offset=0)
+        )
+        for keyword in ("経費精算 手順", None)
+        for source_ids in (("docs-share", "wiki"), ())
+    ]
 
 
 def load_mappings(index: str) -> Mapping[str, Mapping[str, object]]:
@@ -137,7 +163,7 @@ def _collect(node: object, usages: dict[str, set[str]]) -> None:
             assert isinstance(value, list)
             for entry in value:
                 assert isinstance(entry, dict)
-                usages["sort"].update(entry)
+                usages["sort"].update(name for name in entry if name not in SORT_PSEUDO_FIELDS)
             continue
         _collect(value, usages)
 
@@ -256,6 +282,132 @@ def test_no_query_reads_the_body_text_or_the_summary() -> None:
             source = body.get("_source")
             includes = source.get("includes", []) if isinstance(source, dict) else []
             assert forbidden.isdisjoint(includes)
+
+
+# --- Search API の本文(SC 13.2。SD' 6章 6) ---
+
+
+def collect_text_field_usages(node: object) -> dict[str, set[str]]:
+    """Search の本文で、全文検索・ハイライトに使う項目(役割 → 項目名の集合)。
+
+    `multi_match.fields` の各要素は `title^3` のように重みの接尾辞を持つので、`^` 以降を除く。
+    `highlight.fields` は、辞書のキーが項目名。
+    """
+    usages: dict[str, set[str]] = {"multi_match": set(), "highlight": set()}
+    _collect_text_fields(node, usages)
+    return usages
+
+
+def _collect_text_fields(node: object, usages: dict[str, set[str]]) -> None:
+    if isinstance(node, list):
+        for item in node:
+            _collect_text_fields(item, usages)
+        return
+    if not isinstance(node, dict):
+        return
+    for key, value in node.items():
+        if key == "multi_match" and isinstance(value, dict):
+            usages["multi_match"].update(str(field).split("^")[0] for field in value["fields"])
+        elif key == "highlight" and isinstance(value, dict):
+            usages["highlight"].update(value["fields"])
+        else:
+            _collect_text_fields(value, usages)
+
+
+def mapped_property(index: str, field: str) -> Mapping[str, object]:
+    properties = load_mappings(index)["properties"]
+    assert isinstance(properties, dict)
+    return properties[field]
+
+
+def test_the_search_bodies_cover_both_shapes() -> None:
+    """キーワードの有無と `source_ids` の有無の 4 通りが、検査の対象になっている。"""
+    queries = [body["query"] for body in search_bodies()]
+
+    assert len(queries) == 4
+    assert {"match_all": {}} in queries
+    assert sum(1 for query in queries if "must" in query.get("bool", {})) == 2
+    assert sum(1 for query in queries if "filter" in query.get("bool", {})) == 2
+
+
+def test_the_search_fields_and_the_highlight_fields_are_mapped_as_text_with_offsets() -> None:
+    multi_match_fields: set[str] = set()
+    for body in search_bodies():
+        usages = collect_text_field_usages(body)
+        multi_match_fields |= usages["multi_match"]
+        # ハイライトはキーワードの有無を問わず付く(SC 5.3)。
+        assert usages["highlight"] == {HIGHLIGHT_FIELD}
+        # unified ハイライタが本文を再解析しないための前提(SAPI-F-3)。
+        for field in usages["highlight"]:
+            assert mapped_property("search-index", field)["index_options"] == "offsets", field
+
+    # 空振りしていない(重みの接尾辞を除いた項目名が、`SEARCH_FIELDS` と一致する)。
+    assert multi_match_fields == {field.name for field in SEARCH_FIELDS}
+    for field in multi_match_fields | {HIGHLIGHT_FIELD}:
+        assert mapped_type("search-index", field) == "text", field
+        assert EXPECTED_FIELD_TYPES["search-index"][field] == "text", field
+
+
+def test_the_search_bodies_filter_on_keyword_and_sort_on_keyword_or_date() -> None:
+    filters: set[str] = set()
+    sorts: set[str] = set()
+    for body in search_bodies():
+        usages = collect_field_usages(body)
+        filters |= usages["filter"]
+        sorts |= usages["sort"]
+        assert usages["aggregation"] == set()
+
+    assert filters == {"source_id"}
+    assert sorts == {"source_updated_at", "document_id"}  # `_score` は擬似項目なので除く
+    for field in filters:
+        assert mapped_type("search-index", field) == "keyword", field
+    for field in sorts:
+        assert mapped_type("search-index", field) in {"keyword", "date"}, field
+        assert field in EXPECTED_FIELD_TYPES["search-index"], field
+
+
+def test_the_search_bodies_exclude_the_body_text_and_the_excluded_field_is_mapped() -> None:
+    """SEP-01 は `content` を読まない(`excludes`)。項目名がマッピングにあること(綴り誤りの検出)。"""
+    properties = load_mappings("search-index")["properties"]
+    assert isinstance(properties, dict)
+    for body in search_bodies():
+        assert body["_source"] == {"excludes": ["content"]}
+        assert set(body["_source"]["excludes"]) <= set(properties)
+
+
+def test_the_search_index_is_strict_so_that_a_misspelled_field_cannot_be_written() -> None:
+    assert load_mappings("search-index")["dynamic"] == "strict"
+
+
+def test_the_sort_pseudo_field_filter_does_not_hide_a_mapped_field_in_a_sort() -> None:
+    """`_score` だけを除く。ほかの項目(マッピングにないもの)は集計に残り、型の検査で落ちる。"""
+    body = {"sort": [{"_score": "desc"}, {"typo_field": "asc"}]}
+
+    assert collect_field_usages(body)["sort"] == {"typo_field"}
+    assert mapped_type("search-index", "typo_field") is None
+
+
+def test_the_text_field_detector_strips_the_weight_and_reads_the_highlight_keys() -> None:
+    body = {
+        "query": {
+            "bool": {
+                "must": [{"multi_match": {"query": "x", "fields": ["a^3", "b^2", "c"]}}],
+                "should": [{"multi_match": {"query": "x", "fields": ["a^3"]}}],
+            }
+        },
+        "highlight": {"fields": {"d": {}}, "type": "unified"},
+    }
+
+    assert collect_text_field_usages(body) == {"multi_match": {"a", "b", "c"}, "highlight": {"d"}}
+
+
+def test_admin_bodies_do_not_contain_the_search_only_pseudo_field_or_text_fields() -> None:
+    """`bodies_by_index()` に Search の本文を混ぜていない(Admin の不変条件が弱まっていない)。"""
+    for bodies in bodies_by_index().values():
+        for body in bodies:
+            assert "highlight" not in body
+            assert collect_text_field_usages(body) == {"multi_match": set(), "highlight": set()}
+            assert "_score" not in str(body.get("sort", ""))
 
 
 # --- 検出器の自己テスト(合成のクエリ) ---

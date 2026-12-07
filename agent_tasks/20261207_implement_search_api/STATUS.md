@@ -3,9 +3,9 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: 実施 P3(search の純粋層)
+- 現在工程: レビュー R-A(P2・P3)
 - 最終更新: 2026-12-07
-- 最新作業記録: 0007-p2-documents-reader.md
+- 最新作業記録: 0008-p3-pure-layer.md
 
 ## 有効な作業プラン
 
@@ -13,12 +13,12 @@
 
 ## 現在の状況
 
-ユーザーが 0002・0003 を承認した(2026-12-07)。5 MiB 級の機能テストは CI に載せない。補足 S1〜S4 は 0004 に記録済み。P0 は完了(0005。ブランチ `feature/20261207-implement-search-api`、開始 SHA `ef99555695920ae5368027078da944ba8c7a343b`、ベースライン 3941 passed、SAPI-U-13 は Crawler のコネクタが NFC を保証・Indexer は正規化しない)。P1 も完了(0006。`openapi_enabled` の共通区画化、`search` 区分 16、3946 passed)。P2 も完了(0007。`documents_reader`・`parse_scored_search`、4020 passed)。P3 に着手する。
+ユーザーが 0002・0003 を承認した(2026-12-07)。5 MiB 級の機能テストは CI に載せない。補足 S1〜S4 は 0004 に記録済み。P0 は完了(0005。ブランチ `feature/20261207-implement-search-api`、開始 SHA `ef99555695920ae5368027078da944ba8c7a343b`、ベースライン 3941 passed、SAPI-U-13 は Crawler のコネクタが NFC を保証・Indexer は正規化しない)。P1 も完了(0006。`openapi_enabled` の共通区画化、`search` 区分 16、3946 passed)。P2 も完了(0007。`documents_reader`・`parse_scored_search`、4020 passed)。P3 も完了(0008。search の base・criteria・query・derivation、アーキテクチャ・契約テスト更新、4628 passed)。R-A レビュー中。
 
 ## 次のアクション
 
-1. P3(search の純粋層。code-implementer): base・criteria・query・derivation、アーキテクチャテスト・契約テストの更新
-2. R-A レビュー(code-reviewer → test-reviewer)
+1. R-A: code-reviewer(先)→ test-reviewer。指摘対応後に P4a へ
+2. P4a(services)→ P4b(HTTP 層)→ P5(main 組み込み)
 
 ## 未解決事項
 
