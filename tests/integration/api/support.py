@@ -1015,7 +1015,17 @@ def verify_loreley_it_opensearch(opensearch_url: str) -> str:
             "合成文書は書きません)"
         )
 
-    node_name = httpx.get(f"{opensearch_url}/", timeout=10.0).json().get("name")
+    try:
+        root = httpx.get(f"{opensearch_url}/", timeout=10.0)
+        root_body = root.json()
+    except (httpx.HTTPError, ValueError) as error:
+        raise SyntheticWriteRefusedError(
+            f"接続先の OpenSearch のルート(GET /)を読めません({type(error).__name__}。"
+            "合成文書は書きません)"
+        ) from error
+    node_name = (
+        root_body.get("name") if root.status_code == 200 and isinstance(root_body, dict) else None
+    )
     if node_name != container["Config"]["Hostname"]:
         raise SyntheticWriteRefusedError(
             f"接続先の OpenSearch のノード名 {node_name!r} が、{COMPOSE_PROJECT_NAME} の "
@@ -1023,13 +1033,19 @@ def verify_loreley_it_opensearch(opensearch_url: str) -> str:
             "(接続先は別の相手の可能性があります。合成文書は書きません)"
         )
 
-    response = httpx.get(f"{opensearch_url}/_alias/{SEARCH_INDEX}", timeout=10.0)
-    if response.status_code != 200 or len(response.json()) != 1:
+    try:
+        response = httpx.get(f"{opensearch_url}/_alias/{SEARCH_INDEX}", timeout=10.0)
+        alias_body = response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        raise SyntheticWriteRefusedError(
+            f"エイリアス {SEARCH_INDEX} を読めません({type(error).__name__}。合成文書は書きません)"
+        ) from error
+    if response.status_code != 200 or not isinstance(alias_body, dict) or len(alias_body) != 1:
         raise SyntheticWriteRefusedError(
             f"エイリアス {SEARCH_INDEX} がちょうど 1 つの索引を指していません"
             f"({response.status_code} {response.text[:200]}。合成文書は書きません)"
         )
-    return next(iter(response.json()))
+    return next(iter(alias_body))
 
 
 @dataclass(frozen=True)
@@ -1994,7 +2010,7 @@ class ContainerStatsSampler:
         while not self._stop.is_set():
             try:
                 self._sample_once(by_container)
-            except (subprocess.TimeoutExpired, ValueError, KeyError, AssertionError):
+            except (OSError, subprocess.SubprocessError, ValueError, KeyError, AssertionError):
                 # 1 回の失敗で測定を止めない(ValueError は JSON の解釈、AssertionError は
                 # `parse_memory_mib` の想定外の形)。
                 self.failed_attempts += 1

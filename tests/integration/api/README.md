@@ -42,7 +42,7 @@ Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`d
 リポジトリのルートで、スクリプトを実行する。スタックの起動、起動の待機、pytest、後始末(`down -v` と `data/` の削除)までを行う。
 
 ```sh
-scripts/run-api-integration-test.sh                  # 全件(135 テスト。Admin 41 + Search 16 + 基盤の確認 78。5 MiB 級・実測の 19 テストは既定で skip)
+scripts/run-api-integration-test.sh                  # 全件(142 テスト。Admin 41 + Search 16 + 基盤の確認 85。5 MiB 級・実測の 19 テストは既定で skip)
 scripts/run-api-integration-test.sh --keep           # 終了後もスタックと data/ を残す(デバッグ用)
 scripts/run-api-integration-test.sh -k test_30       # 1 ファイルだけ(ファイル名の語で絞る)
 scripts/run-api-integration-test.sh -k "test_30 or test_40"   # 複数ファイル
@@ -202,7 +202,7 @@ SEP-01 は `GET /api/search/v1/documents`、SEP-02 は `GET /api/search/v1/docum
 | SIT-94 | SEP-01 | SAA-U-6: NFC 後に 256 コードポイントの `q`(異なる CJK 256 個・絵文字 256 個・CJK + 結合文字 128 組・CJK 128 語の空白区切り)の挙動を `[observed]`(assertion は 200 か 503 `unavailable`・`retryable=true`) |
 | SIT-95 | SEP-01 | SAA-U-8: api に直接送った長い URL(`source_ids` 50 件 × 256 文字、未知のパラメータ名を 8・20・60 KiB)の挙動を `[observed]`(assertion は HTTP の応答があり 500 でない) |
 
-### 基盤の確認(`test_05_guards.py`。78 テスト。スタックに接続しない)
+### 基盤の確認(`test_05_guards.py`。85 テスト。スタックに接続しない)
 
 SIT・AIT のシナリオではない。`docker` と OpenSearch への HTTP(`httpx` のトランスポートを記録用の偽物に差し替える)を差し替えて、テスト基盤の安全装置を確かめる。実際のネットワークには接続しない。スタックが起動していなくても動く(このファイルだけ `conftest.py` の自動のフィクスチャを何もしないものに差し替えている。`-k test_05` で単独に実行できる)。
 

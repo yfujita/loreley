@@ -17,6 +17,7 @@ import itertools
 import json
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -260,6 +261,38 @@ def test_the_refusal_for_no_publish_shows_an_empty_publish_list(
 # --- verify_loreley_it_opensearch: 接続先の応答による拒否 ---
 
 
+@pytest.mark.parametrize("failing_path", ["root", "alias"])
+@pytest.mark.parametrize("failure", ["connection", "not_json", "http_500"])
+def test_a_failed_read_of_the_target_is_refused_not_raised_raw(
+    fake_environment: FakeEnvironment,
+    monkeypatch: pytest.MonkeyPatch,
+    failing_path: str,
+    failure: str,
+) -> None:
+    """接続先の読み取りの失敗(接続不可・JSON でない・200 以外)は、素の例外ではなく拒否にする。
+
+    CI(Linux)で初めて通すとき、拒否なのか基盤の不具合なのかをメッセージで区別できるようにする。
+    """
+
+    def get(url: str, **_: Any) -> FakeHttpResponse:
+        if url.endswith("/") != (failing_path == "root"):
+            return fake_environment._http_get(url)
+        if failure == "connection":
+            raise httpx.ConnectError("refused")
+        if failure == "not_json":
+
+            class NotJson(FakeHttpResponse):
+                def json(self) -> Any:
+                    raise ValueError("not json")
+
+            return NotJson(200, {})
+        return FakeHttpResponse(500, {"error": "boom"})
+
+    monkeypatch.setattr(support.httpx, "get", get)
+    with pytest.raises(SyntheticWriteRefusedError):
+        verify_loreley_it_opensearch(ALLOWED_URL)
+
+
 def test_a_node_name_that_differs_from_the_container_hostname_is_refused(
     fake_environment: FakeEnvironment,
 ) -> None:
@@ -346,6 +379,29 @@ def test_every_marker_of_the_other_unavailable_paths_is_covered_by_a_sample_line
     sample_lines = [LINE_REJECTED, LINE_MGET, LINE_UNREADABLE_DOCUMENT, LINE_UNREADABLE_SOURCE]
     for marker in OTHER_UNAVAILABLE_LOG_MARKERS:
         assert sum(marker in line for line in sample_lines) == 1, marker
+
+
+APP_SOURCES_OF_THE_UNAVAILABLE_LOG_MARKERS = (
+    "infrastructure/opensearch/failure.py",
+    "infrastructure/opensearch/responses.py",
+    "search/services/unreadable_log.py",
+    "search/services/source_list.py",
+)
+
+
+def test_the_log_markers_still_appear_in_the_application_sources() -> None:
+    """アプリ側のログ文言を変えたのに `support.py` を直し忘れた(503 を `other` に数え漏らす)ことを検知する。
+
+    アプリのコードは import せず、ソースの文字列だけを読む(結合テストはアプリに依存しない)。
+    落ちたときは、アプリ側の文言に合わせて `support.OTHER_UNAVAILABLE_LOG_MARKERS` を直す。
+    """
+    root = Path(__file__).resolve().parents[3] / "apps/api/src/loreley_api"
+    sources = "\n".join(
+        (root / name).read_text(encoding="utf-8")
+        for name in APP_SOURCES_OF_THE_UNAVAILABLE_LOG_MARKERS
+    )
+    for marker in (*OTHER_UNAVAILABLE_LOG_MARKERS, support.READ_FAILED_LOG_MARKER):
+        assert marker in sources, marker
 
 
 # --- SyntheticDocumentWriter: 書き込み・削除の安全条件(HTTP を記録用の偽物に差し替える) ---
