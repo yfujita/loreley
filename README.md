@@ -112,16 +112,19 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | 優先 | 変更ファイル | 実行するもの |
 | --- | --- | --- |
 | 1 | `.github/**` | 全件(`ci-scripts` を含む) |
-| 2 | `apps/web/**/*.md` | `web` だけ。`apps/web` の Prettier は `.md` も検査するためです。E2E と IT は実行しません |
-| 3 | `apps/indexer/**` | `python (indexer)` と、`it` の 3 種すべて |
-| 3 | `apps/crawler/**` | `python (crawler)`、`it (crawler)`、`it (api)` |
-| 3 | `apps/api/**` | `python (api)`、`openapi`、`it (api)` |
-| 3 | `apps/web/**`(優先 2 に当たるものを除く) | `web`、`openapi`、`e2e`(全件を 4 シャードで実行)と `e2e-report`、`it (api)` |
+| 2 | `apps/web/**/*.md` | `web` だけ。`apps/web` の Prettier は `.md` も検査するためです。E2E・IT・`admin-real-backend` は実行しません |
+| 3 | `apps/indexer/**` | `python (indexer)`、`it` の 3 種すべて、`admin-real-backend` |
+| 3 | `apps/crawler/**` | `python (crawler)`、`it (crawler)`、`it (api)`、`admin-real-backend` |
+| 3 | `apps/api/**` | `python (api)`、`openapi`、`it (api)`、`admin-real-backend` |
+| 3 | `apps/web/tests/real-backend/**`(優先 2 に当たるものを除く。次の行より先に判定する) | `web`、`admin-real-backend`。モック E2E・`openapi`・IT は実行しません |
+| 3 | `apps/web/**`(優先 2 と上の行に当たるものを除く) | `web`、`openapi`、`e2e`(全件を 4 シャードで実行)と `e2e-report`、`it (api)`、`admin-real-backend` |
 | 3 | `tests/integration/<x>/**`(`samples/*.md` などのデータを含む) | `it (<x>)` |
-| 3 | `deploy/compose/**` | `it` の 3 種すべて |
+| 3 | `tests/integration/admin-real-backend/**` | `admin-real-backend` |
+| 3 | `deploy/compose/**` | `it` の 3 種すべて、`admin-real-backend` |
 | 3 | `scripts/run-<x>-integration-test.sh` | `it (<x>)` |
-| 3 | `scripts/lib/**` | `it` の 3 種すべて |
-| 3 | `infra/opensearch/**` | `python (api)`(単体テストがスキーマを読むため)と、`it` の 3 種すべて |
+| 3 | `scripts/run-admin-real-backend-test.sh` | `admin-real-backend` |
+| 3 | `scripts/lib/**` | `it` の 3 種すべて、`admin-real-backend`(スモークのスクリプトも `scripts/lib/it-common.sh` を使うため) |
+| 3 | `infra/opensearch/**` | `python (api)`(単体テストがスキーマを読むため)、`it` の 3 種すべて、`admin-real-backend` |
 | 4 | `docs/**`、`agent_tasks/**`、`.claude/**`、リポジトリ直下の `*.md`、`scripts/new-task.sh`、`scripts/archive_task.sh` | テストは実行しない。動くのは `changes` と `ci-result` だけで、`ci-result` は成功する |
 | 5 | 上のどれにも当てはまらないファイル(例: リポジトリ直下の `.gitignore` や `LICENSE` など `*.md` 以外のファイル、新しく作ったディレクトリ) | 全件。影響範囲を限定できないためです |
 
@@ -130,7 +133,7 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 - ファイルをリネームした場合は、変更前と変更後の両方のパスを判定の対象にします。
 - 変更ファイルが 0 件の場合(空コミットなど)は、何も実行しません。一方、差分を取得できなかった場合は、0 件とは扱わず、判定の失敗として全件を実行します。
 
-例えば、`docs/` と `apps/crawler/` を同時に変えた場合は、`docs/` ではテストが選ばれないので、crawler の分だけが実行されます。`apps/web/README.md` と `apps/web/src/` を同時に変えた場合は、`apps/web/src/` の分(E2E と api の IT を含む)も実行されます。
+例えば、`docs/` と `apps/crawler/` を同時に変えた場合は、`docs/` ではテストが選ばれないので、crawler の分だけが実行されます。`apps/web/README.md` と `apps/web/src/` を同時に変えた場合は、`apps/web/src/` の分(E2E、api の IT、`admin-real-backend` を含む)も実行されます。
 
 ### ジョブ
 
@@ -146,6 +149,7 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | `e2e (shard <i>)` | 表の `e2e` | Playwright を `--shard=<i>/4` で実行する。結果の blob を `blob-report-shard-<i>` として保存する(キャンセルされた場合を除き、成否にかかわらず保存する) | 30 |
 | `e2e-report` | `e2e` が必要なとき(`e2e` の成否によらない) | 全シャードの blob を結合して HTML と JSON を作り、件数(成功・失敗・flaky・skipped)と、欠けているシャードを集計する | 10 |
 | `it (<x>)` | 表の `it (<x>)` | `sudo sysctl -w vm.max_map_count=262144` を実行してから、`scripts/run-<x>-integration-test.sh` を実行する | 45 |
+| `admin-real-backend` | 表の `admin-real-backend` | 実バックエンドに接続した Admin View のスモークテスト(8 件)。`sysctl`、`apps/web` の `npm ci`、Playwright(Chromium)の準備(`e2e` と同じ手順)をしてから、`scripts/run-admin-real-backend-test.sh` を実行する。成果物 `admin-real-backend-logs` を成否にかかわらず保存する | 45 |
 | `ci-result` | 常に(`always()`) | 上のすべてのジョブの結果を集約して、合否を判定する(品質ゲート。次の節で説明します) | 5 |
 
 - Python のジョブと IT のジョブは、コンポーネントごとに並列に実行します。E2E は、ファイル単位ではなく、テスト数を基準に全件を 4 つのシャードに分けて、並列に実行します。
@@ -186,30 +190,34 @@ CI で実行するとき(環境変数 `CI` があるとき)だけ、`playwright.
 
 リトライして成功したテストは flaky として集計し、その件数を `e2e-report` と `ci-result` の Step Summary に表示します。flaky があるだけでは CI は失敗しません。件数は Step Summary に出るだけで、通知もしません。
 
+`admin-real-backend`(実バックエンドのスモーク)も、CI でだけ `retries: 2` です。ただし、その flaky の件数は Step Summary には集計しません。ジョブのログ(Playwright の `list` の出力)か、成果物の HTML レポートで確かめてください。
+
 flaky なテストの修正は、CI を導入した作業(PR #63)の範囲外としました。見つけたら別の Issue にしてください。
 
 ### 失敗したときの調査
 
 最初に、失敗したジョブのログを確認します。ログは Actions 画面で見るか、`gh run view <run-id> --log-failed` で取得できます。どのジョブが失敗の原因かは、`ci-result` の Step Summary で分かります。
 
-次に、成果物をダウンロードします。成果物の保存期間は 14 日です。`gh run download` は、`-D` を付けないとカレントディレクトリに直接展開するので、`-D` で出力先を指定してください(`blob-report-shard-<i>` や `it-<x>-logs` も同様です)。
+次に、成果物をダウンロードします。成果物の保存期間は 14 日です。`gh run download` は、`-D` を付けないとカレントディレクトリに直接展開するので、`-D` で出力先を指定してください(`blob-report-shard-<i>`、`it-<x>-logs`、`admin-real-backend-logs` も同様です)。
 
 ```sh
 gh run download <run-id> -n playwright-report -D /tmp/playwright-report
 gh run download <run-id> -n it-api-logs -D /tmp/it-api-logs
 ```
 
-保存される成果物は次の 3 種類です。
+保存される成果物は次の 4 種類です。
 
 | 成果物 | 中身 | 保存されるとき |
 | --- | --- | --- |
 | `blob-report-shard-<i>`(i=1〜4) | E2E のシャードごとの blob | `e2e` が必要なときは常に(キャンセルされた場合を除く) |
 | `playwright-report` | 結合した HTML レポート(Trace を含む) | E2E に失敗または flaky があるとき。または `e2e-report` が失敗したとき(blob が欠けている、結合結果の JSON を読めない、実行されたテストが 0 件)。ただし、blob が 1 つもないときは HTML を作れないので、保存されない |
 | `it-<x>-logs` | IT の出力(`it-<x>.log`)と `tests/integration/<x>/results/` | IT が失敗したとき、またはキャンセルされたとき |
+| `admin-real-backend-logs` | スクリプトの出力(`admin-real-backend.log`。失敗したときは compose の診断情報を含む)、失敗した試行の trace(`apps/web/test-results/real-backend/`。リトライで成功したときも残る)、HTML レポート(`apps/web/playwright-report/real-backend/`)、Playwright の出力ログ(`tests/integration/admin-real-backend/results/`) | `admin-real-backend` が動いたときは常に(成否・キャンセルによらない) |
 
-`it-<x>.log` には、IT が失敗したときの診断情報として、`compose ps -a` の出力と、各サービスのログの末尾 100 行が入ります。これらは後始末(`down -v`)の前に出力されます。ただし、タイムアウトで強制終了された場合は、この診断情報が入らないことがあります。
+`it-<x>.log` には、IT が失敗したときの診断情報として、`compose ps -a` の出力と、各サービスのログの末尾 100 行が入ります。これらは後始末(`down -v`)の前に出力されます。ただし、タイムアウトで強制終了された場合は、この診断情報が入らないことがあります。`admin-real-backend.log` も同じです。
 
 Trace を見るには、ダウンロードした `playwright-report` を `apps/web` から開きます(`cd apps/web && npx playwright show-report /tmp/playwright-report`)。HTML のテスト詳細から Trace を開けます。Trace のファイル(`data/` 内の zip)を直接開くときは、`npx playwright show-trace <trace.zip>` を使います。
+`admin-real-backend-logs` の HTML レポートも、展開した中の `apps/web/playwright-report/real-backend/` を同じように `show-report` で開きます(trace は `apps/web/test-results/real-backend/` にあります)。複数のパスをアップロードした成果物は、それらの共通の親(リポジトリのルート)からの階層で保存されるためです。
 
 CI と同じ検査は、ローカルでも再現できます。コマンドの詳細は、それぞれの README を参照してください。
 
@@ -219,6 +227,7 @@ CI と同じ検査は、ローカルでも再現できます。コマンドの�
 | `web`・`openapi` | `apps/web` で `npm run lint`・`format:check`・`build`・`test`・`gen:api:check` を実行する([web の README](apps/web/README.md) の「品質ゲートの実行順」) |
 | `e2e` | `apps/web` で `npx playwright test <範囲>` を実行する([web の README](apps/web/README.md) の「E2E の実行範囲」)。CI と同じリトライと blob にするときは `CI=1` を付ける(blob は `apps/web/blob-report/` に出力される) |
 | `it (<x>)` | `scripts/run-<x>-integration-test.sh` を実行する([indexer](tests/integration/indexer/README.md)・[crawler](tests/integration/crawler/README.md)・[api](tests/integration/api/README.md))。3 種は排他なので、同時には実行できない |
+| `admin-real-backend` | リポジトリのルートで `scripts/run-admin-real-backend-test.sh` を実行する([web の README](apps/web/README.md#実バックエンドのスモークテスト) の「実バックエンドのスモークテスト」)。`it` の 3 種とは排他なので、同時には実行できない |
 | `ci-scripts` | `python3 -m unittest discover -s .github/scripts` を実行する |
 
 ### シャード数を変えるとき

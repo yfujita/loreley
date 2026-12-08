@@ -58,7 +58,7 @@ npx playwright test tests/e2e/admin/jobs/    # 変更範囲に応じた E2E(例�
 ## テスト
 
 - **Vitest**(`npm run test`): jsdom 環境、タイムゾーンは `Asia/Tokyo`。`src/**/*.test.ts` と `tests/support/**/*.test.ts` が対象。単体・コンポーネント・契約(コミット済みの OpenAPI と手書きの応答の型の表の整合)のテスト。絞り込みは `npm run test -- src/admin/router`、`npm run test -- -t "テスト名の一部"`。
-- **Playwright**(`npm run test:e2e`): Chromium のみ。**API はすべてモック**(`tests/support/admin/mockApi.ts`)し、モックしていない `/api/` への要求は失敗として報告する。dev サーバーを E2E 専用ポート 15173 で自動起動する(`playwright.config.ts`・`tests/support/shared/e2eServer.ts`。手動確認用の 5173 のサーバーは再利用しない。転送先も届かない値にしてある)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。通常は変更範囲だけを実行する(下の「E2E の実行範囲」)。CI(`CI` 環境変数あり)のときだけ、`playwright.config.ts` が `retries: 2`(リトライで成功したテストは flaky として集計)と blob reporter を使う。ローカルは、失敗を隠さないよう、リトライなし・`list` reporter。
+- **Playwright**(`npm run test:e2e`): `tests/e2e/` は**モック E2E**。実バックエンドに接続するスモークテスト(`tests/real-backend/`)は設定が別で、`npm run test:e2e` には含まれない(下の「[実バックエンドのスモークテスト](#実バックエンドのスモークテスト)」)。Chromium のみ。**API はすべてモック**(`tests/support/admin/mockApi.ts`)し、モックしていない `/api/` への要求は失敗として報告する。dev サーバーを E2E 専用ポート 15173 で自動起動する(`playwright.config.ts`・`tests/support/shared/e2eServer.ts`。手動確認用の 5173 のサーバーは再利用しない。転送先も届かない値にしてある)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。通常は変更範囲だけを実行する(下の「E2E の実行範囲」)。CI(`CI` 環境変数あり)のときだけ、`playwright.config.ts` が `retries: 2`(リトライで成功したテストは flaky として集計)と blob reporter を使う。ローカルは、失敗を隠さないよう、リトライなし・`list` reporter。
 
 spec の置き場(`tests/e2e/`。`globalSetup.ts` は直下で、dev サーバーの暖機):
 
@@ -119,6 +119,7 @@ E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対
 | `src/admin/lib/**` など、この表にないディレクトリ                                                                                                                                                                                                                                                                                               | 影響する機能。特定できなければ `admin/` 全体                                                                                                                                                                                                                                        |
 | `tests/e2e/admin/<機能>/` の spec・Helpers だけ                                                                                                                                                                                                                                                                                                 | その spec(Helpers なら機能ディレクトリ)                                                                                                                                                                                                                                             |
 | `tests/e2e/infrastructure/**`                                                                                                                                                                                                                                                                                                                   | `infrastructure/`                                                                                                                                                                                                                                                                   |
+| `tests/real-backend/**`(実バックエンドのスモークテスト)                                                                                                                                                                                                                                                                                         | モック E2E は不要。リポジトリのルートで `scripts/run-admin-real-backend-test.sh` を実行する(下の「実バックエンドのスモークテスト」)                                                                                                                                                 |
 | `tests/support/admin/blankPage.ts`                                                                                                                                                                                                                                                                                                              | `infrastructure/` と、それを使う spec(`admin/api-client/` など)                                                                                                                                                                                                                     |
 | `tests/support/admin/screenCases.ts`                                                                                                                                                                                                                                                                                                            | `admin/cross-cutting/`(`crossCutting.spec.ts` だけが使う)                                                                                                                                                                                                                           |
 | `tests/support/admin/fixtures/**`・`mockApi.ts`・`apiErrors.ts`                                                                                                                                                                                                                                                                                 | `admin/` 全体 + `infrastructure/`(fixtures は Vitest も)                                                                                                                                                                                                                            |
@@ -131,6 +132,106 @@ E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対
 - 同時に実行するのは 1 本だけ(ポート 15173 固定・既存サーバーの再利用なし)。15173 が使用中なら、止めずに使用元を確かめる。
 - E2E は Docker を使わない。結合テスト(`tests/integration/`。9200・8000・8001)とは別物で、他のコンテナは止めない。
 - 範囲を決めたら、`--list` で選択された件数を確かめてから実行するとよい。
+
+## 実バックエンドのスモークテスト
+
+`tests/real-backend/` は、compose で起動した実際のスタック(`web`(Nginx)→ `api` → `crawler` / `indexer` → OpenSearch)に Chromium から接続して、Admin View の主要な画面が実データで動くことを確かめるスモークテスト(8 件)。
+
+- モック E2E(`tests/e2e/`)との違い: モック E2E は API をモックし、dev サーバー上で画面の振る舞いを網羅的に確かめる。スモークは、ビルドした `web` と実 API をつないだときに主要な流れが動くことだけを確かめる
+- API の結合テスト(`tests/integration/api/`)との違い: 結合テストは pytest で API を直接呼び、ブラウザ・Nginx・画面を通らない
+
+設定(`tests/real-backend/playwright.config.ts`)・fixture・出力先はモック E2E と分けてあり、`npm run test:e2e` と CI の E2E の 4 シャードには含まれない。CI ではジョブ `admin-real-backend` が実行する([ルート README の「CI」](../../README.md#ci))。
+
+### 前提
+
+- Docker(compose v2)が動いていること。Linux では `vm.max_map_count` を 262144 以上にする(低いとスクリプトが警告する)
+- `apps/web` で `npm ci` と `npx playwright install chromium` を済ませていること(スクリプトが、ロックを取る前に `npx` と Playwright があるかを確かめる)
+- ポート 9200・8000・8001・8080・8090 が空いていること(下の「ポートと排他」)
+
+### 実行
+
+リポジトリのルートで実行する。スクリプトが、スタックの起動(`up -d --build`)、healthy になるまでの待機、Playwright、後始末(`down -v` と `tests/integration/admin-real-backend/data/` の削除)までを行う。
+
+```sh
+scripts/run-admin-real-backend-test.sh                     # 全件(8 件)
+scripts/run-admin-real-backend-test.sh documents           # spec のファイル名で絞る(apps/web からの相対パスか、その一部)
+scripts/run-admin-real-backend-test.sh dashboard sources   # 複数の spec
+scripts/run-admin-real-backend-test.sh -g "題名の一部"      # 題名で絞る
+scripts/run-admin-real-backend-test.sh --keep              # 終了後もスタックと data/ を残す(失敗後の調査用)
+scripts/run-admin-real-backend-test.sh --help              # 使い方・終了コード・環境変数
+```
+
+- `--keep` と `-h`/`--help` 以外の引数は、そのまま Playwright に渡る(`apps/web` をカレントにして `npx playwright test -c tests/real-backend/playwright.config.ts` を実行する)。絞り込みでも、スタックの起動と後始末は毎回行う
+- `--keep` は、失敗後にコンテナやログを調べるためのもの。残したスタックに Playwright を直接実行することはできない(下の「誤接続ガード」)。再実行はスクリプトから行う。その前に、終了時に表示される後始末のコマンド(`docker compose -p loreley-it ... down -v --remove-orphans && rm -rf '<data/>'`)で消す(残っていると、次の実行は事前確認で中止する)
+- 終了コード: 0 全成功 / 1 テストの失敗、または引数・事前確認・ロックの失敗(後者は標準エラー出力に理由が出る)/ 10 スタックの起動失敗 / 11 テストは成功したが後始末に失敗 / 130・143 中断
+- `LORELEY_IT_WAIT_TIMEOUT_SECS`(起動後の待機の上限。既定 300 秒)と `deploy/compose/.env.example` の変数はそのまま効く。ただし、ホスト側ポート 5 つ・索引名 4 つ・`LORELEY_CRON_TIMEZONE=Asia/Tokyo` はスクリプトが固定する
+- 所要時間の目安(ローカルの計測): イメージのビルド後は 1 回約 2 分(うち Playwright 約 30 秒)。初回のイメージのビルドを含むと約 3.5 分
+
+### ポートと排他
+
+- ホスト側ポート 9200・8000・8001・8080・8090 は固定。どれかが使用中なら、スクリプトは何も止めずに終了コード 1 で中止し、使用元(Docker コンテナ・`lsof` の結果)を表示する。止めてよいかは利用者が判断する。**他のコンテナは止めない**。開発用の compose スタック(`deploy/compose`)が動いていると、9200・8000・8090 が使用中になる
+- プロジェクト名 `loreley-it` と排他ロック `${TMPDIR:-/tmp}/loreley-it.lock` は、結合テスト(`scripts/run-{indexer,crawler,api}-integration-test.sh`)と共通。同時には実行できない。後から起動した側は、何も消さずに終了コード 1 で中止し、ロックの保持者を表示する。残ったロックの扱いは、[API の結合テストの README](../../tests/integration/api/README.md) の「結合テスト同士は同時に実行できない(排他ロック)」と同じ
+- 前回の `loreley-it` のコンテナ・ボリュームや、空でない `tests/integration/admin-real-backend/data/` が残っているときも、何も消さずに中止する(終了時の `down -v` と `rm -rf` で利用者のデータを消さないため)
+
+### 誤接続ガード(スクリプト経由でしか実行できない理由)
+
+テストはデータソースの登録やクロールを行う。同じ 8090 で動く開発用のスタックや、`--keep` で残したスタックに誤って向けると、そのデータを書き換えてしまう。環境変数が残っているだけでは防げないので、Playwright の設定は読み込み時に次をすべて確かめ、1 つでも満たさなければ何も実行せずにエラーで止まる(`--list` も同じ)。実装は `tests/real-backend/support/environment.ts`。
+
+- スクリプトが付ける環境変数 `LORELEY_REAL_BACKEND_BASE_URL`・`LORELEY_REAL_BACKEND_DOCUMENTS_DIR`・`LORELEY_REAL_BACKEND_CRON_TIMEZONE`・`LORELEY_REAL_BACKEND_RUNNER_PID` がそろっている
+- 接続先が `http://127.0.0.1:8090` で、文書の置き場所の実パスが `tests/integration/admin-real-backend/data`
+- 排他ロックの保持者が、`LORELEY_REAL_BACKEND_RUNNER_PID` の PID の `run-admin-real-backend-test`(結合テストの実行中も通らない)
+
+そのため、`npx playwright test -c tests/real-backend/playwright.config.ts` を直接実行しても止まる。
+
+### 出力と trace の見方
+
+| 出力                         | 場所                                                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Playwright の出力            | 標準出力と `tests/integration/admin-real-backend/results/pytest-YYYYMMDD-HHMMSS.log`(名前の「pytest」は結合テストとの共通処理の名残) |
+| 失敗した試行の trace         | `apps/web/test-results/real-backend/`(`trace: 'retain-on-failure'`)                                                                  |
+| HTML レポート                | `apps/web/playwright-report/real-backend/`(成否によらず作る)                                                                         |
+| スタックの状態(失敗したとき) | 後始末の前に、`docker compose ps -a` と各サービスのログの末尾 100 行を標準出力に出す                                                 |
+
+いずれも gitignore 済み。trace と HTML レポートは次の実行で置き換わる。モック E2E(`npm run test:e2e`)を実行すると、その出力先 `test-results/` ごと消えるので、`test-results/real-backend/` の trace も消える。`apps/web` で次のように開く。
+
+```sh
+npx playwright show-report playwright-report/real-backend   # HTML レポート。テストの詳細から trace を開ける
+npx playwright show-trace test-results/real-backend/<テストのディレクトリ>/trace.zip   # trace を直接開く
+```
+
+CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルート README の「CI」](../../README.md#ci)の「失敗したときの調査」)。
+
+### テストの方針と対象外
+
+- **データを注入しない**: OpenSearch に直接書き込まない。準備と期待値の取得は、Admin API(`web` 経由の `/api/admin/v1/`)と画面の操作だけで行う
+- 注入しないと作れない状態は対象外: ロックの解放、本文の上限、要約未生成の実データ(実データでは要約未生成の文書を作れないので、文書の確認の要約未生成タブは 0 件の表示だけを確かめる)
+- テストごとに一意な `source_id`(`rb-<用途>-<時刻>-<乱数>`)と、`data/<source_id>/` の文書を使う。リトライしても衝突しない
+- `workers: 1`(Crawler の Job Runner は直列で、テストはスタックを共有するため)。CI でだけ `retries: 2`。固定の sleep は使わず、上限つきの待ちで反映を待つ
+- テスト 4・5・8 は、準備のクロール(worker スコープの fixture `crawledSource`)の結果を共有する
+- すべてのテストで、ページの未捕捉の例外(`pageerror`)が 0 件であることを確かめる
+
+### スキップ・抽出失敗・原本サイズ超過を作る仕組み
+
+準備のクロールの文書は、fixture が `data/<source_id>/` に作る(コミットしない)。
+
+- スキップ: 権限 000 のファイル(`locked.md`)。uid 10001 で動く Crawler が読めず、取得段階のスキップ(`fetch_permission_denied`)になる。macOS の Docker Desktop(ファイル共有は gRPC FUSE)でも、コンテナ内で読めないことを確認済み
+- 抽出失敗: 中身が PDF でない `broken.pdf`(登録はされる)
+- 原本サイズ超過: 70,000 バイトの `big.txt`。スモーク専用の compose の上書き設定(`tests/integration/admin-real-backend/compose.test.yaml`)で、原本の上限を 64 KiB にしている
+
+### テスト一覧
+
+`tests/real-backend/admin/` の spec 1 つに 1 件。
+
+| #   | spec                 | 確かめること                                                                                      |
+| --- | -------------------- | ------------------------------------------------------------------------------------------------- |
+| 1   | `dashboard.spec.ts`  | D1 で、必須の 5 コンポーネントが正常、任意の 3 つが未設定                                         |
+| 2   | `sources.spec.ts`    | S3 で登録し、S4 で説明と cron を編集した値が S2・S1 に出る                                        |
+| 3   | `crawl.spec.ts`      | S2 からクロールを起動し、J2 の自動更新で「成功」になる。S2 の直近のジョブも成功になる             |
+| 4   | `jobDetail.spec.ts`  | 準備のクロールの J2 に、状態「一部成功」・日時と、EP-10 と一致する登録結果が出る                  |
+| 5   | `documents.spec.ts`  | X1 に、スキップ・抽出失敗・原本サイズ超過の実データの行と、要約未生成の 0 件が出る                |
+| 6   | `opensearch.spec.ts` | O1 にクラスタ状態と Store 層の索引が出て、リクエスト送信で `GET /_cluster/health` の応答が出る    |
+| 7   | `apiErrors.spec.ts`  | 実 API の 404・409・400 が、それぞれの画面の表示になる                                            |
+| 8   | `timezone.spec.ts`   | ブラウザ(America/New_York)と cron(Asia/Tokyo)のタイムゾーンが違っても、日時はブラウザの時刻で出る |
 
 ## 依存ルール
 
@@ -179,6 +280,9 @@ scripts/               gen-api.sh・gen-api-check.sh
 tests/e2e/             Playwright(globalSetup=dev サーバーの暖機は直下)
   admin/<機能>/        Admin View の機能ごとの spec(smoke・shell・dashboard・sources・jobs・documents・opensearch・cross-cutting・api-client)
   infrastructure/      E2E の基盤の確認(API モック・未モックの検出・タイムゾーン)
+tests/real-backend/    実バックエンドのスモークテスト(モック E2E とは別。設定は直下の playwright.config.ts)
+  admin/               spec(8 件)
+  support/             fixture・Admin API の呼び出し・文書の準備・誤接続ガード
 tests/support/         テストの共通部品(上記)
   admin/               Admin View 固有(マウント・モック・フィクスチャなど)
   shared/              アプリ固有でない共通基盤(E2E の `test`・未モックのガードなど)

@@ -19,6 +19,7 @@ paths:
 
 - `tests/e2e/admin/<機能>/`: 画面・機能ごと(smoke・shell・dashboard・sources・jobs・documents・opensearch・cross-cutting・api-client)
 - `tests/e2e/infrastructure/`: E2E の基盤そのものの確認(API モック・未モックの検出・タイムゾーン)。Admin API のモックの確認を含み、`tests/support/admin/`(blankPage・apiErrors・mockApi・fixtures)を使う
+- `tests/real-backend/`: 実バックエンドに接続するスモークテスト。モック E2E とは別で、このルールの対象外(実行は `apps/web/README.md` の「実バックエンドのスモークテスト」)
 - `tests/support/admin/`: Admin 固有。`shared/`: アプリ固有の実装・型・フィクスチャに依存しない共通基盤(現時点の実行環境の設定値は許容)。直下: Vitest の setup と依存ルールのテスト
 
 ## コマンド(`apps/web` で実行)

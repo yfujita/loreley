@@ -1,0 +1,69 @@
+# 実バックエンドに接続した Admin View のスモークテスト(apps/web/tests/real-backend/)用の上書き。
+# `deploy/compose/compose.yaml` の後ろに重ねて使う(本番用の設定には混ぜない。api 用の
+# tests/integration/api/compose.test.yaml とは別で、重ねない。必要な値はここに複製する)。
+# 起動・待機・後始末は scripts/run-admin-real-backend-test.sh が行う。
+#
+#   CRAWLER_DOCUMENTS_DIR=$PWD/tests/integration/admin-real-backend/data \
+#   docker compose -p loreley-it \
+#     -f deploy/compose/compose.yaml -f tests/integration/admin-real-backend/compose.test.yaml up -d --build
+#
+# api 用の上書きを共用しないのは、api 用は実行中のジョブを観測するために Crawler のポーリング間隔を
+# 10 秒にしていて、スモークではクロールが遅くなるだけだから(api 側の調整でスモークが壊れないようにもする)。
+#
+# 値を変えたら、これに依存するテストの前提も確認すること。
+#   - 原本の上限(MAX_RAW_BYTES): 70,000 バイトのファイルが上限超過(oversize)になる前提(文書一覧のテスト)
+#   - Crawler のポーリング間隔・Job Runner の走査間隔: クロール 1 回の所要時間と、テスト側の待ち時間の
+#     上限(apps/web/tests/real-backend/support/ の定数と fixture の timeout)の前提
+#
+# ブラウザは `web`(Nginx。本番用の compose.yaml が 127.0.0.1:8090 に publish する)経由で Admin View と
+# Admin API を使う。api と crawler の publish は、失敗時の調査用(テストは直接呼ばない)。
+# 環境変数名は apps/crawler/src/loreley_crawler/config.py(接頭辞 LORELEY_CRAWLER_)などのとおり。
+
+# 原本 1 件の上限 64 KiB(既定 20 MiB)。Indexer・Crawler・Crawler が検査に使う Indexer の値の
+# 3 か所を同じにする必要があるので、1 か所で定義する(YAML アンカー)。
+x-max-raw-bytes: &max_raw_bytes "65536"
+
+services:
+  indexer:
+    environment:
+      LORELEY_INDEXER_MAX_RAW_BYTES: *max_raw_bytes
+
+  crawler:
+    # 調査用に、ループバックへ publish する。本番用の compose.yaml は Crawler をホストに公開しない
+    # (設計書 crawler-architecture 10 章)。認証がないため 0.0.0.0 へは公開しない。
+    ports:
+      - "127.0.0.1:${CRAWLER_HOST_PORT:-8001}:8001"
+    environment:
+      LORELEY_CRAWLER_MAX_RAW_BYTES: *max_raw_bytes
+      LORELEY_CRAWLER_INDEXER_MAX_RAW_BYTES: *max_raw_bytes
+      # 削除結果のポーリング間隔(既定 5 秒)。Crawler は終了通知の直後に Indexer の状態を 1 回読み、
+      # その後この間隔だけ待つので、クロール 1 回の所要時間はほぼこの値だけ伸びる。スモークは実行中の
+      # ジョブを観測しないので、短くしてクロールを早く終わらせる。
+      LORELEY_CRAWLER_POLLING_INTERVAL_SECONDS: "2"
+      # ポーリングの上限(既定 1,800 秒)。Indexer の削除が進まないとき、ジョブが居座って直列の
+      # Job Runner が後続のテストを止めるのを避ける。
+      LORELEY_CRAWLER_POLLING_TIMEOUT_SECONDS: "120"
+      # Job Runner が実行待ちのジョブを探す間隔(既定 5 秒)。起動(202)から実行開始までの待ちを短くする。
+      LORELEY_CRAWLER_RUNNER_SCAN_INTERVAL_SECONDS: "1"
+    healthcheck:
+      # test はイメージの HEALTHCHECK のものを使う。healthy になるまでの待ちを短くするため、確認間隔
+      # だけ縮める(イメージは 15 秒)。start_period はイメージと同じ 180 秒。
+      interval: 3s
+      start_period: 180s
+
+  api:
+    # 調査用に、ループバックへ publish する(テストは `web` 経由で呼ぶ)。本番用の compose.yaml は api を
+    # ホストに公開しない(HO-54)。認証がないため 0.0.0.0 へは公開しない。
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
+    healthcheck:
+      # test はイメージの HEALTHCHECK のものを使う。確認間隔だけ縮める(イメージは 15 秒)。
+      interval: 3s
+
+  web:
+    # 実 `web`(apps/web のビルド)をそのまま使う。publish(127.0.0.1:${WEB_HOST_PORT:-8090})は本番用の
+    # compose.yaml のもので、テストのブラウザはここに接続する(scripts/run-admin-real-backend-test.sh が
+    # 8090 に固定する)。
+    healthcheck:
+      # test・start_period はイメージの HEALTHCHECK のものを使う。確認間隔だけ縮める(イメージは 15 秒)。
+      interval: 3s
