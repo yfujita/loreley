@@ -214,7 +214,7 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 
 準備のクロールの文書は、fixture が `data/<source_id>/` に作る(コミットしない)。
 
-- スキップ: 権限 000 のファイル(`locked.md`)。uid 10001 で動く Crawler が読めず、取得段階のスキップ(`fetch_permission_denied`)になる。macOS の Docker Desktop(ファイル共有は gRPC FUSE)でも、コンテナ内で読めないことを確認済み
+- スキップ: 権限 000 のファイル(`locked.md`)。uid 10001 で動く Crawler が読めず、取得段階のスキップ(`fetch_permission_denied`)になる。macOS の Docker Desktop(ファイル共有は gRPC FUSE)と Linux(CI の GitHub Actions)の両方で、コンテナ内で読めないことを確認済み
 - 抽出失敗: 中身が PDF でない `broken.pdf`(登録はされる)
 - 原本サイズ超過: 70,000 バイトの `big.txt`。スモーク専用の compose の上書き設定(`tests/integration/admin-real-backend/compose.test.yaml`)で、原本の上限を 64 KiB にしている
 
@@ -226,7 +226,7 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 | --- | -------------------- | ------------------------------------------------------------------------------------------------- |
 | 1   | `dashboard.spec.ts`  | D1 で、必須の 5 コンポーネントが正常、任意の 3 つが未設定                                         |
 | 2   | `sources.spec.ts`    | S3 で登録し、S4 で説明と cron を編集した値が S2・S1 に出る                                        |
-| 3   | `crawl.spec.ts`      | S2 からクロールを起動し、J2 の自動更新で「成功」になる。S2 の直近のジョブも成功になる             |
+| 3   | `crawl.spec.ts`      | S2 からクロールを起動し、J2 で「成功」になる。S2 の直近のジョブも成功になる                       |
 | 4   | `jobDetail.spec.ts`  | 準備のクロールの J2 に、状態「一部成功」・日時と、EP-10 と一致する登録結果が出る                  |
 | 5   | `documents.spec.ts`  | X1 に、スキップ・抽出失敗・原本サイズ超過の実データの行と、要約未生成の 0 件が出る                |
 | 6   | `opensearch.spec.ts` | O1 にクラスタ状態と Store 層の索引が出て、リクエスト送信で `GET /_cluster/health` の応答が出る    |
