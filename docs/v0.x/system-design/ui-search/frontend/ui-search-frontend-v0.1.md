@@ -8,6 +8,7 @@
 - 状態: **本書が決めた判断(SFE-P-1〜26)は、ゲート 3(2026-12-08。作業記録 0014 の VG3-1〜4)で、すべて推奨どおり確定した**。ID の接頭辞 `SFE-P` は変えず、区分を「確定(VG3-n)」とする(機能設計書・UI 仕様と同じ方式)。SFE-K は、0001・0003・0007・0010・0017(ゲート 4。VG4-n)で確定した事項の引用。未決(SFE-U)は実装時の確認事項として残る。
 - 同一 v0.1 内の更新(2026-12-08。ゲート 3 の回答の反映): SFE-P-1〜26 の区分を「案」から「確定(VG3-n)」にし、各節の見出し・17 章・20.3 を合わせた。内容は変えていない。対応は VG3-1 = SFE-P-9、VG3-2 = SFE-P-7、VG3-3 = SFE-P-4・5・26、VG3-4 = それ以外の SFE-P と RF-1〜16。
 - 同一 v0.1 内の更新(2026-12-08。レビュー(作業記録 0016 の R-S)への対応): 5.6・5.7・9.1・14 章・SFE-P-23(同じ条件の「検索」の `refetch()` は検索の対象のときだけ。`refetch()` が `enabled: false` を無視するための補足で、VG3-4 の意図は変えない)、6 章(非 JSON の 4xx の行)、12.1・12.2・16 章・11 章の「推奨」「案」の表記を確定に、関連文書の表(E v0.7・F v0.9・DS v0.3)、0.2・18 章(HO 番号の対応)、13.1(「4 つ」)、3.6(CI の事実)、17 章 RF-16・20.5 I-175(反映済み)。
+- 同一 v0.1 内の更新(2026-12-08。PR #107 の外部レビューへの対応。作業記録 0021): 3.4・5.6・9.2・16 章に長い URL の HTML 取得の 414(既知の制約)と配信の完了条件(Docker イメージ経由の確認)、5.6 に範囲外ページの補正に使う `total` の条件(9.1 のテストにも追加)、5.6・5.7 に「データソースの選択を外す」を SEP-03 に依存せず出すこと(414 の回復操作の切り替えを含む。VG2-4 の細部の変更)、5.4 に手動の再試行と自動の再試行の関係を足した。
 - 同一 v0.1 内の更新(2026-12-08。ゲート 4 の回答の反映。作業記録 0017 の VG4-1): `shared/theme/icons.ts` に足すアイコンに `mdiMagnify`(0 件表示の虫眼鏡)を加え、`mdiChevronUp`・`mdiMagnify` の 2 つにした(11 章・12.1・20.1・SFE-K-7)。再レビューへの対応として、5.6「検索の実行」の行・14 章・SFE-P-23 に、キーワードが長すぎるときは URL を変えず入力欄にエラーを出すだけ(UI 5.3)であることを明記し、冒頭の状態と 0.1 の凡例の出典に 0017 を足した(決定の内容は変えていない)。
 - 同一 v0.1 内の更新(2026-12-08): 外部仕様の調査 R3(`agent_tasks/20261208_create_search_view_design/research/search-frontend-external-specs.md`)を根拠に加えた。3.2(`root`・`cacheDir` を絶対パスに)、9.2(Admin の `testIgnore`、`globalSetup`、Search の開発サーバーが常に起動すること)、5.7・5.8(取り消しの条件、`isFetchNextPageError` の判定順)、16 章の ST-7、20 章(20.1・20.3 の SFE-P-1・22、20.4、20.6)を更新した。案の区分は変えていない。
 
@@ -135,7 +136,7 @@ Admin の location(E 3.3。事実: `apps/web/nginx/default.conf:27-55`)と同じ
 
 - `/` の行き先の変更は、**Search View の実装・配信と同時に**行う(確定(VG1-5))。Search の `dist-search/` が配信されていない状態で `/` を `/search/` に向けると、`/search/index.html` がなく 404 になるため、ST-1(Nginx)と ST-2(Dockerfile)は同じ変更で入れる(確定(VG3-3)。SFE-P-26)。
 - `absolute_redirect off`(`:13`)と `location / { return 404; }`(`:22-23`)はそのまま。`/api/` の location(`:59-`)も変えない(Search API は `/api/` の中継で届く。A 2.2)。
-- **ヘルスチェック**は `/admin/` のまま(E 3.6。`HEALTHCHECK` と Admin の EP-13 が使う)。Search のための確認は足さない(確定(VG3-3)。SFE-P-5。理由: 同じ Nginx・同じイメージなので、`/admin/` が応答すれば `/search/` も配信できる。`dist-search` の欠落はビルドの失敗で検出する(3.6))。
+- **ヘルスチェック**は `/admin/` のまま(E 3.6。`HEALTHCHECK` と Admin の EP-13 が使う)。Search のための確認は足さない(確定(VG3-3)。SFE-P-5。理由: 同じ Nginx・同じイメージなので、`/admin/` が応答すれば `/search/` も配信できる。`dist-search` の欠落はビルドの失敗で検出する(3.6))。ヘルスチェックを足さない代わりに、配信(ST-1・ST-2)の完了条件として、Docker イメージ経由の確認(16 章の「配信の完了条件」)を行う。既存の E2E は Vite の開発サーバーを使い、Dockerfile・Nginx を通らないため。
 - アクセスログの `q`(HO-93・Issue #99)は本書のスコープ外。Search View の配信の前に #99 の対策を入れる前提がある(Issue #99 の題名。SF 3.6)。#99 の対象に Referer と `/search/` の HTML 取得の行が加わること(確定(VG1-4)の申し送り)は、SF 7.2 の申送案-c のとおり。
 
 ### 3.5 Docker のビルド(確定(VG3-3)。SFE-P-5。実装は前提タスク ST-2)
@@ -247,7 +248,7 @@ Search 専用の `QueryClient`(`search/queries/queryClient.ts`。Admin とは別
 
 - 自動の再試行は全 SEP(01・02・03)で同じ規則にする。`retry` の関数は `search/queries/queryClient.ts` に置く(Admin の `shouldRetryRead` は `admin/queries/` にあり import できない(SR-1)。判定が違うので共有しない)。
 - 応答の `retryable` は、この表の「JSON の 5xx を再試行しない」判断にだけ使う(SF 4.3 の「`retryable` は自動の再試行の判断にだけ使う」の範囲。導出)。
-- 利用者の「再試行」は、押したときに 1 回だけ送る(`refetch()`。送っている間は `aria-disabled` で無効にし、クリックを無視する。UI 5.9。VG4-2)。自動の再試行とは別。
+- 利用者の「再試行」は、利用者の 1 回の操作につき 1 回の取得を始める(`refetch()`)。その取得には、通常の自動再試行の規則(本節の表)が効く(例: 通信断なら 1 秒後にもう 1 回送りうる)。送っている間(自動の再試行を含む)は `aria-disabled` で無効にし、クリックを無視する(UI 5.9。VG4-2)。
 - 採らなかった案: (a) Admin と同じ(503 `unavailable` も 1 回)— 上の 429 の理由。(b) 再試行しない(通信断・Nginx の 502〜504 も)— `api` の再起動の直後など、待てば回復する失敗で利用者の操作を要する。(c) 503 `unavailable` を数秒あけて 1 回 — 間隔の値の根拠(実測)がない。429 の実測(HO-83・HO-88)の結果で見直す(申送-F-5)。
 
 ### 5.5 Query の key(確定(VG3-4)。SFE-P-12)
@@ -277,19 +278,22 @@ Search 専用の `QueryClient`(`search/queries/queryClient.ts`。Admin とは別
 
 URL が正規の形と違えば、`router.replace` で置き換える(履歴を積まない。確定(SF-P-17))。
 
+**長い URL の既知の制約**: この復元は Search View のアプリが起動して初めて動く。`/search/?q=…&source=…` が Nginx のリクエスト行の上限(`large_client_header_buffers` の既定 4 8k。`default.conf` に指定なし)を超えると、HTML の取得そのものが Nginx の 414(HTML)になり、アプリは起動せず、正規化も 6 章の 414 の表示も動かない。URL による条件の再現は Nginx の上限内に限る(SF 3.6)。MVP では Nginx の設定も URL の長さの制御(`push` する前の長さの検査など)も足さない。配信の完了条件(16 章)で、長い URL を直接開くと Nginx の 414 になることを確かめる。
+
 **URL を書く(条件の変更)**: すべて `router.push`(履歴を積む。確定(SF-P-17))。
 
 | 操作 | 変更 |
 | --- | --- |
 | 検索の実行(Enter・「検索」) | 入力欄のキーワードが長すぎる(正規化後に 256 コードポイント超)ときは、URL を変えず(`push` しない)、入力欄にエラーを出すだけ(UI 5.3。表示中の結果・状態はそのまま)。それ以外は、`q` を入力欄の正規化後の値に、`page` を 1 に。**URL が今と同じなら `push` しない。そのうえで、条件が検索の対象(キーワードかデータソースがあり、かつキーワードが長すぎない)のときだけ SEP-01 を `refetch()` する。未入力・長すぎるときは何もしない**(SFE-P-23)(Vue Router は同じ場所への `push` で遷移しないため。同じ条件での「検索」は最新の結果を取り直す操作と解釈する。推測)。`refetch()` は Query の `enabled: false` を無視して取得する(`@tanstack/query-core` の `queryObserver.js:210-270`。レビューで確認)ので、検索の対象かどうかを呼ぶ側で判定する(VG3-4 の意図を変えない補足) |
 | メニューを閉じて選択が変わった | `source` を新しい選択に、`page` を 1 に(UI 5.4。SVD-P-7) |
-| 「データソースの選択を外す」 | `source` を空に、`page` を 1 に |
+| 「データソースの選択を外す」 | `source` を空に、`page` を 1 に。この操作は SEP-03 に依存しないので、**URL に選択がある限り**、SEP-03 の読み込み中・失敗(想定外の 4xx を含む)・0 件(未登録)でも出す(メニュー(選択肢)は出さないまま、解除の操作だけ出す。SF 3.2) |
 | ページの移動 | `page` だけ |
 
 **応答による補正**(すべて `replace`。確定(SF 4.1))
 
 - 範囲外(`offset ≥ total` かつ `total > 0`): `page` を `ceil(min(total, 10000) / 10)` に。案内(UI 5.8)を出す。補正は Admin の `useLastPageRedirect`(E 5.6)と同じ考え方で、Search 側に小さく書く(`admin/composables` は import できない)。
 - `total = 0` で `page ≥ 2`: `page` を 1 に(案内なし。UI 5.8)。
+- **補正に使う `total` の条件**(上の 2 つに共通): **現在の Query key に対応する最新の取得が、成功して完了したもの**の `total` だけを使う。次のときは補正しない: 取得中(初回)、`placeholderData` で前の結果を仮に表示している間(5.7。`isPlaceholderData`)、同じ key のキャッシュの再取得中(`isFetching`)、取得の失敗(`isError`)。前の条件・前のページの `total` や古いキャッシュの `total` で誤って補正しないため。Admin の `useLastPageRedirect` が、最新の取得が成功して完了した件数(`settledItemsLength`)だけで判定するのと同じ考え方(事実: `apps/web/src/admin/composables/useLastPageRedirect.ts:11,24,33`。未確定の間は `null` で補正しない)。
 
 **検索するかどうか**: 条件が「キーワードなし・データソースなし」なら SEP-01 を呼ばない(未入力。確定(SF-P-1))。キーワードが長すぎるときも呼ばない。Query の `enabled` で表す。
 
@@ -304,7 +308,7 @@ URL が正規の形と違えば、`router.replace` で置き換える(履歴を�
 
 **古い応答で上書きしない(確定(SF-P-19))の実現**: key が条件ごとに違うので、画面が表示するのは常に今の key のデータで、遅れて届いた前の条件の応答は前の key のキャッシュに入るだけ(導出: Query の key の仕組み)。加えて、生成 SDK の Options は Query の `signal` を `fetch` に渡すので、使われなくなった取得は中断される(TanStack Query v5 は、key の変更で前のクエリの**観察者が 0 になり、かつ `queryFn` が `signal` を読んでいれば**取得を取り消して状態を取得前に戻す。R3 2.4 で確認)。**取り消しは観察者が 0 のときだけ**で、同じ key を他の部品も観察していれば取り消されない(その応答は前の key のキャッシュに入るだけで、表示は上書きしない)。手書きの Options(5.8 の `infiniteQueryOptions` など)でも、`queryFn` の `signal` を生成 SDK の呼び出しに必ず渡す(渡さないと取り消されず、再試行が止まるだけになる。R3 3 章)。中断(`AbortError`)は `ApiError` にせず(`toApiError` と同じ扱い。事実: `apps/web/src/admin/api/errors/toApiError.ts:39`)、画面に出ない。
 
-**SEP-03**: 画面を開いたときに 1 回取得する(`staleTime: 0`。フォーカスで再取得しない)。失敗の「再試行」は `refetch()`。SEP-01 とは独立に失敗する(確定(SF-P-5))。SEP-03 の失敗中も URL の選択をそのまま送る(確定(VG2-4))。
+**SEP-03**: 画面を開いたときに 1 回取得する(`staleTime: 0`。フォーカスで再取得しない)。失敗の「再試行」は `refetch()`。SEP-01 とは独立に失敗する(確定(SF-P-5))。SEP-03 の失敗中も URL の選択をそのまま送る(確定(VG2-4))。SEP-03 の読み込み中・失敗・0 件でも、URL に選択があれば「データソースの選択を外す」を出す(5.6 の表)。SEP-01 の 414 の回復操作は「データソースを選ぶ」(メニューを開く)だが、SEP-03 が使えない(読み込み中・失敗・0 件)ときは代わりに「データソースの選択を外す」にする(SF 4.3。PR #107 のレビュー(作業記録 0021)を受けたユーザーの指示による VG2-4 の細部の変更)。
 
 ### 5.8 Q2 の取得(SEP-02。SF-U-3 への回答を含む。確定(VG3-4)。SFE-P-15)
 
@@ -408,8 +412,8 @@ E 8 章と同じく Pinia を使わない(導出)。下の表の置き場の分�
 | --- | --- | --- |
 | `search/lib/`(`searchParams`・`keyword`・`pagination`・`errorView`・`title`) | 単体 | 5.6 の正規化の全規則(形式違い・重複・51 件・page の範囲・未知のパラメータ)、5.9 の空白の集合(各コードポイント)・NFC・コードポイント数、最大ページ・次ページの判定(S 3.4)、6 章の写像の全行、題名の 3 形 |
 | `search/api/` | 単体 | `configureSearchApiClient` の冪等、形の検査(3 SEP)、Nginx の HTML・空の本文・`AbortError` の扱い(`fetch` の差し替え) |
-| `search/queries/` | 単体 | 再試行の判定(5.4 の全行)、key が正規化後の条件と 1 対 1、範囲内だけ前のデータを残す、プレビューの `getNextPageParam` |
-| `search/components/`・`pages/` | 部品(Vuetify を mount) | UI の状態の表(5.8・5.9・6.5)の各状態の DOM・`data-testid`・フォーカスの移動、メニューを閉じたときだけ 1 回反映、URL の `push`・`replace`(ルーターの記録)、**未入力(キーワードもデータソースもない)・長すぎるキーワードで「検索」を押しても SEP-01 を呼ばない**(同じ URL での `refetch` を含む。5.6) |
+| `search/queries/` | 単体 | 再試行の判定(5.4 の全行)、key が正規化後の条件と 1 対 1、範囲内だけ前のデータを残す、プレビューの `getNextPageParam`、**範囲外ページの補正は現在の key の最新の取得が成功して完了した `total` だけで行い、前の結果を残している間(`placeholderData`)・再取得中・失敗時には補正しない**(5.6) |
+| `search/components/`・`pages/` | 部品(Vuetify を mount) | UI の状態の表(5.8・5.9・6.5)の各状態の DOM・`data-testid`・フォーカスの移動、メニューを閉じたときだけ 1 回反映、URL の `push`・`replace`(ルーターの記録)、**未入力(キーワードもデータソースもない)・長すぎるキーワードで「検索」を押しても SEP-01 を呼ばない**(同じ URL での `refetch` を含む。5.6)、**SEP-03 の読み込み中・失敗・0 件でも URL に選択があれば「データソースの選択を外す」を出し、SEP-01 の 414 の回復操作を SEP-03 の状態で切り替える**(5.7。UI 5.4・5.9。PR #107 の I-3) |
 
 - Vuetify を mount するテストの補助は `tests/support/search/mount.ts`(Search の `vuetifyOptions` を使う)。Admin の `tests/support/admin/mount.ts` は使わない(SR-6)。
 
@@ -423,6 +427,7 @@ E 8 章と同じく Pinia を使わない(導出)。下の表の置き場の分�
   - **`globalSetup` の温め**: 既存の `tests/e2e/globalSetup.ts` は `config.projects[0]?.use.baseURL` を 1 つ温める前提(R3 2.5)。これを、`e2eServer.ts` の 2 つの定数(Admin・Search)を温める形に変える。Search 側で待つ要素は Q1 の `h1`「文書を検索」(UI 8 章)。
   - **Admin の E2E だけを実行するときも Search の開発サーバーが起動する**: `webServer` はトップレベルだけの設定で、`--project` やパスで絞っても配列のすべてが起動し、`globalSetup` より前に起動する(R3 2.5)。起動時間と失敗点が増えることを、E2E の規約と README(ST-7)に書く。
 - **範囲**(UI 11.4 の重点を含む。1 シナリオずつ書く): 未入力→検索→結果(URL の `q`)、データソースのメニューを閉じたときだけ 1 回の SEP-01、ページの移動(URL・フォーカス・`h2`)、ブラウザの「戻る」で前の条件、URL の直接指定(範囲外・51 件超・長すぎるキーワード)、0 件・データソースの未登録、SEP-01 の 503・Nginx の HTML 504・通信断と「再試行」、SEP-03 の失敗でキーワード検索が続けられる、プレビューの開く・続き・最後・404・閉じてフォーカスが戻る、375px と 1280px の配置(UI 7 章)。Chromium だけ(E 10.2 と同じ)。
+- **E2E の範囲外**: 本番の配信(Dockerfile・Nginx の location・`/` の 302・長い URL の 414)は、開発サーバーを使う E2E では確かめられない。16 章の「配信の完了条件」で、Docker イメージ経由で確かめる。
 - **対象外**: 実バックエンドに接続するスモーク(`tests/real-backend/`。Admin だけ)は Search では作らない(要件にない。提案は 19 章)。
 - E2E の規約(`.claude/rules/e2e-testing.md`)と README の範囲の表は Admin 専用の書き方なので、Search の追加に合わせて直す(前提タスク ST-7。17 章の RF-12)。
 
@@ -575,8 +580,8 @@ apps/web/
 
 | ID | 対象 | 内容 | 本書の節 |
 | --- | --- | --- | --- |
-| ST-1 | `apps/web/nginx/default.conf` | `/search` の 301、`/search/`・`/search/assets/` の location、`/` の 302 の行き先を `/search/` に | 3.4 |
-| ST-2 | `apps/web/Dockerfile`・`.dockerignore` | `vite.search.config.ts` のコピー、`dist-search` → `html/search`、`dist-search/` の除外 | 3.5 |
+| ST-1 | `apps/web/nginx/default.conf` | `/search` の 301、`/search/`・`/search/assets/` の location、`/` の 302 の行き先を `/search/` に。完了条件は下の「配信の完了条件」 | 3.4 |
+| ST-2 | `apps/web/Dockerfile`・`.dockerignore` | `vite.search.config.ts` のコピー、`dist-search` → `html/search`、`dist-search/` の除外。完了条件は下の「配信の完了条件」 | 3.5 |
 | ST-3 | `vite.search.config.ts`(新設)・`package.json`・`tsconfig.node.json`・`.gitignore`・`.prettierignore` | Search のビルドと開発サーバー | 3.2・3.6 |
 | ST-4 | `openapi-ts.config.ts`・`scripts/gen-api.sh`・`gen-api-check.sh`・`openapi_export.py` の docstring・生成物のコミット・ルート `README.md` の「CI」 | 型生成(HO-91 の (2)(3)) | 5.2 |
 | ST-5 | `src/shared/api`・`src/admin/api`(移動)・`statusMaps.ts`・`icons.ts` | `shared/` の見直し | 12 章 |
@@ -589,6 +594,19 @@ apps/web/
 
 1. **土台**(ST-3〜ST-8): `apps/web` の中だけの変更で、Admin の振る舞いを変えず、配信もしない。Search View の実装タスクの最初のフェーズとして入れる(空の Search の画面が `npm run dev:search` で開き、ビルド・lint・型生成の検査・E2E の空のプロジェクトが通るところまで)。
 2. **配信**(ST-1・ST-2): Search View の実装が終わった後、同じ変更で入れる。`/` の 302 の変更を Search の配信と同時にする(確定(VG1-5))ため、この 2 つを分けない。Issue #99 が先に終わっていること。
+
+**配信の完了条件**(ST-1・ST-2): 既存の E2E(9.2)は Vite の開発サーバーを使い、Dockerfile・Nginx を通らないので、**ビルドした `web` の Docker イメージ**(Nginx 経由)で次を確かめる。ヘルスチェックは `/admin/` のまま(3.4)。
+
+| # | 確認 | 期待 |
+| --- | --- | --- |
+| 1 | `GET /` | 302 で `Location: /search/` |
+| 2 | `GET /search/` | 200 で Search View の HTML(`/search/assets/` を参照する `index.html`) |
+| 3 | 2 の HTML が参照する `/search/assets/` の JS・CSS | 200 で取得できる |
+| 4 | `GET /admin/` | 引き続き 200 で Admin View の HTML(ヘルスチェックも成功) |
+| 5 | `GET /search/?q=…`(クエリ付き)を直接開く | 200 で Search View の HTML(SPA フォールバック。ブラウザで開くと条件が復元される) |
+| 6 | Nginx のリクエスト行の上限を超える長い `/search/?…`(例: 256 文字の `source` を 50 件) | Nginx の 414(既知の制約の確認。5.6・SF 3.6) |
+
+確認の手段(curl などの手動の手順か、スクリプト・CI のジョブにするか)は配信のタスクで決める(未決。本書は確認の項目だけを決める)。
 
 採らなかった案: (a) 全部を 1 つの前提タスク — 配信だけが Search の実装の完了を待つので、土台の変更が長く寝る。(b) ST ごとに別タスク — 依存(ST-3 が ST-4・6・7 の前提)の調整が増える。
 
