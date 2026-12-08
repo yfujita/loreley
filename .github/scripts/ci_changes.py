@@ -44,6 +44,7 @@ class Selection:
     openapi: bool = False
     e2e: bool = False
     it_components: frozenset[str] = frozenset()
+    admin_real_backend: bool = False
     ci_scripts: bool = False
     run_all: bool = False
 
@@ -54,6 +55,7 @@ class Selection:
             openapi=self.openapi or other.openapi,
             e2e=self.e2e or other.e2e,
             it_components=self.it_components | other.it_components,
+            admin_real_backend=self.admin_real_backend or other.admin_real_backend,
             ci_scripts=self.ci_scripts or other.ci_scripts,
             run_all=self.run_all or other.run_all,
         )
@@ -72,10 +74,12 @@ RUN_ALL = Selection(
     openapi=True,
     e2e=True,
     it_components=frozenset(COMPONENTS),
+    admin_real_backend=True,
     ci_scripts=True,
     run_all=True,
 )
-_ALL_IT = Selection(it_components=frozenset(COMPONENTS))
+# compose のスタック全体を使うテスト(全コンポーネントの IT と、実バックエンドのスモーク)。
+_ALL_STACK_TESTS = Selection(it_components=frozenset(COMPONENTS), admin_real_backend=True)
 
 
 @dataclass(frozen=True)
@@ -102,14 +106,22 @@ RULES: tuple[Rule, ...] = (
     # E2E・IT は要らない。
     _rule(r"apps/web/.*\.md", Selection(web=True)),
     # 優先 3: コンポーネントごとの依存関係。
+    # 実バックエンドのスモーク(admin_real_backend)は web → api → crawler / indexer → OpenSearch を
+    # つないで確かめるので、どのコンポーネントの変更でも実行する。
     _rule(
         r"apps/indexer/.*",
-        Selection(python_components=frozenset({"indexer"}), it_components=frozenset(COMPONENTS)),
+        Selection(
+            python_components=frozenset({"indexer"}),
+            it_components=frozenset(COMPONENTS),
+            admin_real_backend=True,
+        ),
     ),
     _rule(
         r"apps/crawler/.*",
         Selection(
-            python_components=frozenset({"crawler"}), it_components=frozenset({"crawler", "api"})
+            python_components=frozenset({"crawler"}),
+            it_components=frozenset({"crawler", "api"}),
+            admin_real_backend=True,
         ),
     ),
     _rule(
@@ -118,25 +130,43 @@ RULES: tuple[Rule, ...] = (
             python_components=frozenset({"api"}),
             openapi=True,
             it_components=frozenset({"api"}),
+            admin_real_backend=True,
         ),
     ),
+    # スモークの spec と設定は、モック E2E・OpenAPI・api の IT に影響しない。
+    # web の lint・format・型検査の対象なので、web の品質検査は要る。apps/web/.* より前に置く。
+    _rule(r"apps/web/tests/real-backend/.*", Selection(web=True, admin_real_backend=True)),
     _rule(
         r"apps/web/.*",
-        Selection(web=True, openapi=True, e2e=True, it_components=frozenset({"api"})),
+        Selection(
+            web=True,
+            openapi=True,
+            e2e=True,
+            it_components=frozenset({"api"}),
+            admin_real_backend=True,
+        ),
     ),
     # tests/integration/<x>/ には samples/*.md などテスト対象のデータもあるので、
     # 拡張子では除外しない。
     Rule(re.compile(rf"tests/integration/{_COMPONENT_GROUP}/.*"), _it_of_matched_component),
-    _rule(r"deploy/compose/.*", _ALL_IT),
+    # スモーク専用の compose の上書き設定など。IT からは使わない。
+    _rule(r"tests/integration/admin-real-backend/.*", Selection(admin_real_backend=True)),
+    _rule(r"deploy/compose/.*", _ALL_STACK_TESTS),
     Rule(
         re.compile(rf"scripts/run-{_COMPONENT_GROUP}-integration-test\.sh"),
         _it_of_matched_component,
     ),
-    _rule(r"scripts/lib/.*", _ALL_IT),
+    _rule(r"scripts/run-admin-real-backend-test\.sh", Selection(admin_real_backend=True)),
+    # スモークのスクリプトも scripts/lib/it-common.sh を使う。
+    _rule(r"scripts/lib/.*", _ALL_STACK_TESTS),
     # api の単体テスト(tests/contract/test_schema_contract.py)が infra/opensearch/schema を読む。
     _rule(
         r"infra/opensearch/.*",
-        Selection(python_components=frozenset({"api"}), it_components=frozenset(COMPONENTS)),
+        Selection(
+            python_components=frozenset({"api"}),
+            it_components=frozenset(COMPONENTS),
+            admin_real_backend=True,
+        ),
     ),
     # 優先 4: テストに影響しないと明示したパスだけ、何も実行しない。
     _rule(
@@ -276,6 +306,7 @@ def format_outputs(decision: Decision) -> dict[str, str]:
         "openapi": str(selection.openapi).lower(),
         "e2e": str(selection.e2e).lower(),
         "it_components": _json_array(selection.it_components),
+        "admin_real_backend": str(selection.admin_real_backend).lower(),
         "ci_scripts": str(selection.ci_scripts).lower(),
         "all": str(selection.run_all).lower(),
         # GITHUB_OUTPUT は 1 行 1 値なので、改行を含めない。

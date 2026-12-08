@@ -13,7 +13,8 @@ import ci_changes
 import ci_e2e_report
 import ci_result
 
-WORKFLOW_PATH = Path(__file__).resolve().parents[1] / "workflows" / "ci.yml"
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
 WORKFLOW_LINES = WORKFLOW_PATH.read_text(encoding="utf-8").splitlines()
 
 _JOB_HEADER = re.compile(r"^  ([A-Za-z_][A-Za-z0-9_-]*):\s*(#.*)?$")
@@ -129,6 +130,24 @@ def step_value(step: list[str], key: str) -> str:
     if len(values) != 1:
         raise AssertionError(f"ステップに {key}: がちょうど 1 つあること(該当: {len(values)} 件)")
     return values[0]
+
+
+def step_block(step: list[str], key: str) -> list[str]:
+    """ステップの `key: |`(ブロック形式)の中身を、前後の空白を除いた行で返す。"""
+    starts = [
+        (index, len(match[1]))
+        for index, line in enumerate(step)
+        if (match := re.match(rf"^(\s+)(?:- )?{re.escape(key)}:\s*\|$", line)) is not None
+    ]
+    if len(starts) != 1:
+        raise AssertionError(f"ステップに {key}: | がちょうど 1 つあること(該当: {len(starts)} 件)")
+    start_index, key_indent = starts[0]
+    block: list[str] = []
+    for line in step[start_index + 1 :]:
+        if len(line) - len(line.lstrip()) <= key_indent:
+            break
+        block.append(line.strip())
+    return block
 
 
 def read_job_outputs(job_name: str) -> dict[str, str]:
@@ -334,6 +353,65 @@ class E2eReportPathsTest(unittest.TestCase):
             f"{step_value(merge_step, 'working-directory')}/"
             f"{step_value(merge_step, 'PLAYWRIGHT_HTML_OUTPUT_DIR')}",
         )
+
+
+class AdminRealBackendJobTest(unittest.TestCase):
+    """実バックエンドのスモーク(admin-real-backend ジョブ)の配線。"""
+
+    JOB = "admin-real-backend"
+
+    def test_runs_only_when_changes_selects_it(self) -> None:
+        single_match(self.JOB, r"^    needs:\s*changes$", "`needs: changes`")
+        condition = single_match(self.JOB, r"^    if:\s*(.+)$", "`if:`")[1]
+        self.assertEqual(condition, "${{ needs.changes.outputs.admin_real_backend == 'true' }}")
+
+    def _run_lines(self) -> list[str]:
+        return step_block(find_step(self.JOB, r"run-admin-real-backend-test\.sh"), "run")
+
+    def test_runs_the_script_and_keeps_its_exit_code(self) -> None:
+        run_lines = self._run_lines()
+        # pipefail がないと、tee の終了コード(0)でテストの失敗が隠れる。
+        self.assertEqual(run_lines[0], "set -o pipefail")
+        self.assertRegex(
+            run_lines[1], r"^scripts/run-admin-real-backend-test\.sh 2>&1 \| tee \S+\.log$"
+        )
+
+    def test_uploads_logs_and_reports_even_when_the_job_succeeds(self) -> None:
+        # リトライで成功(flaky)したときも、初回の失敗の trace を調べられるようにする。
+        upload_step = find_step(self.JOB, r"uses:\s*actions/upload-artifact@")
+        self.assertEqual(step_value(upload_step, "if"), "${{ always() }}")
+        # ステップ自身の `name:` と区別するため、`with:` の下(10 スペース)の行で確かめる。
+        self.assertIn("          name: admin-real-backend-logs", upload_step)
+        self.assertEqual(step_value(upload_step, "retention-days"), "14")
+        self.assertEqual(step_value(upload_step, "overwrite"), "true")
+
+        log_file = self._run_lines()[1].rpartition(" ")[2]
+        self.assertCountEqual(
+            step_block(upload_step, "path"),
+            [
+                log_file,
+                "apps/web/test-results/real-backend/",
+                "apps/web/playwright-report/real-backend/",
+                "tests/integration/admin-real-backend/results/",
+            ],
+        )
+
+    def test_uploaded_reports_are_where_playwright_writes_them(self) -> None:
+        # Playwright の設定の出力先を変えたのに CI のアップロードを直し忘れると、成果物が空になっても気づけない。
+        config_path = REPOSITORY_ROOT / "apps/web/tests/real-backend/playwright.config.ts"
+        config_text = config_path.read_text(encoding="utf-8")
+        uploaded_paths = step_block(
+            find_step(self.JOB, r"uses:\s*actions/upload-artifact@"), "path"
+        )
+        for key in ("outputDir", "outputFolder"):
+            with self.subTest(key=key):
+                matches = re.findall(rf"\b{key}:\s*'([^']+)'", config_text)
+                self.assertEqual(
+                    len(matches), 1, f"playwright.config.ts に {key} がちょうど 1 つあること"
+                )
+                # 設定の相対パスは、設定ファイルのあるディレクトリが基準(Playwright の仕様)。
+                output_path = (config_path.parent / matches[0]).resolve()
+                self.assertIn(f"{output_path.relative_to(REPOSITORY_ROOT)}/", uploaded_paths)
 
 
 class SafetyTest(unittest.TestCase):

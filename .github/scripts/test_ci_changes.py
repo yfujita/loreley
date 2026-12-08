@@ -35,6 +35,7 @@ def expected(
     openapi: bool = False,
     e2e: bool = False,
     it: Sequence[str] = (),
+    admin_real_backend: bool = False,
 ) -> Selection:
     return Selection(
         python_components=frozenset(python),
@@ -42,7 +43,14 @@ def expected(
         openapi=openapi,
         e2e=e2e,
         it_components=frozenset(it),
+        admin_real_backend=admin_real_backend,
     )
+
+
+# apps/web/.* の選択(apps/web/tests/real-backend/ と .md を除く)。
+WEB_SOURCE_SELECTION = expected(
+    web=True, openapi=True, e2e=True, it=["api"], admin_real_backend=True
+)
 
 
 class ClassifyPathTest(unittest.TestCase):
@@ -52,43 +60,63 @@ class ClassifyPathTest(unittest.TestCase):
         self.assertEqual(select(".github/workflows/ci.yml"), RUN_ALL)
         self.assertEqual(select(".github/scripts/ci_changes.py"), RUN_ALL)
         self.assertTrue(select(".github/workflows/ci.yml").ci_scripts)
+        self.assertTrue(select(".github/workflows/ci.yml").admin_real_backend)
 
     def test_web_markdown_runs_only_web_checks(self) -> None:
         self.assertEqual(select("apps/web/README.md"), expected(web=True))
         self.assertEqual(select("apps/web/docs/guide/intro.md"), expected(web=True))
+        # .md の規則がスモークの規則より先に当たる(文書だけの変更でスタックを起動しない)。
+        self.assertEqual(select("apps/web/tests/real-backend/README.md"), expected(web=True))
 
     def test_indexer(self) -> None:
         self.assertEqual(
             select("apps/indexer/src/loreley_indexer/main.py"),
-            expected(python=["indexer"], it=COMPONENTS),
+            expected(python=["indexer"], it=COMPONENTS, admin_real_backend=True),
         )
 
     def test_crawler(self) -> None:
         self.assertEqual(
             select("apps/crawler/src/x.py"),
-            expected(python=["crawler"], it=["crawler", "api"]),
+            expected(python=["crawler"], it=["crawler", "api"], admin_real_backend=True),
         )
 
     def test_api(self) -> None:
         self.assertEqual(
             select("apps/api/src/x.py"),
-            expected(python=["api"], openapi=True, it=["api"]),
+            expected(python=["api"], openapi=True, it=["api"], admin_real_backend=True),
         )
 
     def test_web_source(self) -> None:
-        self.assertEqual(
-            select("apps/web/src/x.ts"),
-            expected(web=True, openapi=True, e2e=True, it=["api"]),
-        )
+        self.assertEqual(select("apps/web/src/x.ts"), WEB_SOURCE_SELECTION)
+
+    def test_real_backend_smoke_runs_only_web_checks_and_smoke(self) -> None:
+        # モック E2E・OpenAPI・api の IT には影響しないので実行しない。
+        for path in [
+            "apps/web/tests/real-backend/admin/x.spec.ts",
+            "apps/web/tests/real-backend/playwright.config.ts",
+            "apps/web/tests/real-backend/support/adminApi.ts",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(select(path), expected(web=True, admin_real_backend=True))
+
+    def test_other_web_tests_use_the_web_rule(self) -> None:
+        for path in [
+            "apps/web/tests/e2e/admin/x.spec.ts",
+            # 前方が似ているだけのディレクトリを、スモークの規則に含めない。
+            "apps/web/tests/real-backendx/x.spec.ts",
+            "apps/web/tests/real-backend",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(select(path), WEB_SOURCE_SELECTION)
 
     def test_component_readme_is_not_excluded_by_extension(self) -> None:
         self.assertEqual(
             select("apps/api/README.md"),
-            expected(python=["api"], openapi=True, it=["api"]),
+            expected(python=["api"], openapi=True, it=["api"], admin_real_backend=True),
         )
         self.assertEqual(
             select("apps/crawler/README.md"),
-            expected(python=["crawler"], it=["crawler", "api"]),
+            expected(python=["crawler"], it=["crawler", "api"], admin_real_backend=True),
         )
 
     def test_integration_tests_run_only_that_it(self) -> None:
@@ -110,9 +138,21 @@ class ClassifyPathTest(unittest.TestCase):
     def test_unknown_integration_directory_runs_everything(self) -> None:
         self.assertEqual(select("tests/integration/conftest.py"), RUN_ALL)
         self.assertEqual(select("tests/integration/other/test_x.py"), RUN_ALL)
+        self.assertEqual(select("tests/integration/admin-real-backendx/x.yaml"), RUN_ALL)
 
-    def test_compose_runs_all_it(self) -> None:
-        self.assertEqual(select("deploy/compose/compose.yaml"), expected(it=COMPONENTS))
+    def test_smoke_integration_directory_runs_only_smoke(self) -> None:
+        for path in [
+            "tests/integration/admin-real-backend/compose.test.yaml",
+            "tests/integration/admin-real-backend/data/x.md",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(select(path), expected(admin_real_backend=True))
+
+    def test_compose_runs_all_it_and_smoke(self) -> None:
+        self.assertEqual(
+            select("deploy/compose/compose.yaml"),
+            expected(it=COMPONENTS, admin_real_backend=True),
+        )
 
     def test_it_script_runs_that_it(self) -> None:
         for component in COMPONENTS:
@@ -125,13 +165,20 @@ class ClassifyPathTest(unittest.TestCase):
     def test_unknown_it_script_runs_everything(self) -> None:
         self.assertEqual(select("scripts/run-foo-integration-test.sh"), RUN_ALL)
 
-    def test_scripts_lib_runs_all_it(self) -> None:
-        self.assertEqual(select("scripts/lib/it-common.sh"), expected(it=COMPONENTS))
+    def test_smoke_script_runs_only_smoke(self) -> None:
+        self.assertEqual(
+            select("scripts/run-admin-real-backend-test.sh"), expected(admin_real_backend=True)
+        )
 
-    def test_opensearch_runs_all_it_and_api_python(self) -> None:
+    def test_scripts_lib_runs_all_it_and_smoke(self) -> None:
+        self.assertEqual(
+            select("scripts/lib/it-common.sh"), expected(it=COMPONENTS, admin_real_backend=True)
+        )
+
+    def test_opensearch_runs_all_it_smoke_and_api_python(self) -> None:
         self.assertEqual(
             select("infra/opensearch/schema/x.json"),
-            expected(python=["api"], it=COMPONENTS),
+            expected(python=["api"], it=COMPONENTS, admin_real_backend=True),
         )
 
     def test_paths_without_tests(self) -> None:
@@ -179,6 +226,7 @@ class ClassifyPathTest(unittest.TestCase):
             "scripts/new-task.sh.bak",
             "scripts/archive_task.sh.bak",
             "scripts/run-api-integration-test.sh.orig",
+            "scripts/run-admin-real-backend-test.sh.orig",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(select(path), RUN_ALL)
@@ -191,13 +239,12 @@ class ClassifyPathTest(unittest.TestCase):
             "scripts/new-taskxsh",
             "scripts/archive_taskxsh",
             "scripts/run-api-integration-testxsh",
+            "scripts/run-admin-real-backend-testxsh",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(select(path), RUN_ALL)
         # apps/web/.*\.md の `.` が任意の文字になると、web の検査だけに絞られてしまう。
-        self.assertEqual(
-            select("apps/web/xmd"), expected(web=True, openapi=True, e2e=True, it=["api"])
-        )
+        self.assertEqual(select("apps/web/xmd"), WEB_SOURCE_SELECTION)
 
     def test_exact_it_script_runs_only_that_it(self) -> None:
         self.assertEqual(select("scripts/run-api-integration-test.sh"), expected(it=["api"]))
@@ -207,41 +254,40 @@ class DecideFromPathsTest(unittest.TestCase):
     def test_union_of_files(self) -> None:
         self.assertEqual(
             select("apps/crawler/src/x.py", "apps/api/src/y.py"),
-            expected(python=["crawler", "api"], openapi=True, it=["crawler", "api"]),
+            expected(
+                python=["crawler", "api"],
+                openapi=True,
+                it=["crawler", "api"],
+                admin_real_backend=True,
+            ),
         )
 
     def test_docs_and_code_together(self) -> None:
         self.assertEqual(
             select("docs/x.md", "apps/crawler/src/x.py"),
-            expected(python=["crawler"], it=["crawler", "api"]),
+            expected(python=["crawler"], it=["crawler", "api"], admin_real_backend=True),
         )
 
     def test_web_markdown_with_web_source_also_runs_e2e_and_api_it(self) -> None:
         self.assertEqual(
             select("apps/web/README.md", "apps/web/src/x.ts"),
-            expected(web=True, openapi=True, e2e=True, it=["api"]),
+            WEB_SOURCE_SELECTION,
+        )
+
+    def test_smoke_spec_with_api_it_change_runs_both(self) -> None:
+        self.assertEqual(
+            select("apps/web/tests/real-backend/admin/x.spec.ts", "tests/integration/api/x.py"),
+            expected(web=True, it=["api"], admin_real_backend=True),
         )
 
     def test_union_does_not_depend_on_file_order(self) -> None:
         cases = [
             (("Dockerfile", "docs/x.md"), RUN_ALL),
             (("docs/x.md", "Dockerfile"), RUN_ALL),
-            (
-                ("apps/web/src/x.ts", "docs/x.md"),
-                expected(web=True, openapi=True, e2e=True, it=["api"]),
-            ),
-            (
-                ("docs/x.md", "apps/web/src/x.ts"),
-                expected(web=True, openapi=True, e2e=True, it=["api"]),
-            ),
-            (
-                ("apps/web/src/x.ts", "apps/web/README.md"),
-                expected(web=True, openapi=True, e2e=True, it=["api"]),
-            ),
-            (
-                ("apps/web/README.md", "apps/web/src/x.ts"),
-                expected(web=True, openapi=True, e2e=True, it=["api"]),
-            ),
+            (("apps/web/src/x.ts", "docs/x.md"), WEB_SOURCE_SELECTION),
+            (("docs/x.md", "apps/web/src/x.ts"), WEB_SOURCE_SELECTION),
+            (("apps/web/src/x.ts", "apps/web/README.md"), WEB_SOURCE_SELECTION),
+            (("apps/web/README.md", "apps/web/src/x.ts"), WEB_SOURCE_SELECTION),
         ]
         for paths, expected_selection in cases:
             with self.subTest(paths=paths):
@@ -255,6 +301,12 @@ class DecideFromPathsTest(unittest.TestCase):
         path_sets = [
             ("apps/crawler/src/x.py", "apps/api/src/y.py", "docs/x.md", "apps/web/README.md"),
             ("apps/web/src/x.ts", "apps/indexer/x.py", "docs/x.md", "README.md", "Dockerfile"),
+            (
+                "apps/web/tests/real-backend/admin/x.spec.ts",
+                "tests/integration/crawler/x.py",
+                "scripts/run-admin-real-backend-test.sh",
+                "apps/web/README.md",
+            ),
         ]
         for paths in path_sets:
             baseline = select(*paths)
@@ -421,6 +473,7 @@ class FormatOutputsTest(unittest.TestCase):
                 "openapi": "false",
                 "e2e": "false",
                 "it_components": "[]",
+                "admin_real_backend": "false",
                 "ci_scripts": "false",
                 "all": "false",
                 "reason": "変更ファイルなし",
@@ -433,6 +486,7 @@ class FormatOutputsTest(unittest.TestCase):
         self.assertEqual(outputs["it_components"], '["indexer","crawler","api"]')
         self.assertEqual(outputs["all"], "true")
         self.assertEqual(outputs["ci_scripts"], "true")
+        self.assertEqual(outputs["admin_real_backend"], "true")
 
     def test_asymmetric_selections_fill_every_key(self) -> None:
         # 値が 1 つずつ違うので、キーの取り違えを検出できる。
@@ -450,6 +504,7 @@ class FormatOutputsTest(unittest.TestCase):
                     "openapi": "false",
                     "e2e": "false",
                     "it_components": '["api"]',
+                    "admin_real_backend": "false",
                     "ci_scripts": "true",
                     "all": "false",
                     "reason": "r",
@@ -460,6 +515,7 @@ class FormatOutputsTest(unittest.TestCase):
                     openapi=True,
                     e2e=True,
                     it_components=frozenset({"indexer", "crawler"}),
+                    admin_real_backend=True,
                     run_all=True,
                 ),
                 {
@@ -468,6 +524,7 @@ class FormatOutputsTest(unittest.TestCase):
                     "openapi": "true",
                     "e2e": "true",
                     "it_components": '["indexer","crawler"]',
+                    "admin_real_backend": "true",
                     "ci_scripts": "false",
                     "all": "true",
                     "reason": "r",
@@ -500,6 +557,7 @@ class MainTest(unittest.TestCase):
             lines = output_path.read_text(encoding="utf-8").splitlines()
         self.assertIn('python_components=["indexer","crawler","api"]', lines)
         self.assertIn("web=true", lines)
+        self.assertIn("admin_real_backend=true", lines)
         self.assertIn("all=true", lines)
         # JSON 配列の値に改行を含まないので、1 行 1 値になる。
         self.assertTrue(all("=" in line for line in lines))
@@ -610,7 +668,7 @@ class GitDiffPathsTest(unittest.TestCase):
         # 変更前のパスを数えるので、docs への移動でも api のテストが選ばれる。
         self.assertEqual(
             ci_changes.decide_from_paths(paths).selection,
-            expected(python=["api"], openapi=True, it=["api"]),
+            expected(python=["api"], openapi=True, it=["api"], admin_real_backend=True),
         )
 
     def test_three_dot_range_uses_merge_base(self) -> None:

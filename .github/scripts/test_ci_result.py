@@ -16,6 +16,7 @@ def make_outputs(
     openapi: str = "false",
     e2e: str = "false",
     it_components: str = "[]",
+    admin_real_backend: str = "false",
     ci_scripts: str = "false",
     **extra: str,
 ) -> dict[str, str]:
@@ -25,6 +26,7 @@ def make_outputs(
         "openapi": openapi,
         "e2e": e2e,
         "it_components": it_components,
+        "admin_real_backend": admin_real_backend,
         "ci_scripts": ci_scripts,
         "all": "false",
         "reason": "テスト",
@@ -60,6 +62,7 @@ ALL_REQUIRED_OUTPUTS = make_outputs(
     openapi="true",
     e2e="true",
     it_components=ALL_COMPONENTS_JSON,
+    admin_real_backend="true",
     ci_scripts="true",
 )
 ALL_SUCCESS = {name: "success" for name in ci_result.EXPECTED_JOBS}
@@ -110,6 +113,7 @@ class EvaluateTest(unittest.TestCase):
             "web": make_outputs(web="true"),
             "openapi": make_outputs(openapi="true"),
             "it": make_outputs(it_components='["indexer"]'),
+            "admin-real-backend": make_outputs(admin_real_backend="true"),
         }
         for job, outputs in cases.items():
             with self.subTest(job):
@@ -124,6 +128,28 @@ class EvaluateTest(unittest.TestCase):
         self.assertTrue(
             evaluate(make_needs(outputs, {"e2e": "success", "e2e-report": "success"})).passed
         )
+
+    def test_admin_real_backend_is_required_only_when_selected(self) -> None:
+        # 不要なら skipped で成功。必要なら success 以外(skipped・failure・cancelled)は失敗。
+        others_success = {name: "success" for name in ci_result.EXPECTED_JOBS[1:]}
+        not_selected = make_outputs(
+            python_components=ALL_COMPONENTS_JSON,
+            web="true",
+            openapi="true",
+            e2e="true",
+            it_components=ALL_COMPONENTS_JSON,
+            ci_scripts="true",
+        )
+        skipped = {**others_success, "admin-real-backend": "skipped"}
+        self.assertTrue(evaluate(make_needs(not_selected, skipped)).passed)
+        for result in ("skipped", "failure", "cancelled"):
+            with self.subTest(result):
+                results = {**others_success, "admin-real-backend": result}
+                verdict = evaluate(make_needs(ALL_REQUIRED_OUTPUTS, results))
+                self.assertFalse(verdict.passed)
+                self.assertTrue(
+                    any("admin-real-backend" in problem for problem in verdict.problems)
+                )
 
     def test_e2e_report_skipped_after_successful_e2e_fails(self) -> None:
         verdict = evaluate(make_needs(make_outputs(e2e="true"), {"e2e": "success"}))
@@ -190,7 +216,16 @@ class InvalidInputTest(unittest.TestCase):
                 self.assert_fails(evaluate(needs))
 
     def test_missing_flag_in_changes_outputs_fails(self) -> None:
-        for flag in ("python_components", "web", "openapi", "e2e", "it_components", "ci_scripts"):
+        flags = (
+            "python_components",
+            "web",
+            "openapi",
+            "e2e",
+            "it_components",
+            "admin_real_backend",
+            "ci_scripts",
+        )
+        for flag in flags:
             with self.subTest(flag):
                 outputs = make_outputs()
                 del outputs[flag]
@@ -205,6 +240,9 @@ class InvalidInputTest(unittest.TestCase):
         for value in ("True", "1", "", "yes", True):
             with self.subTest(value):
                 self.assert_fails(evaluate(make_needs(make_outputs(web=value))))  # type: ignore[arg-type]
+                self.assert_fails(
+                    evaluate(make_needs(make_outputs(admin_real_backend=value)))  # type: ignore[arg-type]
+                )
 
     def test_invalid_component_flag_fails(self) -> None:
         for value in ("", "api", "{}", '["web"]', "[1]", '"api"', "[", "null"):
@@ -272,7 +310,11 @@ class RenderSummaryTest(unittest.TestCase):
         )
         listed_jobs = [name.strip() for name in line.partition(":")[2].split(",")]
         # 必要なジョブ(changes を含む)を載せず、不要なジョブをすべて載せる。
-        self.assertEqual(listed_jobs, ["ci-scripts", "openapi", "e2e", "e2e-report", "it"], line)
+        self.assertEqual(
+            listed_jobs,
+            ["ci-scripts", "openapi", "e2e", "e2e-report", "it", "admin-real-backend"],
+            line,
+        )
 
     def test_failure_summary_lists_problems(self) -> None:
         needs = make_needs(make_outputs(web="true"))

@@ -32,6 +32,7 @@ EXPECTED_JOBS = (
     "e2e",
     "e2e-report",
     "it",
+    "admin-real-backend",
 )
 
 COMPONENTS = frozenset({"indexer", "crawler", "api"})
@@ -132,6 +133,8 @@ def required_jobs(changes_outputs: Mapping[str, object]) -> frozenset[str]:
         required.update(("e2e", "e2e-report"))
     if _read_components(changes_outputs, "it_components"):
         required.add("it")
+    if _read_boolean(changes_outputs, "admin_real_backend"):
+        required.add("admin-real-backend")
     return frozenset(required)
 
 

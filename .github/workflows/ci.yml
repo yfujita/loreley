@@ -34,6 +34,7 @@ jobs:
     outputs:
       python_components: ${{ steps.detect.outputs.python_components }}
       it_components: ${{ steps.detect.outputs.it_components }}
+      admin_real_backend: ${{ steps.detect.outputs.admin_real_backend }}
       web: ${{ steps.detect.outputs.web }}
       openapi: ${{ steps.detect.outputs.openapi }}
       e2e: ${{ steps.detect.outputs.e2e }}
@@ -315,11 +316,78 @@ jobs:
           retention-days: 14
           overwrite: true
 
+  # 実バックエンドに接続した Admin View のスモークテスト(apps/web/tests/real-backend/)。
+  # スクリプトが compose のスタックを起動し、ブラウザ(Chromium)から web(Nginx)経由で操作する。
+  # it と同じプロジェクト名・ポートを使うが、ジョブごとにランナーが別なので衝突しない。
+  admin-real-backend:
+    name: admin-real-backend
+    needs: changes
+    if: ${{ needs.changes.outputs.admin_real_backend == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # OpenSearch は vm.max_map_count が低いと起動に失敗する。
+      - name: vm.max_map_count を引き上げる
+        run: sudo sysctl -w vm.max_map_count=262144
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: apps/web の依存関係をインストール
+        working-directory: apps/web
+        run: npm ci
+      # Playwright の取得とキャッシュは e2e ジョブと同じ手順(キャッシュのキーも共有する)。
+      - name: Playwright の版を調べる
+        id: playwright-version
+        working-directory: apps/web
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Playwright のブラウザのキャッシュ
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+      - name: ブラウザと OS の依存パッケージをインストール
+        if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      # ブラウザがキャッシュにあっても、OS の依存パッケージ(apt)は毎回要る。
+      - name: OS の依存パッケージをインストール
+        if: ${{ steps.playwright-cache.outputs.cache-hit == 'true' }}
+        working-directory: apps/web
+        run: npx playwright install-deps chromium
+      # スクリプトは失敗時に、終了処理(down -v)の前に compose ps -a と各サービスのログの末尾を
+      # 標準出力へ出す。tee でファイルにも保存して、成果物で調べられるようにする。
+      # Playwright は CI 環境変数(GitHub Actions が設定する)を見て、失敗を 2 回までやり直す。
+      - name: スモークテスト
+        run: |
+          set -o pipefail
+          scripts/run-admin-real-backend-test.sh 2>&1 | tee admin-real-backend.log
+      # リトライで成功した(flaky)ときも初回の失敗の trace を調べられるよう、成否にかかわらず保存する。
+      # タイムアウトや手動のキャンセルでも診断情報を残すため、always() にする。
+      - name: ログとレポートをアップロード
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: admin-real-backend-logs
+          path: |
+            admin-real-backend.log
+            apps/web/test-results/real-backend/
+            apps/web/playwright-report/real-backend/
+            tests/integration/admin-real-backend/results/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+
   # 品質ゲート(Ruleset の必須チェック)。ジョブ名 `ci-result` を変えない。
   # needs には、上のすべてのジョブを入れる(.github/scripts/ci_result.py の EXPECTED_JOBS と一致させる)。
   ci-result:
     name: ci-result
-    needs: [changes, ci-scripts, python, web, openapi, e2e, e2e-report, it]
+    needs: [changes, ci-scripts, python, web, openapi, e2e, e2e-report, it, admin-real-backend]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
