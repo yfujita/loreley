@@ -2,19 +2,18 @@
 
 ## 基本情報
 
-- 状態: in_progress
-- 現在工程: PR の CI の最終確認
+- 状態: done
+- 現在工程: 完了
 - 最終更新: 2026-12-08
-- 最新作業記録: 0015-task-review.md
+- 最新作業記録: 0016-final-ci-and-done.md
 
 ## 現在の状況
 
-ブランチ `task/20261207_add_admin_view_real_backend_smoke_test`、PR #105。実装・レビュー・タスクレビューまで完了し、タスクレビューの指摘(Important 1: README の「J2 の自動更新で」の残り、ほか軽微)に対応した(0015)。初回の CI(run 47968888451)は全ジョブ成功、Linux でもスキップを作れた。修正をコミット・push した後の最新の HEAD の CI(`ci-result`)を確認中。
+実バックエンドに接続した Admin View のスモークテスト 8 件・実行スクリプト・CI ジョブ `admin-real-backend`・文書を追加し、PR #105 を作成した。ローカル(連続 3 回を含む)と PR の CI の両方で 8 件成功、flaky 0 件。macOS と Linux の両方で権限 000 のファイルによるスキップを作れた。code-reviewer・test-reviewer・task-reviewer のレビューに対応済み。最新の HEAD の CI(run 47970627898)は `ci-result` を含め成功。
 
 ## 次のアクション
 
-1. 最新の HEAD の CI で `ci-result` の成功を確かめ、STATUS.md を done にする
-2. PR のマージ(ユーザー)
+1. PR #105 のマージ(ユーザー)
 
 ## 未解決事項
 
