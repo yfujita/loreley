@@ -47,6 +47,28 @@ function lockDirectory(): string {
   return `${tmpBase.replace(/\/+$/, '')}/loreley-it.lock`
 }
 
+/** 環境変数の PID が正の整数で、そのプロセスが存在するか。満たさなければ理由を返す。 */
+function runnerProcessProblem(runnerPid: string): string | null {
+  if (!/^[1-9][0-9]*$/.test(runnerPid)) {
+    return `${ENV_NAMES.runnerPid} が正の整数ではありません: ${runnerPid}`
+  }
+  // スクリプトが SIGKILL などで強制終了するとロックが残り、owner の照合だけでは通ってしまうので、
+  // プロセスの存在も確かめる。シグナル 0 は存在の確認だけで、プロセスには何も送らない。
+  // PID が別のプロセスに再利用されている場合までは防げない(ロックの owner との照合と合わせて、誤接続の可能性を下げる)。
+  try {
+    process.kill(Number(runnerPid), 0)
+    return null
+  } catch (error) {
+    const errorCode = (error as NodeJS.ErrnoException).code
+    // EPERM は、プロセスは存在するがシグナルを送る権限がないだけなので、存在するとみなす。
+    if (errorCode === 'EPERM') return null
+    if (errorCode === 'ESRCH') {
+      return `PID ${runnerPid} のプロセスがありません。スクリプトの実行中ではありません(強制終了などで排他ロックが残っている可能性があります)。`
+    }
+    return `PID ${runnerPid} のプロセスを確かめられません: ${String(error)}`
+  }
+}
+
 /** ロックの保持者が、指定した PID のこのスクリプトか。読めなければ理由を返す。 */
 function lockOwnerProblem(runnerPid: string): string | null {
   const ownerFile = join(lockDirectory(), 'owner')
@@ -99,8 +121,9 @@ export function readRealBackendEnvironment(): RealBackendEnvironment {
   }
 
   if (values.runnerPid) {
-    const lockProblem = lockOwnerProblem(values.runnerPid)
-    if (lockProblem !== null) problems.push(lockProblem)
+    const runnerProblem =
+      runnerProcessProblem(values.runnerPid) ?? lockOwnerProblem(values.runnerPid)
+    if (runnerProblem !== null) problems.push(runnerProblem)
   }
 
   // documentsDir と cronTimezone の判定は、problems に記録済みの条件の重複(型を絞るため)。

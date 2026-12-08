@@ -162,6 +162,7 @@ scripts/run-admin-real-backend-test.sh --help              # 使い方・終了�
 ```
 
 - `--keep` と `-h`/`--help` 以外の引数は、そのまま Playwright に渡る(`apps/web` をカレントにして `npx playwright test -c tests/real-backend/playwright.config.ts` を実行する)。絞り込みでも、スタックの起動と後始末は毎回行う
+- 実行条件を変える引数は使えない。`-c`/`--config`(専用設定で動く前提)、`-j`/`--workers`・`--fully-parallel`(実スタックのデータを共有するため直列実行が前提)、`--pass-with-no-tests`(1 件以上実行されたことが成功の条件)は、`-j2`・`--workers=4` のような形も含めて、ロックを取る前・スタックを起動する前に終了コード 1 で止まる
 - `--keep` は、失敗後にコンテナやログを調べるためのもの。残したスタックに Playwright を直接実行することはできない(下の「誤接続ガード」)。再実行はスクリプトから行う。その前に、終了時に表示される後始末のコマンド(`docker compose -p loreley-it ... down -v --remove-orphans && rm -rf '<data/>'`)で消す(残っていると、次の実行は事前確認で中止する)
 - 終了コード: 0 全成功 / 1 テストの失敗、または引数・事前確認・ロックの失敗(後者は標準エラー出力に理由が出る)/ 10 スタックの起動失敗 / 11 テストは成功したが後始末に失敗 / 130・143 中断
 - `LORELEY_IT_WAIT_TIMEOUT_SECS`(起動後の待機の上限。既定 300 秒)と `deploy/compose/.env.example` の変数はそのまま効く。ただし、ホスト側ポート 5 つ・索引名 4 つ・`LORELEY_CRON_TIMEZONE=Asia/Tokyo` はスクリプトが固定する
@@ -179,7 +180,7 @@ scripts/run-admin-real-backend-test.sh --help              # 使い方・終了�
 
 - スクリプトが付ける環境変数 `LORELEY_REAL_BACKEND_BASE_URL`・`LORELEY_REAL_BACKEND_DOCUMENTS_DIR`・`LORELEY_REAL_BACKEND_CRON_TIMEZONE`・`LORELEY_REAL_BACKEND_RUNNER_PID` がそろっている
 - 接続先が `http://127.0.0.1:8090` で、文書の置き場所の実パスが `tests/integration/admin-real-backend/data`
-- 排他ロックの保持者が、`LORELEY_REAL_BACKEND_RUNNER_PID` の PID の `run-admin-real-backend-test`(結合テストの実行中も通らない)
+- 排他ロックの保持者が、`LORELEY_REAL_BACKEND_RUNNER_PID` の PID の `run-admin-real-backend-test`(結合テストの実行中も通らない)で、その PID のプロセスが存在する(強制終了で残ったロックでは通らない。PID の再利用までは防がない)
 
 そのため、`npx playwright test -c tests/real-backend/playwright.config.ts` を直接実行しても止まる。
 

@@ -48,10 +48,22 @@ test('OpenSearch 画面にクラスタ状態と Store 層の索引が表示さ�
     )
     await page.getByRole('button', { name: /^実行/ }).click()
     const response = await responsePromise
+    // 画面の入力が、そのまま EP-15 の要求として送られたこと(別のパスに送っていても応答だけでは区別できない)。
+    expect(response.request().postDataJSON()).toMatchObject({
+      method: 'GET',
+      path: '/_cluster/health',
+    })
     expect(response.status()).toBe(200)
     const sent = (await response.json()) as { status: number; truncated: boolean; body: string }
     expect(sent).toMatchObject({ status: 200, truncated: false })
-    expect(JSON.parse(sent.body)).toMatchObject({ cluster_name: cluster.cluster.name })
+    // _cluster/health に固有の項目で、実際にその API の応答であることを確かめる(スタックは単一ノード)。
+    const healthBody = JSON.parse(sent.body) as { status: string }
+    expect(healthBody).toMatchObject({
+      cluster_name: cluster.cluster.name,
+      number_of_nodes: 1,
+      timed_out: false,
+    })
+    expect(Object.keys(CLUSTER_STATUS_LABELS)).toContain(healthBody.status)
 
     await expect(page.getByTestId('o1-request-status')).toHaveText('200 成功')
     await expect(page.getByTestId('o1-request-output')).toContainText(

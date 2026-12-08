@@ -8,6 +8,9 @@
 #       scripts/run-admin-real-backend-test.sh -g "題名の一部"        # 題名で絞る
 #       scripts/run-admin-real-backend-test.sh --keep                # 終了後もスタックと data/ を残す(失敗後の調査用)
 #   ※ Playwright は apps/web をカレントにして、設定 tests/real-backend/playwright.config.ts で実行する。
+#   ※ 実行条件を変える次の引数は使えない(ロックを取る前・スタックを起動する前に、終了コード 1 で止める)。
+#       -c/--config(専用設定で実行する前提)、-j/--workers・--fully-parallel(テストは直列実行が前提)、
+#       --pass-with-no-tests(テストが 1 件以上実行されたことを成功の条件にするため)
 #   ※ 設定は、このスクリプトの実行中でないと(目印の環境変数と排他ロックで判定する)エラーで止まる。
 #     `--keep` で残したスタックに Playwright を直接実行することはできない。再実行はこのスクリプトから行う。
 #   ※ 事前に apps/web で `npm ci` と `npx playwright install chromium` を済ませておく。
@@ -105,6 +108,32 @@ check_playwright_is_installed() {
   fi
 }
 
+# Playwright に渡す引数のうち、実行条件を変えるものを拒否する。テストはデータソースやジョブを共有する実スタックに
+# 直列で接続し、専用設定(誤接続ガード・出力先)で動き、1 件以上実行されたことを成功の条件にする前提なので、
+# それを崩す引数は受け付けない。`-j2`・`-cx.ts` のような連結と `--opt=値` の形も対象。
+reject_overriding_playwright_args() {
+  local arg reason
+  for arg in "$@"; do
+    case "$arg" in
+      -c* | --config | --config=*)
+        reason="設定は tests/real-backend/playwright.config.ts に固定している(誤接続ガードと出力先の分離のため)"
+        ;;
+      -j* | --workers | --workers=* | --fully-parallel | --fully-parallel=*)
+        reason="テストは実スタックのデータを共有するため、直列実行(workers: 1)を前提にしている"
+        ;;
+      --pass-with-no-tests | --pass-with-no-tests=*)
+        reason="テストが 1 件以上実行されたことを成功の条件にしている"
+        ;;
+      *)
+        continue
+        ;;
+    esac
+    error "この引数は使えません: ${arg}(${reason})"
+    error "  使い方は --help を参照してください。"
+    return 1
+  done
+}
+
 # 設定ファイルと spec のパスが apps/web からの相対で書けるよう、apps/web をカレントにして実行する。
 run_playwright() {
   (cd "$web_dir" && npx playwright test -c tests/real-backend/playwright.config.ts "$@")
@@ -120,6 +149,9 @@ IT_REQUIRE_UV=false
 # 共通処理(it-common.sh)の変数名は pytest_cmd だが、中身は Playwright の実行。
 pytest_cmd=(run_playwright)
 
+if ! reject_overriding_playwright_args "$@"; then
+  exit "$EXIT_USAGE_OR_PREREQUISITE"
+fi
 parse_common_args "$@"
 if ! check_playwright_is_installed; then
   exit "$EXIT_USAGE_OR_PREREQUISITE"
