@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search View v0.2(モック。Q1 検索・結果 / Q2 本文プレビュー)</title>
+<!--
+  Search View v0.2 の静的モック(確定版。ユーザーのレビューを終えた(VR-1〜14))。実装コードではない。apps/web から参照しない。
+  - 比較用の見本(キャラクターの置き場・結果の区切り・列の幅)と不採用の画像(mascot-rider.jpg)は VR-13 で消した。不採用の理由は仕様書 v0.2 の 12 章。
+  - 仕様の正: docs/v0.x/ui-design/search-view-v0.2.md(差分版)と search-view-v0.1.md・design-system-v0.1.md・v0.2.md・v0.3.md。値が食い違う場合は仕様書を正とする。
+  - file:// で開ける。外部通信なし(外部フォント・CDN なし)。アイコンは同じファイル内の SVG。
+    v0.1 との違い: キャラクターの画像だけ相対パス(assets/search-view/*.jpg)で参照する(仕様書 v0.2 の 1.4)。
+  - JavaScript は、見本の見せ方だけに使う最小限(末尾の script。仕様書 v0.2 の 5.2.3):
+    (1) 「切り替えの見本」の枠で、検索を実行すると data-view を idle から results に変える(同じ form が動くことの確認用)。
+    (2) 見本のフォームの送信を止める。検索・API 呼び出しのロジックはない。
+  - 幅の切り替えは、実装では画面幅のメディアクエリ。このモックでは、枠(.app)の幅で切り替わるコンテナクエリにして、
+    375・768px の枠を 1280px の枠と並べて見られるようにしている(枠の幅 = 画面幅と読み替える)。
+  - データはすべてダミー(データソースは demo-*、URL は example.com、本文は見本の文)。
+  - トークンは design-system-v0.1.md 2 章と同じ値。新しい色・フォント・影は足していない(例外: タイトルの青 `#1A0DAB`。VR-6。仕様書 v0.2 の 10 章)。
+  - 地(ページの背景)は surface(#FFFFFF)(仕様書 v0.2 の VR-1)。Search のルートの背景を surface で塗る形で、テーマの background の値は変えない。
+    上部バーは地と同じ白で、下の境界線だけで区切る。キャラクターの画像は白背景のまま置く(乗算は不要)。
+  - 結果のタイトルは Search 専用の青(--q-title #1A0DAB。VR-6)。url が http(s) のときだけ原文へのリンク(新しいタブ。VR-4・7)。
+    出典の url が http(s) の結果は、どの状態・幅の見本でもタイトルをリンクにしている(判定は url だけで決まり、状態・幅によらない)。ホバー・フォーカスの見本は #state-title-link。
+    プレビューの見出しはリンクにしない(VR-9。色だけ青)。読み上げの文言は「(別タブで開く)」(Admin の外部リンクと同じ。VR-12)。
+    見本のリンク先は example.com(押しても評価には使わない)。
+  - 各状態は #state-* で直接開ける。
+-->
+<style>
+:root{
+  --v-theme-background:244,246,248; --v-theme-on-background:26,37,48;
+  --v-theme-surface:255,255,255; --v-theme-on-surface:26,37,48;
+  --v-theme-surface-variant:233,237,241; --v-theme-on-surface-variant:70,83,95;
+  --v-theme-primary:29,91,135; --v-theme-on-primary:255,255,255;
+  --v-theme-primary-container:227,238,246; --v-theme-on-primary-container:18,63,95;
+  --v-theme-secondary-container:230,234,238; --v-theme-on-secondary-container:59,72,84;
+  --v-theme-error:179,38,30; --v-theme-error-container:252,232,230; --v-theme-on-error-container:122,23,18;
+  --v-theme-warning:143,90,0; --v-theme-warning-container:255,241,214; --v-theme-on-warning-container:107,66,0;
+  --v-theme-info:47,107,154; --v-theme-info-container:225,237,247; --v-theme-on-info-container:23,63,97;
+  --v-theme-focus:11,87,208;
+  --v-border-color:26,37,48; --v-border-opacity:.16;
+  --line-strong:111,124,136;
+  --radius-sm:2px; --radius-md:4px; --radius-lg:8px;
+  --shadow-menu:0 4px 12px rgba(26,37,48,.16); --shadow-dialog:0 8px 24px rgba(26,37,48,.20);
+  --scrim:rgba(26,37,48,.52);
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo UI","Noto Sans JP",sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  /* Search 専用の色(VR-6。仕様書 v0.2 10 章。DS にはない。結果のタイトル・プレビューの見出しだけに使う) */
+  --q-title:26,13,171;  /* #1A0DAB。白との比 12.43:1 */
+  /* Search の寸法(search-view-v0.2.md 10 章。トークンではない) */
+  --q-column:720px;     /* 検索後の列の最大幅。中央に置く(VR-3。v0.1 の 880px から) */
+  --q-label:88px;       /* 結果の項目名の列(v0.1 のまま) */
+  --q-hero-w:640px;     /* 検索欄の最大幅(未入力・検索後とも) */
+}
+*,*::before,*::after{box-sizing:border-box}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:rgb(var(--v-theme-surface));color:rgb(var(--v-theme-on-background));font-family:var(--font-sans);font-size:.875rem;line-height:1.5714}
+h1,h2,h3,p,dl,dd,ul,ol{margin:0}
+ul,ol{padding:0;list-style:none}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid rgb(var(--v-theme-focus));outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:var(--font-mono);font-size:.8125rem;line-height:1.25rem;overflow-wrap:anywhere}
+.t2{color:rgb(var(--v-theme-on-surface-variant))}
+.cap{font-size:.75rem;line-height:1.125rem}
+.num{font-variant-numeric:tabular-nums}
+.hit-title,.res-head h2,.stateblock h2,.stateblock h3,.dlg-head h2{text-wrap:balance}
+.guide p,.stateblock p{text-wrap:pretty}
+
+/* ===== 見本ページの枠(モックの説明用。実装しない) ===== */
+.doc{max-width:1280px;margin:0 auto;padding:24px 20px 64px}
+.doc>h1{font-size:1.25rem;line-height:1.4;font-weight:600}
+.doc>p{margin-top:4px;max-width:90ch}
+.index{margin:16px 0 8px;padding:12px 16px;background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-lg);display:grid;gap:8px}
+.index p{font-weight:600}
+.index ul{display:flex;flex-wrap:wrap;gap:2px 16px}
+.index a{display:inline-block;padding:3px 0;color:rgb(var(--v-theme-primary))}
+.sec{margin-top:48px}
+.sec>h2{font-size:1rem;line-height:1.5;font-weight:600;padding-bottom:8px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.state{margin-top:28px;scroll-margin-top:12px}
+.state>h3{font-size:.875rem;font-weight:600}
+.state>.note{font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant));margin:2px 0 8px;max-width:100ch}
+.mockctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:4px 0 8px;font-size:.75rem;color:rgb(var(--v-theme-on-surface-variant))}
+.frames{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.frames>div{max-width:100%;min-width:0;overflow-x:auto}  /* 幅を固定した見本の枠(375・768・800px)は、狭い画面では枠の中で横に動かす(ページ全体を横に広げない) */
+.frames .app{max-width:none}
+.cell{border:1px dashed rgba(var(--v-border-color),.28);border-radius:var(--radius-lg)}
+
+/* ===== 部品(DS 4 章) ===== */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 16px;border-radius:var(--radius-md);border:1px solid transparent;background:none;font-weight:600;cursor:pointer;white-space:nowrap;text-decoration:none}
+.btn .ic{width:18px;height:18px}
+.btn--primary{background:rgb(var(--v-theme-primary));color:rgb(var(--v-theme-on-primary))}
+.btn--tonal{background:rgb(var(--v-theme-primary-container));color:rgb(var(--v-theme-on-primary-container))}
+.btn--outlined{border-color:rgb(var(--line-strong));background:rgb(var(--v-theme-surface));color:rgb(var(--v-theme-on-surface))}
+.btn--text{color:rgb(var(--v-theme-primary));padding:0 8px}
+.btn--sm{min-height:32px;padding:0 12px}
+.btn--text.btn--sm{padding:0 8px}
+.btn--icon{width:36px;padding:0}
+.btn:disabled,.btn[aria-disabled="true"]{background:rgba(var(--v-border-color),.12);color:rgba(var(--v-theme-on-surface),.46);border-color:transparent;cursor:not-allowed}
+.btn--text:disabled,.btn--text[aria-disabled="true"]{background:transparent}
+.btn:hover:not(:disabled):not([aria-disabled="true"]){filter:brightness(.95)}
+.btn--text:hover:not(:disabled):not([aria-disabled="true"]){background:rgba(var(--v-theme-primary),.08);filter:none}
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid rgba(var(--v-theme-on-surface),.25);border-top-color:rgba(var(--v-theme-on-surface),.6)}
+
+.tag{--tg-bg:var(--v-theme-secondary-container);--tg-fg:var(--v-theme-on-secondary-container);display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px 0 6px;border-radius:var(--radius-md);font-size:.75rem;line-height:1;font-weight:600;white-space:nowrap;background:rgb(var(--tg-bg));color:rgb(var(--tg-fg))}
+.tag .ic{width:16px;height:16px}
+.tag--warning{--tg-bg:var(--v-theme-warning-container);--tg-fg:var(--v-theme-on-warning-container)}
+
+.alert{--tn:var(--v-theme-info);--ct:var(--v-theme-info-container);--on:var(--v-theme-on-info-container);display:flex;gap:12px;align-items:flex-start;min-width:0;padding:12px 16px;border-radius:var(--radius-md);background:rgb(var(--ct));color:rgb(var(--on));border:1px solid rgba(var(--tn),.35);border-left:4px solid rgb(var(--tn))}
+.alert>.ic{width:24px;height:24px;color:rgb(var(--tn))}
+.alert .body{flex:1;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
+.alert .ttl{font-weight:600}
+.alert .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.alert--error{--tn:var(--v-theme-error);--ct:var(--v-theme-error-container);--on:var(--v-theme-on-error-container)}
+.alert--warning{--tn:var(--v-theme-warning);--ct:var(--v-theme-warning-container);--on:var(--v-theme-on-warning-container)}
+.alert--compact{padding:8px 12px;gap:8px}
+.alert--compact>.ic{width:20px;height:20px}
+
+/* 状態ブロック。v0.2: カードの枠をなくして背景に直接置く。アイコンの四角(.ill)は、キャラクターの顔+小さなアイコンのバッジ(.ill--face)に替える */
+.stateblock{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:40px 24px}
+.stateblock .ill{width:48px;height:48px;border-radius:var(--radius-lg);display:flex;align-items:center;justify-content:center;background:rgb(var(--v-theme-surface-variant));color:rgb(var(--v-theme-on-surface-variant))}
+.stateblock .ill .ic{width:28px;height:28px}
+.stateblock--error .ill{background:rgb(var(--v-theme-error-container));color:rgb(var(--v-theme-error))}
+.stateblock .ill--face{position:relative;width:96px;height:96px;border-radius:0;background:none;color:inherit}
+.ill--face img{display:block;width:96px;height:96px;user-select:none}
+.ill--face .badge{position:absolute;right:-6px;bottom:2px;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgb(var(--v-theme-surface-variant));color:rgb(var(--v-theme-on-surface-variant));box-shadow:0 0 0 3px var(--ring,rgb(var(--v-theme-surface)))}
+.stateblock--error .ill--face .badge{background:rgb(var(--v-theme-error-container));color:rgb(var(--v-theme-error))}
+.ill--face .badge .ic{width:20px;height:20px}
+.stateblock h2,.stateblock h3{font-size:1rem;line-height:1.5;font-weight:600}
+.stateblock p{max-width:46ch}
+.stateblock .acts{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:4px}
+
+/* スケルトンは DS 4.5 の値(#E9EDF1 / #F4F6F8)のまま。地が白(surface)なので、v0.1 の白いカードの上と同じ見え方になる */
+.skel{display:block;height:14px;border-radius:var(--radius-sm);background:linear-gradient(90deg,#E9EDF1 25%,#F4F6F8 40%,#E9EDF1 60%);background-size:300% 100%;animation:shimmer 1.4s ease-in-out infinite}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+.prog{position:relative;height:2px;background:rgba(var(--v-theme-primary),.18);overflow:hidden;margin-top:12px;border-radius:1px}
+.prog::after{content:"";position:absolute;inset:0 auto 0 0;width:35%;background:rgb(var(--v-theme-primary));animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{from{left:-35%}to{left:100%}}
+@media (prefers-reduced-motion:reduce){.skel,.prog::after{animation:none}.prog::after{width:100%;opacity:.5}}
+
+/* ===== 画面(.qv)。同じ DOM を data-view で未入力(idle)・検索後(results)の形に切り替える(仕様書 v0.2 5.2) ===== */
+.app{container-type:inline-size;background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-border-color),.28);border-radius:var(--radius-lg);overflow:hidden}
+.qv{--pad-x:32px;--bar-h:72px;--field-h:48px;--q-mascot-h:176px;position:relative}
+.qv[data-view="idle"]{--field-h:56px;min-height:560px}
+.qh{position:relative}
+.brand{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
+.brand .mk{width:28px;height:28px;flex:none;align-self:center}
+.brand .wm{font-size:1.25rem;line-height:28px;font-weight:600;letter-spacing:-.01em}
+.brand .sub{font-size:.75rem;line-height:18px;color:rgb(var(--v-theme-on-surface-variant))}
+
+/* 検索欄(ピル)。「検索」は欄の中の右端 */
+.kwwrap{position:relative;width:100%;max-width:var(--q-hero-w)}
+.pill{position:relative;z-index:1;display:flex;align-items:center;gap:10px;height:var(--field-h);padding:0 4px 0 18px;background:rgb(var(--v-theme-surface));border:1px solid rgb(var(--line-strong));border-radius:999px}
+.pill:hover{box-shadow:var(--shadow-menu)}
+.pill:has(.kwi:focus-visible),.pill--focus{border-color:rgb(var(--v-theme-primary));outline:2px solid rgb(var(--v-theme-focus));outline-offset:2px}
+.pill .pi{width:20px;height:20px;color:rgb(var(--v-theme-on-surface-variant))}
+.kwi{flex:1;min-width:0;height:100%;border:0;background:none;outline:0;padding:0 4px;font-size:1rem;line-height:1.5;color:rgb(var(--v-theme-on-surface));text-overflow:ellipsis}
+.pill .btn--primary{border-radius:999px;min-height:calc(var(--field-h) - 10px);padding:0 22px}
+.pill--error{border:2px solid rgb(var(--v-theme-error));padding-left:17px}
+.errmsg{display:flex;gap:6px;align-items:flex-start;margin-top:8px;padding-left:18px;font-size:.75rem;line-height:1.125rem;font-weight:600;color:rgb(var(--v-theme-error))}
+.errmsg .ic{width:16px;height:16px;margin-top:1px}
+
+/* キャラクター(装飾。alt="")。画像の背景は白で、地も白(surface)なので、そのまま置いて白い四角は出ない(乗算は不要) */
+.mascot{position:absolute;z-index:0;right:8px;bottom:calc(100% - 6px);height:var(--q-mascot-h);width:auto;pointer-events:none;user-select:none}
+
+/* データソースの行 */
+.filter{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px}
+.filter .flabel{font-weight:600}
+.filter .chosen{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
+.filter .chosen li{min-width:0;max-width:100%}
+.src{display:inline-flex;align-items:flex-start;gap:4px;min-height:24px;padding:3px 8px 3px 6px;border-radius:var(--radius-md);border:1px solid rgba(var(--v-border-color),.4);background:rgb(var(--v-theme-surface));font-family:var(--font-mono);font-size:.75rem;line-height:16px;color:rgb(var(--v-theme-on-surface));white-space:normal;overflow-wrap:anywhere;max-width:100%;vertical-align:middle}
+.src .ic{width:14px;height:14px;margin-top:1px;color:rgb(var(--v-theme-on-surface-variant))}
+.src span{min-width:0}
+.filter .btn .ic{width:16px;height:16px}
+
+/* ---- 未入力(idle) ---- */
+.qv[data-view="idle"] .qh{display:flex;flex-direction:column;align-items:center;padding:max(96px,calc(var(--q-mascot-h) - 40px)) var(--pad-x) 0}
+.qv[data-view="idle"] .brand{gap:12px}
+.qv[data-view="idle"] .brand .mk{width:48px;height:48px}
+.qv[data-view="idle"] .brand .wm{font-size:2.5rem;line-height:48px}
+.qv[data-view="idle"] .brand .sub{font-size:1rem;line-height:24px;font-weight:600}
+.qv[data-view="idle"] .search{width:100%;max-width:var(--q-hero-w);margin-top:32px}
+.qv[data-view="idle"] .filter{margin-top:16px;justify-content:center}
+.qv[data-view="idle"] .qm{padding:32px var(--pad-x) 48px}
+.guide{display:grid;gap:6px;max-width:min(100%,720px);margin:0 auto;text-align:center;color:rgb(var(--v-theme-on-surface-variant))}
+.guide p{text-wrap:balance}
+
+/* ---- 検索後(results)。VR-3: 中央の軸に揃える(仕様書 v0.2 4.2)。
+   ロゴは左端。検索欄は未入力と同じ位置・幅(中央・最大 640px)。データソースの行・件数行・結果・ページングは、中央に置いた同じ列(--q-column)。
+   1 段のとき、ロゴと検索欄は同じグリッドのセルに重ねて置く(検索欄を画面の中央に保つため)。 ---- */
+.qv[data-view="results"] .qh{display:grid;grid-template-columns:minmax(0,1fr);padding:0 var(--pad-x)}
+.qv[data-view="results"] .qh::before{content:"";position:absolute;inset:0 0 auto 0;height:var(--bar-h);border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.qv[data-view="results"] .brand{grid-area:1 / 1;justify-self:start;position:relative;z-index:2;height:var(--bar-h);align-items:center}
+.qv[data-view="results"] .brand .wm{line-height:28px}
+.qv[data-view="results"] .search{grid-area:1 / 1;position:relative;width:100%;min-width:0}
+.qv[data-view="results"] .kwwrap{margin:12px auto 0}
+.qv[data-view="results"] .mascot{display:none}
+.qv[data-view="results"] .errmsg{max-width:var(--q-hero-w);margin:20px auto 0}
+.qv[data-view="results"] .filter{max-width:var(--q-column);margin:28px auto 0}
+.qv[data-view="results"] .errmsg+.filter{margin-top:12px}
+.qm{padding:32px var(--pad-x) 56px}
+.col{max-width:var(--q-column);margin-inline:auto}
+/* データソースのメニュー(見本): 「データソースを選ぶ」の真下に重ねる(実装は VMenu。位置は VMenu に任せる) */
+.menu-anchor{position:relative;display:inline-block}
+.menu.menu--anchored{position:absolute;z-index:5;top:calc(100% + 4px);left:0;margin-top:0;width:min(440px,calc(100cqw - 32px));max-width:none}
+.qv[data-view="idle"] .only-results,.qv[data-view="results"] .only-idle{display:none}
+
+/* データソースのメニュー(開いた状態の見本。実装は VMenu。見本では行の下に並べる) */
+.menu{position:relative;width:440px;max-width:100%;background:rgb(var(--v-theme-surface));border-radius:var(--radius-md);box-shadow:var(--shadow-menu);border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));display:flex;flex-direction:column;max-height:460px;margin-top:-20px}
+.menu-head{padding:12px 16px 8px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));display:grid;gap:2px}
+.menu-head .mt{font-weight:600}
+.menu-list{overflow:auto;padding:4px 0}
+.opt{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:2px 10px;align-items:start;padding:8px 16px;min-height:44px;cursor:pointer}
+.opt:hover{background:rgba(var(--v-theme-primary),.05)}
+.opt .box{width:18px;height:18px;margin-top:2px;border:2px solid rgb(var(--line-strong));border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;color:#fff}
+.opt .box .ic{width:14px;height:14px;stroke-width:3}
+.opt[aria-checked="true"] .box{background:rgb(var(--v-theme-primary));border-color:rgb(var(--v-theme-primary))}
+.opt .id{font-family:var(--font-mono);font-size:.8125rem;line-height:22px;overflow-wrap:anywhere;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.opt .cnt{font-size:.75rem;line-height:22px;color:rgb(var(--v-theme-on-surface-variant));font-variant-numeric:tabular-nums;white-space:nowrap}
+.opt .desc{grid-column:2 / 4;font-size:.75rem;line-height:1.125rem;color:rgb(var(--v-theme-on-surface-variant));display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+.opt[aria-disabled="true"]{cursor:not-allowed}
+.opt[aria-disabled="true"] .id,.opt[aria-disabled="true"] .cnt,.opt[aria-disabled="true"] .desc{color:rgba(var(--v-theme-on-surface),.46)}
+.opt[aria-disabled="true"] .box{border-color:rgba(var(--v-theme-on-surface),.3)}
+.opt[aria-disabled="true"]:hover{background:none}
+.opt--focus{outline:2px solid rgb(var(--v-theme-focus));outline-offset:-2px}
+.menu-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px 8px 8px;border-top:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.menu .alert{margin:8px 16px 0}
+
+/* ===== Q1 結果(フラット。カードの枠なし) ===== */
+.res-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
+.res-head h2{font-size:1rem;line-height:1.5;font-weight:600;overflow-wrap:anywhere;min-width:0}
+.res-head .count{font-weight:600}
+.res-head .range{margin-left:auto}
+.res-note{margin-top:2px}
+.res-alert{margin-top:12px}
+.list{margin-top:20px}
+.hits{display:grid;gap:40px}
+.hit-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}
+.hit-title{flex:1 1 280px;min-width:0;font-size:1rem;line-height:1.5;font-weight:600;overflow-wrap:anywhere;color:rgb(var(--q-title))}
+.hit-title--none{color:rgb(var(--v-theme-on-surface-variant))}
+/* タイトルのリンク(VR-4〜7。仕様書 v0.2 5.6.1)。色はリンクでないタイトルと同じ青。ホバーで下線(リンクだけ)。訪問済みも同じ色 */
+.tlink,.tlink:visited{color:rgb(var(--q-title));text-decoration:none;border-radius:var(--radius-sm)}
+.tlink:hover,.tlink.is-hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.tlink:focus-visible,.tlink.is-focus{outline:2px solid rgb(var(--v-theme-focus));outline-offset:2px}
+.tlink .nb{white-space:nowrap}
+.tlink .ext{width:14px;height:14px;margin-left:4px;vertical-align:-1px;stroke-width:2.25}
+.hit-title--none .tlink{color:rgb(var(--q-title))}
+.score{display:inline-flex;align-items:baseline;gap:6px;margin-left:auto;white-space:nowrap;font-size:.75rem;color:rgb(var(--v-theme-on-surface-variant))}
+.score b{font-size:.8125rem;font-weight:600;color:rgb(var(--v-theme-on-surface));font-variant-numeric:tabular-nums}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:6px}
+.meta .loc{display:grid;gap:0;min-width:0;flex:1 1 240px}
+.meta .loc .mono{color:rgb(var(--v-theme-on-surface-variant))}
+.meta .upd{white-space:nowrap}
+.ledger{display:grid;grid-template-columns:var(--q-label) minmax(0,1fr);gap:10px 16px;margin-top:14px}
+.ledger dt{font-size:.75rem;line-height:22px;font-weight:600;color:rgb(var(--v-theme-on-surface-variant))}
+.ledger dd{min-width:0;overflow-wrap:anywhere}
+.frags{display:grid;gap:8px;max-width:72ch}
+.frags li{padding-left:12px;border-left:2px solid rgba(var(--v-theme-primary),.45)}
+.sum{max-width:72ch}
+.sum p{white-space:pre-line}
+.sum .clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.sum .btn{margin-top:2px;margin-left:-8px}
+.sum .btn .ic{width:16px;height:16px}
+.failed{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.hit-acts{margin-top:14px;padding-left:calc(var(--q-label) + 16px)}
+.hit-acts .btn .ic{width:16px;height:16px}
+.hit--skel{display:grid;gap:12px}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-top:40px}
+.pages{display:flex;align-items:center;gap:4px}
+.pages .pg{min-width:36px;height:36px;padding:0 6px;border-radius:var(--radius-md);border:0;background:none;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;color:rgb(var(--v-theme-on-surface));display:inline-flex;align-items:center;justify-content:center}
+.pages .pg:hover{background:rgba(var(--v-theme-primary),.08)}
+.pages .pg[aria-current="page"]{background:rgb(var(--v-theme-primary));color:rgb(var(--v-theme-on-primary))}
+.pages .pg[aria-disabled="true"]{color:rgba(var(--v-theme-on-surface),.46);cursor:not-allowed;background:none}
+.pages .gap{min-width:24px;text-align:center;color:rgb(var(--v-theme-on-surface-variant))}
+.pages .pg .ic{width:20px;height:20px}
+
+.err-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-top:8px}
+.err-grid figure{margin:0}
+.err-grid figcaption{font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant));margin-bottom:4px}
+.err-grid .stateblock{padding:28px 20px}
+
+/* ===== Q2 本文プレビュー(ダイアログを開いた状態の見本。v0.1 のまま。枠は画面の見立て) ===== */
+.stage{position:relative;height:620px;padding:32px;background:var(--scrim);border-radius:var(--radius-lg);display:flex;justify-content:center;align-items:center;overflow:hidden}
+.stage--short{height:auto;min-height:360px;align-items:center}
+.stage--tall{height:820px}
+.dlg{--ring:#fff;width:880px;max-width:100%;max-height:100%;background:rgb(var(--v-theme-surface));border-radius:var(--radius-lg);box-shadow:var(--shadow-dialog);display:flex;flex-direction:column;min-height:0}
+.dlg-head{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:16px 16px 12px 24px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.dlg-head h2{font-size:1rem;line-height:1.5;font-weight:600;overflow-wrap:anywhere;padding-top:6px;color:rgb(var(--q-title))}
+.dlg-head .meta{grid-column:1 / 3;margin-top:0}
+.dlg-head .btn--icon{color:rgb(var(--v-theme-on-surface-variant))}
+.dlg-body{flex:1;min-height:0;overflow:auto;padding:20px 24px 24px}
+.dlg-body:focus-visible{outline-offset:-2px}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;max-width:72ch}
+.more{margin-top:20px;padding-top:16px;border-top:1px dashed rgba(var(--v-border-color),.4);display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;max-width:72ch}
+.more .alert{flex-basis:100%}
+.dlg .stateblock{padding:40px 24px}
+.dlg .ill--face,.dlg .ill--face img{width:80px;height:80px}
+.dlg-body .skel+.skel{margin-top:14px}
+
+/* ===== レスポンシブ(仕様書 v0.2 7 章。枠の幅で切り替える) ===== */
+@container (max-width:1144px){
+  /* 1145px 未満: 上部バーは 2 段(ロゴの行+中央の検索欄の行)。検索欄を未入力と同じ幅・中央に保つため(VR-3) */
+  .qv{--pad-x:24px;--bar-h:112px}
+  .qv[data-view="results"] .brand{grid-area:auto;height:48px}
+  .qv[data-view="results"] .search{grid-area:auto}
+  .qv[data-view="results"] .kwwrap{margin-top:0}
+  /* 2 段のとき、バーの下端 → データソースの行 16px・→ 長さのエラー 8px(仕様書 v0.2 4.2。1 段と同じ間隔)。
+     2 段目の検索欄の下端はバーの下端より (--bar-h − 48px − --field-h) 上にあるので、その差を足す */
+  .qv[data-view="results"] .filter{margin-top:calc(var(--bar-h) - 48px - var(--field-h) + 16px)}
+  .qv[data-view="results"] .errmsg{margin-top:calc(var(--bar-h) - 48px - var(--field-h) + 8px)}
+  .qv[data-view="results"] .errmsg+.filter{margin-top:12px}
+  /* 見本のメニュー: 1145px 未満では、ボタンの右端に揃える(左端に揃えると枠の右で切れる幅があるため。実装は VMenu が画面内に収める) */
+  .menu.menu--anchored{left:auto;right:0}
+}
+@container (max-width:839px){
+  .qv{--pad-x:16px}
+  .qm{padding-top:24px}
+}
+@container (max-width:639px){
+  /* 枠 約 640px 以下: データソースの行が折り返してボタンが左端に来るので、左に揃える(見本のデータに合わせた切り替え。ボタンの位置は選んだデータソースの数で変わる) */
+  .menu.menu--anchored{left:0;right:auto}
+}
+@container (max-width:339px){
+  /* 約 340px 未満: キャラクターがロゴに重なるので出さない(仕様書 v0.2 7 章) */
+  .qv .mascot{display:none}
+}
+@container (max-width:599px){
+  .qv{--q-mascot-h:120px}
+  .qv[data-view]{--field-h:52px}
+  .qv[data-view="idle"]{min-height:640px}
+  .qv[data-view="idle"] .qh{align-items:stretch;padding-top:max(72px,calc(var(--q-mascot-h) - 40px))}
+  .qv[data-view="idle"] .brand{align-self:flex-start;gap:10px}
+  .qv[data-view="idle"] .brand .mk{width:36px;height:36px}
+  .qv[data-view="idle"] .brand .wm{font-size:2rem;line-height:40px}
+  .qv[data-view="idle"] .brand .sub{font-size:.875rem}
+  .qv[data-view="idle"] .search{margin-top:24px}
+  .qv[data-view="idle"] .filter{justify-content:flex-start}
+  .guide{text-align:left;margin:0}
+  .btn,.btn--sm{min-height:44px}
+  .btn--icon{width:44px}
+  .pill .btn--primary{min-height:44px;padding:0 18px}
+  .ledger{grid-template-columns:minmax(0,1fr);gap:2px}
+  .ledger dd{margin-bottom:10px}
+  .ledger dd:last-child{margin-bottom:0}
+  .hit-acts{padding-left:0;margin-top:12px}
+  .score{margin-left:0;order:3}
+  .hit-title{flex-basis:100%}
+  .res-head .range{margin-left:0;flex-basis:100%}
+  .pages .pg{min-width:44px;height:44px}
+  .pages .pg--far{display:none}
+  .menu{width:100%}
+  .hits{gap:32px}
+}
+@media (max-width:839px){
+  .doc{padding:16px 8px 48px}
+}
+@media (max-width:599px){
+  .btn--icon{width:44px}
+  .stage{padding:0;height:640px;border-radius:0;align-items:stretch}
+  .stage--short{height:520px;align-items:stretch}
+  .dlg{border-radius:0;width:100%;max-height:none}
+  .dlg-head{padding:8px 8px 12px 16px}
+  .dlg-body{padding:16px}
+  .err-grid{grid-template-columns:minmax(0,1fr)}
+  .dlg .btn,.dlg .btn--sm{min-height:44px}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.3"/></symbol>
+  <symbol id="i-alert-c" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.2v.3"/></symbol>
+  <symbol id="i-octagon" viewBox="0 0 24 24"><path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="m9 9 6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.3"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3H6v18h6"/><path d="M13 3l5 5v3"/><path d="M13 3v5h5"/><circle cx="16.5" cy="16.5" r="3"/><path d="m21 21-2.4-2.4"/></symbol>
+  <symbol id="i-sand" viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#1D5B87" stroke="none"/><path d="M5 13c2-3 4-3 7 0s5 3 7 0" stroke="#fff" stroke-width="2" fill="none"/></symbol>
+</svg>
+
+<div class="doc">
+<h1>Search View v0.2 モック(確定版。Q1 検索・結果 / Q2 本文プレビュー)</h1>
+<p class="cap t2">見た目の確認用の静的モック(ユーザーのレビューを終えた確定版)。仕様の正は <span class="mono">docs/v0.x/ui-design/search-view-v0.2.md</span>(v0.1 に対する差分版)。データはすべてダミー。画像は <span class="mono">assets/search-view/</span> の相対パス(<span class="mono">file://</span> で開ける)。メニュー・ダイアログ・展開は、開いた状態を並べている。幅の切り替えは、枠(<span class="mono">.app</span>)の幅で動く(375・768px の枠は「幅の見本」)。</p>
+
+<nav class="index" aria-label="状態一覧">
+  <p>見本(切り替え・幅)</p>
+  <ul>
+    <li><a href="#state-switch">切り替えの見本(未入力 → 検索後。同じ form が動く)</a></li>
+    <li><a href="#state-widths">幅の見本(375・768px)</a></li>
+  </ul>
+  <p>Q1 検索・結果(<span class="mono">/search/</span>)</p>
+  <ul>
+    <li><a href="#state-idle">未入力</a></li>
+    <li><a href="#state-input-error">キーワードが長すぎる</a></li>
+    <li><a href="#state-loading">読み込み中(初回)</a></li>
+    <li><a href="#state-refetch">ページの移動中(同じ条件。前の結果を残す)</a></li>
+    <li><a href="#state-results">結果あり</a></li>
+    <li><a href="#state-title-link">タイトルの色とリンク(ホバー・フォーカス)</a></li>
+    <li><a href="#state-summary-expanded">要約を展開</a></li>
+    <li><a href="#state-filter-only">絞り込みだけの一覧</a></li>
+    <li><a href="#state-over-10000">10,000 件を超える</a></li>
+    <li><a href="#state-empty">0 件</a></li>
+    <li><a href="#state-no-sources">データソース未登録(0 件・URL で選択ありを含む)</a></li>
+    <li><a href="#state-out-of-range">範囲外のページ</a></li>
+    <li><a href="#state-url-over-50">URL で 51 件以上</a></li>
+  </ul>
+  <p>データソースの絞り込み</p>
+  <ul>
+    <li><a href="#state-filter-menu">メニュー(開いた状態)</a></li>
+    <li><a href="#state-filter-limit">50 件の上限</a></li>
+    <li><a href="#state-filter-loading">一覧の読み込み中</a></li>
+    <li><a href="#state-filter-error">一覧の取得失敗</a></li>
+    <li><a href="#state-filter-error-url">一覧の取得失敗(URL で選択あり・長い ID)</a></li>
+  </ul>
+  <p>Q1 のエラー</p>
+  <ul>
+    <li><a href="#state-error-unavailable">503 unavailable(画面全体)</a></li>
+    <li><a href="#state-errors">エラーの一覧(500・414・502〜504・通信断・400)</a></li>
+  </ul>
+  <p>Q2 本文プレビュー(ダイアログ)</p>
+  <ul>
+    <li><a href="#state-preview-loading">読み込み中</a></li>
+    <li><a href="#state-preview">本文(続きあり)</a></li>
+    <li><a href="#state-preview-loading-more">続きを読み込み中</a></li>
+    <li><a href="#state-preview-end">本文の終わり・切り詰め</a></li>
+    <li><a href="#state-preview-more-error">続きの取得失敗</a></li>
+    <li><a href="#state-preview-no-content">本文を抽出できない・本文が空</a></li>
+    <li><a href="#state-preview-not-found">見つからない(404)</a></li>
+    <li><a href="#state-preview-error">取得失敗(503 など)</a></li>
+  </ul>
+</nav>
+
+<!-- ================================================================ 見本(切り替え・幅) -->
+<section class="sec" aria-labelledby="sec-cmp"><h2 id="sec-cmp">見本(切り替え・幅)</h2>
+
+<div class="state" id="state-switch">
+  <h3>切り替えの見本(未入力 → 検索後。同じ form が動く)</h3>
+  <p class="note">モック専用の動き。入力欄で Enter を押すと、枠が未入力の形から検索後の形に変わる。<b>form・入力欄は同じ要素のまま</b>(作り直さない)で、フォーカスは入力欄に残る(下の表示で確認できる)。「検索」をマウスで押したときはボタンにフォーカスがある(アプリはフォーカスを動かさない)。実装では、条件(キーワードまたはデータソース)が URL にあれば最初から検索後の形で描く。位置の変化に動き(トランジション)は付けない(仕様書 v0.2 5.2.3)。</p>
+  <div class="mockctl"><button class="btn btn--outlined btn--sm" type="button" data-demo-reset>最初に戻す(見本)</button><span data-demo-focus aria-live="polite"></span></div>
+  <div class="app"><div class="qv" data-view="idle" data-demo-switch>
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><img class="mascot" src="assets/search-view/mascot-jump.jpg" alt="" width="331" height="380"><div class="pill"><label class="sr-only" for="kw-sw">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-sw" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-sw"><span class="flabel" id="fl-sw">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1>
+      <div class="guide only-idle"><p>キーワードを入力して「検索」を押すと、文書の関連箇所・要約・出典を一覧します。</p><p>データソースだけを選ぶと、そのデータソースの文書を更新日の新しい順に一覧します。</p></div>
+      <section class="col only-results" aria-labelledby="h-sw">
+        <div class="res-head"><h2 id="h-sw" tabindex="-1">「経費精算 手順」の検索結果</h2><p role="status"><span class="count num">37 件</span><span class="sr-only">見つかりました。1 から 10 件目を表示しています。</span></p><p class="cap t2 range num" aria-hidden="true">1–10 件目を表示</p></div>
+        <p class="cap t2 res-note">スコアは、この検索の中で関連の強さを比べるための値です。ほかの検索のスコアとは比べられません。</p>
+        <div class="list"><ol class="hits">
+          <li><article class="hit" aria-labelledby="sw1"><div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="sw1">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div><dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>経費精算の手順は、申請書の作成から始まる。</li></ul></dd><dt>要約</dt><dd class="sum"><p>経費精算の申請から承認、振り込みまでの手順をまとめた見本の文書。</p></dd></dl></article></li>
+          <li><article class="hit" aria-labelledby="sw2"><div class="hit-head"><h3 class="hit-title" id="sw2">精算ガイド</h3><p class="score">スコア <b>18.90</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">規程/経費/精算ガイド.txt</span></span></div><dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>経費精算の手順は、次のとおり。まず申請書を用意する。</li></ul></dd></dl></article></li>
+        </ol></div>
+      </section>
+    </main>
+  </div></div>
+</div>
+
+<div class="state" id="state-widths">
+  <h3>幅の見本(375・768px の枠。1280px は他の状態)</h3>
+  <p class="note">未入力と検索後を、375px・768px の幅で並べる。375px: 検索欄は幅いっぱい(高さ 52px・「検索」44px)、ロゴは左寄せ、キャラクターは高さ 120px、上部バーはロゴの行+検索欄の行の 2 段。768px: 上部バーは 2 段(1145px 未満。VR-3)。検索欄は未入力と同じ中央・640px、データソースの行と本文は中央の列(最大 720px。768px では左右 16px の余白の内側いっぱい)。</p>
+  <div class="frames">
+    <div><p class="cap t2">375px・未入力</p>
+    <div class="app" style="width:375px"><div class="qv" data-view="idle"><header class="qh"><div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div><form class="search" role="search" aria-label="文書の検索" onsubmit="return false"><div class="kwwrap"><img class="mascot" src="assets/search-view/mascot-jump.jpg" alt="" width="331" height="380"><div class="pill"><label class="sr-only" for="kw-w1">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-w1" type="search" autocomplete="off"><button class="btn btn--primary" type="submit">検索</button></div></div><div class="filter" role="group" aria-labelledby="fl-w1"><span class="flabel" id="fl-w1">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div></form></header><main class="qm"><h1 class="sr-only">文書を検索</h1><div class="guide"><p>キーワードを入力して「検索」を押すと、文書の関連箇所・要約・出典を一覧します。</p><p>データソースだけを選ぶと、そのデータソースの文書を更新日の新しい順に一覧します。</p></div></main></div></div></div>
+    <div><p class="cap t2">375px・検索後</p>
+    <div class="app" style="width:375px"><div class="qv" data-view="results"><header class="qh"><div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div><form class="search" role="search" aria-label="文書の検索" onsubmit="return false"><div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-w2">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-w2" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div><div class="filter" role="group" aria-labelledby="fl-w2"><span class="flabel" id="fl-w2">データソース</span><ul class="chosen" aria-label="選択中のデータソース(2 件)"><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span></li><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-archive</span></span> <span class="tag tag--warning"><svg class="ic" aria-hidden="true"><use href="#i-sand"/></svg>削除中</span></li></ul><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button><button class="btn btn--text btn--sm" type="button">データソースの選択を外す</button></div></form></header>
+      <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-w2"><div class="res-head"><h2 id="h-w2" tabindex="-1">「経費精算 手順」の検索結果</h2><p role="status"><span class="count num">37 件</span><span class="sr-only">見つかりました。</span></p><p class="cap t2 range num" aria-hidden="true">1–10 件目を表示</p></div><p class="cap t2 res-note">スコアは、この検索の中で関連の強さを比べるための値です。ほかの検索のスコアとは比べられません。</p>
+      <div class="list"><ol class="hits"><li><article class="hit" aria-labelledby="w21"><div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="w21">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div><dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>経費精算の手順は、申請書の作成から始まる。</li><li>経費精算は、月末の締め日までに申請する。締め日を過ぎた申請は翌月の扱いになる。</li></ul></dd><dt>要約</dt><dd class="sum"><p class="clamp">経費精算の申請から承認、振り込みまでの手順をまとめた見本の文書。申請者は申請書に領収書を添えて上長に提出し、上長の承認後に経理担当が内容を確認する。確認が終わると、翌月の給与日に合わせて立替金が振り込まれる。出張旅費は別の様式で申請し、宿泊費の上限は地域ごとに定める。</p></dd></dl><div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(経費精算の手順)</span></button></div></article></li></ol></div></section></main></div></div></div>
+    <div><p class="cap t2">768px・未入力</p>
+    <div class="app" style="width:768px"><div class="qv" data-view="idle"><header class="qh"><div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div><form class="search" role="search" aria-label="文書の検索" onsubmit="return false"><div class="kwwrap"><img class="mascot" src="assets/search-view/mascot-jump.jpg" alt="" width="331" height="380"><div class="pill"><label class="sr-only" for="kw-w3">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-w3" type="search" autocomplete="off"><button class="btn btn--primary" type="submit">検索</button></div></div><div class="filter" role="group" aria-labelledby="fl-w3"><span class="flabel" id="fl-w3">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div></form></header><main class="qm"><h1 class="sr-only">文書を検索</h1><div class="guide"><p>キーワードを入力して「検索」を押すと、文書の関連箇所・要約・出典を一覧します。</p><p>データソースだけを選ぶと、そのデータソースの文書を更新日の新しい順に一覧します。</p></div></main></div></div></div>
+    <div><p class="cap t2">768px・検索後</p>
+    <div class="app" style="width:768px"><div class="qv" data-view="results"><header class="qh"><div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div><form class="search" role="search" aria-label="文書の検索" onsubmit="return false"><div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-w4">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-w4" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div><div class="filter" role="group" aria-labelledby="fl-w4"><span class="flabel" id="fl-w4">データソース</span><ul class="chosen" aria-label="選択中のデータソース(2 件)"><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span></li><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-archive</span></span> <span class="tag tag--warning"><svg class="ic" aria-hidden="true"><use href="#i-sand"/></svg>削除中</span></li></ul><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button><button class="btn btn--text btn--sm" type="button">データソースの選択を外す</button></div></form></header>
+      <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-w4"><div class="res-head"><h2 id="h-w4" tabindex="-1">「経費精算 手順」の検索結果</h2><p role="status"><span class="count num">37 件</span><span class="sr-only">見つかりました。</span></p><p class="cap t2 range num" aria-hidden="true">1–10 件目を表示</p></div><p class="cap t2 res-note">スコアは、この検索の中で関連の強さを比べるための値です。ほかの検索のスコアとは比べられません。</p>
+      <div class="list"><ol class="hits"><li><article class="hit" aria-labelledby="w41"><div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="w41">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div><dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>経費精算の手順は、申請書の作成から始まる。</li><li>経費精算は、月末の締め日までに申請する。締め日を過ぎた申請は翌月の扱いになる。</li></ul></dd><dt>要約</dt><dd class="sum"><p class="clamp">経費精算の申請から承認、振り込みまでの手順をまとめた見本の文書。申請者は申請書に領収書を添えて上長に提出し、上長の承認後に経理担当が内容を確認する。確認が終わると、翌月の給与日に合わせて立替金が振り込まれる。出張旅費は別の様式で申請し、宿泊費の上限は地域ごとに定める。</p></dd></dl><div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(経費精算の手順)</span></button></div></article></li></ol></div></section></main></div></div></div>
+  </div>
+</div>
+</section>
+
+<!-- ================================================================ Q1 -->
+<section class="sec" aria-labelledby="sec-q1"><h2 id="sec-q1">Q1 検索・結果</h2>
+
+<!-- 未入力 -->
+<div class="state" id="state-idle">
+  <h3>未入力(初回表示。キーワードもデータソースも URL にない)</h3>
+  <p class="note">中央に大きなロゴと検索欄(ピル。「検索」は欄の中)。データソースの行は検索欄の下。案内は文 2 つだけ。キャラクターは検索欄の右端の上(VR-2。装飾で <span class="mono">alt=""</span>)。SEP-01 を呼ばない。見えない <span class="mono">h1</span>「文書を検索」と、常に DOM にある <span class="mono">role="status"</span>。<span class="mono">data-testid="q1-state-idle"</span></p>
+  <div class="app"><div class="qv" data-view="idle">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><img class="mascot" src="assets/search-view/mascot-jump.jpg" alt="" width="331" height="380"><div class="pill"><label class="sr-only" for="kw-idle">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-idle" type="search" autocomplete="off"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-idle"><span class="flabel" id="fl-idle">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1>
+      <div class="guide"><p>キーワードを入力して「検索」を押すと、文書の関連箇所・要約・出典を一覧します。</p><p>データソースだけを選ぶと、そのデータソースの文書を更新日の新しい順に一覧します。</p></div>
+      <p role="status" class="sr-only"></p>
+    </main>
+  </div></div>
+</div>
+
+<!-- キーワードが長すぎる -->
+<div class="state" id="state-input-error">
+  <h3>キーワードが長すぎる(送信前の検証・URL からの復元)</h3>
+  <p class="note">前後の空白を除き NFC にした後で 256 コードポイントを超えると送信しない。入力欄(ピル)に赤い枠(2px)、エラーの文は<b>上部バーの下</b>(検索欄の左端から 18px に揃える。検索欄は中央)に出す(<span class="mono">aria-invalid</span>・<span class="mono">aria-describedby</span>)。表示中の結果はそのまま残す(1 つ目)。まだ検索していない未入力のときは、検索欄の下に出す(2 つ目)。URL から来た場合も同じ表示で、検索しない。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill pill--error"><label class="sr-only" for="kw-err">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-err" type="search" autocomplete="off" aria-invalid="true" aria-describedby="kw-err-msg" value="経費精算の手順について、申請書の作成から承認、振り込みまでの流れと、出張旅費の扱い、領収書を紛失したときの対応、月末の締め日を過ぎた申請の扱い、立替金の上限、部門ごとの承認者の決め方…(見本。実際は 301 文字)"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <p class="errmsg" id="kw-err-msg"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg><span>キーワードは 256 文字以内で入力してください(いまは 301 文字)。</span></p>
+        <div class="filter" role="group" aria-labelledby="fl-err"><span class="flabel" id="fl-err">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-err">
+      <div class="res-head"><h2 id="h-err" tabindex="-1">「経費精算 手順」の検索結果</h2><p role="status"><span class="count num">37 件</span><span class="sr-only">見つかりました。</span></p><p class="cap t2 range num" aria-hidden="true">1–10 件目を表示</p></div>
+      <div class="list"><ol class="hits"><li><article class="hit" aria-labelledby="er1"><div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="er1">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span></div><dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>経費精算の手順は、申請書の作成から始まる。</li></ul></dd></dl></article></li></ol></div>
+    </section></main>
+  </div></div>
+  <p class="note" style="margin-top:12px">未入力(まだ検索していない)で長すぎるとき:</p>
+  <div class="app"><div class="qv" data-view="idle" style="--q-mascot-h:136px;min-height:420px">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill pill--error"><label class="sr-only" for="kw-err2">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-err2" type="search" autocomplete="off" aria-invalid="true" aria-describedby="kw-err2-msg" value="経費精算の手順について、申請書の作成から承認、振り込みまでの流れと、…(見本。実際は 301 文字)"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <p class="errmsg" id="kw-err2-msg"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg><span>キーワードは 256 文字以内で入力してください(いまは 301 文字)。</span></p>
+        <div class="filter" role="group" aria-labelledby="fl-err2"><span class="flabel" id="fl-err2">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><div class="guide"><p>キーワードを入力して「検索」を押すと、文書の関連箇所・要約・出典を一覧します。</p></div></main>
+  </div></div>
+</div>
+
+<!-- 読み込み中 -->
+<div class="state" id="state-loading">
+  <h3>読み込み中(初回の検索)</h3>
+  <p class="note">結果の領域にスケルトン 3 件(<span class="mono">aria-busy="true"</span>。カードの枠はなく、背景に直接置く)。件数の位置の <span class="mono">role="status"</span> が「検索しています」。検索ボタンは押せる(最後の条件の結果だけを出す。SF-P-19)。<span class="mono">data-testid="q1-state-loading"</span></p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-load">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-load" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-load"><span class="flabel" id="fl-load">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-load">
+      <div class="res-head"><h2 id="h-load" tabindex="-1">「経費精算 手順」の検索結果</h2><p role="status" class="t2">検索しています</p></div>
+      <div class="list" aria-busy="true"><ol class="hits">
+        <li class="hit--skel"><span class="skel" style="width:46%;height:18px"></span><span class="skel" style="width:30%"></span><span class="skel" style="width:92%"></span><span class="skel" style="width:78%"></span></li>
+        <li class="hit--skel"><span class="skel" style="width:38%;height:18px"></span><span class="skel" style="width:26%"></span><span class="skel" style="width:88%"></span><span class="skel" style="width:64%"></span></li>
+        <li class="hit--skel"><span class="skel" style="width:52%;height:18px"></span><span class="skel" style="width:34%"></span><span class="skel" style="width:95%"></span><span class="skel" style="width:70%"></span></li>
+      </ol></div>
+    </section></main>
+  </div></div>
+</div>
+
+<!-- 再検索中 -->
+<div class="state" id="state-refetch">
+  <h3>ページの移動中(同じ条件。前の結果を残す)</h3>
+  <p class="note">前の結果を残すのは同じ条件(キーワードとデータソース)の中のページの移動だけ(ui-search-frontend-v0.1 5.7。VG3-4)。見た目: 件数行の下に 2px の進行バー、結果は薄くしない、<span class="mono">aria-busy="true"</span>、件数の status は「検索しています」。条件が変わったときは前の結果を残さず、初回と同じスケルトン(<a href="#state-loading">#state-loading</a>)。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-re">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-re" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-re"><span class="flabel" id="fl-re">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-re">
+      <div class="res-head"><h2 id="h-re" tabindex="-1">「経費精算 手順」の検索結果</h2><p role="status" class="t2">検索しています</p></div>
+      <div class="prog" role="progressbar" aria-label="検索中"></div>
+      <div class="list" aria-busy="true" style="margin-top:20px"><ol class="hits"><li><article class="hit" aria-labelledby="re-1"><div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="re-1">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div><dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>経費精算の手順は、申請書の作成から始まる。</li></ul></dd></dl></article></li></ol></div>
+      <p class="cap t2" style="margin-top:12px">(見本は 1 件だけ。前のページの結果が並ぶ)</p>
+    </section></main>
+  </div></div>
+</div>
+
+<!-- 結果あり -->
+<div class="state" id="state-results">
+  <h3>結果あり(キーワードあり・データソース 2 件を選択)</h3>
+  <p class="note"><b>タイトル(VR-4〜7)</b>: すべて Search 専用の青(#1A0DAB)。<span class="mono">url</span> が http(s) の 1 件目・3 件目は原文へのリンク(新しいタブ。末尾の小さな矢印のアイコン+読み上げ「(別タブで開く)」(Admin の外部リンクと同じ文言。VR-12)。ホバーで下線)。2 件目(パスだけ)・5 件目(<span class="mono">url</span> なし)は青い文字だけ(下線・ポインターなし)。4 件目は「(タイトルなし)」(補助文字の色。リンクにできない)。ホバー・フォーカスの見本は <a href="#state-title-link">#state-title-link</a>。見本は 5 件(実際は 1 ページ 10 件)。1 件目: 要約が長く 4 行で切れる。2 件目: 要約なし。3 件目: URL とパスの両方・関連箇所 3 断片(300 字の断片を含む)。4 件目: タイトルなし・更新日なし。5 件目: 抽出失敗(削除中のデータソースの文書でも印は付けない)。上部バー(地と同じ白・下に境界線)の左端にロゴ、中央に検索欄(未入力と同じ位置・幅)。データソースの行は上部バーの下。データソースの行・件数行・結果・ページングは中央に置いた 1 つの列(最大 720px。VR-3)にそろえる。結果は枠なしで地に並べ、行の間は余白(40px)だけ。<span class="mono">data-testid="q1-results"</span>・行は <span class="mono">q1-row-{document_id}</span>。ページ番号の数・「…」の位置は見本(実装は <span class="mono">VPagination</span> の <span class="mono">total-visible</span> に従う)。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-res">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-res" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-res"><span class="flabel" id="fl-res">データソース</span>
+          <ul class="chosen" aria-label="選択中のデータソース(2 件)"><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span></li><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-archive</span></span> <span class="tag tag--warning"><svg class="ic" aria-hidden="true"><use href="#i-sand"/></svg>削除中</span></li></ul>
+          <button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+          <button class="btn btn--text btn--sm" type="button">データソースの選択を外す</button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-res">
+      <div class="res-head"><h2 id="h-res" tabindex="-1">「経費精算 手順」の検索結果</h2><p role="status"><span class="count num">37 件</span><span class="sr-only">見つかりました。1 から 10 件目を表示しています。</span></p><p class="cap t2 range num" aria-hidden="true">1–10 件目を表示</p></div>
+      <p class="cap t2 res-note">スコアは、この検索の中で関連の強さを比べるための値です。ほかの検索のスコアとは比べられません。</p>
+      <div class="list"><ol class="hits">
+        <li><article class="hit" aria-labelledby="r1">
+          <div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="r1">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div>
+          <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num" datetime="2026-11-20T01:02:03Z">2026-11-20 10:02</time></span></div>
+          <dl class="ledger">
+            <dt>関連箇所</dt><dd><ul class="frags"><li>経費精算の手順は、申請書の作成から始まる。</li><li>経費精算は、月末の締め日までに申請する。締め日を過ぎた申請は翌月の扱いになる。</li></ul></dd>
+            <dt>要約</dt><dd class="sum"><p class="clamp" id="r1-sum">経費精算の申請から承認、振り込みまでの手順をまとめた見本の文書。申請者は申請書に領収書を添えて上長に提出し、上長の承認後に経理担当が内容を確認する。確認が終わると、翌月の給与日に合わせて立替金が振り込まれる。出張旅費は別の様式で申請し、宿泊費の上限は地域ごとに定める。領収書を紛失した場合は、支払いの事実を示す記録と理由書を添えて申請する。締め日を過ぎた申請は翌月の締めで扱う。部門ごとの承認者は、組織表の見本に従う。</p><button class="btn btn--text btn--sm" type="button" aria-expanded="false" aria-controls="r1-sum">要約をすべて表示<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></dd>
+          </dl>
+          <div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(経費精算の手順)</span></button></div>
+        </article></li>
+        <li><article class="hit" aria-labelledby="r2">
+          <div class="hit-head"><h3 class="hit-title" id="r2">精算ガイド</h3><p class="score">スコア <b>18.90</b></p></div>
+          <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">規程/経費/精算ガイド.txt</span></span><span class="cap t2 upd">更新 <time class="num">2026-10-02 18:30</time></span></div>
+          <dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>経費精算の手順は、次のとおり。まず申請書を用意する。</li></ul></dd></dl>
+          <div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(精算ガイド)</span></button></div>
+        </article></li>
+        <li><article class="hit" aria-labelledby="r3">
+          <div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/2048" target="_blank" rel="noopener noreferrer"><span id="r3">出張旅費と経費精算のよくある質問(見本<span class="nb">)<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>12.07</b></p></div>
+          <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-wiki</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/2048</span><span class="mono">faq/travel/expense-faq.md</span></span><span class="cap t2 upd">更新 <time class="num">2026-09-14 08:45</time></span></div>
+          <dl class="ledger">
+            <dt>関連箇所</dt><dd><ul class="frags">
+              <li>Q. 出張先で立て替えた交通費は、経費精算の手順のどこで申請しますか。A. 出張旅費の様式に交通費の欄があるので、そこに記入してください。</li>
+              <li>経費精算の手順のうち、承認の段階で差し戻しになった申請は、申請者が内容を直してから再び提出する。差し戻しの理由は申請書の備考欄に記録され、申請者と上長の両方が確認できる。再提出の期限は元の締め日と同じで、期限を過ぎた場合は翌月の締めで扱う。差し戻しが続く場合は、経理担当が申請者に直接連絡し、必要な書類や記入のしかたを案内する。よくある差し戻しの理由は、領収書の日付と申請日の食い違い、宛名の記載漏れ、金額の計算の誤り、承認者の</li>
+              <li>手順の詳細は「経費精算の手順」の文書を参照してください。</li></ul></dd>
+            <dt>要約</dt><dd class="sum"><p>出張旅費と経費精算について、よく受ける質問と答えをまとめた見本の FAQ。</p></dd>
+          </dl>
+          <div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(出張旅費と経費精算のよくある質問(見本))</span></button></div>
+        </article></li>
+        <li><article class="hit" aria-labelledby="r4">
+          <div class="hit-head"><h3 class="hit-title hit-title--none" id="r4">(タイトルなし)</h3><p class="score">スコア <b>9.66</b></p></div>
+          <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-team-notes</span></span><span class="loc"><span class="mono">notes/2026/1104.md</span></span></div>
+          <dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>来月から経費精算の手順が変わるので、チームの全員に周知する。</li></ul></dd></dl>
+          <div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(タイトルなし)</span></button></div>
+        </article></li>
+        <li><article class="hit" aria-labelledby="r5">
+          <div class="hit-head"><h3 class="hit-title" id="r5">経費精算手順(旧).pdf</h3><p class="score">スコア <b>6.15</b></p></div>
+          <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-archive</span></span><span class="loc"><span class="mono">旧/経費精算手順.pdf</span></span><span class="cap t2 upd">更新 <time class="num">2025-04-01 09:00</time></span></div>
+          <dl class="ledger"><dt>本文</dt><dd class="failed"><span class="tag tag--warning"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>本文を抽出できませんでした</span><span class="cap t2">関連箇所・要約・本文プレビューはありません。</span></dd></dl>
+        </article></li>
+      </ol></div>
+      <nav class="pager" aria-label="検索結果のページ">
+        <p class="cap t2 num">1–10 件目 / 37 件</p>
+        <div class="pages">
+          <button class="pg" type="button" aria-label="前のページ" aria-disabled="true"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
+          <button class="pg" type="button" aria-current="page" aria-label="1 ページ目(表示中)">1</button>
+          <button class="pg" type="button" aria-label="2 ページ目">2</button>
+          <button class="pg" type="button" aria-label="3 ページ目">3</button>
+          <button class="pg" type="button" aria-label="4 ページ目">4</button>
+          <button class="pg" type="button" aria-label="次のページ"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button>
+        </div>
+      </nav>
+    </section></main>
+  </div></div>
+</div>
+
+<!-- タイトルのリンク(VR-4〜7) -->
+<div class="state" id="state-title-link">
+  <h3>タイトルの色とリンク(通常・ホバー・フォーカス・リンクでない・タイトルなし)</h3>
+  <p class="note">VR-4〜7。色はすべて Search 専用の青 #1A0DAB(白との比 12.43:1)。リンクは <span class="mono">url</span> を URL として解析してスキームが <span class="mono">http:</span>・<span class="mono">https:</span> のときだけ(<span class="mono">target="_blank" rel="noopener noreferrer"</span>)。<b>リンクでないタイトルとの見た目の違いは、ホバーの下線・ポインター・末尾の新しいタブのアイコンだけ</b>(ユーザーの決定。仕様書 v0.2 5.6.1)。ホバー・フォーカスはこの見本では常に出している(<span class="mono">.is-hover</span>・<span class="mono">.is-focus</span>。実装は <span class="mono">:hover</span>・<span class="mono">:focus-visible</span>)。訪問済みも同じ色・「(タイトルなし)」もリンクにできるときは青いリンク・アイコンは最後の 1 文字と改行で離さない(確定(VR-11))。読み上げの文言は「(別タブで開く)」、キーボードのフォーカスはリングだけで下線は出さない(VR-12)。プレビューのダイアログの見出しはリンクにしない(VR-9)。現在のコネクタは <span class="mono">url</span> を書かないので、実データではリンクは出ない(VR-8。<span class="mono">url</span> を書くコネクタができたときに効く)。</p>
+  <div class="frames">
+    <div><p class="cap t2">1280px の列(720px)</p>
+    <div class="app" style="width:800px"><div class="qv" data-view="results"><main class="qm" style="padding-top:24px"><div class="col"><ol class="hits" style="gap:28px">
+      <li><p class="cap t2">① リンク(通常)</p><article class="hit" aria-labelledby="tl1"><div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="tl1">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div></article></li>
+      <li><p class="cap t2">② リンク(ホバー: 下線 1px・文字の下 3px。ポインター)</p><article class="hit" aria-labelledby="tl2"><div class="hit-head"><h3 class="hit-title"><a class="tlink is-hover" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="tl2">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div></article></li>
+      <li><p class="cap t2">③ リンク(キーボードのフォーカス: DS の focus のリング 2px・外側 2px)</p><article class="hit" aria-labelledby="tl3"><div class="hit-head"><h3 class="hit-title"><a class="tlink is-focus" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="tl3">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div></article></li>
+      <li><p class="cap t2">④ リンクでない(<span class="mono">url</span> なし・パスだけ。条件を満たさない <span class="mono">url</span>(<span class="mono">file:</span> など)も同じ。青い文字。ホバーしても下線・ポインターなし。アイコンなし)</p><article class="hit" aria-labelledby="tl4"><div class="hit-head"><h3 class="hit-title" id="tl4">精算ガイド</h3><p class="score">スコア <b>18.90</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">規程/経費/精算ガイド.txt</span></span><span class="cap t2 upd">更新 <time class="num">2026-10-02 18:30</time></span></div></article></li>
+      <li><p class="cap t2">⑤ タイトルなし・リンク(「(タイトルなし)」を青いリンクにする。確定(VR-11))</p><article class="hit" aria-labelledby="tl5"><div class="hit-head"><h3 class="hit-title hit-title--none"><a class="tlink" href="https://wiki.example.com/pages/3072" target="_blank" rel="noopener noreferrer"><span id="tl5">(タイトルなし<span class="nb">)<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>8.02</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-wiki</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/3072</span></span></div></article></li>
+      <li><p class="cap t2">⑥ タイトルなし・リンクでない(v0.1 のまま補助文字の色)</p><article class="hit" aria-labelledby="tl6"><div class="hit-head"><h3 class="hit-title hit-title--none" id="tl6">(タイトルなし)</h3><p class="score">スコア <b>7.40</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-team-notes</span></span><span class="loc"><span class="mono">notes/2026/1104.md</span></span></div></article></li>
+    </ol></div></main></div></div></div>
+    <div><p class="cap t2">375px(長いタイトルの折り返し。アイコンは最後の文字と同じ行)</p>
+    <div class="app" style="width:375px"><div class="qv" data-view="results"><main class="qm" style="padding-top:24px"><div class="col"><ol class="hits">
+      <li><article class="hit" aria-labelledby="tl7"><div class="hit-head"><h3 class="hit-title"><a class="tlink is-hover" href="https://wiki.example.com/pages/2048" target="_blank" rel="noopener noreferrer"><span id="tl7">出張旅費と経費精算のよくある質問と、差し戻しになった申請の直し方(見本<span class="nb">)<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>12.07</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-wiki</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/2048</span></span><span class="cap t2 upd">更新 <time class="num">2026-09-14 08:45</time></span></div></article></li>
+      <li><article class="hit" aria-labelledby="tl8"><div class="hit-head"><h3 class="hit-title" id="tl8">精算ガイド</h3><p class="score">スコア <b>18.90</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">規程/経費/精算ガイド.txt</span></span></div></article></li>
+    </ol></div></main></div></div></div>
+  </div>
+</div>
+
+<!-- 要約を展開 -->
+<div class="state" id="state-summary-expanded">
+  <h3>要約を展開した状態(結果の 1 件だけを抜き出した見本)</h3>
+  <p class="note">「要約をすべて表示」で全文を出し、ボタンは「要約を折りたたむ」(<span class="mono">aria-expanded="true"</span>)。フォーカスはボタンに残す。展開の状態は URL に入れず、ページの移動・再検索で閉じた状態に戻る。4 行に収まる要約にはボタンを出さない。</p>
+  <div class="app"><div class="qv" data-view="results"><main class="qm" style="padding-top:24px"><div class="col"><ol class="hits"><li><article class="hit" aria-labelledby="x1">
+    <div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="x1">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div>
+    <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div>
+    <dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>経費精算の手順は、申請書の作成から始まる。</li><li>経費精算は、月末の締め日までに申請する。締め日を過ぎた申請は翌月の扱いになる。</li></ul></dd>
+      <dt>要約</dt><dd class="sum"><p id="x1-sum">経費精算の申請から承認、振り込みまでの手順をまとめた見本の文書。申請者は申請書に領収書を添えて上長に提出し、上長の承認後に経理担当が内容を確認する。確認が終わると、翌月の給与日に合わせて立替金が振り込まれる。出張旅費は別の様式で申請し、宿泊費の上限は地域ごとに定める。領収書を紛失した場合は、支払いの事実を示す記録と理由書を添えて申請する。締め日を過ぎた申請は翌月の締めで扱う。部門ごとの承認者は、組織表の見本に従う。</p><button class="btn btn--text btn--sm" type="button" aria-expanded="true" aria-controls="x1-sum">要約を折りたたむ<svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button></dd></dl>
+    <div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(経費精算の手順)</span></button></div>
+  </article></li></ol></div></main></div></div>
+</div>
+
+<!-- 絞り込みだけの一覧 -->
+<div class="state" id="state-filter-only">
+  <h3>絞り込みだけの一覧(キーワードなし・データソース 1 件)</h3>
+  <p class="note">URL にデータソースだけがある場合も、最初から検索後の形(上部バー)。見出しは「選んだデータソースの文書」、並び順を補足で示す。<span class="mono">score=null</span> なのでスコアとスコアの説明を出さない。関連箇所は本文の先頭(API のとおり)。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-fo">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-fo" type="search" autocomplete="off"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-fo"><span class="flabel" id="fl-fo">データソース</span><ul class="chosen" aria-label="選択中のデータソース(1 件)"><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-wiki</span></span></li></ul><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button><button class="btn btn--text btn--sm" type="button">データソースの選択を外す</button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-fo">
+      <div class="res-head"><h2 id="h-fo" tabindex="-1">選んだデータソースの文書</h2><p role="status"><span class="count num">128 件</span><span class="sr-only">見つかりました。1 から 10 件目を表示しています。</span></p><p class="cap t2 range num" aria-hidden="true">1–10 件目を表示</p></div>
+      <p class="cap t2 res-note">更新日の新しい順に並んでいます。</p>
+      <div class="list"><ol class="hits">
+        <li><article class="hit" aria-labelledby="f1"><div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/2101" target="_blank" rel="noopener noreferrer"><span id="f1">新しい会議室の予約方法(見本<span class="nb">)<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3></div><div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-wiki</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/2101</span></span><span class="cap t2 upd">更新 <time class="num">2026-12-07 17:20</time></span></div>
+          <dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>会議室の予約は、来月から新しい予約表で行う。予約表の見本はこのページの末尾にある。</li></ul></dd><dt>要約</dt><dd class="sum"><p>会議室の予約手順が新しい予約表に変わることを知らせる見本のお知らせ。</p></dd></dl>
+          <div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(新しい会議室の予約方法(見本))</span></button></div></article></li>
+        <li><article class="hit" aria-labelledby="f2"><div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/2099" target="_blank" rel="noopener noreferrer"><span id="f2">オンボーディングの持ち物(見本<span class="nb">)<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3></div><div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-wiki</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/2099</span></span><span class="cap t2 upd">更新 <time class="num">2026-12-05 11:04</time></span></div>
+          <dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>初日に持ってくるもの: 身分証の見本、筆記用具、配布されたノート PC。</li></ul></dd></dl>
+          <div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(オンボーディングの持ち物(見本))</span></button></div></article></li>
+      </ol></div>
+      <nav class="pager" aria-label="検索結果のページ"><p class="cap t2 num">1–10 件目 / 128 件</p><div class="pages">
+        <button class="pg" type="button" aria-label="前のページ" aria-disabled="true"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
+        <button class="pg" type="button" aria-current="page" aria-label="1 ページ目(表示中)">1</button><button class="pg" type="button" aria-label="2 ページ目">2</button><button class="pg pg--far" type="button" aria-label="3 ページ目">3</button><span class="gap" aria-hidden="true">…</span><button class="pg" type="button" aria-label="13 ページ目">13</button>
+        <button class="pg" type="button" aria-label="次のページ"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button></div></nav>
+    </section></main>
+  </div></div>
+</div>
+
+<!-- 10,000 件超 -->
+<div class="state" id="state-over-10000">
+  <h3>10,000 件を超える(<span class="mono">total=24,816</span>)</h3>
+  <p class="note">件数は <span class="mono">total</span> のまま出し、情報のアラート(<span class="mono">role</span> なし。件数は status が読み上げる)で上限を案内する。最大ページは 1,000。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-10k">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-10k" type="search" autocomplete="off" value="手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-10k"><span class="flabel" id="fl-10k">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-10k">
+      <div class="res-head"><h2 id="h-10k" tabindex="-1">「手順」の検索結果</h2><p role="status"><span class="count num">24,816 件</span><span class="sr-only">見つかりました。1 から 10 件目を表示しています。</span></p><p class="cap t2 range num" aria-hidden="true">1–10 件目を表示</p></div>
+      <p class="cap t2 res-note">スコアは、この検索の中で関連の強さを比べるための値です。ほかの検索のスコアとは比べられません。</p>
+      <div class="alert res-alert"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div class="body"><p>表示できるのは先頭の 10,000 件(1,000 ページ)までです。キーワードを足すか、データソースを選んで絞り込んでください。</p></div></div>
+      <div class="list"><ol class="hits"><li><article class="hit" aria-labelledby="k1"><div class="hit-head"><h3 class="hit-title" id="k1">作業手順書の書き方(見本)</h3><p class="score">スコア <b>8.02</b></p></div><div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">手引き/手順書の書き方.txt</span></span><span class="cap t2 upd">更新 <time class="num">2026-08-30 13:15</time></span></div><dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>手順は、1 つの段落に 1 つの操作を書く。</li></ul></dd></dl><div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(作業手順書の書き方(見本))</span></button></div></article></li></ol></div>
+      <nav class="pager" aria-label="検索結果のページ"><p class="cap t2 num">1–10 件目 / 24,816 件</p><div class="pages">
+        <button class="pg" type="button" aria-label="前のページ" aria-disabled="true"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
+        <button class="pg" type="button" aria-current="page" aria-label="1 ページ目(表示中)">1</button><button class="pg" type="button" aria-label="2 ページ目">2</button><button class="pg pg--far" type="button" aria-label="3 ページ目">3</button><span class="gap" aria-hidden="true">…</span><button class="pg" type="button" aria-label="1,000 ページ目">1000</button>
+        <button class="pg" type="button" aria-label="次のページ"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button></div></nav>
+    </section></main>
+  </div></div>
+</div>
+
+<!-- 0 件 -->
+<div class="state" id="state-empty">
+  <h3>0 件</h3>
+  <p class="note">結果の領域に空の状態ブロック(カードなし)。キャラクターの顔(考え中。装飾 <span class="mono">alt=""</span>)に、虫眼鏡のアイコンのバッジを付ける(状態の伝え方は文言とアイコンのまま)。データソースを選んでいるときだけ「データソースの選択を外す」(tonal)を出す。<span class="mono">data-testid="q1-state-empty"</span></p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-emp">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-emp" type="search" autocomplete="off" value="精算 オーロラ"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-emp"><span class="flabel" id="fl-emp">データソース</span><ul class="chosen" aria-label="選択中のデータソース(1 件)"><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-team-notes</span></span></li></ul><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button><button class="btn btn--text btn--sm" type="button">データソースの選択を外す</button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-emp">
+      <div class="res-head"><h2 id="h-emp" tabindex="-1">「精算 オーロラ」の検索結果</h2><p role="status"><span class="count num">0 件</span><span class="sr-only">条件に合う文書は見つかりませんでした。</span></p></div>
+      <div class="stateblock">
+        <div class="ill ill--face"><img src="assets/search-view/mascot-face-think.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></span></div>
+        <h3>条件に合う文書は見つかりませんでした</h3>
+        <p class="t2">別のキーワードで検索するか、データソースの選択を外して検索し直してください。</p>
+        <div class="acts"><button class="btn btn--tonal" type="button">データソースの選択を外す</button></div>
+      </div>
+    </section></main>
+  </div></div>
+</div>
+
+<!-- 未登録 -->
+<div class="state" id="state-no-sources">
+  <h3>データソースが未登録(SEP-03 が 0 件)</h3>
+  <p class="note">絞り込みの行を出さない。未入力の案内を状態ブロックに替える(管理画面への導線は出さない。VG1-6)。まだ検索していないので<b>未入力の形(中央のロゴと検索欄)</b>のまま、案内の位置に状態ブロック(笑顔の顔+データベースのバッジ)を置く。このときは検索欄の上のキャラクターを出さない(顔と重ねない)。<span class="mono">data-testid="q1-state-no-sources"</span>。キーワード検索はでき、0 件のときは 0 件の文の後ろに「検索できるデータソースがまだ登録されていません。」を足す(2 つ目の見本)。URL に選択があるときは 3 つ目の見本。</p>
+  <div class="app"><div class="qv" data-view="idle" style="--q-mascot-h:136px;min-height:520px">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-ns">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-ns" type="search" autocomplete="off"><button class="btn btn--primary" type="submit">検索</button></div></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1>
+      <div class="stateblock" style="padding-top:24px">
+        <div class="ill ill--face"><img src="assets/search-view/mascot-face-smile.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg></span></div>
+        <h2>検索できるデータソースがまだありません</h2>
+        <p class="t2">データソースが登録され、文書の取り込みが終わると、ここで検索できるようになります。登録は管理者が行います。</p>
+      </div>
+      <p role="status" class="sr-only"></p>
+    </main>
+  </div></div>
+  <p class="note" style="margin-top:16px">データソース未登録のままキーワードで検索して 0 件だったとき:</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-ns0">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-ns0" type="search" autocomplete="off" value="経費精算"><button class="btn btn--primary" type="submit">検索</button></div></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-ns0">
+      <div class="res-head" style="margin-top:4px"><h2 id="h-ns0" tabindex="-1">「経費精算」の検索結果</h2><p role="status"><span class="count num">0 件</span><span class="sr-only">条件に合う文書は見つかりませんでした。</span></p></div>
+      <div class="stateblock"><div class="ill ill--face"><img src="assets/search-view/mascot-face-think.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></span></div><h3>条件に合う文書は見つかりませんでした</h3><p class="t2">別のキーワードで検索し直してください。検索できるデータソースがまだ登録されていません。</p></div>
+    </section></main>
+  </div></div>
+  <p class="note" style="margin-top:16px">データソース未登録で、URL にデータソースの選択がある(削除済みの ID を含む古い URL など)とき: タグと「データソースの選択を外す」だけの最小の行を出す(「データソースを選ぶ」・メニューは出さない。PR #107 の I-3)。選択のまま検索し、0 件なら 0 件の文の後ろに未登録の文を足す(「データソースの選択を外す」(tonal)も出る)。どちらの「選択を外す」も、押すと即時に 1 回再検索して行が消え、フォーカスはキーワードの入力欄へ(仕様 8 章)。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-nsu">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-nsu" type="search" autocomplete="off" value="経費精算"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-nsu"><span class="flabel" id="fl-nsu">データソース</span><ul class="chosen" aria-label="選択中のデータソース(1 件)"><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-removed-source</span></span></li></ul><button class="btn btn--text btn--sm" type="button">データソースの選択を外す</button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-nsu">
+      <div class="res-head"><h2 id="h-nsu" tabindex="-1">「経費精算」の検索結果</h2><p role="status"><span class="count num">0 件</span><span class="sr-only">条件に合う文書は見つかりませんでした。</span></p></div>
+      <div class="stateblock"><div class="ill ill--face"><img src="assets/search-view/mascot-face-think.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></span></div><h3>条件に合う文書は見つかりませんでした</h3><p class="t2">別のキーワードで検索するか、データソースの選択を外して検索し直してください。検索できるデータソースがまだ登録されていません。</p><div class="acts"><button class="btn btn--tonal" type="button">データソースの選択を外す</button></div></div>
+    </section></main>
+  </div></div>
+</div>
+
+<!-- 範囲外 -->
+<div class="state" id="state-out-of-range">
+  <h3>範囲外のページ(URL の <span class="mono">page=12</span>、最終ページは 4)</h3>
+  <p class="note">最終ページに置き換えて取得し直し(履歴を積まない)、情報のアラート(<span class="mono">role="status"</span>)で置き換えたことを示す。アラートは次の検索・ページの移動で消える。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-oor">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-oor" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-oor"><span class="flabel" id="fl-oor">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-oor">
+      <div class="res-head"><h2 id="h-oor" tabindex="-1">「経費精算 手順」の検索結果</h2><p role="status"><span class="count num">37 件</span><span class="sr-only">見つかりました。31 から 37 件目を表示しています。</span></p><p class="cap t2 range num" aria-hidden="true">31–37 件目を表示</p></div>
+      <div class="alert res-alert" role="status"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div class="body"><p>指定のページ(12 ページ目)はないため、最後のページ(4 ページ目)を表示しています。</p></div></div>
+      <div class="list"><ol class="hits"><li><article class="hit" aria-labelledby="o1"><div class="hit-head"><h3 class="hit-title" id="o1">備品購入の申請(見本)</h3><p class="score">スコア <b>2.31</b></p></div><div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">規程/購買/備品購入.txt</span></span><span class="cap t2 upd">更新 <time class="num">2026-03-11 15:40</time></span></div><dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>備品の購入は、経費精算ではなく購買の手順で申請する。</li></ul></dd></dl><div class="hit-acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>本文をプレビュー<span class="sr-only">(備品購入の申請(見本))</span></button></div></article></li></ol></div>
+      <nav class="pager" aria-label="検索結果のページ"><p class="cap t2 num">31–37 件目 / 37 件</p><div class="pages">
+        <button class="pg" type="button" aria-label="前のページ"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button><button class="pg" type="button" aria-label="1 ページ目">1</button><button class="pg" type="button" aria-label="2 ページ目">2</button><button class="pg" type="button" aria-label="3 ページ目">3</button><button class="pg" type="button" aria-current="page" aria-label="4 ページ目(表示中)">4</button>
+        <button class="pg" type="button" aria-label="次のページ" aria-disabled="true"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button></div></nav>
+    </section></main>
+  </div></div>
+</div>
+
+<!-- URL 51 件以上 -->
+<div class="state" id="state-url-over-50">
+  <h3>URL でデータソースが 51 件以上指定された</h3>
+  <p class="note">先頭 50 件で検索し、情報のアラート(<span class="mono">role="status"</span>)で示す。形式に合わない ID は黙って除く。一覧にない ID は除かずに送り、特別な表示はしない(SF-P-6)。選択中の 50 件は折り返して並ぶ(見本は省略)。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-u50">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-u50" type="search" autocomplete="off"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-u50"><span class="flabel" id="fl-u50">データソース</span>
+          <ul class="chosen" aria-label="選択中のデータソース(50 件)"><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-src-01</span></span></li><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-src-02</span></span></li><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-src-03</span></span></li><li class="cap t2">…(50 件)</li></ul>
+          <button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button><button class="btn btn--text btn--sm" type="button">データソースの選択を外す</button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-u50">
+      <div class="alert res-alert" role="status" style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div class="body"><p>URL で指定されたデータソースが 50 件を超えたため、先頭の 50 件で検索しています。</p></div></div>
+      <div class="res-head" style="margin-top:20px"><h2 id="h-u50" tabindex="-1">選んだデータソースの文書</h2><p role="status"><span class="count num">2,310 件</span><span class="sr-only">見つかりました。1 から 10 件目を表示しています。</span></p></div>
+      <p class="cap t2" style="margin-top:8px">(結果の一覧は省略)</p>
+    </section></main>
+  </div></div>
+</div>
+</section>
+
+<!-- ================================================================ 絞り込み -->
+<section class="sec" aria-labelledby="sec-filter"><h2 id="sec-filter">データソースの絞り込み</h2>
+
+<div class="state" id="state-filter-menu">
+  <h3>メニューを開いた状態(2 件を選択中)</h3>
+  <p class="note">v0.1 のまま(見た目・動作・文言)。データソースの行が上部バーの下に移っただけ。「データソースを選ぶ」で開く。チェックを付け外ししても、その場では検索しない。<b>メニューを閉じたとき</b>(Esc・外側のクリック・「閉じる」)に、選択が変わっていれば 1 回だけ再検索する(1 ページ目へ。履歴を積む)。3 件目はキーボードのフォーカスがある見本。メニューは「データソースを選ぶ」の真下(4px)に、結果の上に重ねて出す(見本も同じ位置。右にはみ出す幅ではボタンの右端に揃える。実装は <span class="mono">VMenu</span> の位置の調整に任せる)。<span class="mono">data-testid="q1-source-menu"</span></p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-fm">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-fm" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-fm"><span class="flabel" id="fl-fm">データソース</span>
+          <ul class="chosen" aria-label="選択中のデータソース(2 件)"><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span></li><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-archive</span></span> <span class="tag tag--warning"><svg class="ic" aria-hidden="true"><use href="#i-sand"/></svg>削除中</span></li></ul>
+          <span class="menu-anchor"><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="true" aria-controls="menu-a">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button>
+      <div class="menu menu--anchored" id="menu-a" role="dialog" aria-labelledby="menu-a-t">
+        <div class="menu-head"><p class="mt" id="menu-a-t">データソースを選ぶ</p><p class="cap t2">複数選べます。閉じると結果に反映します。</p><p class="cap t2 num" role="status">2 件を選択中(最大 50 件)</p></div>
+        <ul class="menu-list" role="group" aria-labelledby="menu-a-t">
+          <li class="opt" role="checkbox" aria-checked="true" tabindex="-1"><span class="box"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="id">demo-archive <span class="tag tag--warning"><svg class="ic" aria-hidden="true"><use href="#i-sand"/></svg>削除中</span></span><span class="cnt">412 件</span><span class="desc">旧システムから移した文書の見本。削除が終わるまでは検索できます。</span></li>
+          <li class="opt" role="checkbox" aria-checked="true" tabindex="-1"><span class="box"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="id">demo-handbook</span><span class="cnt">1,284 件</span><span class="desc">全社共有の規程・手順書の見本。
+毎晩更新される。</span></li>
+          <li class="opt opt--focus" role="checkbox" aria-checked="false" tabindex="0"><span class="box"></span><span class="id">demo-new-source</span><span class="cnt">0 件</span></li>
+          <li class="opt" role="checkbox" aria-checked="false" tabindex="-1"><span class="box"></span><span class="id">demo-team-notes</span><span class="cnt">3,906 件</span><span class="desc">各チームの議事録とメモの見本。会議のあとに担当者が追加する。古いメモは年ごとのフォルダに移す。フォルダの名前は年の数字で、中のファイルは日付の順に並ぶ。説明が長いときは 2 行で切る見本。</span></li>
+          <li class="opt" role="checkbox" aria-checked="false" tabindex="-1"><span class="box"></span><span class="id">demo-wiki</span><span class="cnt">128 件</span><span class="desc">社内 Wiki の見本。</span></li>
+        </ul>
+        <div class="menu-foot"><button class="btn btn--text btn--sm" type="button">データソースの選択を外す</button><button class="btn btn--outlined btn--sm" type="button">閉じる</button></div>
+      </div></span></div>
+      </form>
+    </header>
+    <main class="qm" style="min-height:520px"><h1 class="sr-only">文書を検索</h1>
+      <section class="col" aria-labelledby="h-fm"><div class="res-head"><h2 id="h-fm" tabindex="-1">「経費精算 手順」の検索結果</h2><p role="status"><span class="count num">37 件</span></p><p class="cap t2 range num" aria-hidden="true">1–10 件目を表示</p></div>
+      <p class="cap t2 res-note">スコアは、この検索の中で関連の強さを比べるための値です。ほかの検索のスコアとは比べられません。</p>
+      <div class="list"><ol class="hits"><li><article class="hit" aria-labelledby="fm1"><div class="hit-head"><h3 class="hit-title"><a class="tlink" href="https://wiki.example.com/pages/1001" target="_blank" rel="noopener noreferrer"><span id="fm1">経費精算の手<span class="nb">順<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg></span></span><span class="sr-only">(別タブで開く)</span></a></h3><p class="score">スコア <b>31.43</b></p></div><div class="meta"><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd num">更新 2026-11-20 10:02</span></div>
+        <dl class="ledger"><dt>関連箇所</dt><dd><ul class="frags"><li>経費精算の手順は、申請書の作成から始まる。</li></ul></dd></dl></article></li></ol></div>
+      </section>
+    </main>
+  </div></div>
+</div>
+
+<div class="state" id="state-filter-limit">
+  <h3>50 件の上限に達した</h3>
+  <p class="note">v0.1 のまま。選んでいない選択肢を無効にし(<span class="mono">aria-disabled</span>。フォーカスは移れる)、理由を警告のアラートで示す。データソースが 50 件以下なら起きない。</p>
+  <div class="app"><div class="qv" data-view="results"><main class="qm" style="padding-top:24px;padding-bottom:24px"><div class="menu" style="margin-top:0" role="dialog" aria-labelledby="menu-b-t">
+    <div class="menu-head"><p class="mt" id="menu-b-t">データソースを選ぶ</p><p class="cap t2">複数選べます。閉じると結果に反映します。</p><p class="cap t2 num" role="status">50 件を選択中(最大 50 件)</p></div>
+    <div class="alert alert--warning alert--compact" id="menu-b-limit"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><div class="body"><p>選べるのは 50 件までです。ほかを選ぶには、どれかの選択を外してください。</p></div></div>
+    <ul class="menu-list" role="group" aria-labelledby="menu-b-t">
+      <li class="opt" role="checkbox" aria-checked="true" tabindex="-1"><span class="box"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="id">demo-src-49</span><span class="cnt">7 件</span></li>
+      <li class="opt" role="checkbox" aria-checked="true" tabindex="-1"><span class="box"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="id">demo-src-50</span><span class="cnt">95 件</span></li>
+      <li class="opt" role="checkbox" aria-checked="false" aria-disabled="true" aria-describedby="menu-b-limit" tabindex="-1"><span class="box"></span><span class="id">demo-src-51</span><span class="cnt">31 件</span></li>
+      <li class="opt" role="checkbox" aria-checked="false" aria-disabled="true" aria-describedby="menu-b-limit" tabindex="-1"><span class="box"></span><span class="id">demo-src-52</span><span class="cnt">4 件</span></li>
+    </ul>
+    <div class="menu-foot"><button class="btn btn--text btn--sm" type="button">データソースの選択を外す</button><button class="btn btn--outlined btn--sm" type="button">閉じる</button></div>
+  </div></main></div></div>
+</div>
+
+<div class="state" id="state-filter-loading">
+  <h3>データソースの一覧を読み込み中</h3>
+  <p class="note">「データソースを選ぶ」を無効にし、理由の文言を結ぶ。キーワード検索はできる。URL から復元した選択は表示する。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh"><div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-fl">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-fl" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-fl"><span class="flabel" id="fl-fl">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" disabled aria-describedby="fload-msg">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button><span class="cap t2" id="fload-msg" role="status">データソースの一覧を読み込んでいます</span></div>
+      </form></header>
+    <div style="height:24px"></div>
+  </div></div>
+</div>
+
+<div class="state" id="state-filter-error">
+  <h3>データソースの一覧を取得できない(SEP-03 の失敗)</h3>
+  <p class="note">データソースの行(上部バーの下)の中だけに出す(<span class="mono">role="alert"</span>)。キーワード検索は続けられる。5xx・通信断・非 JSON の 502〜504・タイムアウトは「再試行」あり(1 つ目)。想定外の 4xx(400・404 <span class="mono">not_found</span>・405・414 など)は再試行なしで、補助文字は「HTTP {状態}({code})」(2 つ目は 400 の例。非 JSON は code なし)。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh"><div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-fe">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-fe" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-fe"><span class="flabel" id="fl-fe">データソース</span><div class="alert alert--error alert--compact" role="alert" style="flex:1 1 320px"><svg class="ic" aria-hidden="true"><use href="#i-octagon"/></svg><div class="body"><p>データソースの一覧を取得できません。すべてのデータソースを対象に検索します。</p><div class="acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再試行</button></div></div></div></div>
+      </form></header>
+    <div style="height:24px"></div>
+  </div></div>
+  <div class="app" style="margin-top:12px"><div class="qv" data-view="results">
+    <header class="qh"><div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-fe2">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-fe2" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-fe2"><span class="flabel" id="fl-fe2">データソース</span><div class="alert alert--error alert--compact" role="alert" style="flex:1 1 320px"><svg class="ic" aria-hidden="true"><use href="#i-octagon"/></svg><div class="body"><p>予期しないエラーが発生したため、データソースを選べません。すべてのデータソースを対象に検索します。</p><p class="cap">HTTP 400(invalid_request)</p></div></div></div>
+      </form></header>
+    <div style="height:24px"></div>
+  </div></div>
+</div>
+
+<div class="state" id="state-filter-error-url">
+  <h3>データソースの一覧を取得できない(URL で選択が指定されている。長い <span class="mono">source_id</span> を含む)</h3>
+  <p class="note">v0.1 のまま。URL の選択を捨てずにそのまま SEP-01 に送る。選択中のタグと「データソースの選択を外す」を出し、文言の後半を「選んだデータソースのまま検索します。」に替える。「データソースを選ぶ」は出さない。「選択を外す」は URL に選択がある限り出す(PR #107 の I-3)。2 つ目のタグは長い <span class="mono">source_id</span>(見本は 120 文字。最大 256 文字)の見本で、タグの中で折り返す(省略記号で切らない。VG4-2)。</p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh"><div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-feu">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-feu" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-feu"><span class="flabel" id="fl-feu">データソース</span>
+          <ul class="chosen" aria-label="選択中のデータソース(2 件)"><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span></li><li><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-very-long-source-id-sample-for-wrapping-check-0123456789-abcdefghijklmnopqrstuvwxyz-0123456789-abcdefghijklmnopqrst</span></span></li></ul>
+          <button class="btn btn--text btn--sm" type="button">データソースの選択を外す</button>
+          <div class="alert alert--error alert--compact" role="alert" style="flex:1 1 320px"><svg class="ic" aria-hidden="true"><use href="#i-octagon"/></svg><div class="body"><p>データソースの一覧を取得できません。選んだデータソースのまま検索します。</p><div class="acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再試行</button></div></div></div></div>
+      </form></header>
+    <div style="height:24px"></div>
+  </div></div>
+</div>
+</section>
+
+<!-- ================================================================ エラー -->
+<section class="sec" aria-labelledby="sec-err"><h2 id="sec-err">Q1 のエラー(SEP-01)</h2>
+
+<div class="state" id="state-error-unavailable">
+  <h3>503 <span class="mono">unavailable</span>(画面全体の見本)</h3>
+  <p class="note">結果の領域にエラーの状態ブロック(<span class="mono">role="alert"</span>。カードなし)。キャラクターの顔(驚き・汗)に、警告のアイコンのバッジ(赤)を付ける。キーワード・選択は消さない。補助文字に HTTP の状態と <span class="mono">code</span>。「再試行」は送信中に <span class="mono">aria-disabled="true"</span>・「再試行しています」(native の <span class="mono">disabled</span> にしない。VG4-2)。<span class="mono">data-testid="q1-state-error"</span></p>
+  <div class="app"><div class="qv" data-view="results">
+    <header class="qh">
+      <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
+      <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
+        <div class="kwwrap"><div class="pill"><label class="sr-only" for="kw-503">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-503" type="search" autocomplete="off" value="経費精算 手順"><button class="btn btn--primary" type="submit">検索</button></div></div>
+        <div class="filter" role="group" aria-labelledby="fl-503"><span class="flabel" id="fl-503">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+      </form>
+    </header>
+    <main class="qm"><h1 class="sr-only">文書を検索</h1><section class="col" aria-labelledby="h-503">
+      <div class="res-head"><h2 id="h-503" tabindex="-1">「経費精算 手順」の検索結果</h2><p role="status" class="sr-only"></p></div>
+      <div class="stateblock stateblock--error" role="alert">
+        <div class="ill ill--face"><img src="assets/search-view/mascot-face-surprised.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div>
+        <h3>検索サービスが一時的に利用できません</h3>
+        <p class="t2">しばらくしてから再試行してください。</p>
+        <p class="cap t2">HTTP 503(unavailable)</p>
+        <div class="acts"><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再試行</button></div>
+      </div>
+    </section></main>
+  </div></div>
+</div>
+
+<div class="state" id="state-errors">
+  <h3>エラーの一覧(結果の領域に出す状態ブロック)</h3>
+  <p class="note">判別は「本文が JSON で <span class="mono">error.code</span> を持つか」。再試行は 4xx 以外(5xx・非 JSON の 502〜504・形の違う応答・通信断)に出す。文言の正は仕様書 v0.1 の 5.9。見本の破線の枠はモックの区切りで、実装には付けない(状態ブロックは背景に直接置く)。顔は 5xx 系・通信系が「驚き・汗」、想定外の 4xx・414・<span class="mono">source_ids</span> の 400 が「むっとした顔」(VR-12(E1)。仕様書 v0.2 1.4)。</p>
+  <div class="err-grid">
+    <figure><figcaption>500 <span class="mono">internal_error</span>・その他の 5xx・形の違う応答・空の本文</figcaption>
+      <div class="cell"><div class="stateblock stateblock--error" role="alert"><div class="ill ill--face"><img src="assets/search-view/mascot-face-surprised.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div><h3>予期しないエラーが発生しました</h3><p class="t2">時間をおいて再試行してください。続く場合は管理者に連絡してください。</p><p class="cap t2">HTTP 500(internal_error)</p><div class="acts"><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再試行</button></div></div></div></figure>
+    <figure><figcaption>414(非 JSON。データソースの指定が長い。SEP-03 が使えないときは操作を「データソースの選択を外す」に、文を「データソースの選択を外して、検索し直してください。」に替える)</figcaption>
+      <div class="cell"><div class="stateblock stateblock--error" role="alert"><div class="ill ill--face"><img src="assets/search-view/mascot-face-pout.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div><h3>検索条件が長すぎます</h3><p class="t2">選ぶデータソースを減らして、検索し直してください。</p><p class="cap t2">HTTP 414</p><div class="acts"><button class="btn btn--tonal" type="button">データソースを選ぶ</button></div></div></div></figure>
+    <figure><figcaption>502・503(非 JSON。api の停止・再起動)</figcaption>
+      <div class="cell"><div class="stateblock stateblock--error" role="alert"><div class="ill ill--face"><img src="assets/search-view/mascot-face-surprised.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div><h3>サーバーに接続できません</h3><p class="t2">しばらくしてから再試行してください。</p><p class="cap t2">HTTP 502</p><div class="acts"><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再試行</button></div></div></div></figure>
+    <figure><figcaption>504(非 JSON。応答の待ち時間を超えた)</figcaption>
+      <div class="cell"><div class="stateblock stateblock--error" role="alert"><div class="ill ill--face"><img src="assets/search-view/mascot-face-surprised.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div><h3>サーバーの応答がありません</h3><p class="t2">しばらくしてから再試行してください。</p><p class="cap t2">HTTP 504</p><div class="acts"><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再試行</button></div></div></div></figure>
+    <figure><figcaption>通信できない(ネットワーク断。応答なし)</figcaption>
+      <div class="cell"><div class="stateblock stateblock--error" role="alert"><div class="ill ill--face"><img src="assets/search-view/mascot-face-surprised.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div><h3>サーバーに接続できません</h3><p class="t2">ネットワークの接続を確かめてから、再試行してください。</p><div class="acts"><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再試行</button></div></div></div></figure>
+    <figure><figcaption>400 <span class="mono">invalid_request</span>(<span class="mono">source_ids</span>)</figcaption>
+      <div class="cell"><div class="stateblock stateblock--error" role="alert"><div class="ill ill--face"><img src="assets/search-view/mascot-face-pout.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div><h3>データソースの指定が正しくありません</h3><p class="t2">データソースの選択を外して、検索し直してください。</p><p class="cap t2">HTTP 400(invalid_request)</p><div class="acts"><button class="btn btn--tonal" type="button">データソースの選択を外す</button></div></div></div></figure>
+    <figure><figcaption>400(<span class="mono">offset</span>・<span class="mono">limit</span>・<span class="mono">unknown_field</span>)・404 <span class="mono">not_found</span>・405 など、その他の 4xx</figcaption>
+      <div class="cell"><div class="stateblock stateblock--error" role="alert"><div class="ill ill--face"><img src="assets/search-view/mascot-face-pout.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div><h3>予期しないエラーが発生しました</h3><p class="t2">条件を変えて検索し直すか、ページを開き直してください。</p><p class="cap t2">HTTP 400(invalid_request)</p></div></div></figure>
+    <figure><figcaption>400 <span class="mono">invalid_request</span>(<span class="mono">q</span>。送信前の検証をすり抜けた)</figcaption>
+      <div class="cell" style="padding:16px"><div class="app" style="border:0"><div class="qv" data-view="results" style="--bar-h:0px"><div class="qh" style="display:block;padding:0"><div class="search" style="margin:0"><div class="kwwrap"><div class="pill pill--error"><label class="sr-only" for="kw-400">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-400" type="search" autocomplete="off" aria-invalid="true" aria-describedby="kw-400-msg" value="(見本)"><button class="btn btn--primary" type="submit">検索</button></div></div><p class="errmsg" id="kw-400-msg" style="margin-top:8px"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg><span>キーワードは 256 文字以内で入力してください。</span></p></div></div></div></div><p class="cap t2" style="margin-top:8px">結果の領域には何も出さない(入力欄のエラーだけ。この見本は検索欄だけを抜き出した)</p></div></figure>
+  </div>
+</div>
+</section>
+
+<!-- ================================================================ Q2 -->
+<section class="sec" aria-labelledby="sec-q2"><h2 id="sec-q2">Q2 本文プレビュー(ダイアログを開いた状態)</h2>
+<p class="cap t2" style="margin-top:8px;max-width:100ch">ダイアログの構成・寸法・動作・文言は v0.1 のまま(白い面・影・角丸のダイアログ。カードの枠をなくす対象は結果の一覧だけ)。変えたのは、見つからない(404)と取得失敗の状態ブロックにキャラクターの顔を使うことだけ。</p>
+
+<div class="state" id="state-preview-loading">
+  <h3>読み込み中(開いた直後。<span class="mono">offset=0</span>)</h3>
+  <p class="note">見出し・出典・更新日は結果の行の値で先に出す。本文の領域にスケルトン(包む要素に <span class="mono">aria-busy="true"</span>。「本文を読み込んでいます」の status はその外に置く)。フォーカスは見出し(<span class="mono">tabindex="-1"</span>)。幅 600px 未満は全画面。<span class="mono">data-testid="dlg-preview"</span>・<span class="mono">q2-state-loading</span></p>
+  <div class="stage">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="p0-t">
+      <div class="dlg-head"><h2 id="p0-t" tabindex="-1">経費精算の手順</h2><button class="btn btn--text btn--icon" type="button" aria-label="閉じる"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div></div>
+      <div class="dlg-body"><p role="status" class="sr-only">本文を読み込んでいます</p>
+        <div aria-busy="true"><span class="skel" style="width:72%"></span><span class="skel" style="width:96%"></span><span class="skel" style="width:88%"></span><span class="skel" style="width:93%"></span><span class="skel" style="width:60%"></span><span class="skel" style="width:90%"></span><span class="skel" style="width:82%"></span></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="state" id="state-preview">
+  <h3>本文(続きあり。<span class="mono">next_offset=10000</span>)</h3>
+  <p class="note">本文はプレーンテキスト・改行を保つ(HTML として解釈しない)。本文の領域だけがスクロールし、キーボードでもスクロールできる(<span class="mono">tabindex="0"</span>・<span class="mono">role="region"</span>)。末尾に読み込み済みの量と「続きを読み込む」(<span class="mono">q2-load-more</span>)。<b>見出し(タイトル)はリンクにしない</b>(確定(VR-9)。<span class="mono">url</span> が http(s) でも。色は一覧と同じ青で、リンクでないタイトルと同じ見た目。原文へのリンクは結果の行のタイトルだけ。仕様書 v0.2 6.7)。</p>
+  <div class="stage stage--tall">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="p1-t">
+      <div class="dlg-head"><h2 id="p1-t" tabindex="-1">経費精算の手順</h2><button class="btn btn--text btn--icon" type="button" aria-label="閉じる"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div></div>
+      <div class="dlg-body" tabindex="0" role="region" aria-label="本文">
+<p class="text">経費精算の手順(見本)
+
+1. 申請書を作る
+経費精算の手順は、申請書の作成から始まる。申請書の見本は共有フォルダにある。日付・金額・目的を書き、領収書の写しを添える。
+
+2. 上長に提出する
+上長は内容を確認し、承認または差し戻しを行う。差し戻しの理由は備考欄に書く。
+
+3. 経理担当が確認する
+経費精算は、月末の締め日までに申請する。締め日を過ぎた申請は翌月の扱いになる。経理担当は金額と領収書を照らし合わせ、問題がなければ支払いの手続きに進む。
+
+4. 振り込み
+確認が終わると、翌月の給与日に合わせて立替金が振り込まれる。
+
+付記
+出張旅費は別の様式で申請する。宿泊費の上限は地域ごとに定める。領収書を紛失した場合は、支払いの事実を示す記録と理由書を添えて申請する。
+(見本の本文はここまで。実際は 10,000 文字ずつ表示する)</p>
+        <div class="more"><p class="cap t2 num">48,213 文字のうち 10,000 文字を表示しています。</p><button class="btn btn--outlined btn--sm" type="button">続きを読み込む</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="state" id="state-preview-loading-more">
+  <h3>続きを読み込み中</h3>
+  <p class="note">読み込み済みの本文は残す。ボタンを <span class="mono">aria-disabled="true"</span> にしてクリックを無視し(native の <span class="mono">disabled</span> にしない。フォーカスがボタンに残る。VG4-2)、文言を「読み込んでいます」に替える。読み込んだら本文の後ろに追記し、フォーカスはボタンに残し、status で知らせる。status は <span class="mono">aria-busy</span> の領域の外に置く。回転の印は止まった絵(実装では回す)。</p>
+  <div class="stage stage--short">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="p2-t">
+      <div class="dlg-head"><h2 id="p2-t" tabindex="-1">経費精算の手順</h2><button class="btn btn--text btn--icon" type="button" aria-label="閉じる"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div></div>
+      <div class="dlg-body" tabindex="0" role="region" aria-label="本文">
+<p class="text">…(読み込み済みの本文)
+4. 振り込み
+確認が終わると、翌月の給与日に合わせて立替金が振り込まれる。</p>
+        <div class="more" aria-busy="true"><p class="cap t2 num">48,213 文字のうち 10,000 文字を表示しています。</p><button class="btn btn--outlined btn--sm" type="button" aria-disabled="true"><span class="spin" aria-hidden="true"></span>読み込んでいます</button></div>
+        <p class="sr-only" role="status">続きを読み込んでいます</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="state" id="state-preview-end">
+  <h3>本文の終わり(<span class="mono">next_offset=null</span>)と切り詰めの案内(<span class="mono">truncated=true</span>)</h3>
+  <p class="note">終わりは「本文の終わりです。」と全体の文字数。<span class="mono">truncated=true</span> のときだけ、その下に情報のアラート(<span class="mono">role</span> なし。<span class="mono">q2-truncated</span>)。</p>
+  <div class="stage stage--short">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="p3-t">
+      <div class="dlg-head"><h2 id="p3-t" tabindex="-1">サーバー作業ログ 2026 年 10 月(見本)</h2><button class="btn btn--text btn--icon" type="button" aria-label="閉じる"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-team-notes</span></span><span class="loc"><span class="mono">logs/2026-10/work.log</span></span><span class="cap t2 upd">更新 <time class="num">2026-10-31 23:58</time></span></div></div>
+      <div class="dlg-body" tabindex="0" role="region" aria-label="本文">
+<p class="text">…(読み込み済みの本文)
+2026-10-14 09:12 作業開始(見本)
+2026-10-14 09:40 設定の見直しを完了(見本)</p>
+        <div class="more"><p class="cap t2 num">本文の終わりです(5,242,880 文字)。</p><div class="alert"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div class="body"><p>索引化のときのサイズの上限により、これより後ろの本文は保存されていません。</p></div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="state" id="state-preview-more-error">
+  <h3>続きの取得に失敗した</h3>
+  <p class="note">読み込み済みの本文は残し、末尾にエラーのアラート(<span class="mono">role="alert"</span>)。5xx・非 JSON の 502〜504・通信断・タイムアウトは「再試行」(同じ <span class="mono">offset</span> で 1 回送る。送信中は <span class="mono">aria-disabled</span>)。想定外の 4xx は「予期しないエラーが発生しました。ダイアログを閉じて、開き直してください。」で再試行なし。404 <span class="mono">document_not_found</span> は「この文書は削除されたか、見つかりません。」で再試行なし。</p>
+  <div class="stage stage--short">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="p4-t">
+      <div class="dlg-head"><h2 id="p4-t" tabindex="-1">経費精算の手順</h2><button class="btn btn--text btn--icon" type="button" aria-label="閉じる"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div></div>
+      <div class="dlg-body" tabindex="0" role="region" aria-label="本文">
+<p class="text">…(読み込み済みの本文)
+4. 振り込み
+確認が終わると、翌月の給与日に合わせて立替金が振り込まれる。</p>
+        <div class="more"><p class="cap t2 num">48,213 文字のうち 10,000 文字を表示しています。</p>
+          <div class="alert alert--error" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-octagon"/></svg><div class="body"><p class="ttl">続きを読み込めませんでした</p><p>サーバーに接続できません。しばらくしてから再試行してください。</p><p class="cap">HTTP 502</p><div class="acts"><button class="btn btn--outlined btn--sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再試行</button></div></div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="state" id="state-preview-no-content">
+  <h3>本文を抽出できない(<span class="mono">content=null</span>)・本文が空(<span class="mono">""</span>・<span class="mono">total_length=0</span>)</h3>
+  <p class="note">v0.1 のまま(キャラクターは使わない。アイコンの四角)。どちらも本文の領域に状態ブロック(エラーではない。<span class="mono">role</span> なし)。抽出失敗の行にはプレビューの操作を出さないので、上は一覧の取得後に状態が変わった場合だけ。<span class="mono">q2-state-no-content</span>・<span class="mono">q2-state-empty</span></p>
+  <div class="err-grid">
+    <div class="stage stage--short" style="padding:16px">
+      <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="p5-t">
+        <div class="dlg-head"><h2 id="p5-t" tabindex="-1">経費精算手順(旧).pdf</h2><button class="btn btn--text btn--icon" type="button" aria-label="閉じる"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+          <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-archive</span></span><span class="loc"><span class="mono">旧/経費精算手順(旧).pdf</span></span><span class="cap t2 upd">更新 <time class="num">2019-04-01 09:00</time></span></div></div>
+        <div class="dlg-body"><div class="stateblock"><div class="ill"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg></div><h3>本文を抽出できなかったため、プレビューできません</h3><p class="t2">ファイルの形式や内容によっては、本文を取り出せないことがあります。</p></div></div>
+      </div>
+    </div>
+    <div class="stage stage--short" style="padding:16px">
+      <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="p6-t">
+        <div class="dlg-head"><h2 id="p6-t" tabindex="-1">メモ(見本)</h2><button class="btn btn--text btn--icon" type="button" aria-label="閉じる"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+          <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-team-notes</span></span><span class="loc"><span class="mono">notes/2026/memo.txt</span></span></div></div>
+        <div class="dlg-body"><div class="stateblock"><div class="ill"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg></div><h3>本文が空です</h3><p class="t2">この文書には本文がありません。</p></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="state" id="state-preview-not-found">
+  <h3>見つからない(404 <span class="mono">document_not_found</span>)</h3>
+  <p class="note">検索のあとで削除された文書。結果の一覧は自動で取り直さない。再試行なし。顔は「むっとした顔」+警告のアイコンのバッジ(VR-12(E1)。仕様書 v0.2 1.4)。<span class="mono">q2-state-notfound</span></p>
+  <div class="stage stage--short">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="p7-t">
+      <div class="dlg-head"><h2 id="p7-t" tabindex="-1">精算ガイド</h2><button class="btn btn--text btn--icon" type="button" aria-label="閉じる"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">規程/経費/精算ガイド.txt</span></span><span class="cap t2 upd">更新 <time class="num">2026-10-02 18:15</time></span></div></div>
+      <div class="dlg-body"><div class="stateblock stateblock--error" role="alert"><div class="ill ill--face"><img src="assets/search-view/mascot-face-pout.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div><h3>この文書は削除されたか、見つかりません</h3><p class="t2">検索し直すと、いまの検索結果を確かめられます。</p><p class="cap t2">HTTP 404(document_not_found)</p></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="state" id="state-preview-error">
+  <h3>取得に失敗した(最初の読み込み。503 <span class="mono">unavailable</span> の例)</h3>
+  <p class="note">本文の領域にエラーの状態ブロック(顔は「驚き・汗」)。再試行の基準と文言は Q1 と同じ(仕様書 v0.1 の 5.9)。想定外の 4xx は「予期しないエラーが発生しました」「ダイアログを閉じて、開き直してください。」・補助文字「HTTP {状態}({code})」で再試行なし。再試行の送信中は <span class="mono">aria-disabled</span>。<span class="mono">q2-state-error</span></p>
+  <div class="stage stage--short">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="p8-t">
+      <div class="dlg-head"><h2 id="p8-t" tabindex="-1">経費精算の手順</h2><button class="btn btn--text btn--icon" type="button" aria-label="閉じる"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <div class="meta"><span class="sr-only">出典:</span><span class="src"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg><span>demo-handbook</span></span><span class="loc"><span class="mono">https://wiki.example.com/pages/1001</span></span><span class="cap t2 upd">更新 <time class="num">2026-11-20 10:02</time></span></div></div>
+      <div class="dlg-body"><div class="stateblock stateblock--error" role="alert"><div class="ill ill--face"><img src="assets/search-view/mascot-face-surprised.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div><h3>検索サービスが一時的に利用できません</h3><p class="t2">しばらくしてから再試行してください。</p><p class="cap t2">HTTP 503(unavailable)</p><div class="acts"><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>再試行</button></div></div></div>
+    </div>
+  </div>
+</div>
+</section>
+</div>
+<script>
+/* 見本の見せ方だけの最小限の script。検索・API のロジックはない(仕様書 v0.2 5.2.3) */
+(function(){
+  var forms=document.querySelectorAll('form[role="search"]');
+  for(var i=0;i<forms.length;i++){forms[i].addEventListener('submit',function(e){e.preventDefault();});}
+  var demos=document.querySelectorAll('[data-demo-switch]');
+  for(var j=0;j<demos.length;j++){(function(root){
+    var form=root.querySelector('form'),input=root.querySelector('.kwi'),box=root.closest('.state'),ctl=box.querySelector('[data-demo-reset]'),st=box.querySelector('[data-demo-focus]');
+    function report(){if(st){st.textContent='フォーカスがある要素: '+(document.activeElement&&document.activeElement.classList.contains('kwi')?'キーワードの入力欄(動いていない)':'(入力欄ではない)');}}
+    form.addEventListener('submit',function(){root.setAttribute('data-view','results');report();});
+    if(ctl){ctl.addEventListener('click',function(){root.setAttribute('data-view','idle');input.focus();report();});}
+  })(demos[j]);}
+})();
+</script>
+</body>
+</html>

@@ -1,6 +1,8 @@
 # 20261208_implement_search_view_3_nginx_log_query
 
 > 要件定義の下書き(メインエージェントが GitHub Issue #99 と設計書から作成。2026-12-08)。着手前にユーザーが確認・修正する。
+>
+> 2026-12-11 更新(ユーザーの指示でメインエージェントが反映): タスク `20261209_improve_search_view_design` で Search View の設計が v0.2 に改訂された。本タスクの対策範囲は変わらない(機能設計 v0.2 は 3.6 の URL への反映を変えていない)。v0.2 で足したタイトルの外部リンクは `rel="noopener noreferrer"` で、遷移先に Referer を送らない(機能設計 v0.2 3.4.2)。これは遷移先のサーバーのログの対策で、`web` のアクセスログの対策(本タスク)とは別。
 
 ## 順番(前タスク・後続タスク)
 
@@ -70,5 +72,5 @@ GitHub Issue #99。社内文書の検索語は機密情報になりうる。`api
 ## 補足・参考情報
 
 - GitHub Issue #99 と、そのコメント(Search View の設計で対策範囲に Referer と `/search/` の HTML 取得の行が加わった)
-- A v0.9 の HO-93、機能設計書 3.6・7.2(申送案-c)
+- A v0.9 の HO-93、機能設計書 3.6・7.2(申送案-c)(`ui-search-functions-v0.1.md`。差分版 v0.2 は 3.6 を変えていない。外部リンクの Referer は v0.2 の 3.4.2)
 - 調査: `agent_tasks/20261208_create_search_view_design/research/nginx-access-log-query.md`(R2)
