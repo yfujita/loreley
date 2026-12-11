@@ -19,7 +19,8 @@ nvm use   # または nodebrew / Docker の node:24 など
 ```sh
 npm ci                  # 依存のインストール(package-lock.json どおり)
 npm run dev             # 開発サーバー: http://localhost:5173/admin/(API は compose の web へ転送。下の「開発サーバーの /api の転送先」)
-npm run build           # 型検査 → vite build(成果物は dist/。index.html は直下)
+npm run dev:search      # Search View の開発サーバー: http://localhost:5174/search/(5173 と同時に起動できる。転送先は同じ)
+npm run build           # 型検査 → Admin の vite build(dist/。index.html は直下)→ Search の vite build(dist-search/)
 npm run preview         # dist/ の確認
 npm run typecheck       # vue-tsc による型検査(src・tests・設定ファイルの 3 つの tsconfig)
 npm run lint            # ESLint(依存ルールの検査を含む)
@@ -31,7 +32,8 @@ npm run gen:api         # OpenAPI と API クライアントの生成
 npm run gen:api:check   # 生成物が最新かの検査
 ```
 
-- 開発サーバーの URL は末尾スラッシュ付きの `/admin/`。`/admin`(スラッシュなし)は dev では 404 になる。Vite の既定で `localhost` だけを待ち受ける(環境によっては `127.0.0.1` で接続できない。`http://localhost:5173/admin/` を使う)。
+- Search View(`src/search/`)は Admin とは別のビルドで、設定は `vite.search.config.ts`(Vite の `root` は `src/search`、`base` は `/search/`、事前バンドルのキャッシュは `node_modules/.vite-search`)。Admin と共通の部分(プラグイン・`@` の別名・`/api` の転送)は `vite.shared.ts`。Vitest の設定は `vite.config.ts` の 1 つで、Search のテストも実行する。
+- 開発サーバーの URL は末尾スラッシュ付きの `/admin/`・`/search/`。`/admin`(スラッシュなし)は dev では 404 になる。Vite の既定で `localhost` だけを待ち受ける(環境によっては `127.0.0.1` で接続できない。`http://localhost:5173/admin/` を使う)。
 - `sass` は Vuetify の SASS 設定(`src/shared/theme/settings.scss`)に必要なため dependencies に入れている。
 
 ### 品質ゲートの実行順
@@ -271,8 +273,12 @@ src/admin/             Admin View
   router/              route 定義・ガード・404・スクロール
   shell/               サイドバー・モバイルバー・スキップリンク・外部リンク
   templates/           ページの型(一覧・詳細・フォーム・ダッシュボード)・ヘッダー・パンくず
-src/shared/            Admin View に限らない共通部分
-  api/                 API エラーの型と Unicode の扱い
+src/search/            Search View(index.html が Vite の root。入口は main.ts)
+  api/                 Search API のクライアントの公開口(client・応答の形の表。generated/ は生成物)
+  app/                 App.vue と Vuetify・Router の初期化
+  pages/               ページ(SearchPage)
+src/shared/            Admin View と Search View の共通部分
+  api/                 API エラーの型・タイムアウト付き fetch・応答の検査・エラーの正規化・Unicode の扱い
   lib/                 日時・数値の整形
   theme/               デザイントークン・Vuetify の既定値・アイコン・グローバル CSS
   ui/                  共通 UI 部品(スナックバー・エラー要約・状態ブロックなど)
@@ -291,7 +297,9 @@ tests/support/         テストの共通部品(上記)
 nginx/                 web コンテナの Nginx 設定
 ```
 
-設定ファイル: `vite.config.ts`(dev サーバーの転送と、Vitest の設定=`test`)・`eslint.config.js`・`playwright.config.ts`・`openapi-ts.config.ts`・`tsconfig*.json`・`Dockerfile`。
+ビルドの出力(コミットしない): `dist/`(Admin)・`dist-search/`(Search)。
+
+設定ファイル: `vite.config.ts`(Admin のビルドと dev サーバー、Vitest の設定=`test`)・`vite.search.config.ts`(Search のビルドと dev サーバー)・`vite.shared.ts`(両方の共通部分)・`eslint.config.js`・`playwright.config.ts`・`openapi-ts.config.ts`・`tsconfig*.json`・`Dockerfile`。
 
 ## 設計書
 
@@ -311,7 +319,7 @@ LORELEY_DEV_API_TARGET=http://127.0.0.1:8091 npm run dev
 
 ## `web` コンテナ(Docker ビルド)
 
-`Dockerfile` は、Node のステージで `npm ci` → `npm run build`(型検査 → `vite build`)を行い、`dist/` を Nginx のイメージの `/usr/share/nginx/html/admin` にコピーする。Nginx が `/admin/` を静的配信し、`/api/` を `api:8080` に中継する(設定は `nginx/default.conf`)。ビルドには npm レジストリへの接続が必要。型生成(`gen:api`)はビルドで行わない。
+`Dockerfile` は、Node のステージで `npm ci` → `npm run build`(型検査 → Admin と Search の `vite build`)を行い、`dist/` を Nginx のイメージの `/usr/share/nginx/html/admin` にコピーする。Nginx が `/admin/` を静的配信し、`/api/` を `api:8080` に中継する(設定は `nginx/default.conf`)。Search の `dist-search/` はビルドするが、まだイメージに入れず配信しない。ビルドには npm レジストリへの接続が必要。型生成(`gen:api`)はビルドで行わない。
 
 ```sh
 docker build -t loreley-web apps/web   # リポジトリのルートで実行

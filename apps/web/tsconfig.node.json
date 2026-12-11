@@ -9,7 +9,15 @@
     "noEmit": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    // Vite の設定ファイルの読み込み(将来の既定の native)は、拡張子なしの相対 import を扱わないため(vite.shared.ts)
+    "allowImportingTsExtensions": true
   },
-  "include": ["vite.config.ts", "openapi-ts.config.ts", "playwright.config.ts"]
+  "include": [
+    "vite.config.ts",
+    "vite.search.config.ts",
+    "vite.shared.ts",
+    "openapi-ts.config.ts",
+    "playwright.config.ts"
+  ]
 }
