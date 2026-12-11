@@ -1097,6 +1097,123 @@ const SAMPLES: Sample[] = [
     code: `${importingType('@/admin/api')}export const pattern = '**/api/admin/v1/**'\n`,
   },
 
+  // tests/support/shared/ は search にも依存しない(Admin と対称。Search の依存の制限)
+  {
+    title: 'shared が @/search/** の型を import',
+    path: 'tests/support/shared/sample.ts',
+    code: importingType('@/search/api/generated/types.gen'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が公開口 @/search/api の型だけを import',
+    path: 'tests/support/shared/sample.ts',
+    code: importingType('@/search/api'),
+    violation: violates(SHARED_SUPPORT, IMPORT, '公開口 @/search/api の型も使えません'),
+  },
+  {
+    title: 'shared が @/search を import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('@/search'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/support/search/ を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('../search/fixtures'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が src/search/ の型を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importingType('../../../src/search/api'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/e2e/search/ を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('../../e2e/search/searchHelpers'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/support/search/ から re-export',
+    path: 'tests/support/shared/sample.ts',
+    code: `export { x } from '../search/mount'\n`,
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/support/search/ を動的 import',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const load = () => import('../search/mount')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が @/search/** を動的 import',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const load = () => import('@/search/lib/keyword')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が型の位置の import() で @/search/api を参照',
+    path: 'tests/support/shared/sample.ts',
+    code: `export type Item = import('@/search/api').DocumentSearchItem\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が typeof import() で tests/support/search/ を参照',
+    path: 'tests/support/shared/sample.ts',
+    code: `export type MountModule = typeof import('../search/mount')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: "shared が文字列 '/api/search/v1' を持つ",
+    path: 'tests/support/shared/sample.ts',
+    code: `export const base = '/api/search/v1/documents'\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, "Search API のパス '/api/search/v1'"),
+  },
+  {
+    title: "shared がテンプレートリテラルに '/api/search/v1' を持つ",
+    path: 'tests/support/shared/sample.ts',
+    code: 'export const url = `/api/search/v1/${1}`\n',
+    violation: violates(SHARED_SUPPORT, SYNTAX, "Search API のパス '/api/search/v1'"),
+  },
+  {
+    title: "shared がテンプレートリテラルの途中に '/api/search/v1' を持つ",
+    path: 'tests/support/shared/sample.ts',
+    code: 'export const url = `http://localhost:15174/api/search/v1/${1}`\n',
+    violation: violates(SHARED_SUPPORT, SYNTAX, "Search API のパス '/api/search/v1'"),
+  },
+  {
+    title: 'shared がモックのパス(**/api/search/v1/**)を持つ',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const pattern = '**/api/search/v1/**'\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, "Search API のパス '/api/search/v1'"),
+  },
+  {
+    title: 'shared が e2eServer.ts と同じ形の /search/ を含む URL を持つ(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: 'export const E2E_SEARCH_PORT = 15174\nexport const E2E_SEARCH_BASE_URL = `http://localhost:${E2E_SEARCH_PORT}/search/`\n',
+  },
+  {
+    title: 'shared が Search API 以外の /search/ を含む URL を持つ(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const url = 'http://localhost:15174/search/src/search/api/index.ts'\n`,
+  },
+  {
+    title: 'shared が名前に search を含むだけのファイルを import(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('./searchLikeName'),
+  },
+  {
+    title: 'shared が search で終わるだけのディレクトリを import(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('./research/x'),
+  },
+  {
+    title: 'tests/support/search/ は公開口の型とモックのパスを使ってよい(許される)',
+    path: 'tests/support/search/sample.ts',
+    code: `${importingType('@/search/api')}export const pattern = '**/api/search/v1/**'\n`,
+  },
+
   // ── 未所属: ts 以外の拡張子も対象(scss・css・画像などは対象外)
   {
     title: '未所属の .mts',
@@ -1522,6 +1639,120 @@ const SAMPLES: Sample[] = [
     title: 'tests/support/search/ が公開口 @/search/api の型を import(許される)',
     path: 'tests/support/search/sample.ts',
     code: importingType('@/search/api'),
+  },
+
+  // アプリ内の親ディレクトリへの相対パス(`../api/…`)でも、API の中身は import できない(SR-2 の相対パス版)
+  {
+    title: 'src/search/ のテストが親ディレクトリの api/generated を相対パスで import',
+    path: 'src/search/queries/sample.test.ts',
+    code: importing('../api/generated/client.gen'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'src/search/ のテストが親ディレクトリの api/generated を動的 import',
+    path: 'src/search/queries/sample.test.ts',
+    code: `export const load = () => import('../api/generated/sdk.gen')\n`,
+    violation: violates('SR-2', SYNTAX, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'src/search/ のテストが 2 つ上の api/ の中身を相対パスで import',
+    path: 'src/search/queries/mutations/sample.test.ts',
+    code: importing('../../api/errors/toApiError'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'src/search/ のテストが同じ階層の api/ の中身を相対パスで動的 import',
+    path: 'src/search/sample.test.ts',
+    code: `export const load = () => import('./api/generated/sdk.gen')\n`,
+    violation: violates('SR-2', SYNTAX, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'src/search/ のテストが公開口 ../api を相対パスで import(許される)',
+    path: 'src/search/queries/sample.test.ts',
+    code: importing('../api'),
+  },
+  {
+    title: 'src/search/ のテストが公開口 ../api/index を相対パスで import(許される)',
+    path: 'src/search/queries/sample.test.ts',
+    code: importing('../api/index'),
+  },
+  {
+    title: 'src/search/ のテストが公開口 ../api を動的 import(許される)',
+    path: 'src/search/queries/sample.test.ts',
+    code: `export const load = () => import('../api')\n`,
+  },
+  {
+    title: 'src/search/api/ のテストが ../generated を import(許される)',
+    path: 'src/search/api/errors/sample.test.ts',
+    code: importing('../generated/types.gen'),
+  },
+  {
+    title: 'src/search/api/ のテストが ./generated を動的 import(許される)',
+    path: 'src/search/api/sample.test.ts',
+    code: `export const load = () => import('./generated/client.gen')\n`,
+  },
+
+  // アプリ内の親ディレクトリへの相対パス(`../api/…`)でも、API の中身は import できない(R2 の相対パス版)
+  {
+    title: 'src/admin/ のテストが親ディレクトリの api/generated を相対パスで import',
+    path: 'src/admin/queries/sample.test.ts',
+    code: importing('../api/generated/client.gen'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title: 'src/admin/ のテストが親ディレクトリの api/generated を動的 import',
+    path: 'src/admin/queries/sample.test.ts',
+    code: `export const load = () => import('../api/generated/sdk.gen')\n`,
+    violation: violates('R2', SYNTAX, '依存ルール(R2)'),
+  },
+  {
+    title: 'src/admin/ のテストが 2 つ上の api/ の中身を相対パスで import',
+    path: 'src/admin/queries/mutations/sample.test.ts',
+    code: importing('../../api/errors/toApiError'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title: 'src/admin/ のテストが同じ階層の api/ の中身を相対パスで動的 import',
+    path: 'src/admin/sample.test.ts',
+    code: `export const load = () => import('./api/generated/sdk.gen')\n`,
+    violation: violates('R2', SYNTAX, '依存ルール(R2)'),
+  },
+  {
+    title: 'src/admin/ のテストが公開口 ../api を相対パスで import(許される)',
+    path: 'src/admin/queries/sample.test.ts',
+    code: importing('../api'),
+  },
+  {
+    title: 'src/admin/ のテストが公開口 ../api/index を相対パスで import(許される)',
+    path: 'src/admin/queries/sample.test.ts',
+    code: importing('../api/index'),
+  },
+  {
+    title: 'src/admin/ のテストが公開口 ../api を動的 import(許される)',
+    path: 'src/admin/queries/sample.test.ts',
+    code: `export const load = () => import('../api')\n`,
+  },
+  {
+    title: 'src/admin/api/ のテストが ../generated を import(許される)',
+    path: 'src/admin/api/errors/sample.test.ts',
+    code: importing('../generated/types.gen'),
+  },
+  {
+    title: 'src/admin/api/ のテストが ./generated を動的 import(許される)',
+    path: 'src/admin/api/sample.test.ts',
+    code: `export const load = () => import('./generated/client.gen')\n`,
+  },
+  {
+    title: 'src/admin/ のテストが ../../api/client を相対パスで import',
+    path: 'src/admin/queries/mutations/sample.test.ts',
+    code: importing('../../api/client'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title: 'src/search/ のテストが ../../api/client を相対パスで import',
+    path: 'src/search/queries/mutations/sample.test.ts',
+    code: importing('../../api/client'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
   },
 
   // ── SR-3: vue-query は search/queries と search/app/setupQuery.ts だけ

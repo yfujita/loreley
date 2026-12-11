@@ -487,31 +487,36 @@ function appIsolationRules(appName, messages) {
 }
 
 /**
- * tests/support/shared/ に適用する規則(F 6 章の注記「tests/support/shared/ の依存の制限」)。
- * shared は admin に依存しない共通のテスト基盤なので、tests の規則に加えて admin への依存(公開口の型を含む)を禁止する。
+ * tests/support/shared/ に適用する規則(F 6 章の注記「tests/support/shared/ の依存の制限」。Search にも同じ考え方を広げる)。
+ * shared は admin・search に依存しない共通のテスト基盤なので、tests の規則に加えて、どちらのアプリへの依存(公開口の型を含む)も禁止する。
  */
 function buildTestsSupportSharedRules() {
   const prefix = '依存ルール(tests/support/shared):'
-  const adminApiPathMessage = `${prefix} shared には Admin API のパス '/api/admin/v1' を書きません(モックのパスも。admin 固有のものは tests/support/admin/ に置く)。`
-  const isolation = appIsolationRules('admin', {
-    // tests/support/admin/・src/admin/ のほか、tests/e2e/admin/ なども止める。
-    relative: `${prefix} shared から admin という名前のディレクトリへの相対 import はしません(shared は admin に依存しない共通基盤)。`,
-    alias: `${prefix} shared は @/admin・@/admin/** を import しません。shared では公開口 @/admin/api の型も使えません。`,
-    dynamicImport: `${prefix} shared から admin(@/admin/**・admin という名前のディレクトリ)を動的 import() しません。`,
-    typeImport: `${prefix} shared は型の位置の import() でも admin(@/admin/**・admin という名前のディレクトリ)を参照しません。shared では公開口 @/admin/api の型も使えません。`,
-  })
-
-  return extendTestRules({
-    patterns: isolation.patterns,
-    syntaxRules: [
+  const apps = [
+    { appName: 'admin', apiLabel: 'Admin', apiPath: '/api/admin/v1' },
+    { appName: 'search', apiLabel: 'Search', apiPath: '/api/search/v1' },
+  ]
+  const patterns = []
+  const syntaxRules = []
+  for (const { appName, apiLabel, apiPath } of apps) {
+    const isolation = appIsolationRules(appName, {
+      // tests/support/<app>/・src/<app>/ のほか、tests/e2e/<app>/ なども止める。
+      relative: `${prefix} shared から ${appName} という名前のディレクトリへの相対 import はしません(shared は ${appName} に依存しない共通基盤)。`,
+      alias: `${prefix} shared は @/${appName}・@/${appName}/** を import しません。shared では公開口 @/${appName}/api の型も使えません。`,
+      dynamicImport: `${prefix} shared から ${appName}(@/${appName}/**・${appName} という名前のディレクトリ)を動的 import() しません。`,
+      typeImport: `${prefix} shared は型の位置の import() でも ${appName}(@/${appName}/**・${appName} という名前のディレクトリ)を参照しません。shared では公開口 @/${appName}/api の型も使えません。`,
+    })
+    const apiPathMessage = `${prefix} shared には ${apiLabel} API のパス '${apiPath}' を書きません(モックのパスも。${appName} 固有のものは tests/support/${appName}/ に置く)。`
+    // esquery の正規表現では `/` を `\/` にエスケープする。
+    const apiPathRegex = `/${apiPath.replaceAll('/', '\\/')}/`
+    patterns.push(...isolation.patterns)
+    syntaxRules.push(
       ...isolation.syntaxRules,
-      { selector: 'Literal[value=/\\/api\\/admin\\/v1/]', message: adminApiPathMessage },
-      {
-        selector: 'TemplateElement[value.raw=/\\/api\\/admin\\/v1/]',
-        message: adminApiPathMessage,
-      },
-    ],
-  })
+      { selector: `Literal[value=${apiPathRegex}]`, message: apiPathMessage },
+      { selector: `TemplateElement[value.raw=${apiPathRegex}]`, message: apiPathMessage },
+    )
+  }
+  return extendTestRules({ patterns, syntaxRules })
 }
 
 /**
@@ -530,9 +535,12 @@ function buildTestsSupportAppRules(ownApp, otherApp) {
 }
 
 /**
- * src/admin/・src/search/ の中に置いたテスト(`*.test.ts`)に適用する規則(SR-1)。
- * ソースのゾーンに属さない(テストは tests の規則になる)ので、SR-1(相手のアプリを import しない)が素通りしないよう、
- * tests の規則に、相手のアプリへの依存の禁止を足す。
+ * src/admin/・src/search/ の中に置いたテスト(`*.test.ts`)に適用する規則(SR-1・R2・SR-2 の相対パス版)。
+ * ソースのゾーンに属さない(テストは tests の規則になる)ので、次を tests の規則に足す。
+ * - SR-1: 相手のアプリを import しない(素通りしないように)。
+ * - R2・SR-2: アプリ内の親ディレクトリへの相対パス(`../api/generated/…`)で API の中身を import しない。
+ *   tests の規則の regex は、パスに `admin/api`・`search/api` を含む場合だけ止まるので、これを補う。
+ *   公開口(`../api`・`../api/index`)と、API の中のテストの `./generated`(`api/` を含まない)は許可する。
  */
 function buildAppSourceTestRules(ownApp, otherApp) {
   const prefix = '依存ルール(SR-1):'
@@ -542,7 +550,23 @@ function buildAppSourceTestRules(ownApp, otherApp) {
     dynamicImport: `${prefix} src/${ownApp}/ のテストから ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を動的 import() しません。`,
     typeImport: `${prefix} src/${ownApp}/ のテストは型の位置の import() でも ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を参照しません。`,
   })
-  return extendTestRules(isolation)
+  const apiRuleName = ownApp === 'admin' ? 'R2' : 'SR-2'
+  const apiMessage = `依存ルール(${apiRuleName}): テストでも ${ownApp}/api/ の中身を、親ディレクトリへの相対パス(../api/…)で直接 import しません。公開口 @/${ownApp}/api から。`
+  // `api/` セグメントの下のうち、公開口(`api`・`api/index`)以外。`shared/api` などの無関係な `api/` を巻き込まないよう、
+  // src/shared・tests のテストにはこの規則を掛けない。
+  const apiInternalRegex = '^\\.{1,2}/(?:.*/)?api/(?!index(?:\\.ts)?$).+'
+  // esquery の正規表現では `/` を `\/` にエスケープする。
+  const apiInternalEsqueryRegex = `/${apiInternalRegex.replaceAll('/', '\\/')}/`
+  return extendTestRules({
+    patterns: [...isolation.patterns, { regex: apiInternalRegex, message: apiMessage }],
+    syntaxRules: [
+      ...isolation.syntaxRules,
+      {
+        selector: `ImportExpression[source.value=${apiInternalEsqueryRegex}]`,
+        message: apiMessage,
+      },
+    ],
+  })
 }
 
 /**

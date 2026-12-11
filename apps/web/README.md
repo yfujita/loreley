@@ -246,7 +246,7 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 
 モジュール間の依存(層の向き、`@/` 別名の使用、Vuetify・Vue Query・`@mdi/js`・HTTP の使用場所など。R1〜R17)は、`eslint.config.js` の `no-restricted-imports` などで機械検査する。`npm run lint` が検査する。規則を変えたときに違反が止まらなくならないよう、違反サンプルのテストが `tests/support/dependencyRules.test.ts`(と `dependencyMatrix.test.ts`)にある。設計は `docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.9.md` の 6 章。
 
-Search View(`src/search/`・`tests/support/search/`)には、`admin/` と `search/` が互いに import しないこと(SR-1)をはじめとする SR-1〜10 が掛かる。`eslint.config.js` のゾーン(`search-*`・`tests-src-admin`・`tests-src-search`・`tests-support-admin`・`tests-support-search`)で検査し、規則ごとの拒否と許可のサンプルを `tests/support/dependencyRules.test.ts` に置く。テストにも掛かるもの(SR-1 の `src/admin|search` 内のテスト、SR-2 の `search/api` の内部への import、SR-6 の `tests/support/admin|search` の隔離)を含む。設計は `docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md` の 13 章(差分版 v0.2 の 11 章もあわせて読む)。
+Search View(`src/search/`・`tests/support/search/`)には、`admin/` と `search/` が互いに import しないこと(SR-1)をはじめとする SR-1〜10 が掛かる。`eslint.config.js` のゾーン(`search-*`・`tests-src-admin`・`tests-src-search`・`tests-support-admin`・`tests-support-search`)で検査し、規則ごとの拒否と許可のサンプルを `tests/support/dependencyRules.test.ts` に置く。テストにも掛かるもの(SR-1 の `src/admin|search` 内のテスト、SR-2 の `search/api` の内部への import(`src/admin|search` のテストの `../api/…` による相対パスも止める。Admin の R2 も同じ)、SR-6 の `tests/support/admin|search` の隔離)を含む。`tests/support/shared/` は Admin にも Search にも依存しない。設計は `docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md` の 13 章(差分版 v0.2 の 11 章もあわせて読む)。
 
 ### `tests/support/shared/` の依存の制限
 
