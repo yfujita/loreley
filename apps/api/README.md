@@ -193,7 +193,7 @@ docker run --restart unless-stopped \
   uv run python -m loreley_api.search.openapi_export <出力パス>   # Search API
   ```
 
-  Admin API の JSON はリポジトリにコミットする(FARC-P-6)。置き場と、再生成の差分検査は、フロントエンドの型生成の手順が決める。Search API の出力は今はコミットしない(使う側がまだない)
+  Admin API・Search API の JSON はどちらもリポジトリ(`apps/web/openapi/`)にコミットする(FARC-P-6、SFE-P-7)。置き場と、再生成の差分検査は、フロントエンドの型生成(`apps/web` の `npm run gen:api`・`npm run gen:api:check`)が行う
 
 ## 7. 開発・テスト
 

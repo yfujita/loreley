@@ -1,5 +1,6 @@
 // @vitest-environment node
-// 依存ルール R1〜R17(F 6 章)・tests/support/shared/ の依存の制限(F 6 章の注記)と、それを表す eslint.config.js のゾーンの回帰テスト。
+// 依存ルール R1〜R17(F 6 章)・tests/support/shared/ の依存の制限(F 6 章の注記)・Search の SR-1〜10(SFE 13 章)と、
+// それを表す eslint.config.js のゾーンの回帰テスト。
 // `npm run lint` は実ファイルしか検査しないので、規則を変えたときに、違反が止まらなくなることをここで検出する。
 // 各行は「ファイルの場所(ゾーンが決まる)・コード・期待する違反」。違反を期待しない行は、例外として許される書き方。
 import { readdirSync } from 'node:fs'
@@ -34,6 +35,8 @@ const SYNTAX = 'no-restricted-syntax'
 /** tests/support/shared/ の依存の制限(R 番号を付けない規則。F 6 章の注記) */
 const SHARED_SUPPORT = 'tests/support/shared'
 const SHARED_SUPPORT_MESSAGE = '依存ルール(tests/support/shared)'
+/** `SR-1` は `SR-10` の部分文字列なので、括弧まで含めて判定する。 */
+const SR1_MESSAGE = '依存ルール(SR-1)'
 
 const violates = (rule: string, ruleId: string, message = rule): Violation => ({
   rule,
@@ -1094,6 +1097,123 @@ const SAMPLES: Sample[] = [
     code: `${importingType('@/admin/api')}export const pattern = '**/api/admin/v1/**'\n`,
   },
 
+  // tests/support/shared/ は search にも依存しない(Admin と対称。Search の依存の制限)
+  {
+    title: 'shared が @/search/** の型を import',
+    path: 'tests/support/shared/sample.ts',
+    code: importingType('@/search/api/generated/types.gen'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が公開口 @/search/api の型だけを import',
+    path: 'tests/support/shared/sample.ts',
+    code: importingType('@/search/api'),
+    violation: violates(SHARED_SUPPORT, IMPORT, '公開口 @/search/api の型も使えません'),
+  },
+  {
+    title: 'shared が @/search を import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('@/search'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/support/search/ を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('../search/fixtures'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が src/search/ の型を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importingType('../../../src/search/api'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/e2e/search/ を相対パスで import',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('../../e2e/search/searchHelpers'),
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/support/search/ から re-export',
+    path: 'tests/support/shared/sample.ts',
+    code: `export { x } from '../search/mount'\n`,
+    violation: violates(SHARED_SUPPORT, IMPORT, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が tests/support/search/ を動的 import',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const load = () => import('../search/mount')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が @/search/** を動的 import',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const load = () => import('@/search/lib/keyword')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が型の位置の import() で @/search/api を参照',
+    path: 'tests/support/shared/sample.ts',
+    code: `export type Item = import('@/search/api').DocumentSearchItem\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: 'shared が typeof import() で tests/support/search/ を参照',
+    path: 'tests/support/shared/sample.ts',
+    code: `export type MountModule = typeof import('../search/mount')\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, SHARED_SUPPORT_MESSAGE),
+  },
+  {
+    title: "shared が文字列 '/api/search/v1' を持つ",
+    path: 'tests/support/shared/sample.ts',
+    code: `export const base = '/api/search/v1/documents'\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, "Search API のパス '/api/search/v1'"),
+  },
+  {
+    title: "shared がテンプレートリテラルに '/api/search/v1' を持つ",
+    path: 'tests/support/shared/sample.ts',
+    code: 'export const url = `/api/search/v1/${1}`\n',
+    violation: violates(SHARED_SUPPORT, SYNTAX, "Search API のパス '/api/search/v1'"),
+  },
+  {
+    title: "shared がテンプレートリテラルの途中に '/api/search/v1' を持つ",
+    path: 'tests/support/shared/sample.ts',
+    code: 'export const url = `http://localhost:15174/api/search/v1/${1}`\n',
+    violation: violates(SHARED_SUPPORT, SYNTAX, "Search API のパス '/api/search/v1'"),
+  },
+  {
+    title: 'shared がモックのパス(**/api/search/v1/**)を持つ',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const pattern = '**/api/search/v1/**'\n`,
+    violation: violates(SHARED_SUPPORT, SYNTAX, "Search API のパス '/api/search/v1'"),
+  },
+  {
+    title: 'shared が e2eServer.ts と同じ形の /search/ を含む URL を持つ(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: 'export const E2E_SEARCH_PORT = 15174\nexport const E2E_SEARCH_BASE_URL = `http://localhost:${E2E_SEARCH_PORT}/search/`\n',
+  },
+  {
+    title: 'shared が Search API 以外の /search/ を含む URL を持つ(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: `export const url = 'http://localhost:15174/search/src/search/api/index.ts'\n`,
+  },
+  {
+    title: 'shared が名前に search を含むだけのファイルを import(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('./searchLikeName'),
+  },
+  {
+    title: 'shared が search で終わるだけのディレクトリを import(許される)',
+    path: 'tests/support/shared/sample.ts',
+    code: importing('./research/x'),
+  },
+  {
+    title: 'tests/support/search/ は公開口の型とモックのパスを使ってよい(許される)',
+    path: 'tests/support/search/sample.ts',
+    code: `${importingType('@/search/api')}export const pattern = '**/api/search/v1/**'\n`,
+  },
+
   // ── 未所属: ts 以外の拡張子も対象(scss・css・画像などは対象外)
   {
     title: '未所属の .mts',
@@ -1107,6 +1227,983 @@ const SAMPLES: Sample[] = [
     code: `export const a = 1\n`,
     violation: violates('未所属', SYNTAX, 'ゾーン'),
   },
+
+  // ══ Search(SFE 13 章)。F の R1・R3・R13・R15 の文言の変更(13.1)と SR-1〜10(13.2)
+  // ── R1: shared は search/ も import しない
+  {
+    title: 'shared/lib が search/lib を import',
+    path: 'src/shared/lib/sample.ts',
+    code: importing('@/search/lib/a'),
+    violation: violates('R1', IMPORT, '依存ルール(R1)'),
+  },
+  {
+    title: 'shared/ui の .vue が search/assets の画像を import',
+    path: 'src/shared/ui/SampleTag.vue',
+    code: vueFile(`import url from '@/search/assets/mascot/x.jpg'\nvoid url`),
+    violation: violates('R1', IMPORT, '依存ルール(R1)'),
+  },
+  {
+    title: 'shared/api が公開口 @/search/api の型を import',
+    path: 'src/shared/api/sample.ts',
+    code: importingType('@/search/api'),
+    violation: violates('R1', IMPORT, '依存ルール(R1)'),
+  },
+
+  // ── R3: HTTP の入口に search/api を足した。'/api/search/v1' は search/api の中だけ
+  {
+    title: 'search/lib が fetch を呼ぶ',
+    path: 'src/search/lib/sample.ts',
+    code: `export const response = fetch('/x')\n`,
+    violation: violates('R3', GLOBALS),
+  },
+  {
+    title: 'search/components の .vue が window.fetch を参照',
+    path: 'src/search/components/SampleRow.vue',
+    code: vueFile(`const request = window.fetch\nvoid request`),
+    violation: violates('R3', PROPERTIES),
+  },
+  {
+    title: 'search/queries が XMLHttpRequest を使う',
+    path: 'src/search/queries/sample.ts',
+    code: `export const request = new XMLHttpRequest()\n`,
+    violation: violates('R3', GLOBALS),
+  },
+  {
+    title: 'search/queries が @hey-api/* を import',
+    path: 'src/search/queries/sample.ts',
+    code: importing('@hey-api/client-fetch'),
+    violation: violates('R3', IMPORT),
+  },
+  {
+    title: "search/lib が文字列 '/api/search/v1' を持つ",
+    path: 'src/search/lib/sample.ts',
+    code: `export const base = '/api/search/v1/documents'\n`,
+    violation: violates('R3', SYNTAX, '/api/search/v1'),
+  },
+  {
+    title: "search/composables がテンプレートリテラルに '/api/search/v1' を持つ",
+    path: 'src/search/composables/sample.ts',
+    code: 'export const url = `/api/search/v1/${1}`\n',
+    violation: violates('R3', SYNTAX, '/api/search/v1'),
+  },
+  {
+    title: "shared/api が文字列 '/api/search/v1' を持つ",
+    path: 'src/shared/api/sample.ts',
+    code: `export const base = '/api/search/v1'\n`,
+    violation: violates('R3', SYNTAX, '/api/search/v1'),
+  },
+  {
+    title: "admin/api が文字列 '/api/search/v1' を持つ",
+    path: 'src/admin/api/sample.ts',
+    code: `export const base = '/api/search/v1'\n`,
+    violation: violates('R3', SYNTAX, '/api/search/v1'),
+  },
+  {
+    title: "search/api が文字列 '/api/admin/v1' を持つ",
+    path: 'src/search/api/sample.ts',
+    code: `export const base = '/api/admin/v1'\n`,
+    violation: violates('R3', SYNTAX, '/api/admin/v1'),
+  },
+  {
+    title: "search/api が fetch・@hey-api/*・文字列 '/api/search/v1' を使う(許される)",
+    path: 'src/search/api/sample.ts',
+    code: `import { x } from '@hey-api/client-fetch'\nexport { x }\nexport const response = fetch('/api/search/v1')\nexport const url = \`/api/search/v1/\${1}\`\n`,
+  },
+  {
+    title: 'テストが Search API のモックのパスを書く(許される)',
+    path: 'src/search/api/sample.test.ts',
+    code: `export const pattern = '**/api/search/v1/**'\n`,
+  },
+
+  // ── R13: createVuetify は search/app/setupVuetify.ts でも可。Search の部品(vuetify)は components の .vue だけ
+  {
+    title: 'search/app/setupVuetify.ts が createVuetify を import(許される)',
+    path: 'src/search/app/setupVuetify.ts',
+    code: importing('vuetify'),
+  },
+  {
+    title: 'search/app の setupVuetify.ts 以外が createVuetify を import',
+    path: 'src/search/app/router.ts',
+    code: importing('vuetify'),
+    violation: violates('R13', IMPORT),
+  },
+  {
+    title: 'search/app/App.vue が vuetify の部品を import(SFE 13.3 に無い)',
+    path: 'src/search/app/App.vue',
+    code: vueFile(`import { VApp } from 'vuetify/components'\nvoid VApp`),
+    violation: violates('R13', IMPORT),
+  },
+  {
+    title: 'search/components の .vue が vuetify の部品を import(許される)',
+    path: 'src/search/components/SampleRow.vue',
+    code: vueFile(`import { VBtn } from 'vuetify/components'\nvoid VBtn`),
+  },
+  {
+    title: 'search/components の .vue が createVuetify を import',
+    path: 'src/search/components/SampleRow.vue',
+    code: vueFile(`import { createVuetify } from 'vuetify'\nvoid createVuetify`),
+    violation: violates('R13', IMPORT, 'search/app/setupVuetify.ts'),
+  },
+  {
+    title: 'search/components の .vue が vuetify/styles を import',
+    path: 'src/search/components/SampleRow.vue',
+    code: vueFile(`import 'vuetify/styles'`),
+    violation: violates('R13', IMPORT),
+  },
+  {
+    title: 'search/components の .ts が vuetify の値を import',
+    path: 'src/search/components/sample.ts',
+    code: importing('vuetify/components'),
+    violation: violates('R13', IMPORT),
+  },
+  {
+    title: 'search/components の .ts が vuetify の型を import(許される)',
+    path: 'src/search/components/sample.ts',
+    code: importingType('vuetify/components'),
+  },
+  {
+    title: 'search/pages の .vue が vuetify の部品を import(SFE 13.3 に無い)',
+    path: 'src/search/pages/SearchPage.vue',
+    code: vueFile(`import { VBtn } from 'vuetify/components'\nvoid VBtn`),
+    violation: violates('R13', IMPORT),
+  },
+  {
+    title: 'search/main.ts が vuetify/styles を import(許される)',
+    path: 'src/search/main.ts',
+    code: `import 'vuetify/styles'\n`,
+  },
+  {
+    title: 'search/main.ts が vuetify の部品を import',
+    path: 'src/search/main.ts',
+    code: importing('vuetify/components'),
+    violation: violates('R13', IMPORT),
+  },
+
+  // ── R15: admin/app を import するのは Admin の src/main.ts だけ(search/main.ts は SR-1 で止まる)
+  {
+    title: 'search/main.ts が admin/app を import',
+    path: 'src/search/main.ts',
+    code: importing('@/admin/app/App.vue'),
+    violation: violates('R15', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'Admin の main.ts が search/app を import',
+    path: 'src/main.ts',
+    code: importing('@/search/app/App.vue'),
+    violation: violates('R15', IMPORT, SR1_MESSAGE),
+  },
+
+  // ── SR-1: admin/ と search/ は互いに import しない(型・MODULES に無い配下・相対 import も)
+  {
+    title: 'admin/lib が search/lib を import',
+    path: 'src/admin/lib/sample.ts',
+    code: importing('@/search/lib/a'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'admin/components が公開口 @/search/api の型を import',
+    path: 'src/admin/components/sample.ts',
+    code: importingType('@/search/api'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'admin/features の .vue が search/components を import',
+    path: 'src/admin/features/jobs/pages/SampleJobPage.vue',
+    code: vueFile(`import SearchForm from '@/search/components/SearchForm.vue'\nvoid SearchForm`),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'admin/components の .vue が search/assets の画像を import',
+    path: 'src/admin/components/SampleCard.vue',
+    code: vueFile(`import url from '@/search/assets/mascot/x.jpg'\nvoid url`),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'admin/app が @/search を import',
+    path: 'src/admin/app/setupRouter.ts',
+    code: importing('@/search'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'Admin の main.ts が公開口 @/search/api を import',
+    path: 'src/main.ts',
+    code: importing('@/search/api'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'search/components が admin/components を import',
+    path: 'src/search/components/sample.ts',
+    code: importing('@/admin/components/a'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'search/lib が公開口 @/admin/api の型を import',
+    path: 'src/search/lib/sample.ts',
+    code: importingType('@/admin/api'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'search/app が admin/app を import',
+    path: 'src/search/app/router.ts',
+    code: importing('@/admin/app/setupRouter'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'search/api が admin/api の生成コードを import',
+    path: 'src/search/api/sample.ts',
+    code: importing('@/admin/api/generated/client.gen'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'search/lib が admin/ を相対パスで import',
+    path: 'src/search/lib/sample.ts',
+    code: importing('../../admin/lib/a'),
+    violation: violates('SR-1', IMPORT, '親ディレクトリ'),
+  },
+  {
+    title: 'admin/lib が search/ を相対パスで import',
+    path: 'src/admin/lib/sample.ts',
+    code: importing('../../search/lib/a'),
+    violation: violates('SR-1', IMPORT, '親ディレクトリ'),
+  },
+  {
+    title: 'search/components の .vue が shared/ui の部品を import(許される)',
+    path: 'src/search/components/SampleState.vue',
+    code: vueFile(`import StateBlock from '@/shared/ui/StateBlock.vue'\nvoid StateBlock`),
+  },
+
+  // src/admin/・src/search/ の中のテストにも SR-1 を掛ける(テストはソースのゾーンに属さないので、別のゾーンで止める)
+  {
+    title: 'src/search/ のテストが @/admin/** を import',
+    path: 'src/search/lib/sample.test.ts',
+    code: importing('@/admin/lib/a'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/search/ のテストが公開口 @/admin/api の型を import',
+    path: 'src/search/queries/sample.test.ts',
+    code: importingType('@/admin/api'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/search/ のテストが tests/support/admin/ を相対パスで import',
+    path: 'src/search/lib/sample.test.ts',
+    code: importing('../../../tests/support/admin/mount'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/search/ のテストが @/admin/** を動的 import',
+    path: 'src/search/lib/sample.test.ts',
+    code: `export const load = () => import('@/admin/lib/a')\n`,
+    violation: violates('SR-1', SYNTAX, SR1_MESSAGE),
+  },
+  {
+    title: 'src/admin/ のテストが @/search/** を import',
+    path: 'src/admin/lib/sample.test.ts',
+    code: importing('@/search/lib/a'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/admin/ のテストが公開口 @/search/api の型を import',
+    path: 'src/admin/api/sample.test.ts',
+    code: importingType('@/search/api'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/admin/ のテストが tests/support/search/ を相対パスで import',
+    path: 'src/admin/lib/sample.test.ts',
+    code: importing('../../../tests/support/search/mount'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/admin/ のテストが型の位置の import() で @/search/** を参照',
+    path: 'src/admin/lib/sample.test.ts',
+    code: `export type A = import('@/search/lib/a').A\n`,
+    violation: violates('SR-1', SYNTAX, SR1_MESSAGE),
+  },
+  {
+    title: 'src/search/ のテストが admin/api の生成コードを import(tests の規則を引き継ぐ)',
+    path: 'src/search/lib/sample.test.ts',
+    code: importing('@/admin/api/generated/client.gen'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title:
+      'src/search/ のテストが自分・shared・tests/support/search/・公開口 @/search/api を使う(許される)',
+    path: 'src/search/lib/sample.test.ts',
+    code: [
+      `import { a } from './keyword'`,
+      `import { b } from '@/shared/lib/datetime'`,
+      `import { c } from '../../../tests/support/search/mount'`,
+      `import type { D } from '@/search/api'`,
+      `export { a, b, c }`,
+      `export type E = D`,
+      '',
+    ].join('\n'),
+  },
+  {
+    title: 'src/admin/ のテストが名前に search を含むだけのファイルを import(許される)',
+    path: 'src/admin/lib/sample.test.ts',
+    code: importing('./searchParamsStub'),
+  },
+
+  // ── SR-2: search/api/generated は search/api の中だけ。外は公開口 @/search/api から
+  {
+    title: 'search/queries が search/api の generated を import',
+    path: 'src/search/queries/sample.ts',
+    code: importing('@/search/api/generated'),
+    violation: violates('SR-2', IMPORT),
+  },
+  {
+    title: 'search/queries が公開口以外の深い import(client)をする',
+    path: 'src/search/queries/sample.ts',
+    code: importing('@/search/api/client'),
+    violation: violates('SR-2', IMPORT),
+  },
+  {
+    title: 'search/lib が生成コードの型を import',
+    path: 'src/search/lib/sample.ts',
+    code: importingType('@/search/api/generated/types.gen'),
+    violation: violates('SR-2', IMPORT),
+  },
+  {
+    title: 'search/components が生成コードの型を import',
+    path: 'src/search/components/sample.ts',
+    code: importingType('@/search/api/generated/types.gen'),
+    violation: violates('SR-2', IMPORT),
+  },
+  {
+    title: 'search/app が生成コードを import',
+    path: 'src/search/app/router.ts',
+    code: importing('@/search/api/generated/sdk.gen'),
+    violation: violates('SR-2', IMPORT),
+  },
+  {
+    title: 'search/api の中での ./generated と @/search/api/generated の import(許される)',
+    path: 'src/search/api/sample.ts',
+    code: `import { a } from './generated/sdk.gen'\nimport { b } from '@/search/api/generated'\nexport { a, b }\n`,
+  },
+  {
+    title: 'search/queries が公開口 @/search/api を import(許される)',
+    path: 'src/search/queries/sample.ts',
+    code: importing('@/search/api'),
+  },
+  // テストにも SR-2 を掛ける(F の R2 の Search 版)
+  {
+    title: 'search/queries のテストが生成コードを @/ で import',
+    path: 'src/search/queries/sample.test.ts',
+    code: importing('@/search/api/generated/sdk.gen'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'tests/support/search/ が生成コードの型を @/ で import',
+    path: 'tests/support/search/sample.ts',
+    code: importingType('@/search/api/generated/types.gen'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'tests/e2e/search/ が生成コードを @/ で import',
+    path: 'tests/e2e/search/sample.ts',
+    code: importing('@/search/api/generated/client.gen'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'テストが search/api の中身(client)を @/ で import',
+    path: 'tests/support/sample.ts',
+    code: importing('@/search/api/client'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'テストが生成コードを相対パスで import',
+    path: 'tests/support/sample.ts',
+    code: importing('../../src/search/api/generated/client.gen'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'テストが生成コードを動的 import',
+    path: 'tests/support/sample.ts',
+    code: `export const load = () => import('../../src/search/api/generated/client.gen')\n`,
+    violation: violates('SR-2', SYNTAX, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'search/api の中のテストが ./generated を import(許される)',
+    path: 'src/search/api/sample.test.ts',
+    code: importing('./generated/client.gen'),
+  },
+  {
+    title: 'テストが公開口 @/search/api を import(許される)',
+    path: 'src/search/queries/sample.test.ts',
+    code: importing('@/search/api'),
+  },
+  {
+    title: 'tests/support/search/ が公開口 @/search/api の型を import(許される)',
+    path: 'tests/support/search/sample.ts',
+    code: importingType('@/search/api'),
+  },
+
+  // アプリ内の親ディレクトリへの相対パス(`../api/…`)でも、API の中身は import できない(SR-2 の相対パス版)
+  {
+    title: 'src/search/ のテストが親ディレクトリの api/generated を相対パスで import',
+    path: 'src/search/queries/sample.test.ts',
+    code: importing('../api/generated/client.gen'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'src/search/ のテストが親ディレクトリの api/generated を動的 import',
+    path: 'src/search/queries/sample.test.ts',
+    code: `export const load = () => import('../api/generated/sdk.gen')\n`,
+    violation: violates('SR-2', SYNTAX, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'src/search/ のテストが 2 つ上の api/ の中身を相対パスで import',
+    path: 'src/search/queries/mutations/sample.test.ts',
+    code: importing('../../api/errors/toApiError'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'src/search/ のテストが同じ階層の api/ の中身を相対パスで動的 import',
+    path: 'src/search/sample.test.ts',
+    code: `export const load = () => import('./api/generated/sdk.gen')\n`,
+    violation: violates('SR-2', SYNTAX, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'src/search/ のテストが公開口 ../api を相対パスで import(許される)',
+    path: 'src/search/queries/sample.test.ts',
+    code: importing('../api'),
+  },
+  {
+    title: 'src/search/ のテストが公開口 ../api/index を相対パスで import(許される)',
+    path: 'src/search/queries/sample.test.ts',
+    code: importing('../api/index'),
+  },
+  {
+    title: 'src/search/ のテストが公開口 ../api を動的 import(許される)',
+    path: 'src/search/queries/sample.test.ts',
+    code: `export const load = () => import('../api')\n`,
+  },
+  {
+    title: 'src/search/api/ のテストが ../generated を import(許される)',
+    path: 'src/search/api/errors/sample.test.ts',
+    code: importing('../generated/types.gen'),
+  },
+  {
+    title: 'src/search/api/ のテストが ./generated を動的 import(許される)',
+    path: 'src/search/api/sample.test.ts',
+    code: `export const load = () => import('./generated/client.gen')\n`,
+  },
+
+  // アプリ内の親ディレクトリへの相対パス(`../api/…`)でも、API の中身は import できない(R2 の相対パス版)
+  {
+    title: 'src/admin/ のテストが親ディレクトリの api/generated を相対パスで import',
+    path: 'src/admin/queries/sample.test.ts',
+    code: importing('../api/generated/client.gen'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title: 'src/admin/ のテストが親ディレクトリの api/generated を動的 import',
+    path: 'src/admin/queries/sample.test.ts',
+    code: `export const load = () => import('../api/generated/sdk.gen')\n`,
+    violation: violates('R2', SYNTAX, '依存ルール(R2)'),
+  },
+  {
+    title: 'src/admin/ のテストが 2 つ上の api/ の中身を相対パスで import',
+    path: 'src/admin/queries/mutations/sample.test.ts',
+    code: importing('../../api/errors/toApiError'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title: 'src/admin/ のテストが同じ階層の api/ の中身を相対パスで動的 import',
+    path: 'src/admin/sample.test.ts',
+    code: `export const load = () => import('./api/generated/sdk.gen')\n`,
+    violation: violates('R2', SYNTAX, '依存ルール(R2)'),
+  },
+  {
+    title: 'src/admin/ のテストが公開口 ../api を相対パスで import(許される)',
+    path: 'src/admin/queries/sample.test.ts',
+    code: importing('../api'),
+  },
+  {
+    title: 'src/admin/ のテストが公開口 ../api/index を相対パスで import(許される)',
+    path: 'src/admin/queries/sample.test.ts',
+    code: importing('../api/index'),
+  },
+  {
+    title: 'src/admin/ のテストが公開口 ../api を動的 import(許される)',
+    path: 'src/admin/queries/sample.test.ts',
+    code: `export const load = () => import('../api')\n`,
+  },
+  {
+    title: 'src/admin/api/ のテストが ../generated を import(許される)',
+    path: 'src/admin/api/errors/sample.test.ts',
+    code: importing('../generated/types.gen'),
+  },
+  {
+    title: 'src/admin/api/ のテストが ./generated を動的 import(許される)',
+    path: 'src/admin/api/sample.test.ts',
+    code: `export const load = () => import('./generated/client.gen')\n`,
+  },
+  {
+    title: 'src/admin/ のテストが ../../api/client を相対パスで import',
+    path: 'src/admin/queries/mutations/sample.test.ts',
+    code: importing('../../api/client'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title: 'src/search/ のテストが ../../api/client を相対パスで import',
+    path: 'src/search/queries/mutations/sample.test.ts',
+    code: importing('../../api/client'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+
+  // ── SR-3: vue-query は search/queries と search/app/setupQuery.ts だけ
+  {
+    title: 'search/composables が vue-query を import',
+    path: 'src/search/composables/sample.ts',
+    code: importing('@tanstack/vue-query'),
+    violation: violates('SR-3', IMPORT),
+  },
+  {
+    title: 'search/pages の .vue が vue-query を import',
+    path: 'src/search/pages/SearchPage.vue',
+    code: vueFile(`import { useQuery } from '@tanstack/vue-query'\nvoid useQuery`),
+    violation: violates('SR-3', IMPORT),
+  },
+  {
+    title: 'search/components が vue-query の型を import',
+    path: 'src/search/components/sample.ts',
+    code: importingType('@tanstack/vue-query'),
+    violation: violates('SR-3', IMPORT),
+  },
+  {
+    title: 'search/api が vue-query を import',
+    path: 'src/search/api/sample.ts',
+    code: importing('@tanstack/vue-query'),
+    violation: violates('SR-3', IMPORT),
+  },
+  {
+    title: 'search/app の setupQuery.ts 以外が vue-query を import',
+    path: 'src/search/app/router.ts',
+    code: importing('@tanstack/vue-query'),
+    violation: violates('SR-3', IMPORT),
+  },
+  {
+    title: 'search/queries が vue-query を import(許される)',
+    path: 'src/search/queries/sample.ts',
+    code: importing('@tanstack/vue-query'),
+  },
+  {
+    title: 'search/app/setupQuery.ts が vue-query を import(許される)',
+    path: 'src/search/app/setupQuery.ts',
+    code: importing('@tanstack/vue-query'),
+  },
+
+  // ── SR-4: search/lib は純粋(vue は型も不可。型は @/search/api から import type で可)
+  {
+    title: 'search/lib が vue の値を import',
+    path: 'src/search/lib/sample.ts',
+    code: importing('vue'),
+    violation: violates('SR-4', IMPORT),
+  },
+  {
+    title: 'search/lib が vue の型を import',
+    path: 'src/search/lib/sample.ts',
+    code: importingType('vue'),
+    violation: violates('SR-4', IMPORT),
+  },
+  {
+    title: 'search/lib が vue-router を import',
+    path: 'src/search/lib/sample.ts',
+    code: importing('vue-router'),
+    violation: violates('SR-4', IMPORT),
+  },
+  {
+    title: 'search/lib が vuetify の型を import',
+    path: 'src/search/lib/sample.ts',
+    code: importingType('vuetify/components'),
+    violation: violates('SR-4', IMPORT, 'R13'),
+  },
+  {
+    title: 'search/lib が .vue を import',
+    path: 'src/search/lib/sample.ts',
+    code: importing('@/shared/ui/StateBlock.vue'),
+    violation: violates('SR-4', IMPORT),
+  },
+  {
+    title: 'search/lib が queries を import',
+    path: 'src/search/lib/sample.ts',
+    code: importing('@/search/queries/documents'),
+    violation: violates('SR-4', IMPORT),
+  },
+  {
+    title: 'search/lib が composables を import',
+    path: 'src/search/lib/sample.ts',
+    code: importing('@/search/composables/useSearchConditions'),
+    violation: violates('SR-4', IMPORT),
+  },
+  {
+    title: 'search/lib が components の型を import',
+    path: 'src/search/lib/sample.ts',
+    code: importingType('@/search/components/types'),
+    violation: violates('SR-4', IMPORT),
+  },
+  {
+    title: 'search/lib が公開口の値を import',
+    path: 'src/search/lib/sample.ts',
+    code: importing('@/search/api'),
+    violation: violates('SR-4', IMPORT),
+  },
+  {
+    title: 'search/lib が公開口の型と shared/lib を import(許される)',
+    path: 'src/search/lib/sample.ts',
+    code: `${importingType('@/search/api')}import { y } from '@/shared/lib/datetime'\nexport { y }\n`,
+  },
+
+  // ── SR-5: search/app を import するのは search/main.ts だけ。main.ts は app・@/search/api・vuetify/styles・global.css だけ
+  {
+    title: 'search/pages が search/app を import',
+    path: 'src/search/pages/SearchPage.vue',
+    code: vueFile(`import { router } from '@/search/app/router'\nvoid router`),
+    violation: violates('SR-5', IMPORT),
+  },
+  {
+    title: 'search/components が search/app を import',
+    path: 'src/search/components/sample.ts',
+    code: importing('@/search/app/router'),
+    violation: violates('SR-5', IMPORT, 'import できない'),
+  },
+  {
+    title: 'search/main.ts が pages を import',
+    path: 'src/search/main.ts',
+    code: importing('@/search/pages/SearchPage.vue'),
+    violation: violates('SR-5', IMPORT),
+  },
+  {
+    title: 'search/main.ts が lib を import',
+    path: 'src/search/main.ts',
+    code: importing('@/search/lib/searchParams'),
+    violation: violates('SR-5', IMPORT),
+  },
+  {
+    title: 'search/main.ts が shared/ui を import',
+    path: 'src/search/main.ts',
+    code: importing('@/shared/ui/useSnackbar'),
+    violation: violates('SR-5', IMPORT),
+  },
+  {
+    title: 'search/main.ts が search/api の深い import をする',
+    path: 'src/search/main.ts',
+    code: importing('@/search/api/client'),
+    violation: violates('SR-5', IMPORT, 'SR-2'),
+  },
+  {
+    title: 'search/main.ts が app・@/search/api・vuetify/styles・global.css を import(許される)',
+    path: 'src/search/main.ts',
+    code: [
+      `import 'vuetify/styles'`,
+      `import '@/shared/theme/global.css'`,
+      `import { createApp } from 'vue'`,
+      `import { configureSearchApiClient } from '@/search/api'`,
+      `import App from '@/search/app/App.vue'`,
+      `import { router } from '@/search/app/router'`,
+      `import { setupVuetify } from '@/search/app/setupVuetify'`,
+      `export { createApp, configureSearchApiClient, App, router, setupVuetify }`,
+      '',
+    ].join('\n'),
+  },
+  {
+    title: 'search/app の .vue が pages を import(許される)',
+    path: 'src/search/app/App.vue',
+    code: vueFile(`import SearchPage from '@/search/pages/SearchPage.vue'\nvoid SearchPage`),
+  },
+
+  // ── SR-6: tests/support/search/ と tests/support/admin/ は、互いと相手のアプリの src を import しない
+  {
+    title: 'tests/support/search/ が tests/support/admin/ を相対パスで import',
+    path: 'tests/support/search/sample.ts',
+    code: importing('../admin/mount'),
+    violation: violates('SR-6', IMPORT, '依存ルール(SR-6)'),
+  },
+  {
+    title: 'tests/support/search/ が src/admin/ を相対パスで import',
+    path: 'tests/support/search/sample.ts',
+    code: importing('../../../src/admin/lib/viewState'),
+    violation: violates('SR-6', IMPORT, '依存ルール(SR-6)'),
+  },
+  {
+    title: 'tests/support/search/ が公開口 @/admin/api の型を import',
+    path: 'tests/support/search/fixtures/sample.ts',
+    code: importingType('@/admin/api'),
+    violation: violates('SR-6', IMPORT, '依存ルール(SR-6)'),
+  },
+  {
+    title: 'tests/support/search/ が tests/support/admin/ を動的 import',
+    path: 'tests/support/search/sample.ts',
+    code: `export const load = () => import('../admin/mount')\n`,
+    violation: violates('SR-6', SYNTAX, '依存ルール(SR-6)'),
+  },
+  {
+    title: 'tests/support/search/ が typeof import() で @/admin を参照',
+    path: 'tests/support/search/sample.ts',
+    code: `export type AdminApi = typeof import('@/admin/api')\n`,
+    violation: violates('SR-6', SYNTAX, '依存ルール(SR-6)'),
+  },
+  {
+    title: 'tests/support/admin/ が tests/support/search/ を相対パスで import',
+    path: 'tests/support/admin/sample.ts',
+    code: importing('../search/mount'),
+    violation: violates('SR-6', IMPORT, '依存ルール(SR-6)'),
+  },
+  {
+    title: 'tests/support/admin/ が src/search/ の型を相対パスで import',
+    path: 'tests/support/admin/fixtures/sample.ts',
+    code: importingType('../../../../src/search/api'),
+    violation: violates('SR-6', IMPORT, '依存ルール(SR-6)'),
+  },
+  {
+    title: 'tests/support/admin/ が公開口 @/search/api を import',
+    path: 'tests/support/admin/sample.ts',
+    code: importing('@/search/api'),
+    violation: violates('SR-6', IMPORT, '依存ルール(SR-6)'),
+  },
+  {
+    title: 'tests/support/admin/ が @/search/** を動的 import',
+    path: 'tests/support/admin/sample.ts',
+    code: `export const load = () => import('@/search/lib/searchParams')\n`,
+    violation: violates('SR-6', SYNTAX, '依存ルール(SR-6)'),
+  },
+  {
+    title: 'tests/support/admin/ が型の位置の import() で tests/support/search/ を参照',
+    path: 'tests/support/admin/sample.ts',
+    code: `export type Mount = import('../search/mount').Mount\n`,
+    violation: violates('SR-6', SYNTAX, '依存ルール(SR-6)'),
+  },
+  // tests の規則の引き継ぎ(SR-6 の報告で通らないよう、R 番号を含むメッセージで判定する)
+  {
+    title: 'tests/support/search/ が admin/api の生成コードを import(tests の規則を引き継ぐ)',
+    path: 'tests/support/search/sample.ts',
+    code: importing('@/admin/api/generated/client.gen'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title: 'tests/support/search/ が fetch を呼ぶ(tests の規則を引き継ぐ)',
+    path: 'tests/support/search/sample.ts',
+    code: `export const response = fetch('/x')\n`,
+    violation: violates('R3', GLOBALS, '依存ルール(R3)'),
+  },
+  {
+    title: 'tests/support/admin/ が @hey-api/* を import(tests の規則を引き継ぐ)',
+    path: 'tests/support/admin/sample.ts',
+    code: importing('@hey-api/client-fetch'),
+    violation: violates('R3', IMPORT, '依存ルール(R3)'),
+  },
+  {
+    title:
+      'tests/support/search/ が shared・自分の中・公開口 @/search/api・モックのパスを使う(許される)',
+    path: 'tests/support/search/sample.ts',
+    code: [
+      `import { a } from '../shared/unmockedApi'`,
+      `import { b } from './fixtures/documents'`,
+      `import type { C } from '@/search/api'`,
+      `export { a, b }`,
+      `export type D = C`,
+      `export const pattern = '**/api/search/v1/**'`,
+      `globalThis.fetch = (() => Promise.resolve(new Response())) as typeof fetch`,
+      '',
+    ].join('\n'),
+  },
+  {
+    title: 'tests/support/admin/ が名前に search を含むだけのファイルを import(許される)',
+    path: 'tests/support/admin/sample.ts',
+    code: importing('./searchParamsStub'),
+  },
+  {
+    title: 'tests/ の直下(setup.ts など)は Admin と Search の両方を import してよい(許される)',
+    path: 'tests/support/sample.ts',
+    code: `${importingType('@/admin/api')}import { configureSearchApiClient } from '@/search/api'\nexport { configureSearchApiClient }\n`,
+  },
+
+  // ── SR-7: search/queries は components・pages・app・vue-router・vuetify を import しない
+  {
+    title: 'search/queries が components を import',
+    path: 'src/search/queries/sample.ts',
+    code: importing('@/search/components/types'),
+    violation: violates('SR-7', IMPORT),
+  },
+  {
+    title: 'search/queries が pages を import',
+    path: 'src/search/queries/sample.ts',
+    code: importing('@/search/pages/x'),
+    violation: violates('SR-7', IMPORT),
+  },
+  {
+    title: 'search/queries が app を import',
+    path: 'src/search/queries/sample.ts',
+    code: importing('@/search/app/router'),
+    violation: violates('SR-7', IMPORT),
+  },
+  {
+    title: 'search/queries が vue-router を import',
+    path: 'src/search/queries/sample.ts',
+    code: importing('vue-router'),
+    violation: violates('SR-7', IMPORT),
+  },
+  {
+    title: 'search/queries が vuetify を import',
+    path: 'src/search/queries/sample.ts',
+    code: importing('vuetify/components'),
+    violation: violates('SR-7', IMPORT, 'R13'),
+  },
+  {
+    title: 'search/queries が composables(同じ層)を import',
+    path: 'src/search/queries/sample.ts',
+    code: importing('@/search/composables/useSearchConditions'),
+    violation: violates('SR-7', IMPORT),
+  },
+  {
+    title: 'search/queries が公開口・lib・shared/api・vue を import(許される)',
+    path: 'src/search/queries/sample.ts',
+    code: [
+      `import { a } from '@/search/api'`,
+      `import { b } from '@/search/lib/searchParams'`,
+      `import { c } from '@/shared/api/apiError'`,
+      `import { d } from 'vue'`,
+      `export { a, b, c, d }`,
+      '',
+    ].join('\n'),
+  },
+
+  // ── SR-8: search/components は queries・@/search/api(値)・pages・app を import しない(型は可)
+  {
+    title: 'search/components が queries を import',
+    path: 'src/search/components/sample.ts',
+    code: importing('@/search/queries/documents'),
+    violation: violates('SR-8', IMPORT),
+  },
+  {
+    title: 'search/components の .vue が公開口の値を import',
+    path: 'src/search/components/SampleRow.vue',
+    code: vueFile(
+      `import { configureSearchApiClient } from '@/search/api'\nvoid configureSearchApiClient`,
+    ),
+    violation: violates('SR-8', IMPORT),
+  },
+  {
+    title: 'search/components が pages を import',
+    path: 'src/search/components/sample.ts',
+    code: importing('@/search/pages/x'),
+    violation: violates('SR-8', IMPORT),
+  },
+  {
+    title:
+      'search/components が公開口の型・composables・lib・shared/ui・自分の中を import(許される)',
+    path: 'src/search/components/sample.ts',
+    code: [
+      `import type { A } from '@/search/api'`,
+      `import { b } from '@/search/composables/useSearchConditions'`,
+      `import { c } from '@/search/lib/externalLink'`,
+      `import { d } from '@/shared/ui/statusMaps'`,
+      `import { e } from '@/search/components/types'`,
+      `export { b, c, d, e }`,
+      `export type F = A`,
+      '',
+    ].join('\n'),
+  },
+
+  // ── SR-9: search/composables は components・pages・app を import しない。vue・vue-router・lib・queries は可
+  {
+    title: 'search/composables が components を import',
+    path: 'src/search/composables/sample.ts',
+    code: importing('@/search/components/types'),
+    violation: violates('SR-9', IMPORT),
+  },
+  {
+    title: 'search/composables が pages を import',
+    path: 'src/search/composables/sample.ts',
+    code: importing('@/search/pages/x'),
+    violation: violates('SR-9', IMPORT),
+  },
+  {
+    title: 'search/composables が app を import',
+    path: 'src/search/composables/sample.ts',
+    code: importing('@/search/app/router'),
+    violation: violates('SR-9', IMPORT),
+  },
+  {
+    title: 'search/composables が vue・vue-router・lib・queries を import(許される)',
+    path: 'src/search/composables/sample.ts',
+    code: [
+      `import { a } from 'vue'`,
+      `import { b } from 'vue-router'`,
+      `import { c } from '@/search/lib/searchParams'`,
+      `import { d } from '@/search/queries/documents'`,
+      `export { a, b, c, d }`,
+      '',
+    ].join('\n'),
+  },
+
+  // ── SR-10: search/api は shared/api と自分の generated だけ
+  {
+    title: 'search/api が search/lib を import',
+    path: 'src/search/api/sample.ts',
+    code: importing('@/search/lib/searchParams'),
+    violation: violates('SR-10', IMPORT),
+  },
+  {
+    title: 'search/api が search/queries を import',
+    path: 'src/search/api/sample.ts',
+    code: importing('@/search/queries/documents'),
+    violation: violates('SR-10', IMPORT),
+  },
+  {
+    title: 'search/api が shared/lib を import',
+    path: 'src/search/api/sample.ts',
+    code: importing('@/shared/lib/datetime'),
+    violation: violates('SR-10', IMPORT),
+  },
+  {
+    title: 'search/api が shared/api を import(許される)',
+    path: 'src/search/api/sample.ts',
+    code: importing('@/shared/api/fetchWithTimeout'),
+  },
+
+  // ── SFE-U-13: components から search/assets の画像を import してよい(ゾーンの規則で拒否されない)
+  {
+    title: 'search/components の .vue が search/assets の画像を import(許される。SFE-U-13)',
+    path: 'src/search/components/MascotImage.vue',
+    code: `<script setup lang="ts">\nimport jumpUrl from '@/search/assets/mascot/mascot-jump.jpg'\n</script>\n<template><img :src="jumpUrl" alt="" /></template>\n`,
+  },
+
+  // ── Search の未所属: 11 章に無い置き場
+  {
+    title: '未所属のディレクトリ(search/foo)',
+    path: 'src/search/foo/sample.ts',
+    code: `export const a = 1\n`,
+    violation: violates('未所属', SYNTAX, 'ゾーン'),
+  },
+  {
+    title: 'search 直下の main.ts 以外のファイル',
+    path: 'src/search/sample.ts',
+    code: `export const a = 1\n`,
+    violation: violates('未所属', SYNTAX, 'ゾーン'),
+  },
+  {
+    title: 'search/assets の .ts(assets は TS・Vue を持たない)',
+    path: 'src/search/assets/sample.ts',
+    code: `export const a = 1\n`,
+    violation: violates('未所属', SYNTAX, 'ゾーン'),
+  },
+  {
+    title: 'search/lib の .vue',
+    path: 'src/search/lib/Sample.vue',
+    code: vueFile(`const a = 1\nvoid a`),
+    violation: violates('未所属', SYNTAX, 'ゾーン'),
+  },
+  {
+    title: 'search/composables の .vue',
+    path: 'src/search/composables/Sample.vue',
+    code: vueFile(`const a = 1\nvoid a`),
+    violation: violates('未所属', SYNTAX, 'ゾーン'),
+  },
 ]
 
 async function lintText(sample: Sample) {
@@ -1114,7 +2211,7 @@ async function lintText(sample: Sample) {
   return result?.messages ?? []
 }
 
-describe('依存ルール(R1〜R17)の違反サンプル', () => {
+describe('依存ルール(R1〜R17・SR-1〜10)の違反サンプル', () => {
   beforeAll(async () => {
     // ESLint の初期化(config の読み込みとパーサー)を、最初のテストの前に済ませる。
     await eslint.lintText('export const warmup = 1\n', {
@@ -1143,17 +2240,17 @@ describe('依存ルール(R1〜R17)の違反サンプル', () => {
   })
 })
 
+const ZONE_KEY_PREFIX = 'loreley-zone:'
+const zonesOf = async (path: string) => {
+  const config = await eslint.calculateConfigForFile(join(WEB_DIR, path))
+  const settings = (config?.settings ?? {}) as Record<string, unknown>
+  return Object.keys(settings)
+    .filter((key) => key.startsWith(ZONE_KEY_PREFIX))
+    .map((key) => key.slice(ZONE_KEY_PREFIX.length))
+}
+
 // 代表的なパスごとに、ちょうど 1 つのゾーンに属すること(ゾーンが重ならない・抜けない)を確認する。
 describe('ゾーンの所属', () => {
-  const ZONE_KEY_PREFIX = 'loreley-zone:'
-  const zonesOf = async (path: string) => {
-    const config = await eslint.calculateConfigForFile(join(WEB_DIR, path))
-    const settings = (config?.settings ?? {}) as Record<string, unknown>
-    return Object.keys(settings)
-      .filter((key) => key.startsWith(ZONE_KEY_PREFIX))
-      .map((key) => key.slice(ZONE_KEY_PREFIX.length))
-  }
-
   const EXPECTED_ZONE: [path: string, zone: string][] = [
     ['src/shared/theme/icons.ts', 'shared-theme-icons'],
     ['src/shared/theme/tokens.ts', 'shared-theme'],
@@ -1215,9 +2312,12 @@ describe('ゾーンの所属', () => {
     ['src/admin/app/setupRouter.ts', 'admin-app'],
     ['src/admin/app/App.vue', 'admin-app'],
     ['src/main.ts', 'main'],
-    ['src/admin/lib/viewState.test.ts', 'tests'],
-    ['src/admin/api/errors/errorTable.contract.test.ts', 'tests'],
-    ['tests/support/admin/mount.ts', 'tests'],
+    // src/admin/・src/search/ の中のテストは、tests の規則に SR-1(相手のアプリの禁止)を足したゾーン。
+    ['src/admin/lib/viewState.test.ts', 'tests-src-admin'],
+    ['src/admin/api/errors/errorTable.contract.test.ts', 'tests-src-admin'],
+    // SR-6 で tests/support/admin/・search/ は専用のゾーン(tests の規則を引き継ぐ)。
+    ['tests/support/admin/mount.ts', 'tests-support-admin'],
+    ['tests/support/admin/fixtures/jobs.ts', 'tests-support-admin'],
     ['tests/e2e/admin/shell/shell.spec.ts', 'tests'],
     ['tests/support/setup.ts', 'tests'],
     ['tests/support/shared/e2eTest.ts', 'tests-support-shared'],
@@ -1225,9 +2325,15 @@ describe('ゾーンの所属', () => {
     ['tests/support/shared/unmockedApi.test.ts', 'tests-support-shared'],
     // shared の下のサブディレクトリも新ゾーンに属する(tests ゾーンの ignores とずれると、どのゾーンにも属さなくなる)。
     ['tests/support/shared/sub/sample.ts', 'tests-support-shared'],
+    ['tests/support/search/mount.ts', 'tests-support-search'],
+    ['tests/e2e/search/smoke.spec.ts', 'tests'],
+    ['src/search/lib/keyword.test.ts', 'tests-src-search'],
+    ['src/search/api/client.test.ts', 'tests-src-search'],
     ['src/admin/foo/sample.ts', 'unclassified'],
     ['src/admin/features/sample.ts', 'unclassified'],
     ['src/admin/lib/Sample.vue', 'unclassified'],
+    ['src/search/foo/sample.ts', 'unclassified'],
+    ['src/search/assets/sample.ts', 'unclassified'],
   ]
 
   it.each(EXPECTED_ZONE)('%s は %s ゾーンだけに属する', async (path, zone) => {
@@ -1252,5 +2358,95 @@ describe('ゾーンの所属', () => {
     expect(
       zoneByFile.filter(([, zones]) => zones.length !== 1 || zones[0] === 'unclassified'),
     ).toEqual([])
+  })
+})
+
+// SFE 11 章(v0.1 と v0.2 の差分)の src/search/ の置き場が、どれかのゾーンに入る(未所属で lint が落ちない)こと。
+// 実ファイルはタスク 2 で作るので、仮のパスで確かめる。ファイル名は 11 章の例。
+describe('Search の置き場(SFE 11 章)のゾーン', () => {
+  const UNCLASSIFIED_MESSAGE = 'どのゾーンにも属しません'
+  /** ゾーンが null のものは lint の対象外(HTML・画像・生成コード・ビルドの出力)。 */
+  const SEARCH_LAYOUT: [path: string, zone: string | null][] = [
+    ['src/search/index.html', null],
+    ['src/search/main.ts', 'search-main'],
+    ['src/search/app/App.vue', 'search-app'],
+    ['src/search/app/router.ts', 'search-app'],
+    ['src/search/app/setupVuetify.ts', 'search-app-setup-vuetify'],
+    ['src/search/app/setupQuery.ts', 'search-app-setup-query'],
+    ['src/search/api/client.ts', 'search-api'],
+    ['src/search/api/responseShapes.ts', 'search-api'],
+    ['src/search/api/index.ts', 'search-api'],
+    ['src/search/api/generated/sdk.gen.ts', null],
+    ['src/search/queries/queryClient.ts', 'search-queries'],
+    ['src/search/queries/documents.ts', 'search-queries'],
+    ['src/search/queries/document.ts', 'search-queries'],
+    ['src/search/queries/sources.ts', 'search-queries'],
+    ['src/search/queries/placeholder.ts', 'search-queries'],
+    ['src/search/lib/searchParams.ts', 'search-lib'],
+    ['src/search/lib/keyword.ts', 'search-lib'],
+    ['src/search/lib/pagination.ts', 'search-lib'],
+    ['src/search/lib/errorView.ts', 'search-lib'],
+    ['src/search/lib/title.ts', 'search-lib'],
+    ['src/search/lib/externalLink.ts', 'search-lib'],
+    ['src/search/composables/useSearchConditions.ts', 'search-composables'],
+    ['src/search/composables/useOutOfRangeRedirect.ts', 'search-composables'],
+    ...[
+      'SearchShell',
+      'SearchForm',
+      'SourceFilter',
+      'SourceMenu',
+      'SourceTag',
+      'ResultHeader',
+      'ResultList',
+      'ResultRow',
+      'ResultPagination',
+      'PreviewDialog',
+      'PreviewBody',
+      'SearchLogo',
+      'MascotImage',
+    ].map((name): [string, string] => [
+      `src/search/components/${name}.vue`,
+      'search-components-vue',
+    ]),
+    ['src/search/components/types.ts', 'search-components-ts'],
+    ['src/search/pages/SearchPage.vue', 'search-pages'],
+    ['src/search/assets/mascot/mascot-jump.jpg', null],
+    ['src/search/assets/mascot/mascot-face-smile.jpg', null],
+    ['dist-search/assets/index-abc123.js', null],
+  ]
+
+  const placeholderCode = (path: string) => {
+    if (path.endsWith('.vue')) return vueFile(`const a = 1\nvoid a`)
+    if (/\.(ts|js)$/.test(path)) return `export const a = 1\n`
+    return ''
+  }
+
+  it.each(SEARCH_LAYOUT)('%s は %s ゾーンに属し、未所属にならない', async (path, zone) => {
+    const messages = await lintText({ title: path, path, code: placeholderCode(path) })
+
+    expect(messages.filter((m) => m.message.includes(UNCLASSIFIED_MESSAGE))).toEqual([])
+    if (zone === null) {
+      expect(await eslint.isPathIgnored(join(WEB_DIR, path))).toBe(true)
+      return
+    }
+    expect(await zonesOf(path)).toEqual([zone])
+    expect(messages.map((m) => `${m.ruleId}: ${m.message}`)).toEqual([])
+  })
+
+  // SFE-U-13: 依存ルール(no-restricted-*)とゾーンで拒否されない。
+  // X は 1 語の部品名(vue/multi-word-component-names)になるので、依存ルールの報告だけを見る。
+  it('search/components から search/assets の画像を import しても拒否されない(SFE-U-13)', async () => {
+    const messages = await lintText({
+      title: 'SFE-U-13',
+      path: 'src/search/components/X.vue',
+      code: `<script setup lang="ts">\nimport imageUrl from '@/search/assets/mascot/x.jpg'\n</script>\n<template><img :src="imageUrl" alt="" /></template>\n`,
+    })
+
+    expect(
+      messages
+        .filter((m) => m.ruleId?.startsWith('no-restricted-'))
+        .map((m) => `${m.ruleId}: ${m.message}`),
+    ).toEqual([])
+    expect(await zonesOf('src/search/components/X.vue')).toEqual(['search-components-vue'])
   })
 })
