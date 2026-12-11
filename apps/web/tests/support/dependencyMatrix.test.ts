@@ -1,5 +1,5 @@
 // @vitest-environment node
-// 依存ルール(F 6 章 R1〜R17・1.2 のモジュール表・2.2 の層)を「ゾーン × モジュール」の行列で検査する。
+// 依存ルール(F 6 章 R1〜R17・1.2 のモジュール表・2.2 の層、SFE 13.2 の SR-1〜10 と層)を「ゾーン × モジュール」の行列で検査する。
 //
 // 期待値は、設計から**手で書いた許可リスト**で、eslint.config.js とは独立の情報源にしている
 // (config を緩める・絞る変更は、ここの期待値との食い違いとして落ちる)。リストにないモジュールは、すべて禁止。
@@ -35,6 +35,14 @@ const MODULES = {
   featureSources: '@/admin/features/sources/sourceActions',
   router: '@/admin/router/routes',
   app: '@/admin/app/setupRouter',
+  searchApi: '@/search/api', // 公開口
+  searchApiDeep: '@/search/api/client', // 公開口以外の深い import(SR-2)
+  searchLib: '@/search/lib/searchParams',
+  searchQueries: '@/search/queries/documents',
+  searchComposables: '@/search/composables/useSearchConditions',
+  searchComponents: '@/search/components/SearchForm',
+  searchPages: '@/search/pages/SearchPage',
+  searchApp: '@/search/app/router',
   vue: 'vue',
   vueRouter: 'vue-router',
   vueQuery: '@tanstack/vue-query',
@@ -59,6 +67,16 @@ type Row = {
 const SHARED = ['sharedTheme', 'sharedUi', 'sharedApi', 'sharedLib'] as const
 const QUERIES = ['queries', 'queriesMeta', 'queriesMutations'] as const
 const FEATURES = ['featureJobs', 'featureSources'] as const
+/** search/app が import してよい Search のモジュール(公開口以外の深い import は SR-2 で不可) */
+const SEARCH_ALL = [
+  'searchApi',
+  'searchLib',
+  'searchQueries',
+  'searchComposables',
+  'searchComponents',
+  'searchPages',
+  'searchApp',
+] as const
 
 const ROWS: Row[] = [
   // ── 層 0: shared(R1: admin/・vue-router・vue-query・生成コードを import しない。R13: vuetify の部品は .vue だけ)
@@ -371,6 +389,112 @@ const ROWS: Row[] = [
     zone: 'main.ts(2.4・R15)',
     path: 'src/main.ts',
     allow: ['app', 'api', ...SHARED, 'vue'],
+    unspecified: ['vueRouter'],
+  },
+
+  // ══ Search(SFE 13.2・13.3)。admin のモジュールはすべて禁止(SR-1)。表に無い admin 側の行の search も禁止(SR-1・R1)
+  // ── 層 1: search/api(SR-10: shared/api と自分の generated だけ。SR-3: vue-query 不可。R13: vuetify 不可)
+  {
+    zone: 'search/api(SR-10)',
+    path: 'src/search/api/client.ts',
+    allow: ['searchApi', 'searchApiDeep', 'sharedApi'],
+    unspecified: ['vue', 'vueRouter'],
+  },
+  // search/lib(SR-4: 純粋。vue は型も不可。型は公開口 @/search/api から可)
+  {
+    zone: 'search/lib(SR-4)',
+    path: 'src/search/lib/searchParams.ts',
+    allow: ['searchLib', ...SHARED],
+    typeOnly: ['searchApi'],
+  },
+
+  // ── 層 2: search/queries(SR-7: components・pages・app・vue-router・vuetify 不可。composables は同じ層で不可。
+  // shared/ui・shared/theme は UI なので不可(Admin の R6 と同じ))
+  {
+    zone: 'search/queries(SR-7)',
+    path: 'src/search/queries/documents.ts',
+    allow: ['searchQueries', 'searchApi', 'searchLib', 'sharedApi', 'sharedLib', 'vue', 'vueQuery'],
+  },
+  // search/composables(SR-9: components・pages・app 不可。vue・vue-router・lib・queries は可。SR-3: vue-query 不可)
+  {
+    zone: 'search/composables(SR-9)',
+    path: 'src/search/composables/useSearchConditions.ts',
+    allow: [
+      'searchComposables',
+      'searchQueries',
+      'searchApi',
+      'searchLib',
+      ...SHARED,
+      'vue',
+      'vueRouter',
+    ],
+  },
+
+  // ── 層 3: search/components(SR-8: queries・@/search/api の値・pages・app 不可。型は可。vue-router は SR-8 に規定がない)
+  {
+    zone: 'search/components の .ts(SR-8。R13: 型だけ)',
+    path: 'src/search/components/types.ts',
+    allow: ['searchComponents', 'searchComposables', 'searchLib', ...SHARED, 'vue'],
+    typeOnly: ['searchApi', 'vuetify'],
+    unspecified: ['vueRouter'],
+  },
+  {
+    zone: 'search/components の .vue(SR-8。SFE 13.3: vuetify 可)',
+    path: 'src/search/components/SearchForm.vue',
+    allow: ['searchComponents', 'searchComposables', 'searchLib', ...SHARED, 'vue', 'vuetify'],
+    typeOnly: ['searchApi'],
+    unspecified: ['vueRouter'],
+  },
+
+  // ── 層 4: search/pages(app 以外の下の層は可。SR-5: app 不可。SR-3: vue-query 不可。SFE 13.3: vuetify 不可)
+  {
+    zone: 'search/pages(SR-5・SR-3・SFE 13.3)',
+    path: 'src/search/pages/SearchPage.vue',
+    allow: [
+      'searchPages',
+      'searchComponents',
+      'searchComposables',
+      'searchQueries',
+      'searchApi',
+      'searchLib',
+      ...SHARED,
+      'vue',
+    ],
+    unspecified: ['vueRouter'],
+  },
+
+  // ── 層 5: search/app(Search の下の層をすべて import してよい。SR-3: vue-query は setupQuery.ts だけ。
+  // R13: vuetify・createVuetify は setupVuetify.ts だけ。SR-2: 公開口以外の深い import は不可)
+  {
+    zone: 'search/app/router.ts(SR-3・R13)',
+    path: 'src/search/app/router.ts',
+    allow: [...SEARCH_ALL, ...SHARED, 'vue'],
+    unspecified: ['vueRouter'],
+  },
+  {
+    zone: 'search/app/App.vue(SR-3・R13)',
+    path: 'src/search/app/App.vue',
+    allow: [...SEARCH_ALL, ...SHARED, 'vue'],
+    unspecified: ['vueRouter'],
+  },
+  {
+    zone: 'search/app/setupQuery.ts(SR-3: vue-query 可)',
+    path: 'src/search/app/setupQuery.ts',
+    allow: [...SEARCH_ALL, ...SHARED, 'vue', 'vueQuery'],
+    unspecified: ['vueRouter'],
+  },
+  {
+    zone: 'search/app/setupVuetify.ts(R13: vuetify 可)',
+    path: 'src/search/app/setupVuetify.ts',
+    allow: [...SEARCH_ALL, ...SHARED, 'vue', 'vuetify'],
+    unspecified: ['vueRouter'],
+  },
+
+  // ── 層 6: search/main.ts(SR-5: app・@/search/api・vuetify/styles・shared/theme/global.css だけ)
+  {
+    zone: 'search/main.ts(SR-5)',
+    path: 'src/search/main.ts',
+    allow: ['searchApp', 'searchApi', 'sharedTheme', 'vue'],
     unspecified: ['vueRouter'],
   },
 
