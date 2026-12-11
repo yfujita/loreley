@@ -82,7 +82,24 @@ const index = {
   red: { tone: 'error', icon: OCTAGON, label: 'red' },
 } as const satisfies Record<string, StatusEntry>
 
-export const statusMaps = { job, source, health, deletion, cluster, index } as const
+/**
+ * 文書の状態(`index_status`。Search View の結果の一覧。DS v0.3 4.1・UI search-view v0.1 5.6)。`indexed` と未知の値は
+ * 表に持たず、呼び出し側がタグを描かない(Search API の列挙値の追加を許容し、表にない値で開発時の警告を出さないため)。
+ * 変数名は、DOM の `document` と紛らわしくしないため。
+ */
+const documentIndexStatus = {
+  extract_failed: { tone: 'warning', icon: mdiAlertOutline, label: '本文を抽出できませんでした' },
+} as const satisfies Record<string, StatusEntry>
+
+export const statusMaps = {
+  job,
+  source,
+  health,
+  deletion,
+  cluster,
+  index,
+  document: documentIndexStatus,
+} as const
 
 export type StatusKind = keyof typeof statusMaps
 

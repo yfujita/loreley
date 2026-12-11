@@ -1,5 +1,5 @@
 // API 共通のエラーの形(A 5.2)と、それを読む純粋な関数。生成型・fetch に依存しない(Search View も使える)。
-// 投げられた値を ApiError にする正規化は admin/api/errors/toApiError.ts(F 3.3)。
+// 投げられた値を ApiError にする正規化は shared/api/normalizeFetchError.ts(Admin のパス値の拒否は admin/api/errors/toApiError.ts。SFE 12.1)。
 
 /** `details`。キーは Admin API ごとに違うので、中身は呼び出し側が型ガードで読む(`unknown`)。 */
 export type ApiErrorDetails = Readonly<Record<string, unknown>>

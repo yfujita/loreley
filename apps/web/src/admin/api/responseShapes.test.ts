@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { findShapeProblem } from '@/shared/api/responseShape'
+
 import { dashboard } from '../../../tests/support/admin/fixtures/dashboard'
 import { documents } from '../../../tests/support/admin/fixtures/documents'
 import {
@@ -15,7 +17,7 @@ import {
   sourceDetails,
   sourceList,
 } from '../../../tests/support/admin/fixtures/sources'
-import { findShapeProblem, RESPONSE_SHAPES } from './responseShapes'
+import { RESPONSE_SHAPES } from './responseShapes'
 
 const shape = (key: string) => RESPONSE_SHAPES[key]!
 

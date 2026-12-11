@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import { h } from 'vue'
+
+import { mdiAlertCircleOutline, mdiInformationOutline, mdiMagnify } from '@/shared/theme/icons'
 
 import { mountInLayout } from '../../../tests/support/admin/mount'
 import StateBlock from './StateBlock.vue'
+
+/** `.state-block` の子要素を「タグ名.クラス」の並びにする(DOM の形の比較用)。 */
+function childSummary(element: Element): string[] {
+  return Array.from(element.children, (child) =>
+    [child.tagName.toLowerCase(), ...Array.from(child.classList)].join('.'),
+  )
+}
 
 describe('StateBlock(DS 4.5)', () => {
   it('読み込み中: aria-busy・視覚的に隠した「読み込み中」(role=status)・スケルトンの行', async () => {
@@ -70,5 +80,50 @@ describe('StateBlock(DS 4.5)', () => {
 
     expect(wrapper.findAll('p')).toHaveLength(0)
     expect(wrapper.find('.state-block__actions').exists()).toBe(false)
+  })
+
+  it('スロット illustration がなければ、今までどおり四角の枠のアイコン(kind に応じた既定・icon の指定)を出す', async () => {
+    const cases = [
+      { props: { kind: 'error', title: 'エラー' }, icon: mdiAlertCircleOutline },
+      { props: { kind: 'notfound', title: '見つかりません' }, icon: mdiAlertCircleOutline },
+      { props: { kind: 'empty', title: '空' }, icon: mdiInformationOutline },
+      { props: { kind: 'empty', title: '空', icon: mdiMagnify }, icon: mdiMagnify },
+    ] as const
+
+    for (const { props, icon } of cases) {
+      const { wrapper } = await mountInLayout(StateBlock, { props })
+      const block = wrapper.find('.state-block')
+
+      // スロットを足す前と同じ形: 先頭が四角の枠(中にアイコン 1 つ)、次が見出し。
+      expect(childSummary(block.element)).toEqual([
+        'div.state-block__illustration',
+        'h2.text-section-title',
+      ])
+      const frame = block.find('.state-block__illustration')
+      expect(frame.findAll('.v-icon')).toHaveLength(1)
+      expect(frame.find('path').attributes('d')).toBe(icon)
+    }
+  })
+
+  it('スロット illustration を渡すと、四角の枠ごと差し替わる(見出し・role・操作はそのまま)', async () => {
+    const { wrapper } = await mountInLayout(StateBlock, {
+      props: { kind: 'error', title: '検索できません' },
+      slots: {
+        illustration: () => h('img', { class: 'mascot-face', src: 'face.jpg', alt: '' }),
+        default: () => '再試行',
+      },
+    })
+    const block = wrapper.find('.state-block')
+
+    expect(block.find('.state-block__illustration').exists()).toBe(false)
+    expect(block.find('.v-icon').exists()).toBe(false)
+    expect(childSummary(block.element)).toEqual([
+      'img.mascot-face',
+      'h2.text-section-title',
+      'div.state-block__actions',
+    ])
+    expect(block.attributes('role')).toBe('alert')
+    expect(block.find('h2').text()).toBe('検索できません')
+    expect(block.find('.state-block__actions').text()).toBe('再試行')
   })
 })
