@@ -47,7 +47,7 @@ README の「E2E の実行範囲」の表に従う(表はここに複製しな�
 - `tests/support/admin/` の fixtures・`mockApi.ts`・`apiErrors.ts` → `admin/` 全体 + `infrastructure/`。`screenCases.ts` → `admin/cross-cutting/`
 - `tests/e2e/infrastructure/**`・`blankPage.ts` → `infrastructure/`(`blankPage.ts` はそれを使う spec も)
 - `src/shared/**`・`src/main.ts`・`src/admin/app/**`・`tests/support/shared/` の E2E で使うファイル(`e2eTest.ts`・`unmockedApi.ts`・`e2eServer.ts`・`browser.ts`・`layout.ts`)・`playwright.config.ts`・`tests/e2e/globalSetup.ts`・`vite.config.ts`・`vite.shared.ts`・依存(`package.json`・`package-lock.json`) → ローカルは `admin/` 全体 + `infrastructure/` + `search/`(全件は PR の CI で確かめる)
-- `src/admin/api/**`(`generated/`・`responseShapes.ts`・`index.ts` を含む)・`openapi/` の生成物 → `admin/` 全体
+- `src/admin/api/**`(`generated/`・`responseShapes.ts`・`index.ts` を含む)・`openapi/admin-v1.json` → `admin/` 全体
 - `src/search/**`(`api/generated/` を含む)・`openapi/search-v1.json`・`vite.search.config.ts` → `search/`。`tests/e2e/search/**`・`tests/support/search/` の E2E で使うファイル → `search/`(spec だけならその spec)。`vite.shared.ts` は全件の行
 - Vitest だけの変更(`*.test.ts`、Vitest 専用の support。`queryTesting.ts`・`resizeObserverStub.ts`・`unmockedApi.test.ts`、`tests/support/admin/` の `mount.ts`・`composableTesting.ts`・`fetchStub.ts`・`routeStubs.ts`・`viewStates.ts`・`sourceFormPages.ts` を含む) → E2E 不要(`npm run test`)
 
