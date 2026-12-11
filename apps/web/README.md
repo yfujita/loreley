@@ -48,12 +48,12 @@ npx playwright test tests/e2e/admin/jobs/    # 変更範囲に応じた E2E(例�
 
 ## API クライアントの生成
 
-`src/admin/api/generated/`(型・SDK・Query)は生成物で、**手で編集しない**。Admin API の変更に追従するときは `npm run gen:api` を実行し、差分をコミットする。2 段で動く(`scripts/gen-api.sh`)。
+`src/admin/api/generated/` と `src/search/api/generated/`(型・SDK・Query)は生成物で、**手で編集しない**。Admin API・Search API の変更に追従するときは `npm run gen:api` を実行し、差分をコミットする。2 段で動く(`scripts/gen-api.sh`)。
 
-1. `apps/api` の Python 環境(`uv run --locked`)で `openapi/admin-v1.json` を書き出す(`loreley_api.admin.openapi_export`)
-2. `@hey-api/openapi-ts`(`openapi-ts.config.ts`)で `src/admin/api/generated/` を生成する
+1. `apps/api` の Python 環境(`uv run --locked`)で `openapi/admin-v1.json` と `openapi/search-v1.json` を書き出す(`loreley_api.admin.openapi_export`・`loreley_api.search.openapi_export`)
+2. `@hey-api/openapi-ts`(`openapi-ts.config.ts`。Admin と Search の 2 要素の配列)で `src/admin/api/generated/` と `src/search/api/generated/` を生成する
 
-`gen:api:check`(`scripts/gen-api-check.sh`)は、一時ディレクトリへ同じ手順で再生成し、`openapi/` と `src/admin/api/generated/` を作業ツリーと比べる。差(内容の違い・追加・欠落)があれば非 0 で終わる。作業ツリーも `uv.lock` も変更しない。どちらも **`uv` が必要**。Docker ビルドでは実行しない(生成物はコミット済み)。
+`gen:api:check`(`scripts/gen-api-check.sh`)は、一時ディレクトリへ同じ手順で再生成し、`openapi/`・`src/admin/api/generated/`・`src/search/api/generated/` を作業ツリーと比べる。差(内容の違い・追加・欠落)があれば非 0 で終わる。作業ツリーも `uv.lock` も変更しない。どちらも **`uv` が必要**。Docker ビルドでは実行しない(生成物はコミット済み)。
 
 ## テスト
 
@@ -276,7 +276,7 @@ src/shared/            Admin View に限らない共通部分
   lib/                 日時・数値の整形
   theme/               デザイントークン・Vuetify の既定値・アイコン・グローバル CSS
   ui/                  共通 UI 部品(スナックバー・エラー要約・状態ブロックなど)
-openapi/               Admin API の OpenAPI(admin-v1.json。gen:api の出力)
+openapi/               Admin API・Search API の OpenAPI(admin-v1.json・search-v1.json。gen:api の出力)
 scripts/               gen-api.sh・gen-api-check.sh
 tests/e2e/             Playwright(globalSetup=dev サーバーの暖機は直下)
   admin/<機能>/        Admin View の機能ごとの spec(smoke・shell・dashboard・sources・jobs・documents・opensearch・cross-cutting・api-client)

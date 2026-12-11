@@ -49,7 +49,8 @@ const BARE_TIMER_MESSAGE =
   'タイマーは window.setTimeout / window.setInterval で書きます(戻り値の型を number にそろえるため)。'
 const SYNC_IMPORT_MESSAGE =
   '動的 import() と import.meta.glob は使いません(ルートはすべて同期 import。FMOD-P-17)。'
-const GENERATED_DIR = 'src/admin/api/generated/'
+const GENERATED_DIRS = ['src/admin/api/generated/', 'src/search/api/generated/']
+const GENERATED_FILES = GENERATED_DIRS.map((dir) => dir + '**')
 
 /**
  * ゾーンの定義から、規則のオプションを組み立てる。
@@ -428,7 +429,7 @@ function sourceZone(name, files, spec, ignores = []) {
   return {
     name: `loreley/zone/${name}`,
     files,
-    ignores: [...TEST_FILES, GENERATED_DIR + '**', ...ignores],
+    ignores: [...TEST_FILES, ...GENERATED_FILES, ...ignores],
     // ゾーンの所属を確認するテスト(dependencyRules.test.ts)が読む。重なると、印が複数付く。
     settings: { [`loreley-zone:${name}`]: true },
     rules: buildRules({ ...spec, rule }),
@@ -589,7 +590,7 @@ const unclassifiedZone = {
   ignores: [
     ...sourceZones.flatMap((zone) => zone.files),
     ...TEST_FILES,
-    GENERATED_DIR + '**',
+    ...GENERATED_FILES,
     '**/*.d.ts',
   ],
   settings: { 'loreley-zone:unclassified': true },
@@ -605,7 +606,7 @@ const unclassifiedZone = {
 export default defineConfig([
   {
     name: 'loreley/ignores',
-    ignores: ['dist/', GENERATED_DIR, 'openapi/', 'test-results/', 'playwright-report/'],
+    ignores: ['dist/', ...GENERATED_DIRS, 'openapi/', 'test-results/', 'playwright-report/'],
   },
   js.configs.recommended,
   tseslint.configs.recommended,
