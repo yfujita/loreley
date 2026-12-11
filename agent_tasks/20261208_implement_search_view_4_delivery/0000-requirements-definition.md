@@ -1,6 +1,8 @@
 # 20261208_implement_search_view_4_delivery
 
 > 要件定義の下書き(メインエージェントが設計書から作成。2026-12-08)。着手前にユーザーが確認・修正する。
+>
+> 2026-12-11 更新(ユーザーの指示でメインエージェントが反映): タスク `20261209_improve_search_view_design` で Search View の設計が v0.2 に改訂された。フロントエンド設計 v0.2 は Nginx・Dockerfile(3.4・3.5)を変えていない。v0.2 でキャラクターの画像(ハッシュ付きの jpg)が `/search/assets/` に加わるので、配信の確認に含める(SFE v0.2 3.8)。
 
 ## 順番(前タスク・後続タスク)
 
@@ -33,7 +35,7 @@ Search View を本番の `web`(Nginx)から `/search/` で配信し、`/` の行
 
 - ST-1: `apps/web/nginx/default.conf`(`= /search` の 301、`/search/`・`/search/assets/` の location、`= /` の 302 の行き先を `/search/` に)(SFE 3.4)
 - ST-2: `apps/web/Dockerfile`・`.dockerignore`(`vite.search.config.ts` のコピー、`dist-search` → `/usr/share/nginx/html/search`、`dist-search/` の除外)(SFE 3.5)
-- 配信の完了条件(SFE 16 章)を、ビルドした `web` の Docker イメージで確認する。確認の手段(手動の手順か、スクリプト・CI のジョブか)を決める
+- 配信の完了条件(SFE 16 章)を、ビルドした `web` の Docker イメージで確認する。`/search/assets/` の確認には、v0.2 のキャラクターの画像(ハッシュ付きの jpg)も含める(SFE v0.2 3.8)。確認の手段(手動の手順か、スクリプト・CI のジョブか)を決める
 - 関連設計書・README の追従(HO-97 の状態、Admin のフロントエンド設計 E の Nginx の現状の記述など)
 - 既存の CI ジョブ(`admin-real-backend` など)が `/` の行き先の変更で影響を受けないか確認する
 
@@ -57,7 +59,7 @@ Search View を本番の `web`(Nginx)から `/search/` で配信し、`/` の行
 
 ## 完了条件
 
-- [ ] 配信の完了条件(SFE 16 章の 6 項目)をすべて確認した: `/` → `/search/` の 302、`/search/` の HTML、`/search/assets/` の JS・CSS、`/admin/`(ヘルスチェックを含む)、クエリ付きの `/search/` の直接表示、長い URL の 414
+- [ ] 配信の完了条件(SFE 16 章の 6 項目)をすべて確認した: `/` → `/search/` の 302、`/search/` の HTML、`/search/assets/` の JS・CSS・画像、`/admin/`(ヘルスチェックを含む)、クエリ付きの `/search/` の直接表示、長い URL の 414
 - [ ] Docker 経由で Search View が動作する(検索・プレビュー)
 - [ ] 関連設計書・README が更新されている
 - [ ] レビューの指摘が解消され、PR の `ci-result` が成功している
@@ -68,6 +70,7 @@ Search View を本番の `web`(Nginx)から `/search/` で配信し、`/` の行
 
 ## 補足・参考情報
 
-- フロントエンド設計書: `docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md`(3.4・3.5・16 章)
+- フロントエンド設計書: `docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md`(3.4・3.5・16 章)と差分版 `ui-search-frontend-v0.2.md`(3.8 の画像の配信)
+- Docker 経由の動作確認の見た目は UI 仕様 v0.2(`docs/v0.x/ui-design/search-view-v0.2.md`)。今のデータソースは `url` を書かないので、タイトルはリンクにならない(機能設計 v0.2。正しい動き)
 - API 共通設計: `docs/v0.x/system-design/api/api-base-design-v0.9.md`(2.2 の `/search/…`・`/` の行、HO-97)
 - Admin のフロントエンド設計: `docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-architecture-v0.7.md`(3.3・3.5)

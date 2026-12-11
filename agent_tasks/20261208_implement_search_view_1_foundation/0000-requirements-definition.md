@@ -1,6 +1,8 @@
 # 20261208_implement_search_view_1_foundation
 
 > 要件定義の下書き(メインエージェントが設計書から作成。2026-12-08)。着手前にユーザーが確認・修正する。
+>
+> 2026-12-11 更新(ユーザーの指示でメインエージェントが反映): タスク `20261209_improve_search_view_design` で Search View の設計が v0.2 に改訂された(UI・機能設計・フロントエンド設計。差分版で、v0.1 → v0.2 の順に読む)。本タスクに関わる追加は、フロントエンド設計 v0.2 16 章の ST-5・ST-6 の追加と、SFE-U-11・13。
 
 ## 順番(前タスク・後続タスク)
 
@@ -35,21 +37,26 @@ Search View の設計(機能設計・UI デザイン・フロントエンド設�
 
 ### 具体的にやること
 
-フロントエンド設計書 16 章の ST-3〜ST-8(詳細は各節):
+フロントエンド設計書 16 章の ST-3〜ST-8(詳細は各節。v0.1 と v0.2 の 16 章を重ねて読む):
 
 - ST-3: `vite.search.config.ts` の新設、`package.json` のスクリプト(`dev:search`・`build` など)、`tsconfig.node.json`・`.gitignore`・`.prettierignore`(SFE 3.2・3.6)
 - ST-4: Search API の型生成(`openapi-ts.config.ts` の配列化、`scripts/gen-api.sh`・`gen-api-check.sh`、生成物のコミット、`openapi_export.py` の docstring(HO-98)、ルート README の「CI」)(SFE 5.2。HO-91 の (2)(3))
 - ST-5: `shared/` の見直し(HTTP の汎用処理を `shared/api` へ移す、`statusMaps.ts` に `document`、`icons.ts` に `mdiChevronUp`・`mdiMagnify`)(SFE 12 章)
+  - v0.2 の追加: `shared/ui/StateBlock.vue` に名前付きのスロット `illustration` を足す(既定の中身は今のアイコン。Admin の見た目・振る舞いは変えず、Admin のテストが通ること)(SFE v0.2 12.4。SFE-P-33)
 - ST-6: ESLint のゾーンと依存規則のテスト(SR-1〜10、R3・R13 の文言)(SFE 13 章)
+  - v0.2 の追加: `search/components/` から `@/search/assets/*.jpg`(キャラクターの画像)を import できること(ゾーンの規則で拒否されないか。SFE v0.2 11 章・SFE-U-13)
 - ST-7: Playwright の 2 つ目のプロジェクトと開発サーバー、`globalSetup.ts`、Vitest の setup、`.claude/rules/e2e-testing.md`・README の E2E の範囲の表(SFE 9 章。RF-12)
+  - v0.2 の追加: v0.2 では h1 を視覚的に隠す。`globalSetup` が待つ `h1` を Playwright が「表示されている」と見なすかを試し、見なさなければ待つ要素をキーワードの入力欄にする(SFE-U-11)
 - ST-8: CI(`ci.yml`・`ci_changes.py`)の確認。変更は要らない見込み。E2E のシャードの所要時間を確かめる
 - 実機での確認(HO-101 の (1)(2)(3)(5)): 開発サーバー・ビルドの動作と Admin への副作用、生成物の実物、E2E・ビルドの所要時間
+- 設計書の追従(v0.2 の追加): Admin のフロントエンドのモジュール構成(`ui-admin-frontend-module-structure-v0.9.md` 3.2 の `shared/ui` の表)に、`StateBlock` の `illustration` スロットを書き足す(SFE v0.2 17 章の RF-19)
 
 ## 対象範囲
 
-- `apps/web/`(設定・`src/shared/`・`src/admin/api` の移動・`src/search/` の最小の入口・テストの土台)
+- `apps/web/`(設定・`src/shared/`(`shared/ui/StateBlock.vue` のスロットの追加を含む)・`src/admin/api` の移動・`src/search/` の最小の入口・テストの土台)
 - `apps/api/src/loreley_api/search/openapi_export.py`(docstring だけ)
 - `.claude/rules/e2e-testing.md`・ルート `README.md`
+- `docs/v0.x/system-design/ui-admin/frontend/`(RF-19 の追従)
 - 必要に応じて `.github/`(ST-8)
 
 ## スコープ外
@@ -61,7 +68,7 @@ Search View の設計(機能設計・UI デザイン・フロントエンド設�
 
 ## 制約・前提条件
 
-- フロントエンド設計書(`ui-search-frontend-v0.1.md`)・Admin のフロントエンド設計(E v0.7・F v0.9)の確定事項に従う。
+- フロントエンド設計書(`ui-search-frontend-v0.1.md` と差分版 `ui-search-frontend-v0.2.md`)・Admin のフロントエンド設計(E v0.7・F v0.9)の確定事項に従う。
 - Admin の公開口と振る舞いを変えない(ST-5 の移動は内部だけ)。Admin の既存テストがそのまま通ること。
 - 設計(VG3-3)は土台を「Search View の実装タスクの最初のフェーズ」としていたが、ユーザー判断(2026-12-08)で独立したタスクにした。必要なら HO-96・SFE 16 章の記述を合わせる。
 
@@ -82,7 +89,7 @@ Search View の設計(機能設計・UI デザイン・フロントエンド設�
 
 ## 補足・参考情報
 
-- フロントエンド設計書: `docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md`(3・5・9・12・13・16 章、20.4 の SFE-U)
+- フロントエンド設計書: `docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md`(3・5・9・12・13・16 章、20.4 の SFE-U)と、差分版 `ui-search-frontend-v0.2.md`(11・12.4・16 章、20.4 の SFE-U-11・13。17 章の RF-19: Admin のモジュール構成の `shared/ui` の表に `StateBlock` のスロットを書き足す)
 - Admin のフロントエンド設計: `docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-architecture-v0.7.md`・`ui-admin-frontend-module-structure-v0.9.md`
 - 申し送り: `docs/v0.x/system-design/api/api-base-design-v0.9.md` の HO-96・HO-98・HO-101
 - 調査: `agent_tasks/20261208_create_search_view_design/research/`(R1 ビルドと型生成、R3 外部仕様)

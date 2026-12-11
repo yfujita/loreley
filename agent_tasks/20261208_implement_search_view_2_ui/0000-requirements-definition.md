@@ -1,6 +1,8 @@
 # 20261208_implement_search_view_2_ui
 
 > 要件定義の下書き(メインエージェントが設計書から作成。2026-12-08)。着手前にユーザーが確認・修正する。
+>
+> 2026-12-11 更新(ユーザーの指示でメインエージェントが反映): タスク `20261209_improve_search_view_design` で、Search View のデザインと機能が v0.2 に改訂された(白い地・中央の列・キャラクター・青いタイトル・`url` が http(s) のときタイトルを原文へのリンクに)。UI 仕様・機能設計・フロントエンド設計は v0.2 が最新(差分版。v0.1 → v0.2 の順に読む)。プロダクト設計は v0.22。
 
 ## 順番(前タスク・後続タスク)
 
@@ -27,16 +29,22 @@
 
 ### あるべき姿(To-Be)
 
-- Q1(検索・結果)と Q2(本文プレビュー)が、UI デザイン仕様書とモックのとおりに動く。
+- Q1(検索・結果)と Q2(本文プレビュー)が、UI デザイン仕様書 v0.2 とモック v0.2 のとおりに動く。
 - フロントエンド設計書のテスト方針(Vitest・E2E)のテストがある。
 
 ### 具体的にやること
 
 - Q1: キーワード検索、データソースによる絞り込み(SEP-03)、件数・スコア・要約・関連箇所・出典の表示、ページ番号、検索条件の URL への反映(`q`・`source`・`page`)と復元・正規化・範囲外の補正、ローディング・0 件・未入力・未登録・各種エラーと再試行(機能設計書 3・4 章、UI 仕様 5 章)
 - Q2: 本文プレビュー(ダイアログ、続きの読み込み、エラー)(UI 仕様 6 章)
+- v0.2 の画面構成(UI v0.2 4・5 章、SFE v0.2 4.3): 未入力は中央に大きな検索欄、検索後は上部バー(ロゴ+検索欄)と中央の列(720px)。`header` の `form` を作り直さずに `data-view` で切り替える。幅の切り替えは CSS のメディアクエリだけ
+- 見た目(UI v0.2 10 章、SFE v0.2 4.4): 白い地、タイトルの青 `#1A0DAB`。Search 専用の値は Search のアプリの全体に効く CSS のカスタムプロパティ(`--q-title`)に置き、共有のテーマは書き換えない(SFE-P-35)
+- キャラクター(UI v0.2 1.4・5.8・5.9、SFE v0.2 3.8・12.4): 画像 5 点を `src/search/assets/mascot/` に置いて静的に import する。未入力の画面のキャラクターと、状態ブロック(0 件・未登録・エラー・404)の顔(`StateBlock` の `illustration` スロット。スロットはタスク 1 で追加)
+- タイトルのリンク(機能設計 v0.2 3.4.1・3.4.2、SFE v0.2 3.7、UI v0.2 5.6.1): `url` が `http:`・`https:` の URL として解析できるとき、タイトルを原文へのリンクにする(`target="_blank"`・`rel="noopener noreferrer"`、`href` は解析結果、読み上げ「(別タブで開く)」)。判定は純粋関数 `search/lib/externalLink.ts`。プレビューの見出し・出典の行はリンクにしない
 - レスポンシブ(375・768・1280px)・アクセシビリティ(UI 仕様 7・8 章)
-- テスト: Vitest(単体・部品。SFE 9.1)、E2E(`tests/e2e/search/`。SFE 9.2)
+- テスト: Vitest(単体・部品。SFE 9.1)、E2E(`tests/e2e/search/`。SFE 9.2)。v0.2 の追加(機能設計 v0.2 9 章のテストの観点、SFE v0.2 9.1・9.2): リンクにする/しない判定の境界、`a` 要素の属性、タイトルとプレビューの見出しの色、`form` を作り直さないこと
+  - 今のデータソース(ファイルシステム)は `url` を書かない(`url=None`)ので、実データではタイトルはリンクにならない。リンクの実装とテストはフィクスチャ(モック)のデータで行う(VR-8)
 - 実装時の確認・実測: 本文プレビューの描画性能(HO-99)、Vuetify 4.3.4 での UI 仕様 11.3 の 5 項目(HO-101 の (4))、`str.isspace()` の集合の一致(HO-101 の (6)。SFE-U-10)、日本語の見出しの文節での改行(UI 7 章)
+- v0.2 の実装時の確認: UI v0.2 11.3 の 6〜11、SFE-U-6・12・15、SF-U-9 (a)〜(c)、`header` の banner ランドマーク、Safari・Firefox での表示(`:has()`・コンテナクエリ)
 
 ## 対象範囲
 
@@ -58,7 +66,7 @@
 
 ## 完了条件
 
-- [ ] Q1・Q2 が開発サーバー上で UI 仕様どおりに動く(全状態)
+- [ ] Q1・Q2 が開発サーバー上で UI 仕様 v0.2 どおりに動く(全状態。タイトルのリンクはフィクスチャのデータで確認)
 - [ ] Vitest・E2E が通り、テスト方針(SFE 9 章)の範囲を満たす
 - [ ] HO-99・HO-101 の該当項目の確認結果が記録されている
 - [ ] レビュー(code-reviewer・test-reviewer・web-ui-reviewer)の指摘が解消されている
@@ -71,8 +79,10 @@
 
 ## 補足・参考情報
 
-- 機能設計書: `docs/v0.x/system-design/ui-search/ui-search-functions-v0.1.md`
-- UI デザイン仕様書・モック: `docs/v0.x/ui-design/search-view-v0.1.md`・`mockups/search-view-v0.1.html`、デザインシステム `design-system-v0.3.md`(v0.1・v0.2 と重ねて読む)
-- フロントエンド設計書: `docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md`
+- 機能設計書: `docs/v0.x/system-design/ui-search/ui-search-functions-v0.1.md` と差分版 `ui-search-functions-v0.2.md`
+- UI デザイン仕様書・モック: `docs/v0.x/ui-design/search-view-v0.1.md` と差分版 `search-view-v0.2.md`、モックは `mockups/search-view-v0.2.html`(画像 `mockups/assets/search-view/`)、デザインシステム `design-system-v0.3.md`(v0.1・v0.2 と重ねて読む。v0.2 の Search でも変えない)
+- フロントエンド設計書: `docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md` と差分版 `ui-search-frontend-v0.2.md`
+- プロダクト設計: `docs/v0.x/product-design/product-design-v0.22.md`(1.5・4.6)
+- 改訂の経緯: `agent_tasks/20261209_improve_search_view_design/`(ユーザーの決定 VR-1〜16、外部調査 `research/link-and-asset-specs.md`)
 - Search API: `docs/v0.x/system-design/api/search/search-api-v0.2.md`
 - 申し送り: A v0.9 の HO-99・HO-100・HO-101
