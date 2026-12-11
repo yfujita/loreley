@@ -6,6 +6,9 @@ import {
   fetchDocumentOptions,
   listSearchSourcesOptions,
   searchDocumentsOptions,
+  type DocumentContentResponse,
+  type DocumentSearchResponse,
+  type SearchSourceListResponse,
 } from '@/search/api'
 
 import { createTestQueryClient } from '../../../tests/support/shared/queryTesting'
@@ -84,7 +87,7 @@ const SEARCH_RESPONSE = {
   total: 1,
   limit: 10,
   offset: 0,
-}
+} satisfies DocumentSearchResponse
 
 const DOCUMENT_RESPONSE = {
   document_id: DOCUMENT_ID,
@@ -99,7 +102,7 @@ const DOCUMENT_RESPONSE = {
   title: '設計書',
   truncated: false,
   url: null,
-}
+} satisfies DocumentContentResponse
 
 const SOURCES_RESPONSE = {
   items: [
@@ -113,7 +116,7 @@ const SOURCES_RESPONSE = {
       status: 'active',
     },
   ],
-}
+} satisfies SearchSourceListResponse
 
 type Endpoint = {
   name: string
@@ -159,6 +162,14 @@ async function outcomeOf(
 }
 
 const searchDocuments = ENDPOINTS[0]!.run
+
+// 先頭に置く(このファイルの他のテストは configureSearchApiClient() を呼ぶので、順序に依存して検証が曖昧になるのを避ける)。
+describe('setup(tests/support/setup.ts)が Search のクライアントを設定している', () => {
+  it('このファイルが configureSearchApiClient() を呼ぶ前に、setup 済みの client が interceptor を持つ', () => {
+    expect(setupClient.interceptors.response.fns.filter((fn) => fn !== null)).toHaveLength(1)
+    expect(setupClient.interceptors.error.fns.filter((fn) => fn !== null)).toHaveLength(1)
+  })
+})
 
 describe('configureSearchApiClient: baseUrl と冪等性', () => {
   // setup がテスト用に絶対 baseUrl へ差し替えた client とは別の、生成直後のモジュールを読む。
@@ -245,6 +256,43 @@ describe('2xx の最小限の形(responseShapes.ts)の interceptor が配線さ�
       })
     },
   )
+})
+
+describe('リクエストの URL の組み立て(SEP-01・SEP-02)', () => {
+  it('SEP-02: document_id の / ・ ? ・ # ・空白・日本語は、パスの 1 セグメントにエンコードされる(クエリに漏れない)', async () => {
+    const documentId = 'a/b?c#d 設計'
+
+    await outcomeOf(
+      () =>
+        createTestQueryClient().fetchQuery(
+          fetchDocumentOptions({ path: { document_id: documentId } }),
+        ),
+      json(DOCUMENT_RESPONSE),
+    )
+
+    const url = new URL(requests[0]!.url)
+    expect(url.pathname).toBe('/api/search/v1/documents/a%2Fb%3Fc%23d%20%E8%A8%AD%E8%A8%88')
+    expect(url.search).toBe('')
+    expect(url.hash).toBe('')
+  })
+
+  it('SEP-01: q・limit・offset と、source_ids の配列(同じキーの繰り返し)がクエリになる', async () => {
+    await outcomeOf(
+      () =>
+        createTestQueryClient().fetchQuery(
+          searchDocumentsOptions({
+            query: { q: '設計 書', source_ids: ['demo', 'wiki'], limit: 20, offset: 40 },
+          }),
+        ),
+      json(SEARCH_RESPONSE),
+    )
+
+    const { searchParams } = new URL(requests[0]!.url)
+    expect(searchParams.get('q')).toBe('設計 書')
+    expect(searchParams.getAll('source_ids')).toEqual(['demo', 'wiki'])
+    expect(searchParams.get('limit')).toBe('20')
+    expect(searchParams.get('offset')).toBe('40')
+  })
 })
 
 describe('JSON でない応答・空の本文・通信断(SFE 9.1)', () => {

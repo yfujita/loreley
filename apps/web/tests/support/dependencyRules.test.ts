@@ -1355,6 +1355,81 @@ const SAMPLES: Sample[] = [
     code: vueFile(`import StateBlock from '@/shared/ui/StateBlock.vue'\nvoid StateBlock`),
   },
 
+  // src/admin/・src/search/ の中のテストにも SR-1 を掛ける(テストはソースのゾーンに属さないので、別のゾーンで止める)
+  {
+    title: 'src/search/ のテストが @/admin/** を import',
+    path: 'src/search/lib/sample.test.ts',
+    code: importing('@/admin/lib/a'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/search/ のテストが公開口 @/admin/api の型を import',
+    path: 'src/search/queries/sample.test.ts',
+    code: importingType('@/admin/api'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/search/ のテストが tests/support/admin/ を相対パスで import',
+    path: 'src/search/lib/sample.test.ts',
+    code: importing('../../../tests/support/admin/mount'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/search/ のテストが @/admin/** を動的 import',
+    path: 'src/search/lib/sample.test.ts',
+    code: `export const load = () => import('@/admin/lib/a')\n`,
+    violation: violates('SR-1', SYNTAX, SR1_MESSAGE),
+  },
+  {
+    title: 'src/admin/ のテストが @/search/** を import',
+    path: 'src/admin/lib/sample.test.ts',
+    code: importing('@/search/lib/a'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/admin/ のテストが公開口 @/search/api の型を import',
+    path: 'src/admin/api/sample.test.ts',
+    code: importingType('@/search/api'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/admin/ のテストが tests/support/search/ を相対パスで import',
+    path: 'src/admin/lib/sample.test.ts',
+    code: importing('../../../tests/support/search/mount'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'src/admin/ のテストが型の位置の import() で @/search/** を参照',
+    path: 'src/admin/lib/sample.test.ts',
+    code: `export type A = import('@/search/lib/a').A\n`,
+    violation: violates('SR-1', SYNTAX, SR1_MESSAGE),
+  },
+  {
+    title: 'src/search/ のテストが admin/api の生成コードを import(tests の規則を引き継ぐ)',
+    path: 'src/search/lib/sample.test.ts',
+    code: importing('@/admin/api/generated/client.gen'),
+    violation: violates('R2', IMPORT, '依存ルール(R2)'),
+  },
+  {
+    title:
+      'src/search/ のテストが自分・shared・tests/support/search/・公開口 @/search/api を使う(許される)',
+    path: 'src/search/lib/sample.test.ts',
+    code: [
+      `import { a } from './keyword'`,
+      `import { b } from '@/shared/lib/datetime'`,
+      `import { c } from '../../../tests/support/search/mount'`,
+      `import type { D } from '@/search/api'`,
+      `export { a, b, c }`,
+      `export type E = D`,
+      '',
+    ].join('\n'),
+  },
+  {
+    title: 'src/admin/ のテストが名前に search を含むだけのファイルを import(許される)',
+    path: 'src/admin/lib/sample.test.ts',
+    code: importing('./searchParamsStub'),
+  },
+
   // ── SR-2: search/api/generated は search/api の中だけ。外は公開口 @/search/api から
   {
     title: 'search/queries が search/api の generated を import',
@@ -1395,6 +1470,58 @@ const SAMPLES: Sample[] = [
     title: 'search/queries が公開口 @/search/api を import(許される)',
     path: 'src/search/queries/sample.ts',
     code: importing('@/search/api'),
+  },
+  // テストにも SR-2 を掛ける(F の R2 の Search 版)
+  {
+    title: 'search/queries のテストが生成コードを @/ で import',
+    path: 'src/search/queries/sample.test.ts',
+    code: importing('@/search/api/generated/sdk.gen'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'tests/support/search/ が生成コードの型を @/ で import',
+    path: 'tests/support/search/sample.ts',
+    code: importingType('@/search/api/generated/types.gen'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'tests/e2e/search/ が生成コードを @/ で import',
+    path: 'tests/e2e/search/sample.ts',
+    code: importing('@/search/api/generated/client.gen'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'テストが search/api の中身(client)を @/ で import',
+    path: 'tests/support/sample.ts',
+    code: importing('@/search/api/client'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'テストが生成コードを相対パスで import',
+    path: 'tests/support/sample.ts',
+    code: importing('../../src/search/api/generated/client.gen'),
+    violation: violates('SR-2', IMPORT, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'テストが生成コードを動的 import',
+    path: 'tests/support/sample.ts',
+    code: `export const load = () => import('../../src/search/api/generated/client.gen')\n`,
+    violation: violates('SR-2', SYNTAX, '依存ルール(SR-2)'),
+  },
+  {
+    title: 'search/api の中のテストが ./generated を import(許される)',
+    path: 'src/search/api/sample.test.ts',
+    code: importing('./generated/client.gen'),
+  },
+  {
+    title: 'テストが公開口 @/search/api を import(許される)',
+    path: 'src/search/queries/sample.test.ts',
+    code: importing('@/search/api'),
+  },
+  {
+    title: 'tests/support/search/ が公開口 @/search/api の型を import(許される)',
+    path: 'tests/support/search/sample.ts',
+    code: importingType('@/search/api'),
   },
 
   // ── SR-3: vue-query は search/queries と search/app/setupQuery.ts だけ
@@ -1954,8 +2081,9 @@ describe('ゾーンの所属', () => {
     ['src/admin/app/setupRouter.ts', 'admin-app'],
     ['src/admin/app/App.vue', 'admin-app'],
     ['src/main.ts', 'main'],
-    ['src/admin/lib/viewState.test.ts', 'tests'],
-    ['src/admin/api/errors/errorTable.contract.test.ts', 'tests'],
+    // src/admin/・src/search/ の中のテストは、tests の規則に SR-1(相手のアプリの禁止)を足したゾーン。
+    ['src/admin/lib/viewState.test.ts', 'tests-src-admin'],
+    ['src/admin/api/errors/errorTable.contract.test.ts', 'tests-src-admin'],
     // SR-6 で tests/support/admin/・search/ は専用のゾーン(tests の規則を引き継ぐ)。
     ['tests/support/admin/mount.ts', 'tests-support-admin'],
     ['tests/support/admin/fixtures/jobs.ts', 'tests-support-admin'],
@@ -1968,7 +2096,8 @@ describe('ゾーンの所属', () => {
     ['tests/support/shared/sub/sample.ts', 'tests-support-shared'],
     ['tests/support/search/mount.ts', 'tests-support-search'],
     ['tests/e2e/search/smoke.spec.ts', 'tests'],
-    ['src/search/lib/keyword.test.ts', 'tests'],
+    ['src/search/lib/keyword.test.ts', 'tests-src-search'],
+    ['src/search/api/client.test.ts', 'tests-src-search'],
     ['src/admin/foo/sample.ts', 'unclassified'],
     ['src/admin/features/sample.ts', 'unclassified'],
     ['src/admin/lib/Sample.vue', 'unclassified'],

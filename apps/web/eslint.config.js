@@ -98,6 +98,8 @@ const TEST_FILES = ['**/*.test.ts', 'tests/**/*.ts']
 const TESTS_SUPPORT_SHARED_DIR = 'tests/support/shared/'
 const TESTS_SUPPORT_ADMIN_DIR = 'tests/support/admin/'
 const TESTS_SUPPORT_SEARCH_DIR = 'tests/support/search/'
+const ADMIN_SOURCE_TEST_FILES = 'src/admin/**/*.test.ts'
+const SEARCH_SOURCE_TEST_FILES = 'src/search/**/*.test.ts'
 const PARENT_RELATIVE_IMPORT = '(?:^|/)\\.\\.(?:/|$)'
 // タイマーは `window.setTimeout`・`window.setInterval` で書く。`src/` の非テストには Node の型が効かないが、
 // テストの型検査(tsconfig.test.json)では効くため、素の `setTimeout` は戻り値の型が環境で変わる(number と Timeout)。
@@ -375,7 +377,7 @@ function buildRules(zone) {
   return rules
 }
 
-/** テストと tests/ に適用する規則(F 6 章): R2 と、R3 のうち fetch・XMLHttpRequest の呼び出しと @hey-api/* の import の禁止だけ。 */
+/** テストと tests/ に適用する規則(F 6 章): R2・SR-2 と、R3 のうち fetch・XMLHttpRequest の呼び出しと @hey-api/* の import の禁止だけ。 */
 function buildTestRules() {
   return {
     'no-restricted-imports': [
@@ -395,6 +397,17 @@ function buildTestRules() {
               '依存ルール(R2): テストでも admin/api/ の中身を相対パスで直接 import しません。公開口 @/admin/api から。',
           },
           {
+            group: ['@/search/api/**'],
+            message:
+              '依存ルール(SR-2): テストでも生成コードなど search/api/ の中身を直接 import しません。型は @/search/api(公開口)から。',
+          },
+          {
+            // admin/api と同じ形(相対パスでの回避も止める。search/api の中の `./generated` などは対象外)。
+            regex: '(?:^|/)search/api/.',
+            message:
+              '依存ルール(SR-2): テストでも search/api/ の中身を相対パスで直接 import しません。公開口 @/search/api から。',
+          },
+          {
             group: ['@hey-api/*'],
             message: '依存ルール(R3): テストでも @hey-api/* を import しません。',
           },
@@ -408,6 +421,11 @@ function buildTestRules() {
         selector: 'ImportExpression[source.value=/(^|\\/)admin\\/api\\//]',
         message:
           '依存ルール(R2): テストでも生成コードなど admin/api/ の中身を直接 import しません。',
+      },
+      {
+        selector: 'ImportExpression[source.value=/(^|\\/)search\\/api\\//]',
+        message:
+          '依存ルール(SR-2): テストでも生成コードなど search/api/ の中身を直接 import しません。',
       },
     ],
     // fetch の差し替え(globalThis.fetch = …)は呼び出しではないので、プロパティは検査しない。
@@ -507,6 +525,22 @@ function buildTestsSupportAppRules(ownApp, otherApp) {
     alias: `${prefix} tests/support/${ownApp}/ は @/${otherApp}・@/${otherApp}/** を import しません(型も不可)。`,
     dynamicImport: `${prefix} tests/support/${ownApp}/ から ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を動的 import() しません。`,
     typeImport: `${prefix} tests/support/${ownApp}/ は型の位置の import() でも ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を参照しません。`,
+  })
+  return extendTestRules(isolation)
+}
+
+/**
+ * src/admin/・src/search/ の中に置いたテスト(`*.test.ts`)に適用する規則(SR-1)。
+ * ソースのゾーンに属さない(テストは tests の規則になる)ので、SR-1(相手のアプリを import しない)が素通りしないよう、
+ * tests の規則に、相手のアプリへの依存の禁止を足す。
+ */
+function buildAppSourceTestRules(ownApp, otherApp) {
+  const prefix = '依存ルール(SR-1):'
+  const isolation = appIsolationRules(otherApp, {
+    relative: `${prefix} src/${ownApp}/ のテストから ${otherApp} という名前のディレクトリ(src/${otherApp}/・tests/support/${otherApp}/ など)への相対 import はしません。`,
+    alias: `${prefix} src/${ownApp}/ のテストは @/${otherApp}・@/${otherApp}/** を import しません(型も不可。共有するものは shared/ に置く)。`,
+    dynamicImport: `${prefix} src/${ownApp}/ のテストから ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を動的 import() しません。`,
+    typeImport: `${prefix} src/${ownApp}/ のテストは型の位置の import() でも ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を参照しません。`,
   })
   return extendTestRules(isolation)
 }
@@ -823,9 +857,23 @@ export default defineConfig([
       TESTS_SUPPORT_SHARED_DIR + '**',
       TESTS_SUPPORT_ADMIN_DIR + '**',
       TESTS_SUPPORT_SEARCH_DIR + '**',
+      ADMIN_SOURCE_TEST_FILES,
+      SEARCH_SOURCE_TEST_FILES,
     ],
     settings: { 'loreley-zone:tests': true },
     rules: buildTestRules(),
+  },
+  {
+    name: 'loreley/zone/tests-src-admin',
+    files: [ADMIN_SOURCE_TEST_FILES],
+    settings: { 'loreley-zone:tests-src-admin': true },
+    rules: buildAppSourceTestRules('admin', 'search'),
+  },
+  {
+    name: 'loreley/zone/tests-src-search',
+    files: [SEARCH_SOURCE_TEST_FILES],
+    settings: { 'loreley-zone:tests-src-search': true },
+    rules: buildAppSourceTestRules('search', 'admin'),
   },
   {
     name: 'loreley/zone/tests-support-shared',

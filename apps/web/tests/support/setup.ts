@@ -9,7 +9,8 @@ import { useSnackbar } from '@/shared/ui/useSnackbar'
 // テストの setup だけが、下の baseUrl の差し替えのために直接 import する(R2 の例外)。
 // eslint-disable-next-line no-restricted-imports -- テスト基盤の例外。公開口に client を足さない
 import { client } from '../../src/admin/api/generated/client.gen'
-// Search の生成クライアントも同じ理由で直接 import する(SR-2 の例外。tests の規則は search/api の中身を止めていない)。
+// Search の生成クライアントも同じ理由で直接 import する(SR-2 の例外)。
+// eslint-disable-next-line no-restricted-imports -- テスト基盤の例外。公開口に client を足さない
 import { client as searchClient } from '../../src/search/api/generated/client.gen'
 
 // 本番と同じ設定(タイムアウト付き fetch・interceptor 2 つ。E 5.3)。冪等で、`baseUrl` は変えない。
