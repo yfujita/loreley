@@ -7,9 +7,10 @@
 依存で `create_search_app` を組み立てる。外側のアプリの `app.openapi()` にはサブアプリのスキーマが
 集約されないので、サブアプリから生成する。
 
-`LORELEY_API_OPENAPI_ENABLED`(実行時の公開)とは関係なく、いつでも書き出せる。**書き出した JSON は
-コミットしない**(Search の OpenAPI を使う利用側がまだなく、CI・`apps/web` の型生成にも載せない。
-SD' 8 の (1))。Search View の設計が置き場を決めたときに足す。
+`LORELEY_API_OPENAPI_ENABLED`(実行時の公開)とは関係なく、いつでも書き出せる。書き出した JSON は
+`apps/web/openapi/search-v1.json` としてリポジトリにコミットし、Search View の型生成の入力にする
+(Search View のフロントエンド設計 5.2。SFE-P-7)。書き出しと再生成の差分検査は `apps/web` の
+`npm run gen:api`・`npm run gen:api:check` が行う。
 """
 
 import argparse

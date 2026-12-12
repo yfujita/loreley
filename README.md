@@ -145,7 +145,7 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | `ci-scripts` | `.github/**` を変更したとき、または全件のとき | `python3 -m unittest discover -s .github/scripts` | 5 |
 | `python (<x>)` | 表の `python (<x>)` | `uv sync --locked`、`ruff check`、`ruff format --check`、`pytest -rs`。crawler では `LORELEY_REQUIRE_LINUX_NAMES=1` を付けて、Linux 専用のテストが skip ではなく失敗になるようにする | 15 |
 | `web` | 表の `web` | `npm ci`、`lint`、`format:check`、`build`(`typecheck` を含む)、`test` | 20 |
-| `openapi` | 表の `openapi` | `apps/api` と `apps/web` の依存をインストールし、`npm run gen:api:check` を実行する | 15 |
+| `openapi` | 表の `openapi` | `apps/api` と `apps/web` の依存をインストールし、`npm run gen:api:check` を実行する(Admin と Search の OpenAPI・生成コードが、API の現在の実装から再生成した結果と一致するかを検査する) | 15 |
 | `e2e (shard <i>)` | 表の `e2e` | Playwright を `--shard=<i>/4` で実行する。結果の blob を `blob-report-shard-<i>` として保存する(キャンセルされた場合を除き、成否にかかわらず保存する) | 30 |
 | `e2e-report` | `e2e` が必要なとき(`e2e` の成否によらない) | 全シャードの blob を結合して HTML と JSON を作り、件数(成功・失敗・flaky・skipped)と、欠けているシャードを集計する | 10 |
 | `it (<x>)` | 表の `it (<x>)` | `sudo sysctl -w vm.max_map_count=262144` を実行してから、`scripts/run-<x>-integration-test.sh` を実行する | 45 |

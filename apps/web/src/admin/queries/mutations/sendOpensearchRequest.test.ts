@@ -16,7 +16,6 @@ import { runComposable } from '../../../../tests/support/admin/composableTesting
 import { useFetchStub } from '../../../../tests/support/admin/fetchStub'
 import { opensearchRequest } from '../../../../tests/support/admin/fixtures/opensearch'
 import { createTestQueryClient } from '../../../../tests/support/shared/queryTesting'
-import { WRITE_TIMEOUT_MS } from '../../api/client'
 import { useSendOpensearchRequestMutation } from './sendOpensearchRequest'
 
 const stub = useFetchStub()
@@ -115,10 +114,6 @@ describe('useSendOpensearchRequestMutation(EP-15)', () => {
       expect(stub.requests).toHaveLength(1)
     },
   )
-
-  it('タイムアウトは書き込み用の 90 秒(POST に自動で当たる。専用の値は設けない)', () => {
-    expect(WRITE_TIMEOUT_MS).toBe(90_000)
-  })
 
   // FARC-U-27 の (2): 再実行の開始時に mutation の `data` は捨てられる。
   // そのため O1 は、前回の結果を残すために、成功した応答を自前の状態(ページの composable)に置く。

@@ -56,6 +56,16 @@ describe('statusMaps(DS 4.1)', () => {
     expect(outlined).toEqual(['job:failed_lock_released', 'health:not_configured'])
   })
 
+  it('文書の状態(Search View)は extract_failed の 1 行だけ。indexed と未知の値は表に持たない(タグを描かない)', () => {
+    expect(Object.keys(statusMaps.document)).toEqual(['extract_failed'])
+    expect(statusMaps.document.extract_failed).toMatchObject({
+      tone: 'warning',
+      label: '本文を抽出できませんでした',
+    })
+    expect(findStatusEntry('document', 'indexed')).toBeNull()
+    expect(findStatusEntry('document', 'unknown_status')).toBeNull()
+  })
+
   it('findStatusEntry: 登録済みは行を返し、未登録(継承されたプロパティ名を含む)は null', () => {
     expect(findStatusEntry('job', 'running')?.label).toBe('実行中')
     expect(findStatusEntry('job', 'unknown_status')).toBeNull()

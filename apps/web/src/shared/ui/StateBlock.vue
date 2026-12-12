@@ -14,7 +14,7 @@ const props = withDefaults(
     message?: string
     /** 試行時刻・診断(`code` と HTTP ステータス)などの補助文字 */
     note?: string
-    /** イラスト枠のアイコン(SVG パス)。省略時は kind に応じた既定 */
+    /** イラスト枠のアイコン(SVG パス)。省略時は kind に応じた既定。スロット `illustration` を渡すと使わない */
     icon?: string
     /** 見出しのレベル。カード内に `h2` があるときは 3 にする(階層を飛ばさない) */
     headingLevel?: 2 | 3
@@ -35,6 +35,8 @@ const props = withDefaults(
 )
 
 const isError = computed(() => props.kind === 'error' || props.kind === 'notfound')
+// 既定のイラスト(四角の枠+アイコン)。スロット `illustration` は枠ごと差し替える
+// (Search は枠・塗りのない顔+バッジを入れる。SFE v0.2 12.4。Admin は渡さない)。
 const illustration = computed(
   () => props.icon ?? (isError.value ? mdiAlertCircleOutline : mdiInformationOutline),
 )
@@ -64,9 +66,11 @@ const headingTag = computed(() => `h${props.headingLevel}`)
     :class="{ 'state-block--error': isError }"
     :role="kind === 'error' ? 'alert' : undefined"
   >
-    <div class="state-block__illustration">
-      <v-icon :icon="illustration" size="28" />
-    </div>
+    <slot name="illustration">
+      <div class="state-block__illustration">
+        <v-icon :icon="illustration" size="28" />
+      </div>
+    </slot>
     <component :is="headingTag" class="text-section-title">{{ title }}</component>
     <p v-if="message !== undefined" class="state-block__message text-on-surface-variant">
       {{ message }}

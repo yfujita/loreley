@@ -1,33 +1,17 @@
-import { fileURLToPath, URL } from 'node:url'
-
-import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
-import vuetify from 'vite-plugin-vuetify'
 
-// 既定の転送先は compose の web コンテナの公開ポート(WEB_HOST_PORT の既定値)。
-// 使う前に compose で web を起動しておく。api はホストに公開されないので、WEB_HOST_PORT を変えたときなどは
-// LORELEY_DEV_API_TARGET で上書きする。
-// VITE_ を付けないのは、クライアントのコードに露出させない dev 専用の値だから。
-const devApiTarget = process.env.LORELEY_DEV_API_TARGET || 'http://127.0.0.1:8090'
+import { devApiProxy, sharedAlias, sharedPlugins } from './vite.shared.ts'
 
+// Admin View のビルドと開発サーバー、Vitest の設定(Admin と Search の両方のテストを実行する。SFE 9.1)。
+// プラグイン・`@` の別名・`/api` の転送は Search(vite.search.config.ts)と共通で、vite.shared.ts にある。
 export default defineConfig({
   base: '/admin/',
-  plugins: [
-    vue(),
-    vuetify({
-      autoImport: true,
-      styles: { configFile: 'src/shared/theme/settings.scss' },
-    }),
-  ],
+  plugins: sharedPlugins(),
   resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
-    },
+    alias: sharedAlias,
   },
   server: {
-    proxy: {
-      '/api': { target: devApiTarget },
-    },
+    proxy: devApiProxy,
   },
   test: {
     environment: 'jsdom',

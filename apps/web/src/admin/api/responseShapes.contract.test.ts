@@ -7,7 +7,9 @@ import { resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { RESPONSE_SHAPES, type FieldKind, type ResponseShape } from './responseShapes'
+import type { FieldKind, ResponseShape } from '@/shared/api/responseShape'
+
+import { RESPONSE_SHAPES } from './responseShapes'
 
 type Schema = {
   $ref?: string

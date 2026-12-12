@@ -3,11 +3,15 @@ import { enableAutoUnmount } from '@vue/test-utils'
 import { afterEach } from 'vitest'
 
 import { configureApiClient } from '@/admin/api'
+import { configureSearchApiClient } from '@/search/api'
 import { useSnackbar } from '@/shared/ui/useSnackbar'
 // 生成クライアントの `client` は公開口に出さない設計(F 3.3。SDK 関数・client は Query・mutation 経由だけ)。
 // テストの setup だけが、下の baseUrl の差し替えのために直接 import する(R2 の例外)。
 // eslint-disable-next-line no-restricted-imports -- テスト基盤の例外。公開口に client を足さない
 import { client } from '../../src/admin/api/generated/client.gen'
+// Search の生成クライアントも同じ理由で直接 import する(SR-2 の例外)。
+// eslint-disable-next-line no-restricted-imports -- テスト基盤の例外。公開口に client を足さない
+import { client as searchClient } from '../../src/search/api/generated/client.gen'
 
 // 本番と同じ設定(タイムアウト付き fetch・interceptor 2 つ。E 5.3)。冪等で、`baseUrl` は変えない。
 configureApiClient()
@@ -17,6 +21,10 @@ configureApiClient()
 // `configureApiClient()` は `baseUrl` に触れないので、呼ぶ順序によらず衝突しない。
 // 本番の相対 `baseUrl`(`/api/admin/v1`)は client.test.ts・environment.test.ts が別に固定する。
 client.setConfig({ baseUrl: 'http://localhost/api/admin/v1' })
+
+// Search のクライアントも同じ扱い(SFE 9.1)。本番の相対 `baseUrl`(`/api/search/v1`)は search/api/client.test.ts が固定する。
+configureSearchApiClient()
+searchClient.setConfig({ baseUrl: 'http://localhost/api/search/v1' })
 
 // jsdom に無い API(Vuetify が参照する)の最小のスタブ。
 // node 環境のテスト(dependencyRules.test.ts など)でも setup は読み込まれるので、jsdom のときだけ置く。
