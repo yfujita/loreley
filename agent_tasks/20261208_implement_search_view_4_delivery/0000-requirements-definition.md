@@ -3,6 +3,8 @@
 > 要件定義の下書き(メインエージェントが設計書から作成。2026-12-08)。着手前にユーザーが確認・修正する。
 >
 > 2026-12-11 更新(ユーザーの指示でメインエージェントが反映): タスク `20261209_improve_search_view_design` で Search View の設計が v0.2 に改訂された。フロントエンド設計 v0.2 は Nginx・Dockerfile(3.4・3.5)を変えていない。v0.2 でキャラクターの画像(ハッシュ付きの jpg)が `/search/assets/` に加わるので、配信の確認に含める(SFE v0.2 3.8)。
+>
+> 2026-12-13 更新(ユーザーの指示でメインエージェントが反映): タスク 1(土台)が PR #114 でマージされ、ST-2 のうちビルド段の `COPY`(`vite.search.config.ts`・`vite.shared.ts`)は済んだ。「具体的にやること」の ST-2 を、残りに書き直した(A v0.9 の HO-97 にも記載。出典: タスク 1 の `0013`)。
 
 ## 順番(前タスク・後続タスク)
 
@@ -34,7 +36,7 @@ Search View を本番の `web`(Nginx)から `/search/` で配信し、`/` の行
 ### 具体的にやること
 
 - ST-1: `apps/web/nginx/default.conf`(`= /search` の 301、`/search/`・`/search/assets/` の location、`= /` の 302 の行き先を `/search/` に)(SFE 3.4)
-- ST-2: `apps/web/Dockerfile`・`.dockerignore`(`vite.search.config.ts` のコピー、`dist-search` → `/usr/share/nginx/html/search`、`dist-search/` の除外)(SFE 3.5)
+- ST-2: `apps/web/Dockerfile`・`.dockerignore`(SFE 3.5)。ビルド段の `COPY`(`vite.search.config.ts`・`vite.shared.ts`)はタスク 1 で済んでいる。**残り**: 配信段の `COPY --from=…`(`dist-search` → `/usr/share/nginx/html/search`)、`.dockerignore` の `dist-search/` の除外と冒頭コメントの更新
 - 配信の完了条件(SFE 16 章)を、ビルドした `web` の Docker イメージで確認する。`/search/assets/` の確認には、v0.2 のキャラクターの画像(ハッシュ付きの jpg)も含める(SFE v0.2 3.8)。確認の手段(手動の手順か、スクリプト・CI のジョブか)を決める
 - 関連設計書・README の追従(HO-97 の状態、Admin のフロントエンド設計 E の Nginx の現状の記述など)
 - 既存の CI ジョブ(`admin-real-backend` など)が `/` の行き先の変更で影響を受けないか確認する
