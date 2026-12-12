@@ -3,6 +3,8 @@
 > 要件定義の下書き(メインエージェントが設計書から作成。2026-12-08)。着手前にユーザーが確認・修正する。
 >
 > 2026-12-11 更新(ユーザーの指示でメインエージェントが反映): タスク `20261209_improve_search_view_design` で、Search View のデザインと機能が v0.2 に改訂された(白い地・中央の列・キャラクター・青いタイトル・`url` が http(s) のときタイトルを原文へのリンクに)。UI 仕様・機能設計・フロントエンド設計は v0.2 が最新(差分版。v0.1 → v0.2 の順に読む)。プロダクト設計は v0.22。
+>
+> 2026-12-13 更新(ユーザーの指示でメインエージェントが反映): タスク 1(土台)が PR #114 でマージされた。「現状(As-Is)」に作られたものを、「具体的にやること」に申し送りを書き足した(出典: タスク 1 の `0013-phase10-task-review.md`・`0014-pr-review-fixes.md`。詳細は `agent_tasks/20261208_implement_search_view_1_foundation/`)。
 
 ## 順番(前タスク・後続タスク)
 
@@ -24,7 +26,11 @@
 
 ### 現状(As-Is)
 
-- タスク 1 の完了後、空の Search の画面と、ビルド・型生成・テストの土台がある。
+- タスク 1 のマージ後、空の Search の画面と、ビルド・型生成・テストの土台がある(`npm run dev:search`、ポート 5174、`/search/`)。作られたもの:
+  - `src/search/`: `index.html`・`main.ts`、`app/{App.vue,router.ts,setupVuetify.ts}`、`pages/SearchPage.vue`(`.sr-only` の `h1` だけ)、`api/{client.ts,responseShapes.ts,index.ts,generated/}`(単体テストつき)
+  - 共通部: `vite.shared.ts`・`vite.search.config.ts`、HTTP の共通処理(`shared/api/`)、`StateBlock` の `illustration` スロット、`statusMaps` の `document`、アイコン(`mdiChevronUp`・`mdiMagnify`)
+  - 検査: ESLint の依存規則 SR-1〜SR-10(テストへの SR-1・SR-2 と、`tests/support/shared/` の Search への依存の禁止、`src/admin|search` のテストの `../api/…` の相対 import の禁止を含む)、Search の E2E のプロジェクト `search-chromium`(ポート 15174。スモーク 2 件)、`gen:api:check` の Search 対応、CI の確認(`ci.yml` の変更は不要)
+  - **未作成**: `app/setupQuery.ts`・`queries/`・`lib/`・`components/`・`composables/`・`tests/support/search/`
 - 画面(Q1 検索・結果、Q2 本文プレビュー)は未実装。
 
 ### あるべき姿(To-Be)
@@ -43,6 +49,15 @@
 - レスポンシブ(375・768・1024・1280px。1024px は v0.2 の 2 段の上部バーの確認。SFE v0.2 8 章の表の 9・9.2)・アクセシビリティ(UI 仕様 7・8 章)
 - テスト: Vitest(単体・部品。SFE 9.1)、E2E(`tests/e2e/search/`。SFE 9.2)。v0.2 の追加(機能設計 v0.2 9 章のテストの観点、SFE v0.2 9.1・9.2): リンクにする/しない判定の境界、`a` 要素の属性、タイトルとプレビューの見出しの色、`form` を作り直さないこと
   - 今のデータソース(ファイルシステム)は `url` を書かない(`url=None`)ので、実データではタイトルはリンクにならない。リンクの実装とテストはフィクスチャ(モック)のデータで行う(VR-8)
+- タスク 1 からの申し送り(出典: タスク 1 の `0013`・`0014`):
+  - `main.ts` に `setupQuery` を足すとき、起動順序のテスト(`configureSearchApiClient` が最初に呼ばれること)を足す。`setupVuetify.test.ts` は任意
+  - 応答の形の表と `openapi/search-v1.json` の契約テスト(冒頭で共通ヘルパーを `tests/support/shared` に出す)
+  - `src/shared/api/fetchWithTimeout.test.ts` と `src/shared/ui` のテスト 8 件は Admin のテスト補助(`fetchStub`・`mountInLayout`)に依存している。`src/shared` のテストへの R1(`tests-src-shared` ゾーン)を掛けるには、補助を `tests/support/shared/` へ移す(Admin のテストに広く影響するので、要否を決める)
+  - `validateSuccessResponse` の共通化は優先度が低い(両方に同じ修正を繰り返すようになったら検討)。`search/api` の応答検証は、描画が前提とする項目・型(`digest` の要素が文字列であることなど)を確認して必要な分だけ足す
+  - `signal` は `Request` 経由で渡る(`fetch` を差し替えるテストや interceptor では `request.signal` を見る)。公開口 `@/search/api` は SDK 関数と `client` を出していないので、SEP-02 の手書き `infiniteQueryOptions` に `fetchDocument` が要るかを判断する
+  - `.sr-only` の `h1` は `toBeVisible` が通る(見た目で隠れていることの検証には使えない)。`SearchPage.vue` の `h1` を画面の実装で置き換える
+  - SR-8 は `search/components` での `vue-router` を禁止していない(SFE の本文に従う。理由欄は「R7 と同じ」で食い違う)。URL との同期の処理は composables・pages に置く。204・205 は Admin と同じく `invalid_response` とした
+  - 作る `tests/support/search/` は `e2e-testing.md` の記述(現在形)と合わせる。依存規則のゾーンは `eslint.config.js`(新しいディレクトリは `sourceZones` に足す)。`shared/api` を `src/admin|search` のテストで相対 import するとルールが誤検出する(`@/shared/api/…` を使う)
 - 実装時の確認・実測: 本文プレビューの描画性能(HO-99)、Vuetify 4.3.4 での UI 仕様 11.3 の 5 項目(HO-101 の (4))、`str.isspace()` の集合の一致(HO-101 の (6)。SFE-U-10)、日本語の見出しの文節での改行(UI 7 章)
 - v0.2 の実装時の確認: UI v0.2 11.3 の 6〜11、SFE-U-6・12・15、SF-U-9 (a)〜(c)、`header` の banner ランドマーク、Safari・Firefox での表示(`:has()`・コンテナクエリ)
 
