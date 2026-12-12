@@ -163,6 +163,7 @@ describe('前のデータを残す範囲(SFE 5.7)', () => {
     expect(search.data.value).toBeUndefined()
     expect(search.isPlaceholderData.value).toBe(false)
     expect(search.isLoading.value).toBe(true)
+    expect(search.isRetrying.value).toBe(true)
   })
 
   it('失敗の表示からページを移動すると、前に成功したページの結果を出さない', async () => {

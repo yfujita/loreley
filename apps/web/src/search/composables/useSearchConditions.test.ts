@@ -184,6 +184,7 @@ describe('setPage・replacePage', () => {
 
     expect(replace).toHaveBeenCalledExactlyOnceWith({ query: { q: '経費', page: '3' } })
     expect(push).not.toHaveBeenCalled()
+    expect(search.isSourceLimitNoticeShown.value).toBe(false)
     await goBack(router)
     expect(queryOf(router)).toEqual({ q: 'previous' })
   })

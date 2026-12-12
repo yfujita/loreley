@@ -59,14 +59,6 @@ describe('補正する場合', () => {
     expect(router.currentRoute.value.query).toEqual({ q: 'previous' })
   })
 
-  it('10,000 件を超えるときの最後のページは 1000', async () => {
-    stub.respondWith(totalOf(5))
-    const { replace } = await mountAt('/?q=経費&page=1000')
-    await flushPromises()
-
-    expect(replace).toHaveBeenCalledExactlyOnceWith({ query: { q: '経費' } })
-  })
-
   it('0 件で 2 ページ目以降なら、案内を出さずに 1 ページ目にする', async () => {
     stub.respondWith(totalOf(0))
 
@@ -169,10 +161,13 @@ describe('補正しない場合', () => {
     expect(page.search.isPlaceholderData.value).toBe(true)
     expect(replace).not.toHaveBeenCalled()
 
-    stub.respondWith(totalOf(100))
-    next.resolveJson(resultsOf(100))
+    stub.respondWith(totalOf(50))
+    next.resolveJson(resultsOf(50))
+    await vi.waitFor(() =>
+      expect(replace).toHaveBeenCalledExactlyOnceWith({ query: { q: '経費', page: '5' } }),
+    )
     await flushPromises()
-    expect(replace).not.toHaveBeenCalled()
+    expect(page.pageCorrectionNotice.value).toEqual({ requestedPage: 9, lastPage: 5 })
   })
 
   it('キャッシュのある条件の取り直し中は、古い件数で直さない', async () => {

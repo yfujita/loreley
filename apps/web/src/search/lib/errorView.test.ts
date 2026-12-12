@@ -70,6 +70,7 @@ describe('describeSearchError: JSON のエラー', () => {
     ['limit', apiError(400, 'invalid_request', ['limit'])],
     ['未知の項目', apiError(400, 'invalid_request', ['source_ids_x'])],
     ['details なし', apiError(400, 'invalid_request')],
+    ['invalid_request でない 400 の field=q', apiError(400, 'http_error', ['q'])],
     ['404 not_found', apiError(404, 'not_found')],
     ['404 document_not_found(SEP-01 では想定外)', apiError(404, 'document_not_found')],
     ['405', apiError(405, 'method_not_allowed')],
@@ -105,6 +106,13 @@ describe('describeSearchError: JSON のエラー', () => {
       kind: 'document_not_found',
       isRetryable: false,
       note: 'HTTP 404(document_not_found)',
+    })
+  })
+
+  it('SEP-02 でも 404 でない document_not_found は「見つからない」にしない', () => {
+    expect(describeSearchError(apiError(400, 'document_not_found'), 'document')).toMatchObject({
+      kind: 'unexpected_rejection',
+      isRetryable: false,
     })
   })
 })

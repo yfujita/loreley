@@ -122,9 +122,13 @@ describe('readConditions: source', () => {
     expect(result.isCanonical).toBe(false)
   })
 
-  it('50 件の数え方は、形式違いと重複を除いた後', () => {
+  it.each([
+    ['末尾', (ids: string[]) => [...ids, 's00', '-bad']],
+    // 除く前に先頭 50 件で切ると、末尾の ID が落ちる。
+    ['先頭', (ids: string[]) => ['s00', '-bad', ...ids]],
+  ])('50 件の数え方は、形式違いと重複を除いた後(%sにある)', (_name, addExtras) => {
     const ids = sourceIdsOfCount(MAX_SOURCE_IDS)
-    const result = readConditions({ source: [...ids, 's00', '-bad'] })
+    const result = readConditions({ source: addExtras(ids) })
 
     expect(result.conditions.sourceIds).toEqual(ids)
     expect(result.isSourceLimitExceeded).toBe(false)

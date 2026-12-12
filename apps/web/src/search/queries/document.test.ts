@@ -74,6 +74,17 @@ describe('続きの読み込み', () => {
     expect(preview.hasNextPage.value).toBe(false)
   })
 
+  it('続きの位置は next_offset の値をそのまま使い、offset と length から数えない', async () => {
+    stub.respondWith(jsonResponse({ ...documentContent.firstPage(), next_offset: 12345 }))
+    const { preview } = await mountPreview('doc-expense')
+    stub.respondWith(jsonResponse(documentContent.lastPage()))
+
+    await preview.fetchNextPage()
+    await flushPromises()
+
+    expect(stub.searchParamsOf(1).get('offset')).toBe('12345')
+  })
+
   it('本文のない文書は続きがない', async () => {
     stub.respondWith(jsonResponse(documentContent.noContent()))
 
