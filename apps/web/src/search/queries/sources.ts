@@ -2,7 +2,10 @@
 import { useQuery } from '@tanstack/vue-query'
 
 import { listSearchSourcesOptions } from '@/search/api'
+import { useManualRetry } from '@/search/queries/manualRetry'
 
 export function useSearchSources() {
-  return useQuery(listSearchSourcesOptions())
+  const options = listSearchSourcesOptions()
+  const query = useQuery(options)
+  return { ...query, ...useManualRetry(query, () => options.queryKey) }
 }

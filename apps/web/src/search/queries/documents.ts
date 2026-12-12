@@ -4,6 +4,7 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 
 import { searchDocumentsOptions, type DocumentSearchResponse } from '@/search/api'
 import { isSearchTarget, toSearchApiQuery, type SearchConditions } from '@/search/lib/searchParams'
+import { useManualRetry } from '@/search/queries/manualRetry'
 import { keepPreviousWithinSameSearch } from '@/search/queries/placeholder'
 
 /**
@@ -11,16 +12,22 @@ import { keepPreviousWithinSameSearch } from '@/search/queries/placeholder'
  * `refetch()` は `enabled` を見ないので、呼ぶ側が `isSearchTarget` で判定する。
  */
 export function useSearchDocuments(conditions: MaybeRefOrGetter<SearchConditions>) {
+  // `placeholderData` が呼ばれる時点の `query` は、切り替わる前(直前の画面)の値を持つ。
+  const isResultShown = (): boolean => query.data.value !== undefined && !query.isError.value
+
+  const requestOptions = computed(() =>
+    searchDocumentsOptions({ query: toSearchApiQuery(toValue(conditions)) }),
+  )
+
   const query = useQuery(
-    computed(() => {
-      const current = toValue(conditions)
-      const options = searchDocumentsOptions({ query: toSearchApiQuery(current) })
-      return {
-        ...options,
-        enabled: isSearchTarget(current),
-        placeholderData: keepPreviousWithinSameSearch<DocumentSearchResponse>(options.queryKey),
-      }
-    }),
+    computed(() => ({
+      ...requestOptions.value,
+      enabled: isSearchTarget(toValue(conditions)),
+      placeholderData: keepPreviousWithinSameSearch<DocumentSearchResponse>(
+        requestOptions.value.queryKey,
+        isResultShown,
+      ),
+    })),
   )
 
   /**
@@ -33,5 +40,9 @@ export function useSearchDocuments(conditions: MaybeRefOrGetter<SearchConditions
     return isSettled ? (query.data.value?.total ?? null) : null
   })
 
-  return { ...query, settledTotal }
+  return {
+    ...query,
+    ...useManualRetry(query, () => requestOptions.value.queryKey),
+    settledTotal,
+  }
 }

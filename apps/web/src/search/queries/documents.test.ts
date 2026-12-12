@@ -142,6 +142,54 @@ describe('前のデータを残す範囲(SFE 5.7)', () => {
 
     expect(search.data.value).toBeUndefined()
   })
+
+  // query-core が `placeholderData` に渡すのは「最後にデータを持っていた Query」で、直前の画面とは限らない。
+  async function mountSearchFailedOnPage2() {
+    stub.respondWith(jsonResponse(resultsOf(25)))
+    const mounted = await mountSearch({ q: '経費' })
+    stub.respondWith(apiErrorResponse(500, 'internal_error'))
+    await mounted.moveTo({ q: '経費', page: '2' })
+    expect(mounted.search.isError.value).toBe(true)
+    return mounted
+  }
+
+  it('2 ページ目の失敗の再試行中は、1 ページ目の結果を 2 ページ目として出さない', async () => {
+    const { search } = await mountSearchFailedOnPage2()
+    stub.respondWith(hang)
+
+    void search.refetch()
+    await flushPromises()
+
+    expect(search.data.value).toBeUndefined()
+    expect(search.isPlaceholderData.value).toBe(false)
+    expect(search.isLoading.value).toBe(true)
+  })
+
+  it('失敗の表示からページを移動すると、前に成功したページの結果を出さない', async () => {
+    const { search, moveTo } = await mountSearchFailedOnPage2()
+    stub.respondWith(hang)
+
+    await moveTo({ q: '経費', page: '3' })
+
+    expect(search.data.value).toBeUndefined()
+    expect(search.isPlaceholderData.value).toBe(false)
+
+    await moveTo({ q: '経費', page: '4' })
+
+    expect(search.data.value).toBeUndefined()
+  })
+
+  it('失敗の後でも、別のページが成功すれば、次のページの移動では結果を残す', async () => {
+    const { search, moveTo } = await mountSearchFailedOnPage2()
+    stub.respondWith(jsonResponse(resultsOf(31)))
+    await moveTo({ q: '経費', page: '3' })
+    stub.respondWith(hang)
+
+    await moveTo({ q: '経費', page: '4' })
+
+    expect(search.data.value?.total).toBe(31)
+    expect(search.isPlaceholderData.value).toBe(true)
+  })
 })
 
 describe('settledTotal(範囲外のページの補正に使う件数。SFE 5.6)', () => {

@@ -4,6 +4,7 @@ import { infiniteQueryOptions, useInfiniteQuery } from '@tanstack/vue-query'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 
 import { fetchDocument } from '@/search/api'
+import { useManualRetry } from '@/search/queries/manualRetry'
 
 function documentPreviewOptions(documentId: string | null) {
   return infiniteQueryOptions({
@@ -35,5 +36,7 @@ function documentPreviewOptions(documentId: string | null) {
  * - `refetch()` は読み込み済みの全ページを取り直すので、最初の読み込みの再試行にだけ使う
  */
 export function useDocumentPreview(documentId: MaybeRefOrGetter<string | null>) {
-  return useInfiniteQuery(computed(() => documentPreviewOptions(toValue(documentId))))
+  const options = computed(() => documentPreviewOptions(toValue(documentId)))
+  const query = useInfiniteQuery(options)
+  return { ...query, ...useManualRetry(query, () => options.value.queryKey) }
 }
