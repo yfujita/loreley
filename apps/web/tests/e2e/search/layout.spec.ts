@@ -238,6 +238,28 @@ test.describe('375px', () => {
   })
 })
 
+// ロゴは中央、キャラクターは検索欄の右端にあるので、600px に近いほど間が詰まる。
+for (const { width, height } of [
+  { width: 600, height: 120 },
+  { width: 667, height: 120 },
+  { width: 668, height: 176 },
+]) {
+  test.describe(`${width}px`, () => {
+    test.use({ viewport: { width, height: 800 } })
+
+    test(`未入力は、ロゴと ${height}px のキャラクターの間を 40px 以上空ける`, async ({ page }) => {
+      await openPage(page, './')
+
+      const logoBox = await boxOf(logo(page))
+      const mascotBox = await boxOf(mascot(page))
+      expect(mascotBox.height).toBe(height)
+      expect(mascotBox.x - logoBox.right).toBeGreaterThanOrEqual(40)
+      // 検索欄の位置は、キャラクターの大きさで変わらない。
+      expect(mascotBox.bottom).toBe((await boxOf(searchField(page))).y + 6)
+    })
+  })
+}
+
 test.describe('320px', () => {
   test.use({ viewport: { width: 320, height: 640 } })
 

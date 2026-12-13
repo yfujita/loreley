@@ -172,6 +172,13 @@ defineProps<{
     margin-top: 24px;
   }
 }
+/* この幅では、176px のままだとロゴとの間が 40px に届かない(UI v0.2 4.4)。
+   キャラクターだけを小さくし、上の余白(検索欄の位置)は変えない。 */
+@media (min-width: 600px) and (max-width: 667px) {
+  .search-shell__mascot {
+    --q-mascot-h: 120px;
+  }
+}
 /* これより狭いと、キャラクターがロゴに重なる(実測)。 */
 @media (max-width: 339px) {
   .search-shell__mascot {
