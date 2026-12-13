@@ -41,11 +41,12 @@ describe('タイトルのリンク', () => {
   })
 
   it.each([
-    ['null', null],
-    ['javascript:', 'javascript:alert(1)'],
-    ['相対', '/docs/a'],
-  ])('`url` が %s の行は、リンクにせず、タイトルの文字は出す', async (_name, url) => {
-    const wrapper = await mountRow({ url, path: null })
+    ['null', null, null],
+    ['javascript:', 'javascript:alert(1)', null],
+    ['相対', '/docs/a', null],
+    ['null で `path` だけ', null, '/docs/a.md'],
+  ])('`url` が %s の行は、リンクにせず、タイトルの文字は出す', async (_name, url, path) => {
+    const wrapper = await mountRow({ url, path })
 
     expect(wrapper.find('[href]').exists()).toBe(false)
     expect(wrapper.get('h3').element.textContent).toBe('経費精算の手順')

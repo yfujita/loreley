@@ -166,27 +166,97 @@ describe('状態', () => {
     expect(wrapper.find('.result-header__note').exists()).toBe(false)
   })
 
+  // 行の順は UI 5.9 の表(文言は同じ表が正)。
   it.each([
-    ['unavailable', '検索サービスが一時的に利用できません', 'face-surprised', true],
-    ['unexpected_failure', '予期しないエラーが発生しました', 'face-surprised', true],
-    ['gateway_unreachable', 'サーバーに接続できません', 'face-surprised', true],
-    ['no_response', 'サーバーの応答がありません', 'face-surprised', true],
-    ['network', 'サーバーに接続できません', 'face-surprised', true],
-    ['unexpected_rejection', '予期しないエラーが発生しました', 'face-pout', false],
-    ['invalid_sources', 'データソースの指定が正しくありません', 'face-pout', false],
-    ['query_too_long', '検索条件が長すぎます', 'face-pout', false],
-  ] as const)('%s の失敗', async (kind, title, face, isRetryable) => {
+    [
+      'unavailable',
+      '検索サービスが一時的に利用できません',
+      'しばらくしてから再試行してください。',
+      'face-surprised',
+      true,
+    ],
+    [
+      'unexpected_failure',
+      '予期しないエラーが発生しました',
+      '時間をおいて再試行してください。続く場合は管理者に連絡してください。',
+      'face-surprised',
+      true,
+    ],
+    [
+      'gateway_unreachable',
+      'サーバーに接続できません',
+      'しばらくしてから再試行してください。',
+      'face-surprised',
+      true,
+    ],
+    [
+      'no_response',
+      'サーバーの応答がありません',
+      'しばらくしてから再試行してください。',
+      'face-surprised',
+      true,
+    ],
+    [
+      'network',
+      'サーバーに接続できません',
+      'ネットワークの接続を確かめてから、再試行してください。',
+      'face-surprised',
+      true,
+    ],
+    [
+      'unexpected_rejection',
+      '予期しないエラーが発生しました',
+      '条件を変えて検索し直すか、ページを開き直してください。',
+      'face-pout',
+      false,
+    ],
+    [
+      'invalid_sources',
+      'データソースの指定が正しくありません',
+      'データソースの選択を外して、検索し直してください。',
+      'face-pout',
+      false,
+    ],
+    [
+      'query_too_long',
+      '検索条件が長すぎます',
+      '選ぶデータソースを減らして、検索し直してください。',
+      'face-pout',
+      false,
+    ],
+  ] as const)('%s の失敗', async (kind, title, message, face, isRetryable) => {
     const wrapper = await mountResults({ result: failed(kind, isRetryable) })
 
     const error = wrapper.get('[data-testid="q1-state-error"]')
     expect(error.attributes('role')).toBe('alert')
     expect(error.get('h3').text()).toBe(title)
+    expect(error.get('.state-block__message').text()).toBe(message)
     expect(error.text()).toContain('HTTP 503')
     expect(error.get('img').attributes('src')).toContain(face)
     expect(buttonNamed(wrapper, '再試行') !== undefined).toBe(isRetryable)
     expect(statusOf(wrapper).text()).toBe('')
     expect(wrapper.find('h2').exists()).toBe(true)
     expect(has(wrapper, 'q1-pagination')).toBe(false)
+  })
+
+  it('400 の `source_ids` の回復操作は、「データソースの選択を外す」', async () => {
+    const wrapper = await mountResults({ result: failed('invalid_sources', false) })
+
+    await buttonNamed(wrapper, 'データソースの選択を外す')?.trigger('click')
+
+    expect(wrapper.emitted('clearSources')).toHaveLength(1)
+  })
+
+  // UI 5.8「ページ内の行がない」(`offset < total` なのに `items` が空)。
+  it('行がないページは、専用の表示を出さず、件数行とページングを出す', async () => {
+    const wrapper = await mountResults({
+      result: ready({ ...searchResults.page(0, 128), items: [] }),
+    })
+
+    expect(statusText(wrapper)).toContain('128 件')
+    expect(wrapper.findAll('article')).toHaveLength(0)
+    expect(has(wrapper, 'q1-state-empty')).toBe(false)
+    expect(has(wrapper, 'q1-pagination')).toBe(true)
   })
 
   it('再試行を知らせ、送っている間は aria-disabled にして無視する', async () => {

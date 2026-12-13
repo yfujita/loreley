@@ -95,6 +95,21 @@ describe('最初の読み込みの失敗', () => {
     expect(block.find('img').attributes('src')).toContain('mascot-face-pout')
   })
 
+  it('想定外の 4xx は、開き直しを案内し、再試行を出さない', async () => {
+    await mountDialog({
+      status: 'error',
+      isRetrying: false,
+      error: { kind: 'unexpected_rejection', isRetryable: false, note: 'HTTP 405' },
+    })
+
+    const block = dialog().get('[data-testid="q2-state-error"]')
+    expect(block.get('h3').text()).toBe('予期しないエラーが発生しました')
+    expect(block.get('.state-block__message').text()).toBe(
+      'ダイアログを閉じて、開き直してください。',
+    )
+    expect(block.find('button').exists()).toBe(false)
+  })
+
   it('再試行できる失敗は「再試行」を出し、送信中は押しても送らない', async () => {
     const error = { kind: 'network', isRetryable: true, note: null } as const
     const wrapper = await mountDialog({ status: 'error', isRetrying: false, error })

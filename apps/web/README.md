@@ -1,6 +1,6 @@
 # web
 
-Loreley の Web UI(Admin View)。Vue 3 + Vuetify 4 + Vite の SPA で、`/admin/` 配下で配信する。同じ `apps/web` に、利用者向けの検索画面(Search View。`/search/`)の土台(`src/search/`・`vite.search.config.ts`)もある。Search の画面は実装中(検索フォームとデータソースの絞り込みまで。結果の一覧と本文プレビューは未実装)で、配信はまだしない。
+Loreley の Web UI(Admin View)。Vue 3 + Vuetify 4 + Vite の SPA で、`/admin/` 配下で配信する。同じ `apps/web` に、利用者向けの検索画面(Search View。`/search/`。`src/search/`・`vite.search.config.ts`)もある。Search の配信はまだしない。
 
 画面は 9 つ(ダッシュボード D1、データソース一覧 S1・詳細 S2・登録 S3・編集 S4、ジョブ一覧 J1・詳細 J2、文書確認 X1、OpenSearch 状態 O1。記号は `docs/v0.x/ui-design/admin-view-v0.1.md` の画面一覧による)と、SPA 内の 404。API は `/api/admin/v1/` の Admin API だけを呼ぶ。
 
@@ -64,11 +64,11 @@ npx playwright test tests/e2e/admin/jobs/    # 変更範囲に応じた E2E(例�
 
 spec の置き場(`tests/e2e/`。`globalSetup.ts` は直下で、Admin と Search の dev サーバーの暖機):
 
-| ディレクトリ      | 内容                                                                                                                                                                                                                                                             | tests(2026-12-12 時点の目安。正確な件数は `--list` で確認する) |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `admin/<機能>/`   | Admin View の画面・機能ごとの spec。機能は `smoke`・`shell`・`dashboard`・`sources`・`jobs`・`documents`・`opensearch`・`cross-cutting`・`api-client`                                                                                                            | 715(33 files)                                                  |
-| `infrastructure/` | E2E の基盤そのものの確認(API モックの動作、未モックの `/api/` の検出、タイムゾーン)。Admin API のモックの確認を含み、`tests/support/admin/`(`blankPage.ts`・`apiErrors.ts`・`mockApi.ts`・`fixtures/`)を使う                                                     | 14(2 files)                                                    |
-| `search/`         | Search View の spec。プロジェクト `search-chromium`(`baseURL` は `http://localhost:15174/search/`)で実行する。Admin のプロジェクト `chromium` は `testIgnore: '**/tests/e2e/search/**'` で除く。入口と未知のパス・検索フォームと画面の形・データソースの絞り込み | 24(3 files)                                                    |
+| ディレクトリ      | 内容                                                                                                                                                                                                                                                                                                             | tests(2026-12-12 時点の目安。正確な件数は `--list` で確認する) |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `admin/<機能>/`   | Admin View の画面・機能ごとの spec。機能は `smoke`・`shell`・`dashboard`・`sources`・`jobs`・`documents`・`opensearch`・`cross-cutting`・`api-client`                                                                                                                                                            | 715(33 files)                                                  |
+| `infrastructure/` | E2E の基盤そのものの確認(API モックの動作、未モックの `/api/` の検出、タイムゾーン)。Admin API のモックの確認を含み、`tests/support/admin/`(`blankPage.ts`・`apiErrors.ts`・`mockApi.ts`・`fixtures/`)を使う                                                                                                     | 14(2 files)                                                    |
+| `search/`         | Search View の spec。プロジェクト `search-chromium`(`baseURL` は `http://localhost:15174/search/`)で実行する。Admin のプロジェクト `chromium` は `testIgnore: '**/tests/e2e/search/**'` で除く。入口と未知のパス・検索フォームと画面の形・データソースの絞り込み・結果の表示と状態・本文プレビュー・幅ごとの配置 | 58(6 files)                                                    |
 
 `jobs`(139)・`sources`(116)・`documents`(76)は、describe 単位で複数の spec に分けてある(`jobsList.spec.ts`・`jobDetailPolling.spec.ts` など)。分割した機能で複数の spec が使うヘルパーは `<機能>Helpers.ts`(`jobsHelpers.ts` など。`*.spec.ts` ではないのでテスト対象にならない)に置く。
 
@@ -92,7 +92,7 @@ npx playwright test tests/e2e/infrastructure/ --list             # 実行せず�
 `tests/support/` はテストの共通部品。置き場は依存先で決める。
 
 - `admin/`: Admin View 固有。`@/admin/**` の型・実装や、Admin API(`/api/admin/v1`)に依存するもの。`mount.ts`・`composableTesting.ts`(本番に近い Router・QueryClient・Vuetify の土台でのマウント)、`fetchStub.ts`(`fetch` を差し替えて生成クライアントを実際に通す)、`apiErrors.ts`・`mockApi.ts`(エラー応答のビルダーと E2E の API モック)、`blankPage.ts`、`screenCases.ts`(横断確認の画面一覧)、`fixtures/`(API 応答のサンプル。Vitest と E2E で共有)など
-- `search/`: Search View 固有。`@/search/**` の型・実装や、Search API(`/api/search/v1`)に依存するもの(マウント・E2E の API モック・フィクスチャ。Search View の実装タスクで作る)。`admin/` とは互いに import しない(SR-6。`npm run lint` が検査する)
+- `search/`: Search View 固有。`@/search/**` の型・実装や、Search API(`/api/search/v1`)に依存するもの(マウント・E2E の API モック・フィクスチャ)。`admin/` とは互いに import しない(SR-6。`npm run lint` が検査する)
 - `shared/`: アプリ固有の実装・型・フィクスチャに依存しない、共通利用を想定したテスト基盤。`e2eTest.ts`・`unmockedApi.ts`(`test` の拡張と、未モックの `/api/` を失敗にするガード。実環境への誤接続を防ぐ要)、`e2eServer.ts`、`browser.ts`、`layout.ts`、`queryTesting.ts`、`resizeObserverStub.ts`、`openApiContract.ts`(応答の形の表と OpenAPI の突き合わせ。契約テスト用)。現時点の実行環境に固有の設定値(`e2eServer.ts` の `/admin/`・`/search/` を含む base URL、`unmockedApi.test.ts` の URL のサンプル)は許容する。アプリを追加するときに必要な汎用化はそのとき行う。admin に依存しないことは `npm run lint` が検査する(下の「依存ルール」)
 - 直下: Vitest の基盤とルールの検査。`setup.ts`(Vitest の共通設定)、`dependencyRules.test.ts`・`dependencyMatrix.test.ts`・`eslintInstance.ts`(依存ルールの検査)、`environment.test.ts`
 
@@ -285,7 +285,7 @@ src/search/            Search View(index.html が Vite の root。入口は main
   api/                 Search API のクライアントの公開口(client・応答の形の表。generated/ は生成物)
   app/                 App.vue と Vuetify・Router・Vue Query の初期化
   assets/              キャラクターの画像
-  components/          画面の形・検索フォーム・データソースの絞り込み
+  components/          画面の形・検索フォーム・データソースの絞り込み・結果の一覧・本文プレビュー
   composables/         URL と検索の条件の同期など
   lib/                 条件・キーワード・エラーの種類などの純粋な関数
   pages/               ページ(SearchPage)
