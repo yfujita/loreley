@@ -52,4 +52,15 @@ const locations = computed(() => [props.url, props.path].filter((location) => lo
   line-height: 1.125rem;
   color: rgb(var(--v-theme-on-surface-variant));
 }
+
+@media (max-width: 599px) {
+  .document-origin {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  /* 縦並びでは、`flex-basis` が高さになる。 */
+  .document-origin__location {
+    flex: none;
+  }
+}
 </style>

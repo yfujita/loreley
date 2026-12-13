@@ -45,7 +45,7 @@ async function mountResults(overrides: Partial<Props> = {}) {
 
 type Results = Awaited<ReturnType<typeof mountResults>>
 
-const statusOf = (wrapper: Results) => wrapper.get('.result-header__status')
+const statusOf = (wrapper: Results) => wrapper.get('[data-testid="q1-result-count"]')
 const statusText = (wrapper: Results) => statusOf(wrapper).text().replace(/\s+/g, ' ')
 const has = (wrapper: Results, testId: string) => wrapper.find(`[data-testid="${testId}"]`).exists()
 const buttonNamed = (wrapper: Results, name: string) =>

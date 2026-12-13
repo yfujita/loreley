@@ -71,7 +71,7 @@ defineExpose({ focusHeading })
       >
         {{ headingText }}
       </h2>
-      <p class="result-header__status num" role="status">
+      <p class="result-header__status num" role="status" data-testid="q1-result-count">
         <span v-if="isSearching" class="result-header__searching">検索しています</span>
         <template v-else-if="count !== null">
           <span class="result-header__count">{{ formatCount(count.total) }} 件</span>

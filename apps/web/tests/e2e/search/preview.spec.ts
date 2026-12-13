@@ -216,6 +216,49 @@ test('続きの失敗は本文を残し、「再試行」で同じ位置から�
   await expect(region(page)).toBeFocused()
 })
 
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 375, height: 667 },
+]) {
+  test.describe(`${viewport.width}px の続きの失敗`, () => {
+    test.use({ viewport })
+
+    // 末尾まで読んだ位置で押す。ボタンより背の高いエラーの表示は、送らなければ表示域の下に出る。
+    async function failToLoadMore(page: Page, failed: SearchApiTable) {
+      const api = await openPreview(page, { document: longPages })
+      await region(page).evaluate((element) => element.scrollTo(0, element.scrollHeight))
+      api.respond(failed)
+      await loadMore(page).press('Enter')
+      return page.getByTestId('q2-more-error')
+    }
+
+    test('エラーの文と「再試行」が見えるところまで、本文をスクロールする', async ({ page }) => {
+      const failure = await failToLoadMore(page, { document: { status: 502, html: '' } })
+      const retry = failure.getByRole('button', { name: '再試行' })
+
+      await expect(retry).toBeFocused()
+      await expect(failure).toBeInViewport({ ratio: 1 })
+      await expect(retry).toBeInViewport({ ratio: 1 })
+
+      // 再試行も失敗したときは、その間に読み返していても、もう一度見える位置へ送る。
+      await region(page).evaluate((element) => element.scrollTo(0, 0))
+      await expect(retry).not.toBeInViewport()
+      await retry.press('Enter')
+      await expect(retry).toBeInViewport({ ratio: 1 })
+      await expect(failure).toBeInViewport({ ratio: 1 })
+    })
+
+    test('再試行できない失敗も、エラーの表示が切れない', async ({ page }) => {
+      const failure = await failToLoadMore(page, {
+        document: apiError(404, 'document_not_found'),
+      })
+
+      await expect(region(page)).toBeFocused()
+      await expect(failure).toBeInViewport({ ratio: 1 })
+    })
+  })
+}
+
 test.describe('375px', () => {
   test.use({ viewport: { width: 375, height: 667 } })
 

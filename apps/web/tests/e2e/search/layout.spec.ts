@@ -206,6 +206,25 @@ test.describe('375px', () => {
     await expectNoHorizontalOverflow(page)
   })
 
+  test('出典の行は、タグと所在が短くても縦に積む', async ({ page }) => {
+    const response = searchResults.page(0, 1)
+    const items = response.items.map((item) => ({ ...item, source_id: 'wiki', path: '/a.md' }))
+    await mockSearchApi(page, {
+      sources: { body: sources.list() },
+      documents: { body: { ...response, items } },
+    })
+    await page.goto('./?q=a')
+    const row = firstRow(page)
+
+    const sourceTag = await boxOf(row.getByText('wiki', { exact: true }))
+    const location = await boxOf(row.getByText('/a.md'))
+    const updated = await boxOf(row.getByText('更新'))
+    expect(location.x).toBe(content.x)
+    expect(location.y).toBeGreaterThanOrEqual(sourceTag.bottom)
+    expect(updated.x).toBe(content.x)
+    expect(updated.y).toBeGreaterThanOrEqual(location.bottom)
+  })
+
   test('データソースのメニューは、画面幅 −32px で、画面の中に収まる', async ({ page }) => {
     await openPage(page, './?q=a')
 

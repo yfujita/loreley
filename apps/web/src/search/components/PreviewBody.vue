@@ -60,7 +60,7 @@ function loadMore(): void {
 }
 
 // 続きの取得の前後で、押したボタンが消える(失敗のアラートに替わる・最後まで読んだ・再試行が成功した)。
-// 落ちたフォーカスだけを拾い、利用者が他の操作に移っていたら奪わない。スクロール位置は変えない。
+// 落ちたフォーカスだけを拾い、利用者が他の操作に移っていたら奪わない。フォーカスの移動ではスクロールしない。
 const footer = useTemplateRef<HTMLElement>('footer')
 watch(
   [() => props.pages.length, () => props.moreError === null],
@@ -69,6 +69,16 @@ watch(
     const button = footer.value?.querySelector('button')
     if (button) button.focus({ preventScroll: true })
     else emit('focusBody')
+  },
+  { flush: 'post' },
+)
+
+// 失敗のアラートはボタンより背が高く、伸びた分が表示域の外に出るので、失敗したときだけ末尾まで見せる
+// (追記の成功では位置を変えない。UI 6.4)。再試行の失敗は `moreError` が残ったまま取得が終わるので、取得中かどうかも見る。
+watch(
+  () => props.moreError !== null && !props.isLoadingMore,
+  (hasFailed) => {
+    if (hasFailed) footer.value?.scrollIntoView({ block: 'nearest' })
   },
   { flush: 'post' },
 )
@@ -169,6 +179,8 @@ watch(
   border-top: 1px dashed rgba(var(--v-border-color), 0.4);
   /* 末尾の行がスクロールの基準に選ばれると、続きを足したときに末尾まで送られる。読んでいた位置を保つ。 */
   overflow-anchor: none;
+  /* 失敗の表示へ送るときに、本文の領域の下の余白まで見せる。 */
+  scroll-margin-bottom: 24px;
 }
 .preview-body__amount {
   margin: 0;
