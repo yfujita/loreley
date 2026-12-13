@@ -98,6 +98,40 @@ describe('ページの移動', () => {
     expect(document.activeElement).not.toBe(heading(wrapper))
   })
 
+  it('移動の取得中に「戻る」をしたら、フォーカスを移さない', async () => {
+    respond()
+    const { wrapper, router } = await mountPage('/?q=a')
+    respond({ documents: deferredResponse().responder })
+    await goToPage(wrapper, 2)
+    respond()
+
+    router.back()
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toEqual({ q: 'a' })
+    expect(rowsOf(wrapper)[0]).toBe('手順書 1')
+    expect(document.activeElement).not.toBe(heading(wrapper))
+  })
+
+  it('移動先が範囲外で最後のページへ置き換えても、見出しへ移す', async () => {
+    respond()
+    const { wrapper, router } = await mountPage('/?q=a')
+    // 移動するまでの間に、件数が 2 ページ分に減った。
+    respond({
+      documents: (request) => {
+        const offset = Number(new URL(request.url).searchParams.get('offset') ?? 0)
+        return jsonResponse(searchResults.page(offset, 15))(request)
+      },
+    })
+
+    await goToPage(wrapper, 3)
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toEqual({ q: 'a', page: '2' })
+    expect(rowsOf(wrapper)[0]).toBe('手順書 11')
+    expect(document.activeElement).toBe(heading(wrapper))
+  })
+
   it('範囲外の `page` は、履歴を積まずに最後のページへ置き換えて案内する', async () => {
     respond()
 

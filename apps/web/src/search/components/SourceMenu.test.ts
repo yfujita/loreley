@@ -2,6 +2,7 @@
 // Tab の循環・外側のクリックは、実ブラウザ(E2E)で確かめる。
 import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import { VCheckbox } from 'vuetify/components'
 
 import type { SearchSourceItem } from '@/search/api'
 
@@ -185,6 +186,17 @@ describe('50 件の上限', () => {
     await flushPromises()
 
     expect(rest.element.checked).toBe(false)
+    expect(statusText()).toBe('50 件を選択中(最大 50 件)')
+    await closeMenu()
+    expect(appliedOf(wrapper)).toBeUndefined()
+  })
+
+  it('選んでいない選択肢の `update:model-value` が届いても、選択を増やさない', async () => {
+    const { wrapper } = await openMenu({ sources: items, selectedIds: fifty })
+
+    wrapper.findAllComponents(VCheckbox)[50]!.vm.$emit('update:modelValue', true)
+    await flushPromises()
+
     expect(statusText()).toBe('50 件を選択中(最大 50 件)')
     await closeMenu()
     expect(appliedOf(wrapper)).toBeUndefined()

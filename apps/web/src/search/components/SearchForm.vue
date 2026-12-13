@@ -52,7 +52,7 @@ function submit(): void {
 }
 
 defineExpose({
-  focusKeyword: (): void => field.value?.focus(),
+  focusKeyword: (options?: FocusOptions): void => field.value?.focus(options),
 })
 </script>
 

@@ -48,7 +48,12 @@ function focusCountRow(): void {
   header.value?.focusHeading()
 }
 
-defineExpose({ focusCountRow })
+/** 画面の位置を変えずに、件数行の見出しにフォーカスする。見出しがなければ `false`。 */
+function focusCountRowInPlace(): boolean {
+  return header.value?.focusHeadingInPlace() ?? false
+}
+
+defineExpose({ focusCountRow, focusCountRowInPlace })
 </script>
 
 <template>

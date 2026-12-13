@@ -50,13 +50,20 @@ const isOverLimit = computed(
   () => response.value !== null && response.value.total > MAX_RESULT_WINDOW,
 )
 
+/** 画面の位置を変えずに、見出しにフォーカスする。見出しがなければ `false`。 */
+function focusHeadingInPlace(): boolean {
+  if (heading.value === null) return false
+  heading.value.focus({ preventScroll: true })
+  return true
+}
+
 /** 件数行が画面の上に来るようにスクロールし、見出しにフォーカスする。 */
 function focusHeading(): void {
   row.value?.scrollIntoView({ block: 'start' })
-  heading.value?.focus({ preventScroll: true })
+  focusHeadingInPlace()
 }
 
-defineExpose({ focusHeading })
+defineExpose({ focusHeading, focusHeadingInPlace })
 </script>
 
 <template>

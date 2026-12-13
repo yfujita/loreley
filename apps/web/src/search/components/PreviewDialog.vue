@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Q2 本文プレビューのダイアログ(UI 6 章、UI v0.2 6.5・6.7)。見出しと出典は固定し、本文の領域だけがスクロールする。
+// Q2 本文プレビューのダイアログ(UI 6 章、UI v0.2 6.5・6.7)。見出しと出典は固定し、本文の領域がスクロールする。
+// 見出しと出典が長いときは、本文の領域を残すために上限の高さで止め、その中でもスクロールする。
 // 開閉は URL・履歴に入れない(SF-P-16)。
 import { computed, useId, useTemplateRef, watch, type ComponentPublicInstance } from 'vue'
 import { useDisplay } from 'vuetify'
@@ -58,6 +59,7 @@ function focusBody(): void {
 }
 
 // 見出しは Tab の順にないので、そのままの Shift+Tab は背後の画面へ抜ける。末尾の操作へ移す。
+// 見出しへは「閉じる」の Shift+Tab で戻る(長い見出し・出典を、キーボードでもスクロールできるように)。
 function focusLastOperation(): void {
   const body = bodyElement()
   if (body === undefined) return
@@ -103,17 +105,28 @@ watch(
       :border="isFullscreen ? false : 'thin'"
     >
       <div class="preview__head">
-        <!-- 見出しはリンクにしない(原文へのリンクは、結果の行のタイトルだけ)。 -->
-        <h2
-          :id="titleId"
-          ref="heading"
-          class="preview__title"
-          :class="{ 'preview__title--none': headerValues.title === '' }"
-          tabindex="-1"
-          @keydown.shift.tab.exact.prevent="focusLastOperation"
-        >
-          {{ toDisplayTitle(headerValues.title) }}
-        </h2>
+        <!-- 見出しはこの中に置く。開いた直後のフォーカスのまま、矢印キーでスクロールできる。 -->
+        <div class="preview__meta">
+          <!-- 見出しはリンクにしない(原文へのリンクは、結果の行のタイトルだけ)。 -->
+          <h2
+            :id="titleId"
+            ref="heading"
+            class="preview__title"
+            :class="{ 'preview__title--none': headerValues.title === '' }"
+            tabindex="-1"
+            @keydown.shift.tab.exact.prevent="focusLastOperation"
+          >
+            {{ toDisplayTitle(headerValues.title) }}
+          </h2>
+          <DocumentOrigin
+            class="preview__origin"
+            :source-id="headerValues.source_id"
+            :url="headerValues.url"
+            :path="headerValues.path"
+            :updated-at="item.source_updated_at"
+          />
+        </div>
+        <!-- スクロールする領域の外に置いて、常に見せる。見出しより後に置くと、見出しからの Tab が「閉じる」へ進む。 -->
         <v-btn
           class="preview__close"
           variant="text"
@@ -121,13 +134,7 @@ watch(
           :icon="mdiClose"
           aria-label="閉じる"
           @click="emit('close')"
-        />
-        <DocumentOrigin
-          class="preview__origin"
-          :source-id="headerValues.source_id"
-          :url="headerValues.url"
-          :path="headerValues.path"
-          :updated-at="item.source_updated_at"
+          @keydown.shift.tab.exact.prevent="focusHeading"
         />
       </div>
 
@@ -173,12 +180,24 @@ watch(
   box-shadow: 0 8px 24px rgba(26, 37, 48, 0.2);
 }
 .preview__head {
-  display: grid;
+  --q-close-size: 36px;
+  --q-head-pad-top: 16px;
+  --q-head-pad-right: 16px;
+  position: relative;
   flex: none;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 12px;
-  padding: 16px 16px 12px 24px;
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+.preview__meta {
+  /* `v-card-text` と同じ理由で、中の `.sr-only` の基準にする。 */
+  position: relative;
+  display: grid;
+  max-height: 40dvh;
+  overflow-y: auto;
+  /* 右の列と 1 行目の高さは、上に重ねる「閉じる」の場所。出典は全幅を使う。 */
+  grid-template-columns: minmax(0, 1fr) var(--q-close-size);
+  grid-template-rows: minmax(var(--q-close-size), auto);
+  gap: 4px 12px;
+  padding: var(--q-head-pad-top) var(--q-head-pad-right) 12px 24px;
 }
 .preview__title {
   margin: 0;
@@ -195,8 +214,13 @@ watch(
   color: rgb(var(--v-theme-on-surface-variant));
 }
 .v-btn.preview__close {
-  width: 36px;
-  height: 36px;
+  position: absolute;
+  top: var(--q-head-pad-top);
+  right: var(--q-head-pad-right);
+  width: var(--q-close-size);
+  height: var(--q-close-size);
+  /* スクロールした文字が下を通るので、地の色で塗る。 */
+  background: rgb(var(--v-theme-surface));
 }
 .preview__origin {
   grid-column: 1 / -1;
@@ -223,11 +247,12 @@ watch(
 
 @media (max-width: 599px) {
   .preview__head {
-    padding: 8px 8px 12px 16px;
+    --q-close-size: 44px;
+    --q-head-pad-top: 8px;
+    --q-head-pad-right: 8px;
   }
-  .v-btn.preview__close {
-    width: 44px;
-    height: 44px;
+  .preview__meta {
+    padding-left: 16px;
   }
   .v-card-text.preview__body {
     padding: 16px;

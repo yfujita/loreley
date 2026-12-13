@@ -30,12 +30,18 @@ const { pageCorrectionNotice } = useOutOfRangeRedirect({
   settledTotal: search.settledTotal,
   replacePage,
 })
-const previewDialog = usePreviewDialog(conditions)
+const previewDialog = usePreviewDialog(conditions, focusCountRowOrKeyword)
 const documentPreview = useDocumentPreview(previewDialog.documentId)
 
 const searchForm = useTemplateRef<InstanceType<typeof SearchForm>>('searchForm')
 const sourceFilter = useTemplateRef<InstanceType<typeof SourceFilter>>('sourceFilter')
 const searchResults = useTemplateRef<InstanceType<typeof SearchResults>>('searchResults')
+
+// プレビューを閉じただけなので、画面は動かさない。
+function focusCountRowOrKeyword(): void {
+  if (searchResults.value?.focusCountRowInPlace()) return
+  searchForm.value?.focusKeyword({ preventScroll: true })
+}
 
 const view = computed(() => viewOf(conditions.value))
 const sourceListState = computed(() =>
@@ -78,6 +84,7 @@ const { changePage, retry } = useResultFocus({
   refetchSearch: () => search.refetch(),
   focusCountRow: () => searchResults.value?.focusCountRow(),
   focusKeyword: () => searchForm.value?.focusKeyword(),
+  isPreviewShown: computed(() => previewDialog.item.value !== null),
 })
 
 watchEffect(() => {

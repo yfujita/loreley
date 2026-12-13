@@ -11,7 +11,10 @@ export type MockedResponse =
   | 'network-error'
   | 'hang'
 
-type Responder = MockedResponse | ((searchParams: URLSearchParams) => MockedResponse)
+type Responder =
+  | MockedResponse
+  /** `Promise` を返すと、解決するまで応答を待たせる */
+  | ((searchParams: URLSearchParams) => MockedResponse | Promise<MockedResponse>)
 
 export type SearchApiTable = {
   /** SEP-03 `GET /sources` */
@@ -50,7 +53,7 @@ export async function mockSearchApi(page: Page, table: SearchApiTable) {
 
         const { searchParams } = new URL(route.request().url())
         requests[endpoint].push(searchParams)
-        const mocked = typeof responder === 'function' ? responder(searchParams) : responder
+        const mocked = typeof responder === 'function' ? await responder(searchParams) : responder
         // 履行も中断もしない(要求は取得中のまま残る)。
         if (mocked === 'hang') return
         if (mocked === 'network-error') return route.abort('failed')

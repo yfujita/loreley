@@ -1,7 +1,7 @@
 // Q1 と Q2 のつなぎ(UI 6 章、SFE 5.8)。開閉・取得・破棄と、フォーカスの移動。
 // 閉じ方ごとのフォーカスの戻り・Tab の順・全画面は、実ブラウザ(E2E)で確かめる。
 import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   apiErrorResponse,
@@ -20,12 +20,13 @@ const stub = useSearchFetchStub()
 
 function respond({
   document: content = jsonResponse(documentContent.firstPage()),
+  documents = jsonResponse(searchResults.mixed()),
   sourceList = jsonResponse(sources.list()),
-}: { document?: Responder; sourceList?: Responder } = {}): void {
+}: { document?: Responder; documents?: Responder; sourceList?: Responder } = {}): void {
   stub.respondWith((request) => {
     const { pathname } = new URL(request.url)
     if (pathname.endsWith('/sources')) return sourceList(request)
-    if (pathname.endsWith('/documents')) return jsonResponse(searchResults.mixed())(request)
+    if (pathname.endsWith('/documents')) return documents(request)
     return content(request)
   })
 }
@@ -41,14 +42,14 @@ const inDialog = (selector: string) => body().get(`[data-testid="dlg-preview"] $
 const loadMoreButton = () => inDialog('[data-testid="q2-load-more"]')
 const isShown = (testId: string) => body().find(`[data-testid="${testId}"]`).exists()
 
-async function mountPage(initialPath = '/?q=a') {
-  const mounted = await mountSearch(SearchPage, { initialPath, previousPath: '/' })
+async function mountPage(initialPath = '/?q=a', previousPath = '/') {
+  const mounted = await mountSearch(SearchPage, { initialPath, previousPath })
   await flushPromises()
   return mounted
 }
 
-async function openPreview(wrapper: VueWrapper) {
-  const opener = wrapper.get('[data-testid="q1-row-doc-expense"] .result-row__actions button')
+async function openPreview(wrapper: VueWrapper, documentId = 'doc-expense') {
+  const opener = wrapper.get(`[data-testid="q1-row-${documentId}"] .result-row__actions button`)
   ;(opener.element as HTMLButtonElement).focus()
   await opener.trigger('click')
   await flushPromises()
@@ -125,6 +126,77 @@ describe('開く・閉じる', () => {
     router.back()
 
     await vi.waitFor(() => expect(dialog().exists()).toBe(false))
+  })
+})
+
+/** `offset` に合わせたページを返す(全 25 件)。 */
+const paged: Responder = (request) => {
+  const offset = Number(new URL(request.url).searchParams.get('offset') ?? 0)
+  return jsonResponse(searchResults.page(offset, 25))(request)
+}
+
+const countHeading = (wrapper: VueWrapper) => wrapper.get('h2').element as HTMLElement
+
+describe('閉じた後のフォーカス', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('ページの移動の取得が開いている間に終わったら、閉じた後に件数行の見出しへ移す', async () => {
+    respond({ documents: paged })
+    const { wrapper } = await mountPage()
+    const next = deferredResponse()
+    respond({ documents: next.responder })
+    await wrapper.get('button[aria-label="2ページ目に移動"]').trigger('click')
+    await flushPromises()
+    await openPreview(wrapper, 'doc-1')
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
+
+    next.resolveJson(searchResults.page(10, 25))
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="q1-row-doc-11"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(inDialog('h2').element)
+    expect(scrollIntoView).not.toHaveBeenCalled()
+
+    await closePreview()
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(countHeading(wrapper)))
+    expect(scrollIntoView).toHaveBeenCalledOnce()
+  })
+
+  it('「戻る」で閉じて開いたボタンがなくなったら、画面を動かさずに件数行の見出しへ移す', async () => {
+    respond({
+      documents: (request) =>
+        new URL(request.url).searchParams.get('q') === 'b'
+          ? paged(request)
+          : jsonResponse(searchResults.mixed())(request),
+    })
+    const { wrapper, router } = await mountPage('/?q=a', '/?q=b')
+    await openPreview(wrapper)
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+    router.back()
+    await vi.waitFor(() => expect(dialog().exists()).toBe(false))
+
+    expect(document.activeElement).toBe(countHeading(wrapper))
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
+    expect(scrollIntoView).not.toHaveBeenCalled()
+  })
+
+  it('件数行の見出しもなければ、キーワードの入力欄へ移す', async () => {
+    respond()
+    const { wrapper, router } = await mountPage()
+    await openPreview(wrapper)
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+    router.back()
+    await vi.waitFor(() => expect(dialog().exists()).toBe(false))
+
+    expect(wrapper.find('h2').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('input[type="search"]').element)
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
   })
 })
 

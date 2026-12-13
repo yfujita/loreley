@@ -74,6 +74,8 @@ function blockUnavailable(event: MouseEvent, sourceId: string): void {
 }
 
 function setChecked(sourceId: string, isChecked: boolean): void {
+  // クリック以外で値が届いても、上限を超えない。
+  if (isChecked && isUnavailable(sourceId)) return
   const nextIds = new Set(draftIds.value)
   if (isChecked) nextIds.add(sourceId)
   else nextIds.delete(sourceId)

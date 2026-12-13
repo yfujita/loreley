@@ -60,6 +60,35 @@ test('ページの移動で URL が変わり、件数行の見出しへフォー
   await expect(page.getByTestId('q1-state-idle')).toBeVisible()
 })
 
+test('ページの移動の取得中に「戻る」をしたら、後の取得が終わってもフォーカスを移さない', async ({
+  page,
+}) => {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await openWith(page, './?q=a', {
+    documents: async (searchParams) => {
+      const offset = Number(searchParams.get('offset') ?? 0)
+      if (offset > 0) await released
+      return { body: searchResults.page(offset, 25) }
+    },
+  })
+  await expect(rows(page)).toHaveCount(10)
+  await pageButton(page, 2).click()
+  await expect(page).toHaveURL(`${E2E_SEARCH_BASE_URL}?q=a&page=2`)
+
+  await page.goBack()
+  await expect(page.getByRole('button', { name: '現在のページ、ページ 1' })).toBeVisible()
+  await expect(countHeading(page, 'a')).not.toBeFocused()
+
+  await page.goForward()
+  release()
+
+  await expect(rows(page).first()).toContainText('手順書 11')
+  await expect(countHeading(page, 'a')).not.toBeFocused()
+})
+
 test('URL の範囲外の `page` は、履歴を積まずに最後のページへ置き換えて案内する', async ({
   page,
 }) => {

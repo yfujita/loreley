@@ -1,6 +1,7 @@
 // ページの移動と「再試行」の後に、フォーカスを件数行の見出しへ移す(UI 5.7・8 章、SFE 8 章)。
 // 検索の実行・データソースの変更では動かさない。
-import { computed, nextTick, ref, watch, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import { conditionsKey } from '@/search/composables/useConditionNotice'
 import type { ResultState } from '@/search/lib/resultState'
@@ -22,8 +23,11 @@ export function useResultFocus(options: {
   refetchSearch: () => Promise<{ isSuccess: boolean }>
   focusCountRow: () => void
   focusKeyword: () => void
+  /** 本文プレビューを表示している(閉じる動きが終わるまで) */
+  isPreviewShown: Readonly<Ref<boolean>>
 }) {
   const { conditions, result, setPage, refetchSearch, focusCountRow, focusKeyword } = options
+  const { isPreviewShown } = options
   const isPageMovePending = ref(false)
   // 取得が終わり、結果かエラーを表示している。
   const isSettled = computed(() => {
@@ -41,11 +45,19 @@ export function useResultFocus(options: {
     { flush: 'sync' },
   )
 
+  // ページの取得中に「戻る」「進む」をしたら、移さない。Router の履歴の通知は、この操作だけで届き(`push`・`replace` では
+  // 届かない)、登録の順序によらず、画面の切り替えより先に呼ばれる。
+  const stopHistoryListening = useRouter().options.history.listen(() => {
+    isPageMovePending.value = false
+  })
+  onBeforeUnmount(stopHistoryListening)
+
   // 移動先の取得が終わってから移す(取得中は、前のページの結果が残っている)。
+  // その行からプレビューを開いていたら、背後へフォーカスを移さず、閉じ終わるまで待つ。
   watch(
-    [isPageMovePending, isSettled],
-    ([isPending, isNowSettled]) => {
-      if (!isPending || !isNowSettled) return
+    [isPageMovePending, isSettled, isPreviewShown],
+    ([isPending, isNowSettled, isPreviewStillShown]) => {
+      if (!isPending || !isNowSettled || isPreviewStillShown) return
       isPageMovePending.value = false
       focusCountRow()
     },

@@ -1,5 +1,5 @@
 // 本文プレビュー(UI 6 章)。フォーカスの戻り・Tab の順・固定する見出し・全画面・「戻る」は、実ブラウザで確かめる。
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { documentContent } from '../../support/search/fixtures/documentContent'
 import { searchResults } from '../../support/search/fixtures/searchResults'
@@ -125,6 +125,9 @@ test('Tab は閉じる → 本文 → 末尾の操作を回り、見出しから
     await page.keyboard.press('Tab')
     await expect(next).toBeFocused()
   }
+  // 「閉じる」の Shift+Tab は見出しに戻り、そこからの Shift+Tab は末尾の操作へ回る。
+  await page.keyboard.press('Shift+Tab')
+  await expect(heading(page)).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(loadMore(page)).toBeFocused()
 })
@@ -270,6 +273,175 @@ for (const viewport of [
     })
   })
 }
+
+/** データソース ID(最大 256 文字)・タイトル・URL・パスが、どれも長い文書。 */
+const LONG_VALUES = {
+  source_id: `demo-${'handbook'.repeat(25)}`,
+  title: '長いタイトルの見本です。'.repeat(30),
+  url: `https://wiki.example.com/${'segment/'.repeat(40)}`,
+  path: `/archive/${'directory-name/'.repeat(24)}manual.md`,
+}
+const longHeader: SearchApiTable = {
+  documents: {
+    body: {
+      ...searchResults.mixed(),
+      items: [{ ...searchResults.mixed().items[0], ...LONG_VALUES }],
+    },
+  },
+  document: {
+    body: { ...documentContent.firstPage(), ...LONG_VALUES, content: LONG_LINES },
+  },
+}
+
+for (const viewport of [
+  { width: 320, height: 568 },
+  { width: 375, height: 667 },
+  { width: 640, height: 400 },
+]) {
+  test.describe(`${viewport.width}×${viewport.height} の長い見出し`, () => {
+    test.use({ viewport })
+
+    test('見出し部分だけがキーボードでスクロールし、「閉じる」と本文の領域が残る', async ({
+      page,
+    }) => {
+      await mockSearchApi(page, { sources: { body: sources.list() }, ...longHeader })
+      await page.goto('./?q=a')
+      await page.getByRole('button', { name: /^本文をプレビュー/ }).click()
+      await expect(heading(page)).toBeFocused()
+      await waitForOpenAnimation(page)
+      // 見出しを囲む領域が、スクロールする。
+      const meta = heading(page).locator('xpath=..')
+      const updated = dialog(page).locator('.document-origin__updated')
+
+      const regionBox = await region(page).boundingBox()
+      expect(regionBox?.height).toBeGreaterThanOrEqual(viewport.height * 0.3)
+      await expect(closeButton(page)).toBeInViewport({ ratio: 1 })
+      const closeBox = await closeButton(page).boundingBox()
+      // 下を文字が通るので、ボタンは地の色を持つ。
+      await expect(closeButton(page)).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+      await expect(updated).not.toBeInViewport()
+
+      await page.keyboard.press('ArrowDown')
+      await expect.poll(() => meta.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+      const distanceToBottom = () =>
+        meta.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)
+      // 矢印キーのスクロールが動いている間の「End」は取りこぼすことがあるので、末尾に届くまで押し直す。
+      await expect(async () => {
+        await page.keyboard.press('End')
+        await expect.poll(distanceToBottom, { timeout: 2000 }).toBeLessThan(1)
+      }).toPass()
+      // 更新日は、600px 以上では長い所在の行の中ほどに並ぶ(末尾ではない)。スクロールの範囲の中にあることを確かめる。
+      await updated.evaluate((element) => element.scrollIntoView({ block: 'nearest' }))
+      await expect(updated).toBeInViewport({ ratio: 1 })
+      expect(await closeButton(page).boundingBox()).toEqual(closeBox)
+      expect(await cardOverflow(page)).toBe(0)
+      expect(await meta.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
+      // スクロールする領域は、見出しから「閉じる」・本文へ進む Tab の順を変えない。
+      await page.keyboard.press('Tab')
+      await expect(closeButton(page)).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(region(page)).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(closeButton(page)).toBeFocused()
+      // Tab で離れた後も、キーボードで見出しに戻ってスクロールできる。
+      await meta.evaluate((element) => (element.scrollTop = 0))
+      await page.keyboard.press('Shift+Tab')
+      await expect(heading(page)).toBeFocused()
+      await page.keyboard.press('ArrowDown')
+      await expect.poll(() => meta.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+      // 上に何かが重なっていれば、押せずに失敗する。
+      await closeButton(page).click()
+      await expect(dialog(page)).toHaveCount(0)
+    })
+  })
+}
+
+for (const { viewport, padding, closeSize } of [
+  {
+    viewport: { width: 1280, height: 800 },
+    padding: { top: 16, right: 16, left: 24 },
+    closeSize: 36,
+  },
+  { viewport: { width: 375, height: 667 }, padding: { top: 8, right: 8, left: 16 }, closeSize: 44 },
+]) {
+  test.describe(`${viewport.width}px の通常の長さの見出し`, () => {
+    test.use({ viewport })
+
+    test('スクロールせず、出典は全幅のまま', async ({ page }) => {
+      await openPreview(page)
+      const head = dialog(page).locator('.preview__head')
+      const boxOf = async (target: Locator) => (await target.boundingBox())!
+      const headBox = await boxOf(head)
+      const titleBox = await boxOf(heading(page))
+      const closeBox = await boxOf(closeButton(page))
+      const originBox = await boxOf(dialog(page).locator('.document-origin'))
+      const innerWidth = headBox.width - padding.left - padding.right
+
+      expect(titleBox.x - headBox.x).toBeCloseTo(padding.left, 0)
+      expect(titleBox.y - headBox.y).toBeCloseTo(padding.top, 0)
+      expect(titleBox.width).toBeCloseTo(innerWidth - 12 - closeSize, 0)
+      expect(titleBox.height).toBeCloseTo(closeSize, 0)
+      expect(headBox.x + headBox.width - (closeBox.x + closeBox.width)).toBeCloseTo(
+        padding.right,
+        0,
+      )
+      expect(closeBox.y - headBox.y).toBeCloseTo(padding.top, 0)
+      expect(originBox.x - headBox.x).toBeCloseTo(padding.left, 0)
+      expect(originBox.y - (titleBox.y + titleBox.height)).toBeCloseTo(4, 0)
+      expect(originBox.width).toBeCloseTo(innerWidth, 0)
+      // 出典の下は、余白の 12px と境界線の 1px。
+      expect(headBox.y + headBox.height - (originBox.y + originBox.height)).toBeCloseTo(13, 0)
+      expect(
+        await heading(page)
+          .locator('xpath=..')
+          .evaluate((element) => element.scrollHeight - element.clientHeight),
+      ).toBe(0)
+    })
+  })
+}
+
+/** 2 ページ目の応答を、`release` を呼ぶまで待たせる。 */
+function heldSecondPage(total: number) {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const documents: SearchApiTable['documents'] = async (searchParams) => {
+    const offset = Number(searchParams.get('offset') ?? 0)
+    if (offset > 0) await released
+    return { body: searchResults.page(offset, total) }
+  }
+  return { documents, release }
+}
+
+test('ページの移動の取得が開いている間に終わっても、フォーカスは中に残り、閉じた後に件数行の見出しへ移す', async ({
+  page,
+}) => {
+  const { documents, release } = heldSecondPage(25)
+  await mockSearchApi(page, {
+    sources: { body: sources.list() },
+    documents,
+    document: twoPages,
+  })
+  await page.goto('./?q=a')
+  const rows = page.getByTestId('q1-results').locator('article')
+  await page.getByRole('button', { name: '2ページ目に移動', exact: true }).click()
+  await page.getByRole('button', { name: '本文をプレビュー (手順書 1)', exact: true }).click()
+  await expect(heading(page)).toBeFocused()
+
+  release()
+
+  await expect(rows.first()).toContainText('手順書 11')
+  await expect(heading(page)).toBeFocused()
+
+  await page.keyboard.press('Escape')
+
+  await expect(dialog(page)).toHaveCount(0)
+  const countHeading = page.getByRole('heading', { level: 2, name: '「a」の検索結果' })
+  await expect(countHeading).toBeFocused()
+  await expect(countHeading).toBeInViewport()
+})
 
 test.describe('375px', () => {
   test.use({ viewport: { width: 375, height: 667 } })
