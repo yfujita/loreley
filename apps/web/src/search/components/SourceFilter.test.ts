@@ -98,7 +98,7 @@ describe('取得に失敗したとき', () => {
       'データソースの一覧を取得できません。すべてのデータソースを対象に検索します。',
     )
     expect(buttonNamed(wrapper, 'データソースを選ぶ')).toBeUndefined()
-    expect(wrapper.text()).not.toContain('すべて」')
+    expect(wrapper.find('.source-filter__all').exists()).toBe(false)
 
     await buttonNamed(wrapper, '再試行')?.trigger('click')
     expect(wrapper.emitted('retry')).toHaveLength(1)

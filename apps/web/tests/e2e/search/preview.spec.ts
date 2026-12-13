@@ -46,6 +46,17 @@ const cardOverflow = (page: Page) =>
     .locator('.v-card')
     .evaluate((card) => card.scrollHeight - card.clientHeight)
 
+/**
+ * 開く動き(拡大)の途中は、中の要素の位置が動く。負荷が高いと、動きが終わる前に見出しへフォーカスが移るので、
+ * 位置を測るテストのために、動きの終わりまで待つ。
+ */
+async function waitForOpenAnimation(page: Page) {
+  const overlayContent = dialog(page).locator('.v-overlay__content')
+  await expect
+    .poll(() => overlayContent.evaluate((element) => element.getAnimations().length))
+    .toBe(0)
+}
+
 async function openPreview(page: Page, table: SearchApiTable = {}) {
   const api = await mockSearchApi(page, {
     sources: { body: sources.list() },
@@ -56,6 +67,7 @@ async function openPreview(page: Page, table: SearchApiTable = {}) {
   await page.goto('./?q=a')
   await opener(page).click()
   await expect(heading(page)).toBeFocused()
+  await waitForOpenAnimation(page)
   return api
 }
 

@@ -179,8 +179,8 @@ defineProps<{
     --q-mascot-h: 120px;
   }
 }
-/* これより狭いと、キャラクターがロゴに重なる(実測)。 */
-@media (max-width: 339px) {
+/* これより狭いと、字幅の広いフォントではキャラクターがロゴに重なる(本文フォントでロゴの幅が変わる)。 */
+@media (max-width: 359px) {
   .search-shell__mascot {
     display: none;
   }

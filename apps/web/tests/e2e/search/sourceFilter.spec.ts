@@ -62,6 +62,19 @@ for (const [way, close] of [
   })
 }
 
+test('キーワードの入力欄を押して閉じたときは、フォーカスを入力欄に残す', async ({ page }) => {
+  await openPage(page)
+  await openButton(page).click()
+  await expect(option(page, 'demo-archive')).toBeFocused()
+  const keyword = page.getByRole('searchbox', { name: 'キーワード' })
+
+  await keyword.click()
+
+  // 起動ボタンへ戻すかは、閉じる動きが終わったときに決まるので、消えるのを待ってから確かめる。
+  await expect(menu(page)).toBeHidden()
+  await expect(keyword).toBeFocused()
+})
+
 test('行のどこを押しても切り替わる', async ({ page }) => {
   await openPage(page)
   await openButton(page).click()

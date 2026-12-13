@@ -220,6 +220,26 @@ describe('再試行', () => {
     expect(has(wrapper, 'q1-state-error')).toBe(true)
     expect(document.activeElement).toBe(document.body)
   })
+
+  it('送っている間に「戻る」で別の条件に移ったら、見出しへ移さない', async () => {
+    respond()
+    const { wrapper, router } = await mountPage('/?q=b')
+    respond({ documents: apiErrorResponse(503, 'unavailable', true) })
+    await wrapper.get('input[type="search"]').setValue('a')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    respond({ documents: deferredResponse().responder })
+    await buttonNamed(wrapper, '再試行').trigger('click')
+    await flushPromises()
+    ;(keywordInput(wrapper) as HTMLInputElement).focus()
+
+    router.back()
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toEqual({ q: 'b' })
+    expect(has(wrapper, 'q1-results')).toBe(true)
+    expect(document.activeElement).toBe(keywordInput(wrapper))
+  })
 })
 
 describe('データソースの一覧の再試行', () => {

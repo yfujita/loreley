@@ -10,6 +10,9 @@ import { expect, test } from '../../support/shared/e2eTest'
 import { expectNoHorizontalOverflow } from '../../support/shared/layout'
 
 const TITLE_BLUE = 'rgb(26, 13, 171)'
+// 未入力のロゴの幅の、設計の基準の実測値(px)。600px 未満はロゴが小さくなる。
+const IDLE_LOGO_WIDTH = 232.75
+const NARROW_IDLE_LOGO_WIDTH = 187.77
 
 const searchField = (page: Page) => page.locator('.v-field')
 const keywordInput = (page: Page) => page.getByRole('searchbox', { name: 'キーワード' })
@@ -55,6 +58,14 @@ async function openPage(page: Page, path: string) {
   })
   await page.goto(path)
   await expect(chooseSources(page)).toBeEnabled()
+}
+
+/**
+ * ロゴの幅は本文フォントの字幅で変わる(CI の Linux では、macOS と別のフォントになる)。
+ * ロゴとキャラクターの間は、ロゴの幅を固定して、CSS で決めた配置だけを確かめる。
+ */
+async function fixLogoWidth(page: Page, widthPx: number) {
+  await page.addStyleTag({ content: `.search-logo { width: ${widthPx}px }` })
 }
 
 test.describe('1280px', () => {
@@ -249,16 +260,43 @@ for (const { width, height } of [
 
     test(`未入力は、ロゴと ${height}px のキャラクターの間を 40px 以上空ける`, async ({ page }) => {
       await openPage(page, './')
+      await fixLogoWidth(page, IDLE_LOGO_WIDTH)
 
       const logoBox = await boxOf(logo(page))
       const mascotBox = await boxOf(mascot(page))
       expect(mascotBox.height).toBe(height)
       expect(mascotBox.x - logoBox.right).toBeGreaterThanOrEqual(40)
-      // 検索欄の位置は、キャラクターの大きさで変わらない。
       expect(mascotBox.bottom).toBe((await boxOf(searchField(page))).y + 6)
+      // 上の余白は 176px のキャラクターの値のままにして、大きさで検索欄の位置を変えない。
+      await expect(page.locator('header')).toHaveCSS('padding-top', '136px')
     })
   })
 }
+
+// 600px 未満はロゴを左に寄せる。キャラクターは、重ならない幅でだけ出す。
+for (const width of [360, 375]) {
+  test.describe(`${width}px のロゴとキャラクター`, () => {
+    test.use({ viewport: { width, height: 667 } })
+
+    test('未入力は、キャラクターをロゴに重ねない', async ({ page }) => {
+      await openPage(page, './')
+      await fixLogoWidth(page, NARROW_IDLE_LOGO_WIDTH)
+
+      expect((await boxOf(mascot(page))).x).toBeGreaterThanOrEqual((await boxOf(logo(page))).right)
+    })
+  })
+}
+
+test.describe('359px', () => {
+  test.use({ viewport: { width: 359, height: 667 } })
+
+  test('未入力は、キャラクターを出さない', async ({ page }) => {
+    await openPage(page, './')
+
+    await expect(mascot(page)).toBeAttached()
+    await expect(mascot(page)).toBeHidden()
+  })
+})
 
 test.describe('320px', () => {
   test.use({ viewport: { width: 320, height: 640 } })
