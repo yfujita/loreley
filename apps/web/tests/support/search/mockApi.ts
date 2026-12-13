@@ -1,0 +1,53 @@
+// Playwright 用の Search API のモック(SFE 9.2)。モックするのは `/api/search/v1/…` だけ。
+// 表にないパスへの要求は、先に登録された捕捉(shared/e2eTest.ts)に渡して、テストを失敗させる。
+import type { Page } from '@playwright/test'
+
+const SEARCH_API_PREFIX = '/api/search/v1'
+
+export type MockedResponse = { status?: number; body: unknown } | 'network-error' | 'hang'
+
+type Responder = MockedResponse | ((searchParams: URLSearchParams) => MockedResponse)
+
+export type SearchApiTable = {
+  /** SEP-03 `GET /sources` */
+  sources?: Responder
+  /** SEP-01 `GET /documents` */
+  documents?: Responder
+}
+
+/** A 5.2 の形のエラー応答。 */
+export function apiError(status: number, code: string, retryable = false): MockedResponse {
+  return { status, body: { error: { code, message: code, retryable } } }
+}
+
+export async function mockSearchApi(page: Page, table: SearchApiTable) {
+  const responders: SearchApiTable = { ...table }
+  const requests: Record<keyof SearchApiTable, URLSearchParams[]> = { sources: [], documents: [] }
+
+  for (const endpoint of ['sources', 'documents'] as const) {
+    await page.route(
+      (url) => url.pathname === `${SEARCH_API_PREFIX}/${endpoint}`,
+      async (route) => {
+        const responder = responders[endpoint]
+        if (responder === undefined) return route.fallback()
+
+        const { searchParams } = new URL(route.request().url())
+        requests[endpoint].push(searchParams)
+        const mocked = typeof responder === 'function' ? responder(searchParams) : responder
+        // 履行も中断もしない(要求は取得中のまま残る)。
+        if (mocked === 'hang') return
+        if (mocked === 'network-error') return route.abort('failed')
+        return route.fulfill({ status: mocked.status ?? 200, json: mocked.body })
+      },
+    )
+  }
+
+  return {
+    /** 受けた要求のクエリ(順) */
+    requests,
+    /** 応答を差し替える(以降の要求から)。 */
+    respond(next: SearchApiTable): void {
+      Object.assign(responders, next)
+    },
+  }
+}

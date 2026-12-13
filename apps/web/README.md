@@ -1,6 +1,6 @@
 # web
 
-Loreley の Web UI(Admin View)。Vue 3 + Vuetify 4 + Vite の SPA で、`/admin/` 配下で配信する。同じ `apps/web` に、利用者向けの検索画面(Search View。`/search/`)の土台(`src/search/`・`vite.search.config.ts`)もある。Search の画面は未実装で、配信はまだしない(土台のタスク `20261208_implement_search_view_1_foundation` まで)。
+Loreley の Web UI(Admin View)。Vue 3 + Vuetify 4 + Vite の SPA で、`/admin/` 配下で配信する。同じ `apps/web` に、利用者向けの検索画面(Search View。`/search/`)の土台(`src/search/`・`vite.search.config.ts`)もある。Search の画面は実装中(検索フォームとデータソースの絞り込みまで。結果の一覧と本文プレビューは未実装)で、配信はまだしない。
 
 画面は 9 つ(ダッシュボード D1、データソース一覧 S1・詳細 S2・登録 S3・編集 S4、ジョブ一覧 J1・詳細 J2、文書確認 X1、OpenSearch 状態 O1。記号は `docs/v0.x/ui-design/admin-view-v0.1.md` の画面一覧による)と、SPA 内の 404。API は `/api/admin/v1/` の Admin API だけを呼ぶ。
 
@@ -60,15 +60,15 @@ npx playwright test tests/e2e/admin/jobs/    # 変更範囲に応じた E2E(例�
 ## テスト
 
 - **Vitest**(`npm run test`): jsdom 環境、タイムゾーンは `Asia/Tokyo`。`src/**/*.test.ts` と `tests/support/**/*.test.ts` が対象。単体・コンポーネント・契約(コミット済みの OpenAPI と手書きの応答の型の表の整合)のテスト。絞り込みは `npm run test -- src/admin/router`、`npm run test -- -t "テスト名の一部"`。
-- **Playwright**(`npm run test:e2e`): `tests/e2e/` は**モック E2E**。実バックエンドに接続するスモークテスト(`tests/real-backend/`)は設定が別で、`npm run test:e2e` には含まれない(下の「[実バックエンドのスモークテスト](#実バックエンドのスモークテスト)」)。Chromium のみ。**API はすべてモック**(`tests/support/admin/mockApi.ts`)し、モックしていない `/api/` への要求は失敗として報告する。dev サーバーを 2 つ、E2E 専用ポートで自動起動する。Admin は 15173(`npm run dev`。`/admin/`)、Search は 15174(`npm run dev:search`。`/search/`)(`playwright.config.ts` の配列の `webServer`・`tests/support/shared/e2eServer.ts`。手動確認用の 5173・5174 のサーバーは再利用しない。転送先も届かない値にしてある)。`webServer` はトップレベルだけの設定なので、Admin の E2E だけ(パスや `--project chromium` で絞った実行)でも Search の dev サーバーが起動し、`globalSetup.ts` が両方を温める(起動の時間と失敗する箇所が 1 つ増える)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。通常は変更範囲だけを実行する(下の「E2E の実行範囲」)。CI(`CI` 環境変数あり)のときだけ、`playwright.config.ts` が `retries: 2`(リトライで成功したテストは flaky として集計)と blob reporter を使う。ローカルは、失敗を隠さないよう、リトライなし・`list` reporter。
+- **Playwright**(`npm run test:e2e`): `tests/e2e/` は**モック E2E**。実バックエンドに接続するスモークテスト(`tests/real-backend/`)は設定が別で、`npm run test:e2e` には含まれない(下の「[実バックエンドのスモークテスト](#実バックエンドのスモークテスト)」)。Chromium のみ。**API はすべてモック**(`tests/support/admin/mockApi.ts`・`tests/support/search/mockApi.ts`)し、モックしていない `/api/` への要求は失敗として報告する。dev サーバーを 2 つ、E2E 専用ポートで自動起動する。Admin は 15173(`npm run dev`。`/admin/`)、Search は 15174(`npm run dev:search`。`/search/`)(`playwright.config.ts` の配列の `webServer`・`tests/support/shared/e2eServer.ts`。手動確認用の 5173・5174 のサーバーは再利用しない。転送先も届かない値にしてある)。`webServer` はトップレベルだけの設定なので、Admin の E2E だけ(パスや `--project chromium` で絞った実行)でも Search の dev サーバーが起動し、`globalSetup.ts` が両方を温める(起動の時間と失敗する箇所が 1 つ増える)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。通常は変更範囲だけを実行する(下の「E2E の実行範囲」)。CI(`CI` 環境変数あり)のときだけ、`playwright.config.ts` が `retries: 2`(リトライで成功したテストは flaky として集計)と blob reporter を使う。ローカルは、失敗を隠さないよう、リトライなし・`list` reporter。
 
 spec の置き場(`tests/e2e/`。`globalSetup.ts` は直下で、Admin と Search の dev サーバーの暖機):
 
-| ディレクトリ      | 内容                                                                                                                                                                                                                                                 | tests(2026-12-12 時点の目安。正確な件数は `--list` で確認する) |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `admin/<機能>/`   | Admin View の画面・機能ごとの spec。機能は `smoke`・`shell`・`dashboard`・`sources`・`jobs`・`documents`・`opensearch`・`cross-cutting`・`api-client`                                                                                                | 715(33 files)                                                  |
-| `infrastructure/` | E2E の基盤そのものの確認(API モックの動作、未モックの `/api/` の検出、タイムゾーン)。Admin API のモックの確認を含み、`tests/support/admin/`(`blankPage.ts`・`apiErrors.ts`・`mockApi.ts`・`fixtures/`)を使う                                         | 14(2 files)                                                    |
-| `search/`         | Search View の spec。プロジェクト `search-chromium`(`baseURL` は `http://localhost:15174/search/`)で実行する。Admin のプロジェクト `chromium` は `testIgnore: '**/tests/e2e/search/**'` で除く。今は土台の確認(入口・`h1`・未知のパスの置き換え)だけ | 2(1 file)                                                      |
+| ディレクトリ      | 内容                                                                                                                                                                                                                                                             | tests(2026-12-12 時点の目安。正確な件数は `--list` で確認する) |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `admin/<機能>/`   | Admin View の画面・機能ごとの spec。機能は `smoke`・`shell`・`dashboard`・`sources`・`jobs`・`documents`・`opensearch`・`cross-cutting`・`api-client`                                                                                                            | 715(33 files)                                                  |
+| `infrastructure/` | E2E の基盤そのものの確認(API モックの動作、未モックの `/api/` の検出、タイムゾーン)。Admin API のモックの確認を含み、`tests/support/admin/`(`blankPage.ts`・`apiErrors.ts`・`mockApi.ts`・`fixtures/`)を使う                                                     | 14(2 files)                                                    |
+| `search/`         | Search View の spec。プロジェクト `search-chromium`(`baseURL` は `http://localhost:15174/search/`)で実行する。Admin のプロジェクト `chromium` は `testIgnore: '**/tests/e2e/search/**'` で除く。入口と未知のパス・検索フォームと画面の形・データソースの絞り込み | 24(3 files)                                                    |
 
 `jobs`(139)・`sources`(116)・`documents`(76)は、describe 単位で複数の spec に分けてある(`jobsList.spec.ts`・`jobDetailPolling.spec.ts` など)。分割した機能で複数の spec が使うヘルパーは `<機能>Helpers.ts`(`jobsHelpers.ts` など。`*.spec.ts` ではないのでテスト対象にならない)に置く。
 
@@ -283,8 +283,13 @@ src/admin/             Admin View
   templates/           ページの型(一覧・詳細・フォーム・ダッシュボード)・ヘッダー・パンくず
 src/search/            Search View(index.html が Vite の root。入口は main.ts)
   api/                 Search API のクライアントの公開口(client・応答の形の表。generated/ は生成物)
-  app/                 App.vue と Vuetify・Router の初期化
+  app/                 App.vue と Vuetify・Router・Vue Query の初期化
+  assets/              キャラクターの画像
+  components/          画面の形・検索フォーム・データソースの絞り込み
+  composables/         URL と検索の条件の同期など
+  lib/                 条件・キーワード・エラーの種類などの純粋な関数
   pages/               ページ(SearchPage)
+  queries/             Vue Query の query
 src/shared/            Admin View と Search View の共通部分
   api/                 API エラーの型・タイムアウト付き fetch・応答の検査・エラーの正規化・Unicode の扱い
   lib/                 日時・数値の整形
@@ -301,7 +306,7 @@ tests/real-backend/    実バックエンドのスモークテスト(モック E
   support/             fixture・Admin API の呼び出し・文書の準備・誤接続ガード
 tests/support/         テストの共通部品(上記)
   admin/               Admin View 固有(マウント・モック・フィクスチャなど)
-  search/              Search View 固有(Search View の実装タスクで作る)
+  search/              Search View 固有(マウント・fetch の差し替え・E2E の API モック・フィクスチャ)
   shared/              アプリ固有でない共通基盤(E2E の `test`・未モックのガードなど)
   (直下)               Vitest の setup と、依存ルール・環境のテスト
 nginx/                 web コンテナの Nginx 設定
