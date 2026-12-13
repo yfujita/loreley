@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   configureSearchApiClient,
+  fetchDocument,
   fetchDocumentOptions,
   listSearchSourcesOptions,
   searchDocumentsOptions,
@@ -369,6 +370,39 @@ describe('タイムアウト(45 秒。SFE 5.3)', () => {
 
     expect(data).toEqual({ data: SEARCH_RESPONSE })
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('公開口の fetchDocument(手書きの Query が呼ぶ。SFE 5.8)', () => {
+  const request = { path: { document_id: DOCUMENT_ID }, query: { offset: 10_000 } }
+
+  it('offset をクエリにして取得し、data を返す', async () => {
+    respondWith(json(DOCUMENT_RESPONSE))
+
+    const { data } = await fetchDocument({ ...request, throwOnError: true })
+
+    expect(data).toEqual(DOCUMENT_RESPONSE)
+    expect(new URL(requests[0]!.url).search).toBe('?offset=10000')
+  })
+
+  it('渡した signal は Request に載り、中断すると AbortError のまま投げる', async () => {
+    respondWith(hang)
+    const controller = new AbortController()
+
+    const outcome = fetchDocument({
+      ...request,
+      signal: controller.signal,
+      throwOnError: true,
+    }).then(
+      () => 'resolved',
+      (error: unknown) => error,
+    )
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(requests[0]!.signal.aborted).toBe(false)
+    controller.abort()
+
+    expect(await outcome).toMatchObject({ name: 'AbortError' })
+    expect(requests[0]!.signal.aborted).toBe(true)
   })
 })
 

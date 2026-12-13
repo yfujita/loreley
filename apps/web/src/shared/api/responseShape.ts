@@ -3,9 +3,9 @@
 // 検査するのは、画面の描画と操作の成功判定に使う項目だけ。全項目の厳密な検証(スキーマの完全な検証)ではない。
 // 値は検査しても、診断・エラーメッセージには含めない。
 
-/** 項目の種類。`|null` は「キーが必ずあり、値は null でもよい」。 */
+/** 項目の種類。`string[]` は全要素が文字列の配列。`|null` は「キーが必ずあり、値は null でもよい」。 */
 export type FieldKind =
-  'string' | 'number' | 'boolean' | 'object' | 'array' | 'string|null' | 'number|null'
+  'string' | 'number' | 'boolean' | 'object' | 'array' | 'string[]' | 'string|null' | 'number|null'
 
 type FieldSpec = Readonly<Record<string, FieldKind>>
 
@@ -36,6 +36,8 @@ function matchesKind(value: unknown, kind: FieldKind): boolean {
       return isRecord(value)
     case 'array':
       return Array.isArray(value)
+    case 'string[]':
+      return Array.isArray(value) && value.every((item) => typeof item === 'string')
     default:
       return false
   }
