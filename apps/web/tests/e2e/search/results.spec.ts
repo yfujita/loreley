@@ -142,6 +142,17 @@ for (const { failure, response, title } of [
   })
 }
 
+test('再試行が再試行できない失敗で終わったら、件数行へフォーカスする', async ({ page }) => {
+  const api = await openWith(page, './?q=a', { documents: apiError(503, 'unavailable', true) })
+  await expect(errorBlock(page)).toBeVisible()
+  api.respond({ documents: apiError(400, 'invalid_request') })
+
+  await retryButton(page).press('Enter')
+
+  await expect(retryButton(page)).toHaveCount(0)
+  await expect(countHeading(page, 'a')).toBeFocused()
+})
+
 test('再試行を送っている間は、ボタンにフォーカスを残し、もう一度押しても送らない', async ({
   page,
 }) => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ApiError } from '@/shared/api/apiError'
 
 import { searchResults } from '../../../tests/support/search/fixtures/searchResults'
-import { toResultState } from './resultState'
+import { hasResultArea, shownResponse, toResultState, type ResultState } from './resultState'
 
 const IDLE_QUERY = {
   isSearchTarget: true,
@@ -89,5 +89,33 @@ describe('toResultState', () => {
     } satisfies ApiError
 
     expect(toResultState({ ...IDLE_QUERY, error })).toEqual({ status: 'keyword_rejected' })
+  })
+})
+
+const response = searchResults.mixed()
+const STATES: { state: ResultState; hasArea: boolean }[] = [
+  { state: { status: 'none' }, hasArea: false },
+  { state: { status: 'keyword_rejected' }, hasArea: false },
+  { state: { status: 'loading' }, hasArea: true },
+  {
+    state: {
+      status: 'error',
+      error: { kind: 'unavailable', isRetryable: true, note: null },
+      isRetrying: false,
+    },
+    hasArea: true,
+  },
+  { state: { status: 'ready', response, isRefetching: false }, hasArea: true },
+]
+
+describe('hasResultArea', () => {
+  it.each(STATES)('$state.status なら $hasArea', ({ state, hasArea }) => {
+    expect(hasResultArea(state)).toBe(hasArea)
+  })
+})
+
+describe('shownResponse', () => {
+  it.each(STATES)('$state.status は、結果のときだけ応答を返す', ({ state }) => {
+    expect(shownResponse(state)).toBe(state.status === 'ready' ? response : null)
   })
 })

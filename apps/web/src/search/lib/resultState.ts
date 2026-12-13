@@ -13,6 +13,16 @@ export type ResultState =
   /** `isRefetching`: 前の結果(同じ条件の別のページを含む)を残したまま、取得している */
   | { status: 'ready'; response: DocumentSearchResponse; isRefetching: boolean }
 
+/** 結果の領域(件数行の見出し・状態ブロックか一覧)を出す。 */
+export function hasResultArea(state: ResultState): boolean {
+  return state.status !== 'none' && state.status !== 'keyword_rejected'
+}
+
+/** 表示している応答。結果を出していなければ null。 */
+export function shownResponse(state: ResultState): DocumentSearchResponse | null {
+  return state.status === 'ready' ? state.response : null
+}
+
 export function toResultState({
   isSearchTarget,
   response,

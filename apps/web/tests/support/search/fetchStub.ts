@@ -32,9 +32,12 @@ export function deferredResponse() {
   const responder: Responder = () => pending
   return {
     responder,
-    resolveJson(body: unknown): void {
+    resolveJson(body: unknown, status = 200): void {
       resolve(
-        new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }),
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        }),
       )
     },
   }

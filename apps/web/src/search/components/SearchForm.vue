@@ -2,6 +2,7 @@
 // 検索フォーム(UI v0.2 5.3)。ピルの検索欄と長さのエラー、その下に `filters`(データソースの絞り込み)。
 // 画面の形(未入力・検索後)は知らない。高さと余白は、置く側が CSS のカスタムプロパティで与える。
 import { computed, ref, useId, useTemplateRef, watch } from 'vue'
+import type { VTextField } from 'vuetify/components'
 
 import { MAX_KEYWORD_LENGTH, normalizeKeyword } from '@/search/lib/keyword'
 import { mdiAlertCircleOutline, mdiMagnify } from '@/shared/theme/icons'
@@ -20,7 +21,7 @@ const emit = defineEmits<{ submit: [rawKeyword: string] }>()
 
 const inputId = useId()
 const errorId = useId()
-const field = useTemplateRef<HTMLInputElement>('field')
+const field = useTemplateRef<InstanceType<typeof VTextField>>('field')
 
 const draft = ref(props.keyword)
 // エラーは、実行した(または URL から復元した)ときに出し、上限以内になったら消す。入力しただけでは出さない。

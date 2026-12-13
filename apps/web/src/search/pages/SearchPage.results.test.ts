@@ -144,6 +144,119 @@ describe('再試行', () => {
 
     expect(document.activeElement).toBe(button.element)
   })
+
+  /** 503 を出して「再試行」にフォーカスして押し、応答を待たせる。 */
+  async function retryAndHold(path = '/?q=a') {
+    respond({ documents: apiErrorResponse(503, 'unavailable', true) })
+    const mounted = await mountPage(path)
+    const retried = deferredResponse()
+    respond({ documents: retried.responder })
+    const button = buttonNamed(mounted.wrapper, '再試行')
+    ;(button.element as HTMLButtonElement).focus()
+    await button.trigger('click')
+    await flushPromises()
+    return { ...mounted, retried }
+  }
+  const rejection = { error: { code: 'invalid_request', message: 'x', retryable: false } }
+  const keywordInput = (wrapper: VueWrapper) => wrapper.get('input[type="search"]').element
+
+  it('再試行できない失敗に変わってボタンが消えたら、件数行の見出しへ移す', async () => {
+    const { wrapper, retried } = await retryAndHold()
+
+    retried.resolveJson(rejection, 400)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="q1-state-error"] button').exists()).toBe(false)
+    expect(document.activeElement).toBe(heading(wrapper))
+  })
+
+  it('再試行できない失敗に変わっても、利用者が他の要素に移っていたら奪わない', async () => {
+    const { wrapper, retried } = await retryAndHold()
+    ;(keywordInput(wrapper) as HTMLInputElement).focus()
+
+    retried.resolveJson(rejection, 400)
+    await flushPromises()
+
+    expect(document.activeElement).toBe(keywordInput(wrapper))
+  })
+
+  it('キーワードを断られて見出しがなくなったら、入力欄へ移す', async () => {
+    const { wrapper, retried } = await retryAndHold()
+
+    const keywordRejection = { ...rejection.error, details: { errors: [{ field: 'q' }] } }
+    retried.resolveJson({ error: keywordRejection }, 400)
+    await flushPromises()
+
+    expect(wrapper.find('h2').exists()).toBe(false)
+    expect(document.activeElement).toBe(keywordInput(wrapper))
+  })
+
+  it('最初の取得が再試行できない失敗でも、フォーカスは移さない', async () => {
+    respond({ documents: apiErrorResponse(400, 'invalid_request') })
+
+    await mountPage('/?q=a')
+
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('「戻る」で別の条件の失敗に切り替わったときは、見出しへ移さない', async () => {
+    respond()
+    const { wrapper, router } = await mountPage('/?q=b')
+    // 同じ条件の検索し直しを失敗させて、応答とエラーの両方を持つ条件を作る。
+    respond({ documents: apiErrorResponse(400, 'invalid_request') })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    respond({ documents: apiErrorResponse(503, 'unavailable', true) })
+    await wrapper.get('input[type="search"]').setValue('a')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    ;(buttonNamed(wrapper, '再試行').element as HTMLButtonElement).focus()
+    respond({ documents: deferredResponse().responder })
+
+    router.back()
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toEqual({ q: 'b' })
+    expect(has(wrapper, 'q1-state-error')).toBe(true)
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe('データソースの一覧の再試行', () => {
+  /** 一覧の 503 を出して「再試行」にフォーカスして押し、応答を待たせる。 */
+  async function retrySourcesAndHold() {
+    respond({ sourceList: apiErrorResponse(503, 'unavailable', true) })
+    const { wrapper } = await mountPage('/')
+    const retried = deferredResponse()
+    respond({ sourceList: retried.responder })
+    const button = buttonNamed(wrapper, '再試行')
+    ;(button.element as HTMLButtonElement).focus()
+    await button.trigger('click')
+    await flushPromises()
+    return { wrapper, retried }
+  }
+  const rejection = { error: { code: 'invalid_request', message: 'x', retryable: false } }
+
+  it('再試行できない失敗に変わってボタンが消えたら、入力欄へ移す', async () => {
+    const { wrapper, retried } = await retrySourcesAndHold()
+
+    retried.resolveJson(rejection, 400)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="q1-source-filter-error"] button').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('input[type="search"]').element)
+  })
+
+  it('利用者が他の要素に移っていたら奪わない', async () => {
+    const { wrapper, retried } = await retrySourcesAndHold()
+    const submit = buttonNamed(wrapper, '検索').element as HTMLButtonElement
+    submit.focus()
+
+    retried.resolveJson(rejection, 400)
+    await flushPromises()
+
+    expect(document.activeElement).toBe(submit)
+  })
 })
 
 describe('回復の操作', () => {

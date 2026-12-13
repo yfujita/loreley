@@ -5,7 +5,7 @@ import { computed, useTemplateRef } from 'vue'
 
 import type { PageCorrectionNotice } from '@/search/composables/useOutOfRangeRedirect'
 import { MAX_PAGE, MAX_RESULT_WINDOW, resultRange } from '@/search/lib/pagination'
-import type { ResultState } from '@/search/lib/resultState'
+import { hasResultArea, shownResponse, type ResultState } from '@/search/lib/resultState'
 import { formatCount } from '@/shared/lib/number'
 import PageAlert from '@/shared/ui/PageAlert.vue'
 
@@ -20,14 +20,12 @@ const props = defineProps<{
 const row = useTemplateRef<HTMLElement>('row')
 const heading = useTemplateRef<HTMLElement>('heading')
 
-const hasHeading = computed(
-  () => props.result.status !== 'none' && props.result.status !== 'keyword_rejected',
-)
+const hasHeading = computed(() => hasResultArea(props.result))
 const headingText = computed(() =>
   props.keyword === '' ? '選んだデータソースの文書' : `「${props.keyword}」の検索結果`,
 )
 
-const response = computed(() => (props.result.status === 'ready' ? props.result.response : null))
+const response = computed(() => shownResponse(props.result))
 const isSearching = computed(
   () =>
     props.result.status === 'loading' ||

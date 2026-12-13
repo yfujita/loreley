@@ -61,11 +61,6 @@ const resultState = computed(() =>
     isFetching: search.isFetching.value,
   }),
 )
-const isResultSettled = computed(() => {
-  const result = resultState.value
-  if (result.status === 'ready') return !result.isRefetching
-  return result.status === 'error' && !result.isRetrying
-})
 const previewState = computed(() =>
   toPreviewState({
     pages: documentPreview.data.value?.pages,
@@ -78,10 +73,11 @@ const previewState = computed(() =>
 
 const { changePage, retry } = useResultFocus({
   conditions,
-  isSettled: isResultSettled,
+  result: resultState,
   setPage,
   refetchSearch: () => search.refetch(),
   focusCountRow: () => searchResults.value?.focusCountRow(),
+  focusKeyword: () => searchForm.value?.focusKeyword(),
 })
 
 watchEffect(() => {
@@ -100,12 +96,14 @@ async function clearSources(): Promise<void> {
   focusRemainingOperation()
 }
 
-// 一覧の「再試行」が成功するとボタンが消える。利用者が他の要素に移っていたら奪わない。
+const hasSourceRetryButton = computed(
+  () => sourceListState.value.status === 'error' && sourceListState.value.error.isRetryable,
+)
+// 一覧の「再試行」は、成功しても再試行できない失敗になってもボタンが消える。利用者が他の要素に移っていたら奪わない。
 watch(
-  () => sourceListState.value.status,
-  (status, previousStatus) => {
-    const isRecovered = previousStatus === 'error' && status === 'ready'
-    if (isRecovered && document.activeElement === document.body) focusRemainingOperation()
+  hasSourceRetryButton,
+  (isShown, wasShown) => {
+    if (wasShown && !isShown && document.activeElement === document.body) focusRemainingOperation()
   },
   { flush: 'post' },
 )

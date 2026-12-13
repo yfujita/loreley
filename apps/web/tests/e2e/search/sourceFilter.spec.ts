@@ -127,3 +127,18 @@ test('一覧の「再試行」が成功したら、「データソースを選�
 
   await expect(openButton(page)).toBeFocused()
 })
+
+test('一覧の「再試行」が再試行できない失敗で終わったら、キーワードの入力欄にフォーカスする', async ({
+  page,
+}) => {
+  const api = await mockSearchApi(page, { sources: apiError(503, 'unavailable', true) })
+  await page.goto('./')
+  const retry = page.getByRole('button', { name: '再試行' })
+  await expect(retry).toBeVisible()
+  api.respond({ sources: apiError(400, 'invalid_request') })
+
+  await retry.press('Enter')
+
+  await expect(retry).toHaveCount(0)
+  await expect(page.getByRole('searchbox', { name: 'キーワード' })).toBeFocused()
+})

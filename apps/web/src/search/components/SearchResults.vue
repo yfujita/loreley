@@ -10,7 +10,7 @@ import ResultPagination from '@/search/components/ResultPagination.vue'
 import ResultSkeleton from '@/search/components/ResultSkeleton.vue'
 import SearchErrorState from '@/search/components/SearchErrorState.vue'
 import type { PageCorrectionNotice } from '@/search/composables/useOutOfRangeRedirect'
-import type { ResultState } from '@/search/lib/resultState'
+import { hasResultArea, shownResponse, type ResultState } from '@/search/lib/resultState'
 import { MAX_SOURCE_IDS } from '@/search/lib/searchParams'
 import PageAlert from '@/shared/ui/PageAlert.vue'
 import TopProgress from '@/shared/ui/TopProgress.vue'
@@ -39,10 +39,8 @@ const emit = defineEmits<{
 const headingId = useId()
 const header = useTemplateRef<InstanceType<typeof ResultHeader>>('header')
 
-const hasResultArea = computed(
-  () => props.result.status !== 'none' && props.result.status !== 'keyword_rejected',
-)
-const response = computed(() => (props.result.status === 'ready' ? props.result.response : null))
+const isAreaShown = computed(() => hasResultArea(props.result))
+const response = computed(() => shownResponse(props.result))
 const isRefetching = computed(() => props.result.status === 'ready' && props.result.isRefetching)
 
 /** 件数行が画面の上に来るようにスクロールし、見出しにフォーカスする。 */
@@ -54,7 +52,7 @@ defineExpose({ focusCountRow })
 </script>
 
 <template>
-  <section :aria-labelledby="hasResultArea ? headingId : undefined">
+  <section :aria-labelledby="isAreaShown ? headingId : undefined">
     <PageAlert
       v-if="isSourceLimitNoticeShown"
       type="info"
@@ -76,7 +74,7 @@ defineExpose({ focusCountRow })
       :page-correction-notice="pageCorrectionNotice"
     />
 
-    <div v-if="hasResultArea" class="search-results__body">
+    <div v-if="isAreaShown" class="search-results__body">
       <TopProgress :active="isRefetching" />
       <ResultSkeleton v-if="result.status === 'loading'" />
       <SearchErrorState
