@@ -143,6 +143,28 @@ describe('反映', () => {
   })
 })
 
+describe('ブラウザの「戻る」', () => {
+  it('下書きを反映せずに閉じる。次に開くと反映済みの選択から始まる', async () => {
+    const { wrapper, activator } = await openMenu({ selectedIds: ['demo-handbook'] })
+    await checkbox('demo-archive').setValue(true)
+
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+
+    expect(activator.attributes('aria-expanded')).toBe('false')
+    expect(appliedOf(wrapper)).toBeUndefined()
+
+    // Vuetify は、閉じた直後の 50 ミリ秒は起動ボタンの押下を無視するので、開くまで押し直す。
+    await vi.waitFor(async () => {
+      await activator.trigger('click')
+      expect(activator.attributes('aria-expanded')).toBe('true')
+    })
+    await flushPromises()
+    expect(checkbox('demo-archive').element.checked).toBe(false)
+    expect(checkbox('demo-handbook').element.checked).toBe(true)
+  })
+})
+
 describe('50 件の上限', () => {
   const items = manySources(52)
   const fifty = items.slice(0, 50).map((source) => source.source_id)

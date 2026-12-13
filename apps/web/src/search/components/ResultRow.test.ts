@@ -55,7 +55,7 @@ describe('タイトルのリンク', () => {
   it('出典の `url`・`path` は、開ける `url` の行でもリンクにしない', async () => {
     const wrapper = await mountRow({ path: '規程/経費/精算.txt' })
 
-    const location = wrapper.get('.result-row__location')
+    const location = wrapper.get('.document-origin__location')
     expect(location.findAll('span').map((span) => span.text())).toEqual([
       'https://wiki.example.com/pages/1001',
       '規程/経費/精算.txt',
@@ -107,8 +107,8 @@ describe('台帳と出典', () => {
     })
 
     expect(wrapper.find('.result-row__score').exists()).toBe(false)
-    expect(wrapper.find('.result-row__updated').exists()).toBe(false)
-    expect(wrapper.find('.result-row__location').exists()).toBe(false)
+    expect(wrapper.find('.document-origin__updated').exists()).toBe(false)
+    expect(wrapper.find('.document-origin__location').exists()).toBe(false)
     expect(wrapper.find('dl').exists()).toBe(false)
   })
 

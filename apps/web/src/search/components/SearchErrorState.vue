@@ -2,6 +2,11 @@
 // 検索の失敗の状態ブロック(UI 5.9)。`keyword_too_long` は入力欄に出すので、ここには渡さない。
 import { computed } from 'vue'
 
+import {
+  RETRYABLE_ERROR_TEXTS,
+  UNEXPECTED_ERROR_TITLE,
+  type ErrorText,
+} from '@/search/components/errorText'
 import StateIllustration from '@/search/components/StateIllustration.vue'
 import type { SearchErrorKind, SearchErrorView } from '@/search/lib/errorView'
 import { mdiAlertCircleOutline, mdiRefresh } from '@/shared/theme/icons'
@@ -20,41 +25,20 @@ const emit = defineEmits<{
   clearSources: []
 }>()
 
-type Content = { title: string; message: string }
-
-const UNEXPECTED_REJECTION: Content = {
-  title: '予期しないエラーが発生しました',
+const UNEXPECTED_REJECTION: ErrorText = {
+  title: UNEXPECTED_ERROR_TITLE,
   message: '条件を変えて検索し直すか、ページを開き直してください。',
 }
 
-const CONTENTS: Partial<Record<SearchErrorKind, Content>> = {
-  unavailable: {
-    title: '検索サービスが一時的に利用できません',
-    message: 'しばらくしてから再試行してください。',
-  },
-  unexpected_failure: {
-    title: '予期しないエラーが発生しました',
-    message: '時間をおいて再試行してください。続く場合は管理者に連絡してください。',
-  },
-  gateway_unreachable: {
-    title: 'サーバーに接続できません',
-    message: 'しばらくしてから再試行してください。',
-  },
-  no_response: {
-    title: 'サーバーの応答がありません',
-    message: 'しばらくしてから再試行してください。',
-  },
-  network: {
-    title: 'サーバーに接続できません',
-    message: 'ネットワークの接続を確かめてから、再試行してください。',
-  },
+const CONTENTS: Partial<Record<SearchErrorKind, ErrorText>> = {
+  ...RETRYABLE_ERROR_TEXTS,
   invalid_sources: {
     title: 'データソースの指定が正しくありません',
     message: 'データソースの選択を外して、検索し直してください。',
   },
 }
 
-const content = computed<Content>(() => {
+const content = computed<ErrorText>(() => {
   if (props.error.kind !== 'query_too_long') {
     return CONTENTS[props.error.kind] ?? UNEXPECTED_REJECTION
   }

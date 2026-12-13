@@ -1,5 +1,10 @@
 // 画面の文字の扱い。
 
+/** 結果の行とプレビューの見出しに出すタイトル(SF-P-9)。 */
+export function toDisplayTitle(title: string): string {
+  return title === '' ? '(タイトルなし)' : title
+}
+
 const GRAPHEME_SEGMENTER = new Intl.Segmenter('ja', { granularity: 'grapheme' })
 
 /**

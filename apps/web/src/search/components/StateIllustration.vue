@@ -22,13 +22,13 @@ defineProps<{
 <style scoped>
 .state-illustration {
   position: relative;
-  width: 96px;
-  height: 96px;
+  width: var(--q-face-size, 96px);
+  height: var(--q-face-size, 96px);
 }
 .state-illustration__face {
   display: block;
-  width: 96px;
-  height: 96px;
+  width: 100%;
+  height: 100%;
 }
 .state-illustration__badge {
   position: absolute;

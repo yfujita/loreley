@@ -18,6 +18,14 @@ export type SearchApiTable = {
   sources?: Responder
   /** SEP-01 `GET /documents` */
   documents?: Responder
+  /** SEP-02 `GET /documents/{document_id}` */
+  document?: Responder
+}
+
+const ENDPOINT_PATHS: Record<keyof SearchApiTable, (pathname: string) => boolean> = {
+  sources: (pathname) => pathname === `${SEARCH_API_PREFIX}/sources`,
+  documents: (pathname) => pathname === `${SEARCH_API_PREFIX}/documents`,
+  document: (pathname) => pathname.startsWith(`${SEARCH_API_PREFIX}/documents/`),
 }
 
 /** A 5.2 の形のエラー応答。 */
@@ -27,11 +35,15 @@ export function apiError(status: number, code: string, retryable = false): Mocke
 
 export async function mockSearchApi(page: Page, table: SearchApiTable) {
   const responders: SearchApiTable = { ...table }
-  const requests: Record<keyof SearchApiTable, URLSearchParams[]> = { sources: [], documents: [] }
+  const requests: Record<keyof SearchApiTable, URLSearchParams[]> = {
+    sources: [],
+    documents: [],
+    document: [],
+  }
 
-  for (const endpoint of ['sources', 'documents'] as const) {
+  for (const endpoint of ['sources', 'documents', 'document'] as const) {
     await page.route(
-      (url) => url.pathname === `${SEARCH_API_PREFIX}/${endpoint}`,
+      (url) => ENDPOINT_PATHS[endpoint](url.pathname),
       async (route) => {
         const responder = responders[endpoint]
         if (responder === undefined) return route.fallback()

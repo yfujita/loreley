@@ -1,19 +1,23 @@
 <script setup lang="ts">
 // Q1 検索・結果(SFE 14 章)。条件は URL が持ち、ここは取得と部品をつなぐ。
-import { computed, nextTick, useTemplateRef, watchEffect } from 'vue'
+import { computed, nextTick, useTemplateRef, watch, watchEffect } from 'vue'
 
 import NoSourcesState from '@/search/components/NoSourcesState.vue'
+import PreviewDialog from '@/search/components/PreviewDialog.vue'
 import SearchForm from '@/search/components/SearchForm.vue'
 import SearchResults from '@/search/components/SearchResults.vue'
 import SearchShell from '@/search/components/SearchShell.vue'
 import SourceFilter from '@/search/components/SourceFilter.vue'
 import { useOutOfRangeRedirect } from '@/search/composables/useOutOfRangeRedirect'
+import { usePreviewDialog } from '@/search/composables/usePreviewDialog'
 import { useResultFocus } from '@/search/composables/useResultFocus'
 import { useSearchConditions } from '@/search/composables/useSearchConditions'
+import { toPreviewState } from '@/search/lib/previewState'
 import { toResultState } from '@/search/lib/resultState'
 import { isSearchTarget, viewOf } from '@/search/lib/searchParams'
 import { hasNoSources, toSourceListState } from '@/search/lib/sourceListState'
 import { searchTitle } from '@/search/lib/title'
+import { useDocumentPreview } from '@/search/queries/document'
 import { useSearchDocuments } from '@/search/queries/documents'
 import { useSearchSources } from '@/search/queries/sources'
 
@@ -26,6 +30,8 @@ const { pageCorrectionNotice } = useOutOfRangeRedirect({
   settledTotal: search.settledTotal,
   replacePage,
 })
+const previewDialog = usePreviewDialog(conditions)
+const documentPreview = useDocumentPreview(previewDialog.documentId)
 
 const searchForm = useTemplateRef<InstanceType<typeof SearchForm>>('searchForm')
 const sourceFilter = useTemplateRef<InstanceType<typeof SourceFilter>>('sourceFilter')
@@ -60,6 +66,16 @@ const isResultSettled = computed(() => {
   if (result.status === 'ready') return !result.isRefetching
   return result.status === 'error' && !result.isRetrying
 })
+const previewState = computed(() =>
+  toPreviewState({
+    pages: documentPreview.data.value?.pages,
+    error: documentPreview.error.value,
+    retryingError: documentPreview.retryingError.value,
+    isFetchNextPageError: documentPreview.isFetchNextPageError.value,
+    isFetchingNextPage: documentPreview.isFetchingNextPage.value,
+  }),
+)
+
 const { changePage, retry } = useResultFocus({
   conditions,
   isSettled: isResultSettled,
@@ -72,12 +88,27 @@ watchEffect(() => {
   document.title = searchTitle(conditions.value)
 })
 
-// 押したボタンは選択がなくなると消えるので、残る操作にフォーカスを移す(UI 8 章)。
+// 絞り込みの行の操作。なければ入力欄(UI 8 章)。
+function focusRemainingOperation(): void {
+  if (!sourceFilter.value?.focusOperation()) searchForm.value?.focusKeyword()
+}
+
+// 押したボタンは選択がなくなると消えるので、残る操作にフォーカスを移す。
 async function clearSources(): Promise<void> {
   await setSources([])
   await nextTick()
-  if (!sourceFilter.value?.focusOperation()) searchForm.value?.focusKeyword()
+  focusRemainingOperation()
 }
+
+// 一覧の「再試行」が成功するとボタンが消える。利用者が他の要素に移っていたら奪わない。
+watch(
+  () => sourceListState.value.status,
+  (status, previousStatus) => {
+    const isRecovered = previousStatus === 'error' && status === 'ready'
+    if (isRecovered && document.activeElement === document.body) focusRemainingOperation()
+  },
+  { flush: 'post' },
+)
 </script>
 
 <template>
@@ -117,6 +148,17 @@ async function clearSources(): Promise<void> {
       @retry="retry"
       @choose-sources="sourceFilter?.openMenu()"
       @clear-sources="clearSources"
+      @preview="previewDialog.open"
+    />
+
+    <PreviewDialog
+      :is-open="previewDialog.isOpen.value"
+      :item="previewDialog.item.value"
+      :preview="previewState"
+      @close="previewDialog.close"
+      @after-leave="previewDialog.finishClosing"
+      @load-more="documentPreview.fetchNextPage()"
+      @retry="documentPreview.refetch()"
     />
 
     <template v-if="view === 'idle'">

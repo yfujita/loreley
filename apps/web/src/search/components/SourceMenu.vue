@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 「データソースを選ぶ」と選択のメニュー(UI 5.4)。チェックの変更はここにだけ持ち、閉じたときに 1 回だけ反映する。
 // `attach` は指定しない(body 直下に描くので、メニューの中の操作が検索の `form` を送信しない。SFE v0.2 4.3)。
-import { computed, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch } from 'vue'
 
 import type { SearchSourceItem } from '@/search/api'
 import { MAX_SOURCE_IDS } from '@/search/lib/searchParams'
@@ -100,6 +100,14 @@ function focusFirstOption(): void {
 function restoreLostFocus(): void {
   if (document.activeElement === document.body) focusButton()
 }
+
+// ブラウザの「戻る」「進む」では、下書きを反映せずに閉じる。反映すると、移った先の条件を上書きして履歴を積む。
+function discardAndClose(): void {
+  startDraft()
+  isOpen.value = false
+}
+onMounted(() => window.addEventListener('popstate', discardAndClose))
+onBeforeUnmount(() => window.removeEventListener('popstate', discardAndClose))
 
 defineExpose({ focusButton, open })
 </script>

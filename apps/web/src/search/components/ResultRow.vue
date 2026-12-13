@@ -3,13 +3,12 @@
 import { computed, useId } from 'vue'
 
 import type { DocumentSearchItem } from '@/search/api'
+import DocumentOrigin from '@/search/components/DocumentOrigin.vue'
 import ResultSummary from '@/search/components/ResultSummary.vue'
-import SourceTag from '@/search/components/SourceTag.vue'
 import { toLinkHref } from '@/search/lib/externalLink'
-import { splitLastGrapheme } from '@/search/lib/text'
+import { splitLastGrapheme, toDisplayTitle } from '@/search/lib/text'
 import { mdiFileSearchOutline, mdiOpenInNew } from '@/shared/theme/icons'
 import StatusTag from '@/shared/ui/StatusTag.vue'
-import TimeText from '@/shared/ui/TimeText.vue'
 
 const props = defineProps<{
   item: DocumentSearchItem
@@ -29,15 +28,12 @@ const SCORE_FORMAT = new Intl.NumberFormat('ja-JP', {
 
 const titleId = useId()
 
-const displayTitle = computed(() => (props.item.title === '' ? '(タイトルなし)' : props.item.title))
+const displayTitle = computed(() => toDisplayTitle(props.item.title))
 const href = computed(() => toLinkHref(props.item.url))
 // リンクの新しいタブの印が、1 つだけ次の行に送られないようにする。
 const titleParts = computed(() => splitLastGrapheme(displayTitle.value))
 const score = computed(() =>
   props.item.score === null ? null : SCORE_FORMAT.format(props.item.score),
-)
-const locations = computed(() =>
-  [props.item.url, props.item.path].filter((location) => location !== null),
 )
 const isExtractFailed = computed(() => props.item.index_status === 'extract_failed')
 const hasLedger = computed(
@@ -78,17 +74,13 @@ function openPreview(event: MouseEvent): void {
       </p>
     </div>
 
-    <div class="result-row__meta">
-      <span class="sr-only">出典:</span>
-      <SourceTag :source-id="item.source_id" />
-      <!-- 所在はリンクにしない(原文へのリンクはタイトルだけ)。 -->
-      <span v-if="locations.length > 0" class="result-row__location">
-        <span v-for="(location, index) in locations" :key="index">{{ location }}</span>
-      </span>
-      <span v-if="item.source_updated_at !== null" class="result-row__updated">
-        更新 <TimeText :value="item.source_updated_at" />
-      </span>
-    </div>
+    <DocumentOrigin
+      class="result-row__meta"
+      :source-id="item.source_id"
+      :url="item.url"
+      :path="item.path"
+      :updated-at="item.source_updated_at"
+    />
 
     <dl v-if="hasLedger" class="result-row__ledger">
       <template v-if="isExtractFailed">
@@ -189,27 +181,7 @@ function openPreview(event: MouseEvent): void {
 }
 
 .result-row__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
   margin-top: 6px;
-}
-.result-row__location {
-  display: grid;
-  flex: 1 1 240px;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
-  line-height: 1.375rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-  overflow-wrap: anywhere;
-}
-.result-row__updated {
-  white-space: nowrap;
-  font-size: 0.75rem;
-  line-height: 1.125rem;
-  color: rgb(var(--v-theme-on-surface-variant));
 }
 
 .result-row__ledger {

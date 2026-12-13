@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 
 import { searchResults } from '../../support/search/fixtures/searchResults'
 import { sources } from '../../support/search/fixtures/sources'
-import { mockSearchApi } from '../../support/search/mockApi'
+import { apiError, mockSearchApi } from '../../support/search/mockApi'
 import { E2E_SEARCH_BASE_URL } from '../../support/shared/e2eServer'
 import { expect, test } from '../../support/shared/e2eTest'
 
@@ -92,5 +92,38 @@ test('選択を外すと未入力に戻り、フォーカスは「選ぶ」に�
 
   await expect(page).toHaveURL(E2E_SEARCH_BASE_URL)
   await expect(page.locator('[data-view]')).toHaveAttribute('data-view', 'idle')
+  await expect(openButton(page)).toBeFocused()
+})
+
+test('メニューを開いたままの「戻る」は、下書きを反映せずに閉じ、履歴を積まない', async ({
+  page,
+}) => {
+  const api = await openPage(page)
+  await page.getByRole('searchbox', { name: 'キーワード' }).fill('a')
+  await page.getByRole('searchbox', { name: 'キーワード' }).press('Enter')
+  await expect(page).toHaveURL(`${E2E_SEARCH_BASE_URL}?q=a`)
+  await openButton(page).click()
+  await option(page, 'demo-handbook').press('Space')
+
+  await page.goBack()
+
+  await expect(menu(page)).toBeHidden()
+  await expect(page).toHaveURL(E2E_SEARCH_BASE_URL)
+  // 下書きを反映していれば履歴が積まれて、「進む」で戻れない。
+  await page.goForward()
+  await expect(page).toHaveURL(`${E2E_SEARCH_BASE_URL}?q=a`)
+  await expect(page.getByRole('list', { name: /選択中のデータソース/ })).toHaveCount(0)
+  expect(api.requests.documents.filter((params) => params.has('source_ids'))).toHaveLength(0)
+})
+
+test('一覧の「再試行」が成功したら、「データソースを選ぶ」にフォーカスする', async ({ page }) => {
+  const api = await mockSearchApi(page, { sources: apiError(503, 'unavailable', true) })
+  await page.goto('./')
+  const retry = page.getByRole('button', { name: '再試行' })
+  await expect(retry).toBeVisible()
+  api.respond({ sources: { body: sources.list() } })
+
+  await retry.press('Enter')
+
   await expect(openButton(page)).toBeFocused()
 })
