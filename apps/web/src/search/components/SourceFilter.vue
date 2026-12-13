@@ -73,7 +73,12 @@ function focusOperation(): boolean {
   return true
 }
 
-defineExpose({ focusOperation })
+/** 「データソースを選ぶ」のメニューを開く。 */
+function openMenu(): void {
+  menu.value?.open()
+}
+
+defineExpose({ focusOperation, openMenu })
 </script>
 
 <template>

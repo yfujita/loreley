@@ -64,6 +64,21 @@ const extractFailedRow = () =>
     score: 0.64,
   }) satisfies DocumentSearchItem
 
+/** ページの移動を確かめるための行。`number` は全体で何件目か(1 始まり)。 */
+const numberedRow = (number: number) =>
+  ({
+    document_id: `doc-${number}`,
+    source_id: 'demo-handbook',
+    title: `手順書 ${number}`,
+    index_status: 'indexed',
+    digest: [`手順書 ${number} の関連箇所です。`],
+    summary: null,
+    url: null,
+    path: `/handbook/procedure-${number}.md`,
+    source_updated_at: '2026-09-01T00:00:00.000Z',
+    score: 1,
+  }) satisfies DocumentSearchItem
+
 export const searchResults = {
   /** 1 ページに収まる 4 件。リンクになる行は先頭の 1 件だけ */
   mixed: () =>
@@ -74,4 +89,14 @@ export const searchResults = {
       limit: 10,
     }) satisfies DocumentSearchResponse,
   noMatches: () => ({ items: [], total: 0, offset: 0, limit: 10 }) satisfies DocumentSearchResponse,
+  /** `total` 件のうち、`offset` から始まる 1 ページ分。範囲外の `offset` では行がない */
+  page: (offset: number, total: number) =>
+    ({
+      items: Array.from({ length: Math.max(0, Math.min(10, total - offset)) }, (_, index) =>
+        numberedRow(offset + index + 1),
+      ),
+      total,
+      offset,
+      limit: 10,
+    }) satisfies DocumentSearchResponse,
 }

@@ -131,7 +131,7 @@ for (const width of [1280, 1145, 1144, 1024, 768, 375, 320]) {
       await expect(shell(page)).toHaveAttribute('data-view', 'results')
       await expectNoHorizontalOverflow(page, '検索後')
 
-      // 検索後の形の列には、縦のスクロールバーが出る高さの内容がまだないので、そのまま比べられる。
+      // headless の Chromium のスクロールバーは幅を取らないので、結果で縦に長くなってもそのまま比べられる。
       expect(await boxOfField()).toEqual(idleBox)
     })
   })

@@ -12,6 +12,8 @@ const props = defineProps<{
   keyword: string
   /** URL のキーワードが長すぎて、検索していない */
   isKeywordTooLong: boolean
+  /** API がキーワードを長すぎると断った(400 `q`) */
+  isKeywordRejected?: boolean
 }>()
 
 const emit = defineEmits<{ submit: [rawKeyword: string] }>()
@@ -24,7 +26,9 @@ const draft = ref(props.keyword)
 // エラーは、実行した(または URL から復元した)ときに出し、上限以内になったら消す。入力しただけでは出さない。
 const isErrorRequested = ref(props.isKeywordTooLong)
 const normalizedDraft = computed(() => normalizeKeyword(draft.value))
-const isErrorShown = computed(() => isErrorRequested.value && normalizedDraft.value.isTooLong)
+const isDraftErrorShown = computed(() => isErrorRequested.value && normalizedDraft.value.isTooLong)
+// 画面の上限と API の数え方が食い違ったときは、API の結果を出す(文字数は添えられない)。
+const isErrorShown = computed(() => isDraftErrorShown.value || props.isKeywordRejected)
 
 // URL のキーワードが変わったときだけ書き換える(データソースの変更では、未実行の編集を残す)。
 watch(
@@ -85,10 +89,11 @@ defineExpose({
     </div>
     <p v-if="isErrorShown" :id="errorId" class="search-form__error">
       <v-icon :icon="mdiAlertCircleOutline" size="16" />
-      <span>
+      <span v-if="isDraftErrorShown">
         キーワードは {{ MAX_KEYWORD_LENGTH }} 文字以内で入力してください(いまは
         {{ formatCount(normalizedDraft.numCodePoints) }} 文字)。
       </span>
+      <span v-else>キーワードは {{ MAX_KEYWORD_LENGTH }} 文字以内で入力してください。</span>
     </p>
     <div class="search-form__filters">
       <slot name="filters" />

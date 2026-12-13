@@ -87,6 +87,10 @@ function focusButton(): boolean {
   return true
 }
 
+function open(): void {
+  if (!props.isDisabled) isOpen.value = true
+}
+
 // VMenu は開いてもフォーカスを中に移さない。
 function focusFirstOption(): void {
   optionList.value?.querySelector('input')?.focus()
@@ -97,7 +101,7 @@ function restoreLostFocus(): void {
   if (document.activeElement === document.body) focusButton()
 }
 
-defineExpose({ focusButton })
+defineExpose({ focusButton, open })
 </script>
 
 <template>

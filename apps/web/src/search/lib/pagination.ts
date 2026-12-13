@@ -17,6 +17,21 @@ export function lastPageOf(total: number): number {
   return Math.ceil(Math.min(total, MAX_RESULT_WINDOW) / PAGE_SIZE)
 }
 
+/**
+ * ページに出ている結果が何件目から何件目か。ページ内の行の数ではなく、件数とページの位置から数える(SAPI-P-45)。
+ */
+export function resultRange({
+  offset,
+  limit,
+  total,
+}: {
+  offset: number
+  limit: number
+  total: number
+}): { first: number; last: number } {
+  return { first: offset + 1, last: Math.min(offset + limit, total) }
+}
+
 export type PageCorrection = {
   page: number
   /** 「指定のページはないため…」の案内を出すか(UI 5.8) */

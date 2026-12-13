@@ -1,26 +1,35 @@
 <script setup lang="ts">
 // Q1 検索・結果(SFE 14 章)。条件は URL が持ち、ここは取得と部品をつなぐ。
-// 結果・状態ブロック・ページングは、まだ表示しない(SearchShell の既定のスロットに足す)。
 import { computed, nextTick, useTemplateRef, watchEffect } from 'vue'
 
+import NoSourcesState from '@/search/components/NoSourcesState.vue'
 import SearchForm from '@/search/components/SearchForm.vue'
+import SearchResults from '@/search/components/SearchResults.vue'
 import SearchShell from '@/search/components/SearchShell.vue'
 import SourceFilter from '@/search/components/SourceFilter.vue'
+import { useOutOfRangeRedirect } from '@/search/composables/useOutOfRangeRedirect'
+import { useResultFocus } from '@/search/composables/useResultFocus'
 import { useSearchConditions } from '@/search/composables/useSearchConditions'
-import { viewOf } from '@/search/lib/searchParams'
+import { toResultState } from '@/search/lib/resultState'
+import { isSearchTarget, viewOf } from '@/search/lib/searchParams'
 import { hasNoSources, toSourceListState } from '@/search/lib/sourceListState'
 import { searchTitle } from '@/search/lib/title'
 import { useSearchDocuments } from '@/search/queries/documents'
 import { useSearchSources } from '@/search/queries/sources'
 
-const { conditions, submit, setSources } = useSearchConditions({
-  refetchSearch: () => void search.refetch(),
-})
+const { conditions, isSourceLimitNoticeShown, submit, setSources, setPage, replacePage } =
+  useSearchConditions({ refetchSearch: () => void search.refetch() })
 const search = useSearchDocuments(conditions)
 const sources = useSearchSources()
+const { pageCorrectionNotice } = useOutOfRangeRedirect({
+  conditions,
+  settledTotal: search.settledTotal,
+  replacePage,
+})
 
 const searchForm = useTemplateRef<InstanceType<typeof SearchForm>>('searchForm')
 const sourceFilter = useTemplateRef<InstanceType<typeof SourceFilter>>('sourceFilter')
+const searchResults = useTemplateRef<InstanceType<typeof SearchResults>>('searchResults')
 
 const view = computed(() => viewOf(conditions.value))
 const sourceListState = computed(() =>
@@ -33,6 +42,31 @@ const sourceListState = computed(() =>
 const isSourceUnregistered = computed(() => hasNoSources(sourceListState.value))
 // 未登録の案内(顔の画像)を出す画面では、キャラクターを重ねない(UI v0.2 5.8)。
 const isMascotShown = computed(() => view.value === 'idle' && !isSourceUnregistered.value)
+const canChooseSources = computed(
+  () => sourceListState.value.status === 'ready' && !isSourceUnregistered.value,
+)
+
+const resultState = computed(() =>
+  toResultState({
+    isSearchTarget: isSearchTarget(conditions.value),
+    response: search.data.value,
+    error: search.error.value,
+    retryingError: search.retryingError.value,
+    isFetching: search.isFetching.value,
+  }),
+)
+const isResultSettled = computed(() => {
+  const result = resultState.value
+  if (result.status === 'ready') return !result.isRefetching
+  return result.status === 'error' && !result.isRetrying
+})
+const { changePage, retry } = useResultFocus({
+  conditions,
+  isSettled: isResultSettled,
+  setPage,
+  refetchSearch: () => search.refetch(),
+  focusCountRow: () => searchResults.value?.focusCountRow(),
+})
 
 watchEffect(() => {
   document.title = searchTitle(conditions.value)
@@ -53,6 +87,7 @@ async function clearSources(): Promise<void> {
         ref="searchForm"
         :keyword="conditions.keyword"
         :is-keyword-too-long="conditions.isKeywordTooLong"
+        :is-keyword-rejected="resultState.status === 'keyword_rejected'"
         @submit="submit"
       >
         <template #filters>
@@ -68,10 +103,29 @@ async function clearSources(): Promise<void> {
       </SearchForm>
     </template>
 
-    <div v-if="view === 'idle' && !isSourceUnregistered" class="guide" data-testid="q1-state-idle">
-      <p>キーワードを入力して「検索」を押すと、文書の関連箇所・要約・出典を一覧します。</p>
-      <p>データソースだけを選ぶと、そのデータソースの文書を更新日の新しい順に一覧します。</p>
-    </div>
+    <SearchResults
+      ref="searchResults"
+      :result="resultState"
+      :keyword="conditions.keyword"
+      :page="conditions.page"
+      :has-selection="conditions.sourceIds.length > 0"
+      :is-source-unregistered="isSourceUnregistered"
+      :can-choose-sources="canChooseSources"
+      :is-source-limit-notice-shown="isSourceLimitNoticeShown"
+      :page-correction-notice="pageCorrectionNotice"
+      @change-page="changePage"
+      @retry="retry"
+      @choose-sources="sourceFilter?.openMenu()"
+      @clear-sources="clearSources"
+    />
+
+    <template v-if="view === 'idle'">
+      <NoSourcesState v-if="isSourceUnregistered" />
+      <div v-else class="guide" data-testid="q1-state-idle">
+        <p>キーワードを入力して「検索」を押すと、文書の関連箇所・要約・出典を一覧します。</p>
+        <p>データソースだけを選ぶと、そのデータソースの文書を更新日の新しい順に一覧します。</p>
+      </div>
+    </template>
   </SearchShell>
 </template>
 

@@ -7,6 +7,7 @@ import {
   MAX_RESULT_WINDOW,
   PAGE_SIZE,
   pageOffset,
+  resultRange,
 } from './pagination'
 
 describe('定数と offset', () => {
@@ -72,5 +73,24 @@ describe('correctOutOfRangePage(範囲外の補正)', () => {
   it('0 件は、2 ページ目以降なら 1 ページ目にする(案内しない)', () => {
     expect(correctOutOfRangePage(1, 0)).toBeNull()
     expect(correctOutOfRangePage(5, 0)).toEqual({ page: 1, isNoticeNeeded: false })
+  })
+})
+
+describe('resultRange', () => {
+  it.each([
+    [
+      { offset: 0, limit: 10, total: 128 },
+      { first: 1, last: 10 },
+    ],
+    [
+      { offset: 120, limit: 10, total: 128 },
+      { first: 121, last: 128 },
+    ],
+    [
+      { offset: 0, limit: 10, total: 4 },
+      { first: 1, last: 4 },
+    ],
+  ])('%o は %o', (input, expected) => {
+    expect(resultRange(input)).toEqual(expected)
   })
 })

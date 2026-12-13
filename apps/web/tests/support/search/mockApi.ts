@@ -4,7 +4,12 @@ import type { Page } from '@playwright/test'
 
 const SEARCH_API_PREFIX = '/api/search/v1'
 
-export type MockedResponse = { status?: number; body: unknown } | 'network-error' | 'hang'
+export type MockedResponse =
+  | { status?: number; body: unknown }
+  /** Nginx などが返す、JSON でないエラー */
+  | { status: number; html: string }
+  | 'network-error'
+  | 'hang'
 
 type Responder = MockedResponse | ((searchParams: URLSearchParams) => MockedResponse)
 
@@ -37,6 +42,13 @@ export async function mockSearchApi(page: Page, table: SearchApiTable) {
         // 履行も中断もしない(要求は取得中のまま残る)。
         if (mocked === 'hang') return
         if (mocked === 'network-error') return route.abort('failed')
+        if ('html' in mocked) {
+          return route.fulfill({
+            status: mocked.status,
+            contentType: 'text/html',
+            body: mocked.html,
+          })
+        }
         return route.fulfill({ status: mocked.status ?? 200, json: mocked.body })
       },
     )
