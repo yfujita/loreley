@@ -23,8 +23,8 @@
 #                                   ただし、下の「固定する値」(ポート・索引名・cron のタイムゾーン)は上書きされる。
 #
 # 固定する値(テストが前提にする):
-#   ホスト側ポート 9200・8000・8001・8080・8090、テストの接続先 URL(LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,API}_URL を
-#   上のポートの 127.0.0.1 に)、索引名 4 つ(既定値)、LORELEY_CRON_TIMEZONE=Asia/Tokyo
+#   ホスト側ポート 9200・8000・8001・8080・8090、テストの接続先 URL
+#   (LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,API,WEB}_URL を上のポートの 127.0.0.1 に)、索引名 4 つ(既定値)、LORELEY_CRON_TIMEZONE=Asia/Tokyo
 #   (Crawler と api に同じ変数から届くことを AIT-01 が確かめる)、LORELEY_IT_ALLOW_COMPOSE_CONTROL=1
 #   (障害系のテストが `docker compose -p loreley-it stop/start` を実行してよいことの許可。AIT-90〜93)。
 #
@@ -39,9 +39,9 @@
 #     スクリプト名を表示して終了コード 1 で中止する。残ったロックは自動では解除しない。保持者が
 #     動いていないことを確かめてから、表示される手順(rm -rf)で手動で解除する。
 #   - ホスト側ポートは 9200(OpenSearch)・8000(Indexer)・8001(Crawler)・8080(api)・8090(web)で固定。
-#     テストが接続するのは 8090 を除く 4 つ。8090 を固定するのは、compose のマージは `ports` を消せず、
-#     本番用の compose.yaml にある `web` の publish が IT でも有効になるため(ポート確認の対象にし、
-#     使用中なら事前確認で中止する)。api の 8080 は、IT 用の上書き(compose.test.yaml)だけが publish する。
+#     8090 は、本番用の compose.yaml にある `web` の publish が IT でも有効になる(compose のマージは `ports`
+#     を消せない)。`web` のアクセスログを確かめるテストが接続する。api の 8080 は、IT 用の上書き
+#     (compose.test.yaml)だけが publish する。
 #   - `web` は実物(apps/web の Docker ビルド。npm レジストリへの接続が要る)。api が `/admin/` を確認して
 #     EP-13 の `web` を判定する。
 #   - Crawler が読む文書は tests/integration/api/data に置く(api は mount しない)。Docker に root 所有で作らせないよう、
@@ -65,9 +65,8 @@ readonly CRAWLER_PORT=8001
 readonly API_PORT=8080
 readonly WEB_PORT=8090
 # compose は deploy/compose/.env やシェルの環境変数でホスト側ポートを変えられる。テストは 9200・8000・
-# 8001・8080 に接続し、`web` は 8090 に publish されるので、ここで固定する(シェルの環境変数は .env より
-# 優先される)。固定しないと、ポート確認は 5 つを見るのに、スタックは別のポートで起動し、テストが
-# 「起動していません」と誤って中止する。
+# 8001・8080・8090 に接続するので、ここで固定する(シェルの環境変数は .env より優先される)。固定しないと、
+# ポート確認は 5 つを見るのに、スタックは別のポートで起動し、テストが「起動していません」と誤って中止する。
 export OPENSEARCH_HOST_PORT="$OPENSEARCH_PORT"
 export INDEXER_HOST_PORT="$INDEXER_PORT"
 export CRAWLER_HOST_PORT="$CRAWLER_PORT"
@@ -80,6 +79,7 @@ export LORELEY_IT_OPENSEARCH_URL="http://127.0.0.1:${OPENSEARCH_PORT}"
 export LORELEY_IT_INDEXER_URL="http://127.0.0.1:${INDEXER_PORT}"
 export LORELEY_IT_CRAWLER_URL="http://127.0.0.1:${CRAWLER_PORT}"
 export LORELEY_IT_API_URL="http://127.0.0.1:${API_PORT}"
+export LORELEY_IT_WEB_URL="http://127.0.0.1:${WEB_PORT}"
 # 索引名も同じ理由で固定する。テストは 4 つの索引(ジョブ・データソース設定・削除記録・検索エイリアス)を
 # 読むので、シェルや deploy/compose/.env で別の名前にされていると、スタックだけが別の索引を使って、
 # テストが失敗する。

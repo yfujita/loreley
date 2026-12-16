@@ -14,6 +14,7 @@
   - 検索対象のディレクトリを `source_id` ごとに作る `SourceDirectory`
   - 応答の検査(`expect_json`・`expect_error`)と、待ち(`poll_until` と各待ちヘルパ)
   - 障害系だけが使う `ComposeControl`(`docker compose stop/start`。許可リストとプロジェクトを固定)
+  - コンテナのログを読む `ServiceLogReader`(`docker compose logs`。api 用は `ApiLogReader`)
 
 設計上の位置づけ:
   Admin API は書き込みをすべて Crawler の HTTP 経由で行い、読み取りは OpenSearch を直接読む
@@ -51,6 +52,7 @@ ADMIN_API_URL = os.environ.get("LORELEY_IT_API_URL", "http://127.0.0.1:8080")
 CRAWLER_URL = os.environ.get("LORELEY_IT_CRAWLER_URL", "http://127.0.0.1:8001")
 INDEXER_URL = os.environ.get("LORELEY_IT_INDEXER_URL", "http://127.0.0.1:8000")
 OPENSEARCH_URL = os.environ.get("LORELEY_IT_OPENSEARCH_URL", "http://127.0.0.1:9200")
+WEB_URL = os.environ.get("LORELEY_IT_WEB_URL", "http://127.0.0.1:8090")
 
 # Admin API のパスは、このプレフィックス配下(`/healthz` だけがルート直下)。
 ADMIN_API_PREFIX = "/api/admin/v1"
@@ -1731,12 +1733,15 @@ def count_read_failures(lines: Iterable[str]) -> ReadFailureCounts:
     return ReadFailureCounts(status_429=status_429, timeout=timeout, other=other)
 
 
-class ApiLogReader:
-    """api コンテナのログを `docker compose logs` で読む(読み取りだけ。プロジェクトを固定)。
+class ServiceLogReader:
+    """コンテナのログを `docker compose logs` で読む(読み取りだけ。プロジェクトを固定)。
 
     ログの長さが増えても、時刻の比較は使わない(ホストと Docker の時計のずれに左右されないよう、
     スナップショットの差で数える)。`--since` はこのプロセスの開始より前に遡る相対時間。
     """
+
+    def __init__(self, service: str) -> None:
+        self._service = service
 
     def lines(self) -> list[str]:
         since_seconds = int(time.monotonic() - _PROCESS_STARTED_AT) + LOG_WINDOW_MARGIN_SECONDS
@@ -1747,7 +1752,7 @@ class ApiLogReader:
             "--no-log-prefix",
             "--since",
             f"{since_seconds}s",
-            "api",
+            self._service,
         ]
         result = subprocess.run(
             command,
@@ -1759,15 +1764,23 @@ class ApiLogReader:
             check=False,
         )
         assert result.returncode == 0, (
-            f"docker compose logs api failed ({result.returncode}): {result.stderr[-300:]}"
+            f"docker compose logs {self._service} failed ({result.returncode}): "
+            f"{result.stderr[-300:]}"
         )
         return result.stdout.splitlines()
 
-    def read_failure_counts(self) -> ReadFailureCounts:
-        return count_read_failures(self.lines())
-
     def count_lines_containing(self, text: str) -> int:
         return sum(1 for line in self.lines() if text in line)
+
+
+class ApiLogReader(ServiceLogReader):
+    """api コンテナのログ。"""
+
+    def __init__(self) -> None:
+        super().__init__("api")
+
+    def read_failure_counts(self) -> ReadFailureCounts:
+        return count_read_failures(self.lines())
 
 
 @dataclass(frozen=True)

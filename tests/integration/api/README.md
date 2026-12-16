@@ -1,6 +1,6 @@
 # 結合テスト(Admin API・Search API)
 
-compose で起動した**実 OpenSearch・実 Indexer・実 Crawler・実 api(Admin API・Search API)・実 web(Nginx)**に対して、ホストの pytest から実行する結合テスト。テストは Admin API(`127.0.0.1:8080`、`/api/admin/v1`)と Search API(同じ `api` の `/api/search/v1`)の HTTP を呼び、必要に応じて OpenSearch を直接読んで期待値を独立に計算し、API の応答と突き合わせる。Search のシナリオ(SIT-80 以降。`test_80_search.py`)は、検索インデックスへ**合成文書を直接書く**ので、書き込み先を専用スタックに限る安全条件がある(「合成文書の安全条件」)。障害系では、`docker compose -p loreley-it stop/start` で Crawler・Indexer・OpenSearch・web を止めて戻す。
+compose で起動した**実 OpenSearch・実 Indexer・実 Crawler・実 api(Admin API・Search API)・実 web(Nginx)**に対して、ホストの pytest から実行する結合テスト。テストは Admin API(`127.0.0.1:8080`、`/api/admin/v1`)と Search API(同じ `api` の `/api/search/v1`)の HTTP を呼び(AIT-89 だけは `web`(`127.0.0.1:8090`)を呼ぶ)、必要に応じて OpenSearch を直接読んで期待値を独立に計算し、API の応答と突き合わせる。Search のシナリオ(SIT-80 以降。`test_80_search.py`)は、検索インデックスへ**合成文書を直接書く**ので、書き込み先を専用スタックに限る安全条件がある(「合成文書の安全条件」)。障害系では、`docker compose -p loreley-it stop/start` で Crawler・Indexer・OpenSearch・web を止めて戻す。
 
 > **確認状況**: 実行結果(passed 件数・所要時間・環境・観測値)は、Admin API は [docs/v0.x/test-results/admin-api-integration.md](../../../docs/v0.x/test-results/admin-api-integration.md)、Search API は [docs/v0.x/test-results/search-api-integration.md](../../../docs/v0.x/test-results/search-api-integration.md)に書く。この文書には書かない。
 > macOS(x86_64)・compose v2.3.3・uv 0.13.8 でのみ確認した。Linux ホストなどは未確認。
@@ -15,6 +15,7 @@ Admin API の単体テストは、OpenSearch・Crawler・Indexer を fake やロ
 - 実行中ジョブがロックを持つ間の状態(EP-02 の `lock`、EP-09 の実行中ジョブ、409 `lock_held`・`lock_in_use`)と、取消・ロック解放
 - EP-15(OpenSearch へのリクエスト送信)が、実 OpenSearch の GET・HEAD の応答(JSON・`_cat` のテキスト・4xx・1 MiB 超の切り詰め・NDJSON の `_msearch`・副作用のある GET)を写し、GET・HEAD 以外とパスの違反が OpenSearch に届かないこと
 - compose が渡す共通変数・索引名・`web` の確認先 URL が api に届き、api が実 `web` の `/admin/` を確認できること
+- `web`(Nginx)のアクセスログに、検索語 `q`・名指ししていないクエリのパラメーター・Referer のクエリが出ないこと(AIT-89。エラーログは対象外)
 - Crawler・Indexer・OpenSearch・web の停止中の応答(読み取りの継続・書き込みの失敗・部分失敗・EP-13 の `web` の異常)と、復旧後の動作
 - Search API(SEP-01〜03)の、実 OpenSearch に対するクエリの意味(AND・`cross_fields`・フレーズ加点・並び・`source_ids`・`total` が 10,000 超でも正確・窓の上限)、ハイライト(`digest`)、取得の切り出し、SEP-03 の独立計算と Admin の EP-01 との一致、実パイプラインで索引した文書の検索(NFD のファイル名が NFC の `title` になること)、Crawler・Indexer の停止中も Search が動くことと OpenSearch の停止中の 503
 
@@ -25,7 +26,7 @@ Admin API の単体テストは、OpenSearch・Crawler・Indexer を fake やロ
 | Docker | Docker と docker compose v2(確認した版: compose v2.3.3)。デーモンが起動していること |
 | uv | 必要(確認した版: uv 0.13.8)。`tests/integration/api/uv.lock` で依存(`pytest`・`httpx`。dev に `ruff`)を固定している。依存を変えたら、`tests/integration/api` で `uv lock` を実行して更新する |
 | メモリ | Docker に**約 4GB 以上**を推奨(5 サービスが常駐する。`opensearch-init` は完了後に終了する)。この IT での Docker VM のメモリは**未記録**(既存の結合テストは約 3.8GiB で成功した)。ほかの重いコンテナを同時に動かさない。メモリ使用量は測定していない |
-| ポート | ホストの `9200`(OpenSearch)・`8000`(Indexer)・`8001`(Crawler)・`8080`(api)・`8090`(web)が空いていること。すべて `127.0.0.1` だけに publish する。テストが接続するのは `8090` を除く 4 つ。`8090` を固定するのは、compose のマージは `ports` を消せず、本番用の `compose.yaml` の `web` の publish が IT でも有効になるため(`api` の `8080` は `compose.test.yaml` だけが publish する)。**スクリプトは 5 つのポートと、テストの接続先 URL(`LORELEY_IT_*_URL`)を `8090` を除く 4 つに固定**し、`deploy/compose/.env` やシェルに残った環境変数の値では変えられない(別の環境に書き込まないため)。pytest を直接実行して別のポートにしたときだけ、`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`・`LORELEY_IT_CRAWLER_URL`・`LORELEY_IT_API_URL` でテストの接続先を合わせる |
+| ポート | ホストの `9200`(OpenSearch)・`8000`(Indexer)・`8001`(Crawler)・`8080`(api)・`8090`(web)が空いていること。すべて `127.0.0.1` だけに publish する。テストは 5 つすべてに接続する(`8090` は AIT-89 だけ)。`8090` が IT でも公開されるのは、compose のマージは `ports` を消せず、本番用の `compose.yaml` の `web` の publish が有効になるため(`api` の `8080` は `compose.test.yaml` だけが publish する)。**スクリプトは 5 つのポートと、テストの接続先 URL(`LORELEY_IT_*_URL`。5 つ)を固定**し、`deploy/compose/.env` やシェルに残った環境変数の値では変えられない(別の環境に書き込まないため)。pytest を直接実行して別のポートにしたときだけ、`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`・`LORELEY_IT_CRAWLER_URL`・`LORELEY_IT_API_URL`・`LORELEY_IT_WEB_URL` でテストの接続先を合わせる |
 | 索引名 | スクリプトは `LORELEY_JOBS_INDEX_NAME`・`LORELEY_SOURCES_INDEX_NAME`・`LORELEY_DELETIONS_INDEX_NAME`・`LORELEY_SEARCH_INDEX_ALIAS` を既定値(`loreley-jobs`・`loreley-sources`・`loreley-deletions`・`loreley-documents`)に固定する。手動で起動して索引名を変えたときは、**同じ環境変数を pytest にも渡す**(未指定は既定値) |
 | ネットワーク | 初回は、ベースイメージ・OpenSearch のイメージ・Python の依存・npm の依存を取得し、`apps/api`・`apps/crawler`・`apps/indexer`・`apps/web` をビルドする。**`web` は実物のビルド(`apps/web` の Docker ビルド。npm レジストリへの接続が要る)が前提**で、IT はフロントエンドのビルドに依存する |
 
@@ -42,7 +43,7 @@ Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`d
 リポジトリのルートで、スクリプトを実行する。スタックの起動、起動の待機、pytest、後始末(`down -v` と `data/` の削除)までを行う。
 
 ```sh
-scripts/run-api-integration-test.sh                  # 全件(142 テスト。Admin 41 + Search 16 + 基盤の確認 85。5 MiB 級・実測の 19 テストは既定で skip)
+scripts/run-api-integration-test.sh                  # 全件(154 テスト。Admin 53(web のログの AIT-89 の 12 を含む)+ Search 16 + 基盤の確認 85。5 MiB 級・実測の 19 テストは既定で skip)
 scripts/run-api-integration-test.sh --keep           # 終了後もスタックと data/ を残す(デバッグ用)
 scripts/run-api-integration-test.sh -k test_30       # 1 ファイルだけ(ファイル名の語で絞る)
 scripts/run-api-integration-test.sh -k "test_30 or test_40"   # 複数ファイル
@@ -85,7 +86,7 @@ scripts/run-api-integration-test.sh -k test_80       # Search API(SIT-80 以降)
 - `LORELEY_IT_ALLOW_COMPOSE_CONTROL=1`: 障害系の許可
 - `CRAWLER_DOCUMENTS_DIR`: `tests/integration/api/data` の絶対パス
 
-テストが読む環境変数(スクリプトが渡す。pytest を直接実行するときは自分で渡す): `LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,API}_URL`(接続先。既定は `http://127.0.0.1:{9200,8000,8001,8080}`)、索引名 4 つ、`CRAWLER_DOCUMENTS_DIR`(未指定は `tests/integration/api/data`)、`LORELEY_IT_ALLOW_COMPOSE_CONTROL`。Search のシナリオ(SIT)が足した環境変数は、上の `LORELEY_IT_SEARCH_HEAVY`・`LORELEY_IT_SEARCH_MEASURE` だけ(合成文書の書き込みは `LORELEY_IT_OPENSEARCH_URL` の接続先を、下の安全条件で確認してから使う)。
+テストが読む環境変数(スクリプトが渡す。pytest を直接実行するときは自分で渡す): `LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,API,WEB}_URL`(接続先。既定は `http://127.0.0.1:{9200,8000,8001,8080,8090}`)、索引名 4 つ、`CRAWLER_DOCUMENTS_DIR`(未指定は `tests/integration/api/data`)、`LORELEY_IT_ALLOW_COMPOSE_CONTROL`。Search のシナリオ(SIT)が足した環境変数は、上の `LORELEY_IT_SEARCH_HEAVY`・`LORELEY_IT_SEARCH_MEASURE` だけ(合成文書の書き込みは `LORELEY_IT_OPENSEARCH_URL` の接続先を、下の安全条件で確認してから使う)。
 
 ### 手動で実行する(スタックを起動して pytest を直接実行する)
 
@@ -144,7 +145,7 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 41 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 16 テスト(`test_80_search.py`)。合計 57 テスト。スタックに接続しない基盤の確認(`test_05_guards.py`。78 テスト。下の「基盤の確認」)があり、通常の全件は 135 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 53 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、`web` のログの AIT-89 のパラメータ 12 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 16 テスト(`test_80_search.py`)。合計 69 テスト。スタックに接続しない基盤の確認(`test_05_guards.py`。85 テスト。下の「基盤の確認」)があり、通常の全件は 154 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
 
 | ID | ファイル | EP | 何を確認するか |
 | --- | --- | --- | --- |
@@ -174,6 +175,7 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 | AIT-77 | `test_70_opensearch_request.py` | 15 | 応答が 1 MiB を超えると `truncated=true`・`body` が 1,048,576 バイトで切れ、JSON として閉じない(超過は `GET /_analyze` の `explain` で作る) |
 | AIT-78 | `test_70_opensearch_request.py` | 15 | 副作用のある GET(`/_flush`・`/_refresh`・`/{索引}/_refresh`・`?scroll=1m`)が拒否されず実行される(flush の累計回数が増える。AAPI-U-14・P1)。`/_nodes`・`/_cluster/settings`・`/_snapshot` が読める |
 | AIT-79 | `test_70_opensearch_request.py` | 15 | 日本語の本文(`GET /_analyze`、`standard`)を送り、応答の `tokens[].token` を連結すると元の文字列に戻る(UTF-8 の往復) |
+| AIT-89 | `test_89_web_logs.py`(12 テスト) | — | `web`(`127.0.0.1:8090`)に、一意な User-Agent と検索語入りの Referer(一部のケースはなし、またはフラグメントだけ)を付けて GET し(`/api/search/v1/…`・`/api/admin/v1/jobs`・`/admin/…`(内部リダイレクト)・`/search/`・`/`・`/admin`(リダイレクト))、`docker compose logs web` のその 1 行を確かめる。パスはクエリなし、名指ししたパラメーター(`apps/web/nginx/default.conf`)だけが末尾に出て、`q`(日本語を含む)・名指ししていないパラメーター・値の中の `?` の後ろ・Referer のクエリとフラグメントが出ない。ステータスと、中継したものは `upstream_status` も出る。エラーログは対象外(検索語が出る場合がある。HO-93) |
 | AIT-90 | `test_90_component_failures.py` | 全 | Crawler 停止: EP-13 の `crawler` が `abnormal`。EP-03〜08 は 503 `crawler_unreachable`、他の EP(EP-15 を含む)は 200。復旧後にクロールが成功する。**Search の 3 エンドポイントも停止中に正常に応答する**(SEP-01 は合成文書 1 件で 200、SEP-02 は 200 で本文、SEP-03 は 200) |
 | AIT-91 | `test_90_component_failures.py` | 全 | Indexer 停止: EP-13 の `indexer` が `abnormal`、読み取りの EP(EP-15 を含む)は 200。停止中に始めたクロールとソース削除は Crawler 側で `failed`・`failure_reason=indexer_unavailable`(`failure_detail` は「Indexer が応答しない」を含む)になる(部分失敗)。クロールのロックは解放され EP-02 の `last_crawl` がそのジョブになる。削除は `deleting` の状態の見え方を確認する。復旧後、失敗した削除ジョブと違う ID を `rerun_of` に付けた EP-05 は 409 `delete_rerun_not_allowed` で Crawler に送られず(`deleting` のまま、ロックなし、削除ジョブの記録は 1 件)、失敗した削除ジョブの ID を付けた再実行(EP-05。202)とクロールの再実行(EP-06)で完了する。**Indexer の停止中も Search の 3 エンドポイントが正常に応答する**(AIT-90 と同じ) |
 | AIT-92 | `test_90_component_failures.py` | 全 | OpenSearch 停止: 読み取りの EP と EP-15 は 503 `unavailable`(EP-15 の `message` は固定文で、送ったパスを載せない)、EP-13 の `opensearch` が `abnormal`、EP-14 と `/healthz` は 200、EP-06 は 503。復旧後に 4 サービスが healthy になり、読み取り・EP-15 とクロールが戻る。**Search の 3 エンドポイントも停止中は 503 `unavailable`・`retryable=true`、復旧後は正常に応答する**(合成文書は再起動後も残る) |
@@ -286,7 +288,7 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 - **api は検索対象の文書を mount しない**: Crawler だけが `tests/integration/api/data` を `:ro` で `/data/documents` に mount する。EP-13 の `web` は、fixture ではなく実 `web`(Nginx)を api が `http://web:80/admin/` で確認した結果で、`normal` になる
 - **EP-13 の `reason` など、設計が複数の値を許す箇所**は、どちらも受け入れ、実測値を `[observed]` で出力する
 - **実機が設計と違ったとき**: テストを実機に合わせて変えず、発見事項として扱う(設計書の改版はユーザー判断)
-- **セキュリティ**: api は認証がなく、`127.0.0.1:8080` だけに publish する(破壊的操作を含む)。結合テストのスタックでも `0.0.0.0` へ公開しない。api の `8080` と Crawler の `8001` は、テスト用の上書き(`compose.test.yaml`)だけが `127.0.0.1` に publish する(本番用の `compose.yaml` は公開しない)。本番用の `compose.yaml` が `127.0.0.1:8090` に publish する `web` は、IT でも有効になる(テストは `web` 経由では呼ばない)。詳細は `deploy/compose/README.md` の公開範囲の注意(HO-40・41)
+- **セキュリティ**: api は認証がなく、`127.0.0.1:8080` だけに publish する(破壊的操作を含む)。結合テストのスタックでも `0.0.0.0` へ公開しない。api の `8080` と Crawler の `8001` は、テスト用の上書き(`compose.test.yaml`)だけが `127.0.0.1` に publish する(本番用の `compose.yaml` は公開しない)。本番用の `compose.yaml` が `127.0.0.1:8090` に publish する `web` は、IT でも有効になる(`web` に接続するのは AIT-89 だけで、GET だけを送る)。詳細は `deploy/compose/README.md` の公開範囲の注意(HO-40・41)
 
 ### 障害系の安全策(AIT-90〜93)
 
@@ -322,7 +324,7 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 | `pyproject.toml` / `uv.lock` | テスト専用の依存(`pytest`・`httpx`。dev に `ruff`)。アプリの依存とは分けている。`uv.lock` で固定している |
 | `compose.test.yaml` | テスト用の上書き(原本の上限、Crawler のポーリング間隔、Indexer の走査間隔、Crawler・api の publish、`web`・api の healthcheck の間隔)。`deploy/compose` には混ぜない。Crawler・Indexer の IT 用とは別で、重ねない |
 | `conftest.py` | フィクスチャ(`synthetic_documents`・`search_probe_document` を含む)と、起動済みのスタックへの疎通確認・メンテナンスフラグの残りの確認、各テスト前後のアイドル待ち |
-| `support.py` | Admin API・Search API のクライアント、OpenSearch の検証ヘルパ(読み取りと前提作りの書き込み)、Search の合成文書の書き込み(`SyntheticDocumentWriter`・接続先の確認 `verify_loreley_it_opensearch`)、`document_id` の独立実装(アプリのコードは import しない)、待ちのヘルパ、検索対象ディレクトリ、障害系の `ComposeControl` |
+| `support.py` | Admin API・Search API のクライアント、OpenSearch の検証ヘルパ(読み取りと前提作りの書き込み)、Search の合成文書の書き込み(`SyntheticDocumentWriter`・接続先の確認 `verify_loreley_it_opensearch`)、`document_id` の独立実装(アプリのコードは import しない)、待ちのヘルパ、検索対象ディレクトリ、障害系の `ComposeControl`、コンテナのログの読み取り(`ServiceLogReader`。api 用は `ApiLogReader`) |
 | `test_*.py` | シナリオ別のテスト(上の表)。`test_85_*`・`test_86_*` は環境変数(`LORELEY_IT_SEARCH_HEAVY`・`LORELEY_IT_SEARCH_MEASURE`)で有効にしたときだけ動く |
 | `data/` | 実行中の検索対象の文書(実行時に作られ、終了時に削除される。`.gitignore` 済み) |
 | `results/` | スクリプトの実行ログ(`.gitignore` 済み) |
