@@ -523,16 +523,16 @@ document.addEventListener('keydown',function(e){
 (function(){
 var T={
   start:{lab:'起点の URL',key:'start-urls',max:20,ph:'例: https://wiki.example/docs/',req:true,
-    help:'巡回を始める URL です(http:// または https:// で始まる絶対 URL)。ここから辿れるページが対象になります。1 行に 1 件、20 件まで。',
+    help:'巡回を始める URL です(http:// または https:// で始まる絶対 URL)。ここから辿れるページが対象になります。1 行に 1 件、20 件まで。認証値やセッション ID を含む URL は登録できません。',
     empty:'起点の URL がありません。1 件以上必要です。'},
   inc:{lab:'巡回する範囲(URL の先頭部分)',key:'include-prefixes',max:50,ph:'例: https://wiki.example/docs/',
-    help:'<b>指定すると、自動の範囲の代わりになります(追加ではありません)。</b>空のままなら、各起点の URL の場所から自動で決まります。ここに書いた先頭部分で始まる URL だけが対象です。「?」以降(クエリ)は書けません。',
+    help:'<b>指定すると、自動の範囲の代わりになります(追加ではありません)。</b>空のままなら、各起点の URL の場所から自動で決まります。ここに書いた先頭部分で始まる URL だけが対象です。「?」以降(クエリ)と、「;jsessionid=…」などのセッション ID は書けません。',
     empty:'指定していません(起点の URL から自動で決まります)'},
   exc:{lab:'除外する URL(先頭部分)',key:'exclude-prefixes',max:100,ph:'例: https://wiki.example/docs/archive/',
-    help:'この先頭部分で始まる URL は巡回しません。<b>巡回する範囲より優先されます。</b>範囲の外へ転送されるページや、恒久的にアクセスを拒否されるページを除くのにも使えます。クエリは書けません。',
+    help:'この先頭部分で始まる URL は巡回しません。<b>巡回する範囲より優先されます。</b>範囲の外へ転送されるページや、恒久的にアクセスを拒否されるページを除くのにも使えます。クエリと、「;jsessionid=…」などのセッション ID は書けません。',
     empty:'指定していません'},
   login:{lab:'ログイン画面の URL(先頭部分)',key:'login-url-prefixes',max:20,ph:'例: https://sso.example/login',
-    help:'範囲内のページがここへ転送されたとき、「ログイン画面へ転送された」としてクロールを失敗にします(原因が分かりやすくなります)。範囲の外のホストを書けます(そこへは接続しません)。クエリは書けません。',
+    help:'範囲内のページがここへ転送されたとき、「ログイン画面へ転送された」としてクロールを失敗にします(原因が分かりやすくなります)。範囲の外のホストを書けます(そこへは接続しません)。クエリと、「;jsessionid=…」などのセッション ID は書けません。',
     empty:'指定していません'}
 };
 var EX=[['https://wiki.example/docs/index.html','https://wiki.example/docs/',''],['https://wiki.example/docs/','https://wiki.example/docs/',''],['https://wiki.example/docs','https://wiki.example/docs/',''],['https://wiki.example/docs?x=1','https://wiki.example/docs/',''],['https://wiki.example/','https://wiki.example/',''],['https://wiki.example/docs/v1.2','https://wiki.example/docs/','「.」を含む最後の部分はファイル名として扱う'],['https://wiki.example/wiki/Main_Page','https://wiki.example/wiki/Main_Page/','拡張子のない最後の部分はディレクトリとして扱う']];
