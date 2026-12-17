@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin View X1 文書の確認 v0.3(モック。更新日がない文書の表示。確定(DOC-P-1。ユーザー回答 2026-12-18))</title>
+<!--
+  Admin View G3 文書の確認(X1)v0.3 の静的モック(差分だけ)。実装コードではない。
+  - 仕様の正: docs/v0.x/ui-design/admin/documents-v0.3.md(6.2・6.4 の「更新日」列)。値が食い違う場合は仕様書を正とする。
+  - 範囲: 「抽出失敗」「要約未生成」の 2 つの表の「更新日」列(日時 / なし / 読み取れません の 3 通り)だけ。画面枠・タブ・注記・ほかのタブは v0.1・v0.2 のまま(admin-documents-v0.1.html・v0.2.html)で省略。
+  - 1ファイル完結・外部通信なし・外部フォントなし・JavaScript なし。ダミーデータのみ(ホストは .example)。
+  - トークンは admin-documents-v0.1.html と同じ値(新しい色・フォントは足していない)。
+  - 決定の状態: 確定(DOC-P-1。ユーザー回答 2026-12-18。作業記録 0019 の回答 4)。
+-->
+<style>
+:root{
+  --v-theme-background:244,246,248; --v-theme-on-background:26,37,48;
+  --v-theme-surface:255,255,255; --v-theme-on-surface:26,37,48;
+  --v-theme-surface-variant:233,237,241; --v-theme-on-surface-variant:70,83,95;
+  --v-theme-primary:29,91,135;
+  --v-theme-focus:11,87,208;
+  --v-border-color:26,37,48; --v-border-opacity:.16;
+  --radius-md:4px; --radius-lg:8px;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo UI","Noto Sans JP",sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:rgb(var(--v-theme-background));color:rgb(var(--v-theme-on-background));font-family:var(--font-sans);font-size:.875rem;line-height:1.5714}
+h1,h2,h3,p{margin:0}
+a{color:rgb(var(--v-theme-primary))}
+:focus-visible{outline:2px solid rgb(var(--v-theme-focus));outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mono{font-family:var(--font-mono);font-size:.8125rem}
+.t2{color:rgb(var(--v-theme-on-surface-variant))}
+.cap{font-size:.75rem;line-height:1.5}
+.doc{max-width:1100px;margin:0 auto;padding:24px 24px 64px}
+.doc h1{font-size:1.25rem;line-height:1.4;font-weight:600}
+.state{margin-top:32px}
+.state>h2{font-size:1rem;font-weight:600;margin-bottom:4px}
+.state>.cap{margin-bottom:8px;max-width:90ch}
+.card{background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-lg);overflow:hidden}
+.note{padding:12px 16px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));font-size:.8125rem}
+.tbl{width:100%;border-collapse:collapse}
+.tbl th,.tbl td{text-align:left;padding:10px 16px;border-bottom:1px solid rgba(var(--v-border-color),.08);vertical-align:top;font-weight:400}
+.tbl thead th{font-weight:600;font-size:.75rem;color:rgb(var(--v-theme-on-surface-variant));background:rgb(var(--v-theme-surface-variant))}
+.tbl tbody tr:last-child td{border-bottom:0}
+.tbl .doccell b{display:block;font-weight:600;overflow-wrap:anywhere}
+.tbl .doccell .mono{display:block;overflow-wrap:anywhere}
+.tbl .r{text-align:right}
+.tbl .date{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* v0.4 の印: 「なし」は補助色の文字(ダッシュを付けない)。「読み取れません」は「—」+隠した文(v0.1 のとおり) */
+.none-t{color:rgb(var(--v-theme-on-surface-variant))}
+.legend{margin-top:12px;display:grid;gap:2px}
+@media (max-width:839px){
+  .tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .tbl,.tbl tbody,.tbl tr,.tbl td{display:block}
+  .tbl tr{padding:8px 16px;border-bottom:1px solid rgba(var(--v-border-color),.08)}
+  .tbl tbody tr:last-child{border-bottom:0}
+  .tbl td{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border:0;text-align:right}
+  .tbl td::before{content:attr(data-label);flex:none;color:rgb(var(--v-theme-on-surface-variant));font-size:.75rem;text-align:left}
+  .tbl td.doccell{display:block;text-align:left}
+  .tbl td.doccell::before{content:none}
+}
+@media (max-width:599px){.doc{padding:16px 16px 48px}}
+</style>
+</head>
+<body>
+<div class="doc">
+<header>
+  <h1>Admin View X1 文書の確認 v0.3(静的モック。更新日がない文書の表示。確定(DOC-P-1。ユーザー回答 2026-12-18))</h1>
+  <p class="t2" style="margin-top:4px;max-width:80ch">仕様は <span class="mono">admin/documents-v0.3.md</span>(v0.1・v0.2 からの差分)。ダミーデータのみ。画面枠・タブ・注記・ほかのタブは省略(<a href="admin-documents-v0.1.html">admin-documents-v0.1.html</a>、<a href="admin-documents-v0.2.html">admin-documents-v0.2.html</a>)。Web サイトのデータソースの文書で、サイトが更新日(Last-Modified)を返さないものが「なし」になる。</p>
+</header>
+<main>
+
+<section class="state" id="x1-extract-failed">
+<h2>「抽出失敗」タブ(更新日の 3 通り)</h2>
+<p class="cap t2">1 行目: 日時あり。2・3 行目: <b>null → 補助色の文字「なし」</b>(異常ではない。ダッシュを付けない)。4 行目: 保存値が読めない → 「—」+読み上げ「読み取れません」(v0.1 のとおり)。ほかの列は v0.1 のまま。</p>
+<div class="card">
+  <p class="note">抽出に失敗し、タイトルとメタデータだけを登録した文書です。本文では検索できません。次のクロールで毎回、抽出をやり直します。(v0.1 の注記。以下、表だけが変わる)</p>
+  <table class="tbl">
+    <thead><tr><th scope="col">文書</th><th scope="col">形式</th><th scope="col" class="r">サイズ</th><th scope="col">更新日</th><th scope="col">存在確認日時</th></tr></thead>
+    <tbody>
+      <tr><td class="doccell" data-label="文書"><b>社内規程の一覧(ダミー)</b><span class="mono t2">https://wiki.example/docs/rules/list.pdf</span></td><td data-label="形式"><span class="mono">application/pdf</span></td><td class="r" data-label="サイズ">2.1 MB</td><td class="date" data-label="更新日">2026-12-10 09:30</td><td class="date" data-label="存在確認日時">2026-12-18 03:12</td></tr>
+      <tr><td class="doccell" data-label="文書"><b>(タイトルなし)</b><span class="mono t2">https://wiki.example/docs/guide/setup</span></td><td data-label="形式"><span class="mono">text/html</span></td><td class="r" data-label="サイズ">48 KB</td><td class="date" data-label="更新日"><span class="none-t" data-testid="docs-source-updated-at">なし</span></td><td class="date" data-label="存在確認日時">2026-12-18 03:12</td></tr>
+      <tr><td class="doccell" data-label="文書"><b>手順書(ダミー)</b><span class="mono t2">https://wiki.example/docs/guide/procedure.html</span></td><td data-label="形式"><span class="mono">text/html</span></td><td class="r" data-label="サイズ">112 KB</td><td class="date" data-label="更新日"><span class="none-t">なし</span></td><td class="date" data-label="存在確認日時">2026-12-18 03:12</td></tr>
+      <tr><td class="doccell" data-label="文書"><b>議事録(ダミー)</b><span class="mono t2">/mnt/dummy/minutes/2026-11.md</span></td><td data-label="形式"><span class="mono">text/markdown</span></td><td class="r" data-label="サイズ">9 KB</td><td class="date" data-label="更新日"><span class="t2">—<span class="sr-only">読み取れません</span></span></td><td class="date" data-label="存在確認日時">2026-12-18 03:12</td></tr>
+    </tbody>
+  </table>
+</div>
+<div class="legend cap t2"><span>・「なし」: 値がないことが正常(Web ページで Last-Modified がない・解釈できない・妥当でない)。</span><span>・「—」(読み取れません): 保存されている値を読めない(異常)。</span></div>
+</section>
+
+<section class="state" id="x1-summary-pending">
+<h2>「要約未生成」タブ(更新日の 3 通り)</h2>
+<p class="cap t2">同じ規則。列は 文書 / 形式 / 更新日 / 登録日時(v0.1 の 6.4)。</p>
+<div class="card">
+  <table class="tbl">
+    <thead><tr><th scope="col">文書</th><th scope="col">形式</th><th scope="col">更新日</th><th scope="col">登録日時</th></tr></thead>
+    <tbody>
+      <tr><td class="doccell" data-label="文書"><b>製品ガイド(ダミー)</b><span class="mono t2">https://wiki.example/guide/product/</span></td><td data-label="形式"><span class="mono">text/html</span></td><td class="date" data-label="更新日">2026-12-15 17:45</td><td class="date" data-label="登録日時">2026-12-17 03:20</td></tr>
+      <tr><td class="doccell" data-label="文書"><b>よくある質問(ダミー)</b><span class="mono t2">https://wiki.example/guide/faq/</span></td><td data-label="形式"><span class="mono">text/html</span></td><td class="date" data-label="更新日"><span class="none-t">なし</span></td><td class="date" data-label="登録日時">2026-12-17 03:20</td></tr>
+      <tr><td class="doccell" data-label="文書"><b>(タイトルなし)</b><span class="mono t2">/mnt/dummy/handbook/readme.txt</span></td><td data-label="形式"><span class="mono">text/plain</span></td><td class="date" data-label="更新日"><span class="t2">—<span class="sr-only">読み取れません</span></span></td><td class="date" data-label="登録日時">2026-12-17 03:20</td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+
+</main>
+</div>
+</body>
+</html>

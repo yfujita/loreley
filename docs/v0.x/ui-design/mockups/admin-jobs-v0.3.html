@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin View J2 ジョブ詳細 v0.3(モック。Web の警告 secret_urls_excluded。確定(JOB-P-1・2。ユーザー回答 2026-12-18))</title>
+<!--
+  Admin View G2 ジョブ(J2 詳細)v0.3 の静的モック(差分だけ)。実装コードではない。
+  - 仕様の正: docs/v0.x/ui-design/admin/jobs-v0.3.md(2.7 の警告の表への 1 行の追加、2.5 の失敗の次の行動の中立化)。値が食い違う場合は仕様書を正とする。
+  - 範囲: 警告カード(「警告(N 件)」)の secret_urls_excluded の行と、Web のクロールの失敗アラートの次の行動(確定)。画面枠・概要・登録結果などは v0.1・v0.2 のまま(admin-jobs-v0.1.html)で省略。
+  - 1ファイル完結・外部通信なし・外部フォントなし・JavaScript なし。ダミーデータのみ(ホストは .example)。
+  - トークンは admin-jobs-v0.1.html と同じ値(新しい色・フォントは足していない)。
+  - 決定の状態: 確定(JOB-P-1・2。ユーザー回答 2026-12-18。作業記録 0019 の回答 4)。警告コード名と件数の項目名(secret_urls_excluded / secret_url_excluded_count)は Connector 設計の案(CW-P-42。設計 PR のマージで承認)。
+-->
+<style>
+:root{
+  --v-theme-background:244,246,248; --v-theme-on-background:26,37,48;
+  --v-theme-surface:255,255,255; --v-theme-on-surface:26,37,48;
+  --v-theme-surface-variant:233,237,241; --v-theme-on-surface-variant:70,83,95;
+  --v-theme-primary:29,91,135; --v-theme-on-primary:255,255,255;
+  --v-theme-secondary-container:230,234,238; --v-theme-on-secondary-container:59,72,84;
+  --v-theme-error:179,38,30; --v-theme-error-container:252,232,230; --v-theme-on-error-container:122,23,18;
+  --v-theme-warning:143,90,0; --v-theme-warning-container:255,241,214; --v-theme-on-warning-container:107,66,0;
+  --v-theme-success:29,111,66; --v-theme-success-container:226,243,232; --v-theme-on-success-container:17,77,46;
+  --v-theme-focus:11,87,208;
+  --v-border-color:26,37,48; --v-border-opacity:.16;
+  --line-strong:111,124,136;
+  --radius-md:4px; --radius-lg:8px;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo UI","Noto Sans JP",sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:rgb(var(--v-theme-background));color:rgb(var(--v-theme-on-background));font-family:var(--font-sans);font-size:.875rem;line-height:1.5714}
+h1,h2,h3,p,dl,dd,ul{margin:0}
+ul{padding:0;list-style:none}
+a{color:rgb(var(--v-theme-primary))}
+:focus-visible{outline:2px solid rgb(var(--v-theme-focus));outline-offset:2px}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:var(--font-mono);font-size:.8125rem}
+.t2{color:rgb(var(--v-theme-on-surface-variant))}
+.cap{font-size:.75rem;line-height:1.5}
+.doc{max-width:900px;margin:0 auto;padding:24px 24px 64px}
+.doc h1.mock-title{font-size:1.25rem;line-height:1.4;font-weight:600}
+.state{margin-top:32px}
+.state>h2{font-size:1rem;font-weight:600;margin-bottom:4px}
+.state>.cap{margin-bottom:8px;max-width:90ch}
+.stack{display:grid;gap:16px;min-width:0}
+.tag{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px 0 6px;border-radius:var(--radius-md);font-size:.75rem;line-height:1;font-weight:600;white-space:nowrap;background:rgb(var(--v-theme-secondary-container));color:rgb(var(--v-theme-on-secondary-container))}
+.tag .ic{width:16px;height:16px}
+.tag--success{background:rgb(var(--v-theme-success-container));color:rgb(var(--v-theme-on-success-container))}
+.tag--warning{background:rgb(var(--v-theme-warning-container));color:rgb(var(--v-theme-on-warning-container))}
+.tag--error{background:rgb(var(--v-theme-error-container));color:rgb(var(--v-theme-on-error-container))}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 12px;border-radius:var(--radius-md);border:1px solid rgb(var(--line-strong));background:rgb(var(--v-theme-surface));font-weight:600;text-decoration:none;color:inherit;white-space:nowrap}
+.alert{--tn:var(--v-theme-error);--ct:var(--v-theme-error-container);--on:var(--v-theme-on-error-container);display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-radius:var(--radius-md);background:rgb(var(--ct));color:rgb(var(--on));border:1px solid rgba(var(--tn),.35);border-left:4px solid rgb(var(--tn))}
+.alert>.ic{margin-top:1px;color:rgb(var(--tn))}
+.alert .body{flex:1;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+.alert .ttl{font-weight:600}
+.alert .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.card{background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-lg);overflow:hidden}
+.card>h2{font-size:1rem;line-height:1.5;font-weight:600;padding:12px 16px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.warnlist{display:grid}
+.warnlist li{display:flex;gap:12px;padding:12px 16px;border-top:1px solid rgba(var(--v-border-color),.08)}
+.warnlist li:first-child{border-top:0}
+.warnlist .ic{color:rgb(var(--v-theme-warning));margin-top:1px}
+.warnlist .ttl{font-weight:600}
+.warnlist li>div{min-width:0;overflow-wrap:anywhere}
+.kv{display:grid;grid-template-columns:200px minmax(0,1fr)}
+.kv dt,.kv dd{padding:10px 16px;border-bottom:1px solid rgba(var(--v-border-color),.08)}
+.kv dt{color:rgb(var(--v-theme-on-surface-variant))}
+.kv dt:last-of-type,.kv dd:last-of-type{border-bottom:0}
+.pagehead h1{font-size:1.25rem;line-height:1.4;font-weight:600;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:2px}
+.pagehead{margin-bottom:12px}
+.stub{border:1px dashed rgba(var(--v-border-color),.4);border-radius:var(--radius-lg);padding:12px 16px;color:rgb(var(--v-theme-on-surface-variant));font-size:.75rem}
+@media (max-width:599px){.doc{padding:16px 16px 48px}.kv{grid-template-columns:minmax(0,1fr)}.kv dt{padding-bottom:0;border-bottom:0;font-size:.75rem}.btn{min-height:44px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.8 12.4l2.9 2.9 5.6-6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.8L21.2 20H2.8z"/><path d="M12 10v4.2M12 17.3v.1"/></symbol>
+  <symbol id="i-fail" viewBox="0 0 24 24"><path d="M8.6 3h6.8L21 8.6v6.8L15.4 21H8.6L3 15.4V8.6z"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+</svg>
+<div class="doc">
+<header>
+  <h1 class="mock-title">Admin View J2 ジョブ詳細 v0.3(静的モック。Web の警告 secret_urls_excluded。確定(JOB-P-1・2。ユーザー回答 2026-12-18))</h1>
+  <p class="t2" style="margin-top:4px;max-width:80ch">仕様は <span class="mono">admin/jobs-v0.3.md</span>(v0.1・v0.2 からの差分)。ダミーデータのみ。画面枠・概要・登録結果などは省略(<a href="admin-jobs-v0.1.html">admin-jobs-v0.1.html</a>)。</p>
+</header>
+<main>
+
+<section class="state" id="j2-warn-secret">
+<h2>警告カード: 認証値を含みうる URL を範囲外にした(件数あり)</h2>
+<p class="cap t2">見出しに件数、詳細に「何が起きたか・影響・確認すること」、コードは見出しの下に小さく(12px・等幅。DS 4.11)。この警告は観測のためで、ジョブの状態・文書の削除は変わらない(成功のまま)。該当の URL は記録されない。</p>
+<div class="stack">
+  <div class="pagehead"><h1><span class="mono" style="font-size:1.25rem">job-0020-demo</span><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>成功</span></h1><p class="t2">データソース <a class="mono" href="admin-sources-detail-v0.4.html#s2-web-default">demo-wiki</a> のクロール</p></div>
+  <section class="card" aria-labelledby="p-warn1"><h2 id="p-warn1">警告(1 件)</h2>
+    <ul class="warnlist">
+      <li><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><div><p class="ttl">認証値を含みうる URL を範囲外にしました(12 件)</p><p>token・password・signature などの名前のクエリを含む URL は、取得せず、索引にも登録していません。ジョブの状態や文書の削除には影響しません。必要なページが範囲外になっていないか、サイトの URL の形(クエリの名前)を確認してください。該当の URL は記録されません。</p><p class="cap t2 mono" data-testid="warning-code">secret_urls_excluded</p></div></li>
+          </ul></section>
+  <div class="stub">概要・登録結果・削除結果・ロック状態のカード(v0.1・v0.2 から変更なし。省略)</div>
+</div>
+</section>
+
+<section class="state" id="j2-warn-secret-nocount">
+<h2>件数がないとき(件数を読めない・記録がない)</h2>
+<p class="cap t2">見出しから「(N 件)」を除く(未知のコードの扱い・件数がない既存の警告と同じ考え方)。詳細は同じ。</p>
+<div class="stack">
+  <section class="card" aria-labelledby="p-warn2"><h2 id="p-warn2">警告(1 件)</h2>
+    <ul class="warnlist">
+      <li><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><div><p class="ttl">認証値を含みうる URL を範囲外にしました</p><p>token・password・signature などの名前のクエリを含む URL は、取得せず、索引にも登録していません。ジョブの状態や文書の削除には影響しません。必要なページが範囲外になっていないか、サイトの URL の形(クエリの名前)を確認してください。該当の URL は記録されません。</p><p class="cap t2 mono">secret_urls_excluded</p></div></li>
+    </ul></section>
+</div>
+</section>
+
+<section class="state" id="j2-failed-web">
+<h2>Web のクロールの失敗アラート(次の行動を取得元の種類に依らない文にする。JOB-P-2。確定)</h2>
+<p class="cap t2">理由コードは <span class="mono">enumeration_failed</span>(分類名と Connector の説明文が詳細に入る。Web は URL を含む)。v0.2 の次の行動「取得元のパスと共有のマウントを確認して…」は FS 専用の言い方なので、<b>「取得元の設定とアクセスを確認してから、再実行してください。」</b>に置き換え、「設定を確認」(S4)のボタンを足す(FS の既存の失敗アラートの文言変更を含む、承認済みの変更)。</p>
+<div class="stack">
+  <div class="alert" role="status"><svg class="ic" aria-hidden="true"><use href="#i-fail"/></svg><div class="body"><p class="ttl">取得元の文書を列挙できませんでした</p>
+    <p>詳細: 範囲内のページを判定できない(HTTP 503、再試行の上限): https://wiki.example/docs/guide/setup</p>
+    <p>取得元の設定とアクセスを確認してから、再実行してください。</p>
+    <div class="acts"><a class="btn" href="admin-sources-detail-v0.4.html#s4-web-normal">設定を確認</a></div></div></div>
+  <div class="alert" role="status"><svg class="ic" aria-hidden="true"><use href="#i-fail"/></svg><div class="body"><p class="ttl">取得元の文書を列挙できませんでした</p>
+    <p>詳細: 範囲外へ転送された: https://wiki.example/docs/old/moved</p>
+    <p>取得元の設定とアクセスを確認してから、再実行してください。</p>
+    <div class="acts"><a class="btn" href="admin-sources-detail-v0.4.html#s4-web-normal">設定を確認</a></div></div></div>
+</div>
+</section>
+
+</main>
+</div>
+</body>
+</html>
