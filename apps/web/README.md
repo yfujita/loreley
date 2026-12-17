@@ -1,6 +1,6 @@
 # web
 
-Loreley の Web UI(Admin View)。Vue 3 + Vuetify 4 + Vite の SPA で、`/admin/` 配下で配信する。同じ `apps/web` に、利用者向けの検索画面(Search View。`/search/`。`src/search/`・`vite.search.config.ts`)もある。Search の配信はまだしない。
+Loreley の Web UI(Admin View)。Vue 3 + Vuetify 4 + Vite の SPA で、`/admin/` 配下で配信する。同じ `apps/web` に、利用者向けの検索画面(Search View。`/search/`。`src/search/`・`vite.search.config.ts`)もある。`web` コンテナは両方を配信し、`/` は `/search/` に 302 する(下の「[`web` コンテナ](#web-コンテナdocker-ビルド)」)。
 
 画面は 9 つ(ダッシュボード D1、データソース一覧 S1・詳細 S2・登録 S3・編集 S4、ジョブ一覧 J1・詳細 J2、文書確認 X1、OpenSearch 状態 O1。記号は `docs/v0.x/ui-design/admin-view-v0.1.md` の画面一覧による)と、SPA 内の 404。API は `/api/admin/v1/` の Admin API だけを呼ぶ。
 
@@ -335,10 +335,68 @@ LORELEY_DEV_API_TARGET=http://127.0.0.1:8091 npm run dev
 
 ## `web` コンテナ(Docker ビルド)
 
-`Dockerfile` は、Node のステージで `npm ci` → `npm run build`(型検査 → Admin と Search の `vite build`)を行い、`dist/` を Nginx のイメージの `/usr/share/nginx/html/admin` にコピーする。Nginx が `/admin/` を静的配信し、`/api/` を `api:8080` に中継する(設定は `nginx/default.conf`)。Search の `dist-search/` はビルドするが、まだイメージに入れず配信しない。ビルドには npm レジストリへの接続が必要。型生成(`gen:api`)はビルドで行わない。
+`Dockerfile` は、Node のステージで `npm ci` → `npm run build`(型検査 → Admin と Search の `vite build`)を行い、`dist/` を Nginx のイメージの `/usr/share/nginx/html/admin` に、`dist-search/` を `/usr/share/nginx/html/search` にコピーする。Nginx が `/search/`(Search View)と `/admin/`(Admin View)を静的配信し、`/api/` を `api:8080` に中継する(設定は `nginx/default.conf`)。`/` は 302 で `/search/` に向ける。ビルドには npm レジストリへの接続が必要。型生成(`gen:api`)はビルドで行わない。
 
 ```sh
 docker build -t loreley-web apps/web   # リポジトリのルートで実行
 ```
 
 通常は compose(`deploy/compose` の `web` サービス)から起動する。起動・公開範囲・運用は `deploy/compose/README.md` を参照。
+
+### 配信の確認(手動)
+
+`nginx/default.conf`・`Dockerfile`・`.dockerignore` を変えたときに、ビルドしたイメージ単体で配信を確かめる手順。自動のテスト・CI のジョブはない(Search View のフロントエンド設計 v0.2 の 16 章)。`/api/` は使わない(`api` がないので確かめない)。コマンドはリポジトリのルートで、bash か zsh で実行する(`docker`・`curl`・`python3`・`lsof` が要る)。
+
+1. ビルドと構文の確認
+
+   ```sh
+   docker build -t loreley-web:delivery-check apps/web
+   docker run --rm --entrypoint nginx loreley-web:delivery-check -t
+   ```
+
+2. 起動。先に `lsof -i :18091` で 18091 が空いていることを確かめる(使用中なら別のポートにする。他のコンテナは止めない)
+
+   ```sh
+   docker run -d --name loreley-delivery-check -p 127.0.0.1:18091:80 loreley-web:delivery-check
+   B=http://127.0.0.1:18091
+   ```
+
+3. curl で確かめる。JS・CSS・画像のファイル名はビルドごとに変わる(ハッシュ付き)。HTML の参照と `docker exec loreley-delivery-check ls /usr/share/nginx/html/search/assets` で調べる
+
+   ```sh
+   h() { curl -s -o /dev/null -D - "$@"; }   # GET で応答ヘッダーだけを表示する
+   h $B/                                    # 1
+   h $B/search/                             # 2(本文は curl -s $B/search/)
+   h -H 'Accept-Encoding: gzip' $B/search/assets/<JS のファイル名>       # 3
+   h -H 'Accept-Encoding: gzip' $B/search/assets/<CSS のファイル名>      # 3
+   h $B/search/assets/<jpg のファイル名>     # 3
+   h $B/admin/                              # 4
+   docker inspect -f '{{.State.Health.Status}}' loreley-delivery-check   # 4(起動から 25 秒ほど待つ)
+   curl -s "$B/search/?q=%E6%89%8B%E9%A0%86&source=a&page=2" | diff - <(curl -s $B/search/) && echo same   # 5
+   curl -s -o /dev/null -w '%{http_code}\n' \
+     "$B/search/?$(python3 -c 'print("&".join(["source=" + "a" * 256] * 50))')"   # 6
+   ```
+
+   | #   | 確認                                                      | 期待値                                                                                                                                |
+   | --- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+   | 1   | `GET /`                                                   | 302、`Location: /search/`(相対)                                                                                                       |
+   | 2   | `GET /search/`                                            | 200、`text/html`、`Cache-Control: no-cache`。`<title>文書を検索 - Loreley</title>` と `/search/assets/…` の参照がある                 |
+   | 3   | `/search/assets/` の JS・CSS・jpg(キャラクターの画像)     | 200、`Cache-Control: public, max-age=31536000, immutable`。JS・CSS は gzip を要求すると `Content-Encoding: gzip`。jpg は `image/jpeg` |
+   | 4   | `GET /admin/` とヘルスチェック                            | 200(Admin の HTML)。`docker inspect` の Health が `healthy`                                                                           |
+   | 5   | クエリ付きの `/search/?q=…`                               | 200 で、`/search/` と同じ HTML                                                                                                        |
+   | 6   | 256 文字の `source` を 50 件付けた `/search/?…`(約 13 KB) | 414(既知の制約。Nginx の上限は変えない)                                                                                               |
+
+   補足の挙動(どれも設計どおり):
+   - `/search` は 301 で `/search/`。`/search?q=…` のクエリは落ちる(`/admin` と同じ。画面が作る URL は常に `/search/?…`)
+   - `/search/foo/bar` のような `/search/` 配下の未知のパスは 200(`index.html` のフォールバック)
+   - `/search/assets/missing.js` は 404(`Cache-Control` なし)
+   - `/index.html` は 404(公式イメージの既定ファイルは配信しない)
+
+4. 片付け。自分が作ったコンテナとイメージだけを消す
+
+   ```sh
+   docker rm -f loreley-delivery-check
+   docker rmi loreley-web:delivery-check
+   ```
+
+検索・プレビューまで確かめるときは、compose で全スタックを起動して `http://127.0.0.1:8090/search/` を開く(`deploy/compose/README.md`)。開発用のスタックが動いているときは、`-p <別のプロジェクト名>` と、ホスト側のポートの環境変数(`OPENSEARCH_HOST_PORT`・`INDEXER_HOST_PORT`・`WEB_HOST_PORT`)を変えて、ぶつからないようにする。
