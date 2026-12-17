@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 1 | `20261208_implement_search_view_1_foundation`(土台) | `20261208_create_search_view_design`(マージ済み) |
 | 2 | `20261208_implement_search_view_2_ui`(画面の実装) | 1 のマージ |
-| 3 | `20261208_implement_search_view_3_nginx_log_query`(Issue #99) | なし(1・2 と並行できる)。4 より前に終える |
+| 3 | `20261208_implement_search_view_3_nginx_log_query`(Issue #99) | なし(1・2 と並行できる)。4 より前に終える→実施しないことになった |
 | **4** | **`20261208_implement_search_view_4_delivery`(本タスク。配信)** | **2 と 3 のマージ** |
 
 - **前タスク**: `20261208_implement_search_view_2_ui`(画面が完成していること)と `20261208_implement_search_view_3_nginx_log_query`(Issue #99。検索語がアクセスログに残らないこと)。**両方のマージ後に着手する。**

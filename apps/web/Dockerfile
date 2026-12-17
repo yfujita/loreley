@@ -1,4 +1,4 @@
-# Loreley web のコンテナイメージ(Admin View の静的配信と、/api/ の api への中継)。
+# Loreley web のコンテナイメージ(Search View・Admin View の静的配信と、/api/ の api への中継)。
 # ビルドコンテキストは `apps/web`: docker build -t loreley-web apps/web
 #
 # 再現性のため、ベースイメージ(タグ+ダイジェスト)を固定している。
@@ -18,7 +18,7 @@
 ARG NODE_IMAGE=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 ARG NGINX_IMAGE=nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
 
-# --- ビルドステージ: 依存を入れて dist/ を作る(最終イメージには Node を持ち込まない) ---
+# --- ビルドステージ: 依存を入れて dist/・dist-search/ を作る(最終イメージには Node を持ち込まない) ---
 FROM ${NODE_IMAGE} AS builder
 
 WORKDIR /app
@@ -46,6 +46,10 @@ FROM ${NGINX_IMAGE} AS runtime
 # `dist/` は Vite の `base: '/admin/'` で作られ、アセットの URL が `/admin/assets/…` になる。
 # Nginx の `root /usr/share/nginx/html` の下の `admin/` に置く。
 COPY --from=builder /app/dist /usr/share/nginx/html/admin
+# `dist-search/` は `vite.search.config.ts` の `base: '/search/'` で作られ、アセット(キャラクターの画像を含む)の
+# URL が `/search/assets/…` になる。`search/` に置く。`/` の 302 の行き先(`/search/`)がこれを前提にするので、
+# この `COPY` と Nginx の設定は同じ変更で入れる。
+COPY --from=builder /app/dist-search /usr/share/nginx/html/search
 # 公式イメージの `default.conf`(「Welcome to nginx」)を置き換える。
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
 

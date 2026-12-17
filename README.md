@@ -4,7 +4,7 @@
 
 Loreley は、社内ドキュメントを巡回して索引を作り、Web UI や AI エージェントから検索できるようにするサービスです。
 
-現在動くのは、ドキュメントの取り込み、管理画面(Admin View)での運用、検索画面(Search View)での検索です。MCP Server はまだ実装していません。検索画面はまだ `web` コンテナから配信していないので、開発サーバーで起動します。
+現在動くのは、ドキュメントの取り込み、管理画面(Admin View)での運用、検索画面(Search View)での検索です。MCP Server はまだ実装していません。
 
 ## Quick Start
 
@@ -54,15 +54,7 @@ docker compose ps
 
 ### 検索画面(Search View)を使う
 
-上の手順で文書を取り込んだあと、検索画面の開発サーバーを起動します。Node は `apps/web/.nvmrc` の版(24.15.0)を使います。compose は起動したままにしてください。検索画面の `/api` へのリクエストは、`web` コンテナ(`127.0.0.1:8090`)に転送されます。
-
-```sh
-cd apps/web
-npm ci
-npm run dev:search
-```
-
-ブラウザで <http://localhost:5174/search/> を開きます。
+上の手順で文書を取り込んだあと、ブラウザで <http://127.0.0.1:8090/search/> を開きます。<http://127.0.0.1:8090/> を開いても、検索画面に移ります。
 
 - **検索**: キーワード(256 文字まで)を入力して「検索」を押します。結果は 1 ページに 10 件ずつ表示します。
 - **絞り込み**: 「データソースを選ぶ」で対象を選びます(50 件まで)。キーワードを空にして、データソースだけを指定することもできます。
@@ -70,7 +62,7 @@ npm run dev:search
 - **本文を確認する**: 「本文をプレビュー」を押すと、取り込んだ本文を画面内で確認できます。
 - **条件の保持**: 検索の条件は URL に残るので、再読み込みやブラウザの「戻る」で同じ条件に戻れます。
 
-compose の `WEB_HOST_PORT` を変えた場合は、転送先を `LORELEY_DEV_API_TARGET` で指定します([apps/web/README.md](apps/web/README.md) の「開発サーバーの `/api` の転送先」)。
+検索画面を開発するときは、開発サーバー(`npm run dev:search`)で起動できます。手順は [apps/web/README.md](apps/web/README.md) を参照してください。
 
 ### 停止
 
@@ -93,7 +85,7 @@ Loreley は次の 5 つのサービスで構成されています。
 | `crawler` | 社内ドキュメントを巡回して原本を取得する。ジョブとロックも管理する | なし | [apps/crawler](apps/crawler/README.md) |
 | `indexer` | 抽出と正規化を行い、検索インデックスに登録する。削除の判断と実行も担う | `127.0.0.1:8000` | [apps/indexer](apps/indexer/README.md) |
 | `api` | Admin API(管理画面向けの API) | なし(`web` が中継する) | [apps/api](apps/api/README.md) |
-| `web` | Admin View(管理画面)を配信し、`api` へのリクエストを中継する | `127.0.0.1:8090` | [apps/web](apps/web/README.md) |
+| `web` | Search View(検索画面)と Admin View(管理画面)を配信し、`api` へのリクエストを中継する | `127.0.0.1:8090` | [apps/web](apps/web/README.md) |
 | `opensearch` | 検索インデックスと、設定・ジョブなどの保存先 | `127.0.0.1:9200` | [deploy/compose](deploy/compose/README.md) |
 
 `crawler` と `indexer` は、メッセージブローカーを使わず、HTTP で直接通信します。設計書は [docs/v0.x/](docs/v0.x/) にあります。
