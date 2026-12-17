@@ -5,11 +5,12 @@
 - 状態: done
 - 現在工程: 完了(PR #120 のマージ待ち)
 - 最終更新: 2026-12-17
-- 最新作業記録: `0006-pr-ci-and-task-review.md`(フェーズ 4・5 とレビューは `0005`、フェーズ 3 は `0004`、フェーズ 1・2 は `0003`、プラン `0002`、要件確認 `0001`)
+- 最新作業記録: `0007-pr-review-feedback.md`(PR・CI とタスクレビューは `0006`、フェーズ 4・5 とレビューは `0005`、フェーズ 3 は `0004`、フェーズ 1・2 は `0003`、プラン `0002`、要件確認 `0001`)
 
 ## 現在の状況
 
-- ブランチ `feature/search-view-delivery`(基準 `250c971`)。PR https://github.com/yfujita/loreley/pull/120 の `ci-result` は成功(`web`・`openapi`・`e2e`・`it` 3 種・`admin-real-backend` を含む全ジョブ pass)。
+- ブランチ `feature/search-view-delivery`(基準 `250c971`)。PR https://github.com/yfujita/loreley/pull/120。`0006` の時点の `ci-result` は成功(`web`・`openapi`・`e2e`・`it` 3 種・`admin-real-backend` を含む全ジョブ pass)。
+- 外部レビュー(Suggestion 2 件)に対応(`0007`): `/search?q=…` の 301 でクエリを引き継ぐ(`$is_args$args`)。README の確認 5 でステータスも確かめる。CI は再実行中のため、結果を確認する。
 - 実装: `web` が Search View を `/search/` で配信し、`/` は 302 で `/search/`(ST-1・ST-2)。配信の完了条件 6 項目を、ビルドした `web` のイメージ単体で確認した(`0003`)。compose で検索・プレビュー・`/admin/` も確認した(`0004`)。
 - 確認の手段は手動の手順(`apps/web/README.md` の「配信の確認(手動)」。ユーザー判断 Q1)。CI の設定は変えていない。
 - レビュー: code-reviewer(Critical・Important なし)、document-reviewer(Important 1 件を修正)、task-reviewer(Critical・Important なし。完了可)。

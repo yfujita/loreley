@@ -372,7 +372,8 @@ docker build -t loreley-web apps/web   # リポジトリのルートで実行
    h $B/search/assets/<jpg のファイル名>     # 3
    h $B/admin/                              # 4
    docker inspect -f '{{.State.Health.Status}}' loreley-delivery-check   # 4(起動から 25 秒ほど待つ)
-   curl -s "$B/search/?q=%E6%89%8B%E9%A0%86&source=a&page=2" | diff - <(curl -s $B/search/) && echo same   # 5
+   h "$B/search/?q=%E6%89%8B%E9%A0%86&source=a&page=2" | head -1                                       # 5(200 であること)
+   curl -s "$B/search/?q=%E6%89%8B%E9%A0%86&source=a&page=2" | diff - <(curl -s $B/search/) && echo same   # 5(同じ HTML)
    curl -s -o /dev/null -w '%{http_code}\n' \
      "$B/search/?$(python3 -c 'print("&".join(["source=" + "a" * 256] * 50))')"   # 6
    ```
@@ -383,11 +384,11 @@ docker build -t loreley-web apps/web   # リポジトリのルートで実行
    | 2   | `GET /search/`                                            | 200、`text/html`、`Cache-Control: no-cache`。`<title>文書を検索 - Loreley</title>` と `/search/assets/…` の参照がある                 |
    | 3   | `/search/assets/` の JS・CSS・jpg(キャラクターの画像)     | 200、`Cache-Control: public, max-age=31536000, immutable`。JS・CSS は gzip を要求すると `Content-Encoding: gzip`。jpg は `image/jpeg` |
    | 4   | `GET /admin/` とヘルスチェック                            | 200(Admin の HTML)。`docker inspect` の Health が `healthy`                                                                           |
-   | 5   | クエリ付きの `/search/?q=…`                               | 200 で、`/search/` と同じ HTML                                                                                                        |
+   | 5   | クエリ付きの `/search/?q=…`                               | 200 で、`/search/` と同じ HTML(ステータスと本文を別に確かめる)                                                                        |
    | 6   | 256 文字の `source` を 50 件付けた `/search/?…`(約 13 KB) | 414(既知の制約。Nginx の上限は変えない)                                                                                               |
 
    補足の挙動(どれも設計どおり):
-   - `/search` は 301 で `/search/`。`/search?q=…` のクエリは落ちる(`/admin` と同じ。画面が作る URL は常に `/search/?…`)
+   - `/search` は 301 で `/search/`。`/search?q=…` のクエリは引き継ぐ(`Location: /search/?q=…`。`h "$B/search?q=a&page=2"` で確かめる。`/admin` は引き継がない)
    - `/search/foo/bar` のような `/search/` 配下の未知のパスは 200(`index.html` のフォールバック)
    - `/search/assets/missing.js` は 404(`Cache-Control` なし)
    - `/index.html` は 404(公式イメージの既定ファイルは配信しない)
