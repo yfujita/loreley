@@ -59,11 +59,12 @@ def build_source(
         "title": document.title,
         "mime_type": document.mime_type,
         "size": document.size,
-        "source_updated_at": format_instant(document.source_updated_at),
         "content_hash": document.content_hash,
         "indexed_at": format_instant(indexed_at),
         "last_seen_at": _later_of(previous, crawl_started_at),
     }
+    if document.source_updated_at is not None:
+        source["source_updated_at"] = format_instant(document.source_updated_at)
     if document.url is not None:
         source["url"] = document.url
     if document.path is not None:

@@ -100,6 +100,25 @@ def test_html_in_cp932_is_decoded(extractor: TextExtractor) -> None:
     assert extracted(extractor.extract(raw, "text/html")).text == "日本語"
 
 
+def test_utf8_html_with_a_stale_shift_jis_meta_declaration_is_extracted_correctly(
+    extractor: TextExtractor,
+) -> None:
+    """Web Connector は本文を UTF-8 に変換し、HTML 中の古い `<meta charset>` は書き換えない。
+
+    Indexer は復号済みの `str` を解析するので、meta の宣言に引きずられて本文が壊れない
+    (bytes を渡すと宣言に従って解釈され、本文が空・文字化けになる。Web Connector 設計 9.5 欠点 4)。
+    """
+    html = (
+        '<html><head><meta charset="shift_jis"><title>題名</title></head>'
+        '<body><meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">'
+        "<p>日本語の本文</p></body></html>"
+    )
+
+    text = extracted(extractor.extract(html.encode("utf-8"), "text/html")).text
+
+    assert text.split("\n") == ["題名", "日本語の本文"]
+
+
 def test_html_tolerates_broken_markup(extractor: TextExtractor) -> None:
     result = extracted(extractor.extract(b"<p>unclosed <b>bold", "text/html"))
     assert "unclosed" in result.text

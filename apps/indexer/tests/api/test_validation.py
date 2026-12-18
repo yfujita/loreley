@@ -287,7 +287,6 @@ INVALID_REQUESTS = [
             "mime_type",
             "raw_content",
             "content_hash",
-            "source_updated_at",
             "size",
         )
     ],
@@ -775,6 +774,20 @@ def test_a_null_url_and_path_and_omitted_ones_are_accepted(
 
     [call] = stubs.registrar.register.call_args_list
     assert [(d.url, d.path) for d in call.args[1]] == [(None, None), (None, None)]
+
+
+def test_an_omitted_and_a_null_source_updated_at_are_accepted_as_none(
+    client: TestClient, stubs: StubDependencies
+) -> None:
+    """Web の `Last-Modified` がないページなど、更新日時を示さない文書(Web Connector 設計 9.2)。"""
+    omitted = without(document_json(), "source_updated_at")
+    explicit = document_json("b", source_updated_at=None)
+
+    response = send_json(client, "POST", BATCH_PATH, batch_json([omitted, explicit]))
+
+    assert response.status_code == 200
+    [call] = stubs.registrar.register.call_args_list
+    assert [d.source_updated_at for d in call.args[1]] == [None, None]
 
 
 def test_the_raw_content_is_decoded_to_the_original_bytes(

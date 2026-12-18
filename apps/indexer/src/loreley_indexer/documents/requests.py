@@ -29,7 +29,7 @@ class DocumentInput:
     mime_type: str
     raw_content: bytes
     content_hash: str  # Crawler の値を信用する。照合も再計算もしない(plan 案4)
-    source_updated_at: datetime
+    source_updated_at: datetime | None  # データソースが更新日時を示さないときは None
     size: int  # 申告された原本のバイト数
     url: str | None = None
     path: str | None = None

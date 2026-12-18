@@ -284,6 +284,60 @@ def test_source_updated_at_is_compared_after_normalization(
     assert search_index.write_calls() == [ops.CREATE]
 
 
+def test_a_document_without_source_updated_at_is_written_without_the_field(
+    registrar: DocumentRegistrar, search_index: InMemorySearchIndex
+) -> None:
+    """値のない項目は書かない(`None` を書かない)。Web の `Last-Modified` がないページなど。"""
+    document = make_document(source_updated_at=None)
+
+    outcome = register_one(registrar, document)
+
+    assert outcome.change is Change.CREATED
+    assert "source_updated_at" not in stored_document(search_index, document)
+
+
+def test_source_updated_at_none_to_none_is_unchanged(
+    registrar: DocumentRegistrar, search_index: InMemorySearchIndex
+) -> None:
+    """なし同士は等しい(`previous.get(name) == candidate.get(name)`。Web Connector 設計 9.2)。"""
+    document = make_document(source_updated_at=None)
+    register_one(registrar, document)
+
+    outcome = register_one(registrar, document)
+
+    assert outcome.change is Change.UNCHANGED
+    assert search_index.write_calls() == [ops.CREATE]
+
+
+def test_source_updated_at_present_to_none_is_updated_and_the_old_value_is_not_kept(
+    registrar: DocumentRegistrar, search_index: InMemorySearchIndex
+) -> None:
+    """全文書き込みなので、前回の値は残らない。"""
+    document = make_document()
+    register_one(registrar, document)
+
+    outcome = register_one(registrar, replace(document, source_updated_at=None))
+
+    assert outcome.change is Change.UPDATED
+    assert "source_updated_at" not in stored_document(search_index, document)
+    assert search_index.write_calls() == [ops.CREATE, ops.REPLACE]
+
+
+def test_source_updated_at_none_to_present_is_updated(
+    registrar: DocumentRegistrar, search_index: InMemorySearchIndex
+) -> None:
+    document = make_document(source_updated_at=None)
+    register_one(registrar, document)
+
+    outcome = register_one(registrar, replace(document, source_updated_at=SOURCE_UPDATED_AT))
+
+    assert outcome.change is Change.UPDATED
+    assert stored_document(search_index, document)["source_updated_at"] == (
+        "2026-11-08T12:00:00.000Z"
+    )
+    assert search_index.write_calls() == [ops.CREATE, ops.REPLACE]
+
+
 def test_changed_text_hash_with_the_same_content_hash_is_updated(
     registrar: DocumentRegistrar, search_index: InMemorySearchIndex
 ) -> None:

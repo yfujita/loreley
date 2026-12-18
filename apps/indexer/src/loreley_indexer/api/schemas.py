@@ -156,7 +156,8 @@ class DocumentBody(_Body):
     mime_type: LooseText
     raw_content: str  # base64。デコードの前に、長さからサイズを判定する(`raw_content.py`)
     content_hash: HexId  # 形式だけを検証する。Crawler の値を信用する(plan 案4)
-    source_updated_at: Timestamp
+    # 省略と null はどちらも「なし」(更新日時を示さないソース。例: `Last-Modified` のない Web)
+    source_updated_at: Timestamp | None = None
     size: NonNegativeInt64
     url: LooseText | None = None
     path: LooseText | None = None
