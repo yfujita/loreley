@@ -3,9 +3,9 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: 実装(0027)の PR-2。P2-1(Admin View。`8107cc8`)は完了し、P2-2(Admin API のテストと Playwright)を実施中。PR-1(PR #123)はマージ済み。ブランチ `feat/web-connector-admin`(main の `a8e556f` から)
-- 最終更新: 2026-12-18
-- 最新作業記録: 0036-p2-1-admin-view.md
+- 現在工程: PR-2 の V1(レビュー)。P2-1・P2-2 は完了。code-reviewer の指摘(Critical・Important なし)は対応済み。test-reviewer と web-ui-reviewer を実施する。ブランチ `feat/web-connector-admin`(比較基準 `a8e556f`)
+- 最終更新: 2026-12-19
+- 最新作業記録: 0037-p2-2-tests-and-code-review.md
 
 ## 現在の状況
 
@@ -15,7 +15,7 @@
 
 ## 次のアクション
 
-1. P2-2(Admin API のテストと Playwright)→ V1(code・test・web-ui reviewer)→ V2(PR-2)(0027)
+1. V1(test・web-ui reviewer)→ 指摘への対応 → V2(PR-2)(0027)
 2. T1(task-reviewer)→ 完了チェックリスト
 
 ## 未解決事項
