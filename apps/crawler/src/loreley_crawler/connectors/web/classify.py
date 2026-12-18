@@ -195,6 +195,13 @@ def ensure_fetched_document(status: int, *, final_url: str, external_id: str) ->
     raise _document_error(category, phrase, url=external_id, details=(f"HTTP {status}",))
 
 
+def noindex_error(external_id: str) -> ConnectorError:
+    """取り直した応答に `noindex` が指定されていた(列挙の後に付いた場合など)。"""
+    return _document_error(
+        ErrorCategory.FETCH_NOT_FOUND, "noindex が指定されている", url=external_id
+    )
+
+
 def fetch_failure_error(failure: RequestFailure, external_id: str) -> ConnectorError:
     """取得で応答が得られなかった理由の `ConnectorError`。"""
     match failure:

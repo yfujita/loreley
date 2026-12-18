@@ -54,7 +54,7 @@ from loreley_crawler.connectors.web.transport import (
     ResponseHead,
     Transport,
 )
-from loreley_crawler.connectors.web.urls import Exclusion, find_exclusion, normalize_link
+from loreley_crawler.connectors.web.urls import Exclusion, find_exclusion, link_base_of
 
 logger = logging.getLogger("loreley_crawler.connectors.web")
 
@@ -313,9 +313,9 @@ class WebEnumerationStream(EnumerationStream):
         return DocumentRef(external_id=url, locator=url, size_hint=size_hint)
 
     def _enqueue_links(self, page: HtmlPage, page_url: str) -> None:
-        base_url = _base_url_of(page, page_url)
+        base = link_base_of(page_url, page.base_href)
         for reference in page.links:
-            link = normalize_link(base_url, reference)
+            link = base.resolve(reference)
             if link is None:
                 continue
             if link.removed_session_id:
@@ -360,13 +360,3 @@ class WebEnumerationStream(EnumerationStream):
             "(上限後は重複を含む)" if summary.form_excluded.includes_duplicates else "",
             self._retrier.retries_used,
         )
-
-
-def _base_url_of(page: HtmlPage, page_url: str) -> str:
-    """相対リンクの基準。`<base href>` が使えなければ、ページの URL。"""
-    if page.base_href is None:
-        return page_url
-    base = normalize_link(page_url, page.base_href)
-    # `ftp:` などの基準で解決した先は、どれも対象外になる。相対リンクを捨てずにページの URL で
-    # 解決すると、余分な要求が出るだけで、ブラウザが辿れる文書を落とすことはない。
-    return page_url if base is None else base.url

@@ -23,6 +23,8 @@ _MAX_PATH_SEGMENTS = 32
 _REPEATED_SEGMENT_LIMIT = 4
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+# `<base href>` がこの scheme なら、ブラウザはページの URL を基準にする(HTML の仕様)。
+_IGNORED_BASE_SCHEMES = frozenset({"data", "javascript"})
 
 _ASCII_WHITESPACE = "".join(map(chr, range(0x21)))
 _TAB_AND_NEWLINES = str.maketrans("", "", "\t\n\r")
@@ -156,6 +158,25 @@ class CrawlScope:
     start_urls_in_scope: frozenset[str]
 
 
+@dataclass(frozen=True)
+class LinkBase:
+    """HTML 1 ページのリンクを解決する基準。`link_base_of` で作る。"""
+
+    # None なら、相対参照(空・フラグメントだけの参照を含む)は対象外。
+    url: str | None
+    # `url` が None のときに `//host/x` の形を解決する scheme。空なら、この形も対象外。
+    network_path_scheme: str = ""
+
+    def resolve(self, reference: str) -> NormalizedUrl | None:
+        if self.url is not None:
+            return normalize_link(self.url, reference)
+        target = _clean_reference(reference)
+        if self.network_path_scheme and target.startswith("//"):
+            target = f"{self.network_path_scheme}:{target}"
+        # scheme のない相対参照は、`normalize_url` が対象外にする。
+        return normalize_url(target)
+
+
 def normalize_url(url: str) -> NormalizedUrl | None:
     """絶対 URL を正規化する(5.2)。対象にできない URL は `None`。
 
@@ -191,12 +212,39 @@ def normalize_link(base_url: str, reference: str) -> NormalizedUrl | None:
 
     `base_url` は正規化済みの URL。`reference` は絶対でも相対でもよい。
     """
-    cleaned = reference.strip(_ASCII_WHITESPACE).translate(_TAB_AND_NEWLINES)
     try:
-        resolved = _resolve_reference(base_url, replace_backslashes(cleaned))
+        resolved = _resolve_reference(base_url, _clean_reference(reference))
     except ValueError:
         return None
     return normalize_url(resolved)
+
+
+def link_base_of(page_url: str, base_href: str | None) -> LinkBase:
+    """`<base href>` を反映した、リンクの基準。`page_url` は正規化済みの URL。
+
+    URL として解釈できない `<base href>` は、ブラウザと同じく無視してページの URL を基準にする。
+    解釈できるが対象にできない URL(`ftp:`、非 ASCII のホストなど)の相対参照は、ブラウザでは
+    ページと別の場所を指すので、ページの URL で解決しない(無関係な文書を取り込まないため)。
+    """
+    page_base = LinkBase(page_url)
+    if base_href is None:
+        return page_base
+    normalized = normalize_link(page_url, base_href)
+    if normalized is not None:
+        return LinkBase(normalized.url)
+    try:
+        parts = urlsplit(_resolve_reference(page_url, _clean_reference(base_href)))
+        _ = parts.port  # 数値でない・範囲外なら ValueError
+    except ValueError:
+        return page_base
+    if parts.scheme in _IGNORED_BASE_SCHEMES:
+        return page_base
+    if parts.scheme not in _DEFAULT_PORTS:
+        return LinkBase(url=None)
+    host = parts.hostname
+    if not host or any(character.isspace() for character in host):
+        return page_base
+    return LinkBase(url=None, network_path_scheme=parts.scheme)
 
 
 def classify_parameter_name(name: str) -> ParameterKind:
@@ -229,14 +277,18 @@ def extract_parameter_names(url: str) -> list[str]:
 
 
 def has_credential_parameter(url: str) -> bool:
-    """認証値を含みうる URL か(10.1)。
+    """認証値を含みうるので、要求も保存もしない URL か(10.1)。
+
+    認証値のパラメータに加えて、クエリの `;` を含む部分にあるセッション ID も当たる。`;` が区切りか
+    どうかはサーバによるので、除くと別のパラメータまで消えうるし、残すと索引とジョブ記録に残る。
 
     設定値の検査には入力値そのものを、実行時の範囲の判定には正規化した URL を渡す。
     """
-    return any(
+    has_credential_name = any(
         classify_parameter_name(name) is ParameterKind.CREDENTIAL
         for name in extract_parameter_names(url)
     )
+    return has_credential_name or _has_session_id_beside_semicolon(url)
 
 
 def derive_default_prefix(start_url: str) -> str:
@@ -295,6 +347,11 @@ def replace_backslashes(url: str) -> str:
     """最初の `?`・`#` より前の `\\` を `/` にする(ブラウザ(WHATWG URL)と同じ解釈。CW-K-28)。"""
     head_end = _BEFORE_QUERY_OR_FRAGMENT.match(url).end()
     return url[:head_end].replace("\\", "/") + url[head_end:]
+
+
+def _clean_reference(reference: str) -> str:
+    """ブラウザと同じく、前後の空白・制御文字と途中のタブ・改行を除き、`\\` を `/` として読む。"""
+    return replace_backslashes(reference.strip(_ASCII_WHITESPACE).translate(_TAB_AND_NEWLINES))
 
 
 def _resolve_reference(base_url: str, reference: str) -> str:
@@ -374,6 +431,16 @@ def _is_session_id_parameter(parameter: str) -> bool:
     return classify_parameter_name(_parameter_name(parameter)) is ParameterKind.SESSION_ID
 
 
+def _has_session_id_beside_semicolon(url: str) -> bool:
+    query = urlsplit(replace_backslashes(url)).query
+    return any(
+        _is_session_id_parameter(piece)
+        for part in _split_query(query)
+        if ";" in part
+        for piece in part.split(";")
+    )
+
+
 def _normalize_path(path: str) -> tuple[str, bool]:
     """規則 6。戻り値は、正規化したパスと、セッション ID を除いたかどうか。
 
@@ -393,9 +460,16 @@ def _normalize_path(path: str) -> tuple[str, bool]:
 
 
 def _normalize_query(query: str) -> tuple[str, bool]:
-    """規則 7。戻り値は、正規化したクエリと、セッション ID を除いたかどうか。"""
+    """規則 7。戻り値は、正規化したクエリと、セッション ID を除いたかどうか。
+
+    `;` を含む部分は除かない(該当する URL は `has_credential_parameter` が範囲外にする)。
+    """
     parameters = _split_query(query)
-    kept = [parameter for parameter in parameters if not _is_session_id_parameter(parameter)]
+    kept = [
+        parameter
+        for parameter in parameters
+        if ";" in parameter or not _is_session_id_parameter(parameter)
+    ]
     normalized = _encode_unsafe_characters(_normalize_percent_encoding("&".join(kept)))
     # 共通処理は `external_id` の `\` を `/` にするので、残すと `url` と食い違い、衝突しうる。
     return normalized.replace("\\", "%5C"), len(kept) != len(parameters)

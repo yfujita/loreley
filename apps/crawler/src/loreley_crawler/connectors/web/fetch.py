@@ -10,12 +10,14 @@ from loreley_crawler.connectors.web.classify import (
     RequestRefused,
     ensure_fetched_document,
     fetch_failure_error,
+    noindex_error,
 )
 from loreley_crawler.connectors.web.content import (
     build_document,
     ensure_within_limit,
     fetched_mime_type,
 )
+from loreley_crawler.connectors.web.html_links import RobotsDirectives
 from loreley_crawler.connectors.web.retry import TransportError
 from loreley_crawler.connectors.web.robots import (
     RobotsPolicy,
@@ -50,16 +52,19 @@ def fetch_document(
     response = _request(url, max_bytes, transport=transport, robots=robots, follow=follow)
     ensure_fetched_document(response.status, final_url=response.target.url, external_id=url)
     content_type = response.header("content-type")
-    document = build_document(
+    built = build_document(
         response.body,
         url=url,
         mime_type=fetched_mime_type(content_type, url=url),
         content_type=content_type,
         last_modified=response.header("last-modified"),
         fetched_at=datetime.now(UTC),
-    ).document
-    ensure_within_limit(len(document.content), max_bytes)
-    return document
+    )
+    meta_directives = RobotsDirectives() if built.html is None else built.html.robots
+    if robots.page_directives(response.head, meta_directives).noindex:
+        raise noindex_error(url)
+    ensure_within_limit(len(built.document.content), max_bytes)
+    return built.document
 
 
 def _request(

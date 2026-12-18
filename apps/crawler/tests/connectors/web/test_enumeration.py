@@ -473,6 +473,38 @@ def test_removes_session_ids_and_lists_each_page_once(caplog) -> None:
     assert not any(value in caplog.text for value in ("AAA", "BBB", "CCC", "DDD", "EEE"))
 
 
+def test_does_not_request_links_with_a_session_id_beside_a_semicolon(caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    pages = {
+        "/": html(
+            "/a?x=1;jsessionid=secret-1",
+            "/b?session=secret-2;x=1",
+            "/c?x=1;%6Asessionid=secret-3",
+            "/d?x=1;y=2",
+        ),
+        "/d?x=1;y=2": html(),
+    }
+    with site(pages) as web:
+        refs, terminal = drain(create_connector(web).enumerate())
+
+    assert terminal == Completed(secret_url_excluded_count=3)
+    assert [ref.external_id for ref in refs] == [web.url("/"), web.url("/d?x=1;y=2")]
+    assert web.requested_paths == ["/", "/d?x=1;y=2"]
+    assert "secret-" not in caplog.text
+
+
+def test_a_robots_txt_redirect_to_a_url_with_a_secret_fails_without_showing_it(caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    pages = {"/robots.txt": redirect("/static/robots.txt?token=S3CRET"), "/": html()}
+    with site(pages) as web:
+        error = enumeration_failure(create_connector(web))
+
+    assert "秘密情報を含みうる URL への転送" in error.message
+    assert web.all_requested_paths == ["/robots.txt"]
+    assert "S3CRET" not in error.message
+    assert "S3CRET" not in caplog.text
+
+
 def test_follows_meta_refresh_and_frames_but_not_other_schemes() -> None:
     body = (
         '<html><head><meta http-equiv="Refresh" content="0; url=/a"></head>'
@@ -489,10 +521,11 @@ def test_follows_meta_refresh_and_frames_but_not_other_schemes() -> None:
     [
         ("/other/", "/other/page"),
         ("relative/", "/docs/relative/page"),
-        # 使えない基準(`ftp:`・IDN のホスト・壊れた URL)は、ページの URL を基準にする。
-        ("ftp://site.test/x/", "/docs/page"),
-        ("http://bücher.example/", "/docs/page"),
+        # ブラウザが無視する `<base href>` は、ページの URL を基準にする。
+        ("data:text/html,x", "/docs/page"),
+        ("javascript:void(0)", "/docs/page"),
         ("http://[broken", "/docs/page"),
+        ("http://site.test:abc/", "/docs/page"),
     ],
 )
 def test_resolves_links_against_the_base_element(base: str, expected: str) -> None:
@@ -502,6 +535,27 @@ def test_resolves_links_against_the_base_element(base: str, expected: str) -> No
         found = enumerate_paths(web, connector)
 
     assert found == ["/docs/", expected]
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "ftp://site.test/x/",
+        "mailto:someone@example.com",
+        "http://bücher.example/",
+        "http://user@site.test/",
+        "..;x=1/",
+    ],
+)
+def test_a_base_that_cannot_be_crawled_leaves_out_relative_links_only(base: str) -> None:
+    with site({"/abs": html()}) as web:
+        links = ("page", "", "#top", "?q=1", "/root", web.url("/abs"))
+        web.pages["/docs/"] = html(*links, head=f'<base href="{base}">')
+        connector = create_connector(web, "/docs/", include_prefixes=[web.url("/")])
+        found = enumerate_paths(web, connector)
+
+    assert found == ["/docs/", "/abs"]
+    assert web.requested_paths == ["/docs/", "/abs"]
 
 
 def test_a_base_on_another_host_takes_relative_links_out_of_scope() -> None:

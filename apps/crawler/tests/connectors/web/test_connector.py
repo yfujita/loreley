@@ -23,6 +23,7 @@ from tests.connectors.web.site_support import (
     drain,
     error_status,
     html,
+    in_turn,
     redirect,
     reply,
     site,
@@ -213,6 +214,44 @@ def test_a_refused_address_is_transient_for_a_fetch() -> None:
 
     assert exc_info.value.category is C.FETCH_TRANSIENT
     assert web.all_requested_paths == []
+
+
+NOINDEX_PAGES = [
+    html(head='<meta name="robots" content="noindex">'),
+    html(head='<meta name="loreley-crawler" content="none">'),
+    html(headers=("X-Robots-Tag: noindex",)),
+    reply(b"%PDF", content_type="application/pdf", headers=("X-Robots-Tag: noindex",)),
+]
+NOINDEX_IDS = ["meta", "meta-for-the-crawler", "header", "header-of-pdf"]
+
+
+@pytest.mark.parametrize("page", NOINDEX_PAGES, ids=NOINDEX_IDS)
+def test_a_refetched_document_with_noindex_is_not_found(page) -> None:
+    with site({"/doc": page}) as web:
+        error = fetch_error(web)
+
+    assert error.category is C.FETCH_NOT_FOUND
+    assert error.message.startswith("noindex が指定されている: ")
+
+
+@pytest.mark.parametrize("page", NOINDEX_PAGES, ids=NOINDEX_IDS)
+def test_noindex_is_ignored_on_a_refetch_when_robots_are_ignored(page) -> None:
+    with site({"/doc": page}) as web:
+        document = create_connector(web, obey_robots=False).fetch(ref_to(web, "/doc"), MAX_BYTES)
+
+    assert document.content
+
+
+def test_noindex_added_after_the_enumeration_is_found_on_the_refetch() -> None:
+    added = html(head='<meta name="robots" content="noindex">')
+    with site({"/": in_turn(html(), added)}) as web:
+        connector = create_connector(web, settings={"content_cache_max_bytes": 1})
+        refs, _ = drain(connector.enumerate())
+
+        with pytest.raises(ConnectorError) as exc_info:
+            connector.fetch(refs[0], MAX_BYTES)
+
+    assert exc_info.value.category is C.FETCH_NOT_FOUND
 
 
 # --- 9.6 の上限と、取得した内容 ----------------------------------------------------------------

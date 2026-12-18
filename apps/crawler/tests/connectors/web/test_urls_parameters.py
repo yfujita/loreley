@@ -4,6 +4,7 @@ import pytest
 
 from loreley_crawler.connectors.web.urls import (
     Exclusion,
+    NormalizedUrl,
     ParameterKind,
     classify_parameter_name,
     create_scope,
@@ -77,9 +78,8 @@ NAME_VECTORS = (
     + [(name, ParameterKind.NORMAL) for name in NORMAL_NAMES]
 )
 
-SCOPE = create_scope(
-    start_urls=["https://wiki.example/docs/"], include_prefixes=[], exclude_prefixes=[]
-)
+DOCS = "https://wiki.example/docs/"
+SCOPE = create_scope(start_urls=[DOCS], include_prefixes=[], exclude_prefixes=[])
 
 
 @pytest.mark.parametrize(("name", "kind"), NAME_VECTORS)
@@ -192,3 +192,42 @@ def test_a_semicolon_in_the_query_separates_parameters_only_for_the_credential_c
 )
 def test_a_semicolon_in_the_query_does_not_make_every_value_a_credential(url: str) -> None:
     assert not has_credential_parameter(url)
+
+
+@pytest.mark.parametrize(
+    ("url", "normalized_url"),
+    [
+        (f"{DOCS}x?a=1;jsessionid=v", f"{DOCS}x?a=1;jsessionid=v"),
+        (f"{DOCS}x?session=v;a=1", f"{DOCS}x?session=v;a=1"),
+        (f"{DOCS}x?jsessionid=v;", f"{DOCS}x?jsessionid=v;"),
+        (f"{DOCS}x?a=1;%6Asessionid=v", f"{DOCS}x?a=1;jsessionid=v"),
+        (f"{DOCS}x?a=1;PHPSESSID=v&b=2", f"{DOCS}x?a=1;PHPSESSID=v&b=2"),
+        (f"{DOCS}x?a=1;sid", f"{DOCS}x?a=1;sid"),
+    ],
+)
+def test_a_session_id_beside_a_semicolon_is_kept_and_takes_the_url_out_of_scope(
+    url: str, normalized_url: str
+) -> None:
+    normalized = normalize_url(url)
+
+    assert normalized == NormalizedUrl(normalized_url, removed_session_id=False)
+    assert has_credential_parameter(url)
+    assert find_exclusion(normalized.url, SCOPE) is Exclusion.CREDENTIAL_PARAMETER
+
+
+@pytest.mark.parametrize(
+    ("url", "normalized_url"),
+    [
+        (f"{DOCS}x?a=1;b=2", f"{DOCS}x?a=1;b=2"),
+        # `&` だけで区切られたセッション ID は、`;` を含む部分があっても除く。
+        (f"{DOCS}x?a;b=1&jsessionid=v", f"{DOCS}x?a;b=1"),
+        # 符号化した `;` は区切りではない。
+        (f"{DOCS}x?q=a%3Bsid=v", f"{DOCS}x?q=a%3Bsid=v"),
+    ],
+)
+def test_other_semicolons_in_the_query_stay_in_scope(url: str, normalized_url: str) -> None:
+    normalized = normalize_url(url)
+
+    assert normalized is not None
+    assert normalized.url == normalized_url
+    assert find_exclusion(normalized.url, SCOPE) is None

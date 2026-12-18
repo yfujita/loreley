@@ -210,6 +210,10 @@ def test_prefixes_with_a_session_id_are_rejected(item: str, url: str) -> None:
         # クエリは `;` でも区切る(`;` で区切るサーバに渡る認証値を見逃さない)
         f"{START}?page=1;token=x",
         f"{START}?page=1;t%6Fken=x",
+        # クエリの `;` を含む部分にあるセッション ID は、除かずに認証値と同じく拒否する
+        f"{START}?page=1;jsessionid=x",
+        f"{START}?session=x;page=1",
+        f"{START}?page=1;%6Asessionid=x",
         f"{ORIGIN}/a;password=x",
         f"{START}?token=a&jsessionid=b",  # 認証値を先に検査する
         f"{START};jsessionid=b?token=a",

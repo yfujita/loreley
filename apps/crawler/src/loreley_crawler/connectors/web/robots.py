@@ -21,7 +21,7 @@ from loreley_crawler.connectors.web.transport import (
     ResponseHead,
     Transport,
 )
-from loreley_crawler.connectors.web.urls import normalize_link
+from loreley_crawler.connectors.web.urls import has_credential_parameter, normalize_link
 
 # robots.txt のグループと、`X-Robots-Tag` の UA 名の照合に使う。`User-Agent` の設定値を変えても
 # 変わらない。
@@ -35,6 +35,7 @@ _VALUED_DIRECTIVES = frozenset(
     {"unavailable_after", "max-snippet", "max-image-preview", "max-video-preview"}
 )
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+_OUT_OF_ORIGIN = "同じオリジンの外への転送"
 _NO_DIRECTIVES = RobotsDirectives()
 
 
@@ -52,7 +53,7 @@ class RobotsUnavailable(Exception):
 
 
 class _UnfollowableRedirect(Exception):
-    """同じオリジンの外への転送か、解決できない `Location`。"""
+    """辿らない転送。メッセージは、`RobotsUnavailable.detail` にする固定文。"""
 
 
 class RobotsPolicy:
@@ -111,8 +112,8 @@ class RobotsPolicy:
                 response = retrier.run(request, display_url=to_display_url(robots.url))
         except TransportError as error:
             raise RobotsUnavailable(str(error), failure_kind=error.kind) from None
-        except _UnfollowableRedirect:
-            raise RobotsUnavailable("同じオリジンの外への転送") from None
+        except _UnfollowableRedirect as error:
+            raise RobotsUnavailable(str(error)) from None
 
         rules = Protego.parse(_rules_text(response))
         crawl_delay_secs = rules.crawl_delay(PRODUCT_TOKEN)
@@ -164,10 +165,12 @@ def parse_x_robots_tag(values: Iterable[str]) -> RobotsDirectives:
 def _follow_within_origin(current: RequestTarget, location: str) -> RequestTarget:
     link = normalize_link(current.url, location)
     if link is None:
-        raise _UnfollowableRedirect
+        raise _UnfollowableRedirect(_OUT_OF_ORIGIN)
+    if has_credential_parameter(link.url):
+        raise _UnfollowableRedirect("秘密情報を含みうる URL への転送")
     next_target = to_request_target(link.url)
     if next_target.origin != current.origin:
-        raise _UnfollowableRedirect
+        raise _UnfollowableRedirect(_OUT_OF_ORIGIN)
     return next_target
 
 

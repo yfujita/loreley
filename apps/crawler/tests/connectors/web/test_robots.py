@@ -1,5 +1,6 @@
 """`robots` のテスト(Web 設計書 13.1 の `robots` の行)。robots.txt は 127.0.0.1 から返す。"""
 
+import logging
 import socket
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -337,6 +338,27 @@ def test_does_not_follow_a_redirect_out_of_the_origin(location: str) -> None:
     assert error.value.detail == "同じオリジンの外への転送"
     assert error.value.failure_kind is None
     assert (len(server.requests), other.num_connections) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "/static/robots.txt?token=S3CRET",
+        "/static/robots.txt;password=S3CRET",
+        "/static/robots.txt?a=1;jsessionid=S3CRET",
+    ],
+)
+def test_does_not_follow_a_redirect_to_a_url_with_a_secret(location: str, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    table = {"/robots.txt": redirect_to(location), location: robots_response(DENY_PRIVATE)}
+
+    with site(table) as server, pytest.raises(RobotsUnavailable) as error:
+        new_policy().is_allowed(server.url("/page"), retrier=new_retrier())
+
+    assert requested_paths(server) == ["/robots.txt"]
+    assert error.value.detail == "秘密情報を含みうる URL への転送"
+    assert error.value.failure_kind is None
+    assert "S3CRET" not in caplog.text
 
 
 class FakeClock:
