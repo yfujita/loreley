@@ -144,7 +144,7 @@ const EXTRACT_FAILED_COLUMNS: readonly DocumentColumn[] = [
     title: '更新日',
     layouts: ALL,
     cell: DateCell,
-    cellProps: (row) => ({ cell: row.sourceUpdatedAt }),
+    cellProps: (row) => ({ cell: row.sourceUpdatedAt, noneText: 'なし' }),
   }),
   column<ExtractFailedRow>({
     key: 'last_seen_at',
@@ -228,7 +228,7 @@ const SUMMARY_PENDING_COLUMNS: readonly DocumentColumn[] = [
     title: '更新日',
     layouts: ALL,
     cell: DateCell,
-    cellProps: (row) => ({ cell: row.sourceUpdatedAt }),
+    cellProps: (row) => ({ cell: row.sourceUpdatedAt, noneText: 'なし' }),
   }),
   column<SummaryPendingRow>({
     key: 'indexed_at',

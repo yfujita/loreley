@@ -439,10 +439,14 @@ def assert_job_succeeded(job: dict[str, Any]) -> None:
 
 
 def run_crawl(api: CrawlerApi, opensearch: OpenSearchProbe, source_id: str) -> dict[str, Any]:
-    """クロールを起動(202)し、`succeeded` まで待つ。ジョブ記録の `_source` を返す。"""
+    """クロールを起動(202)し、`succeeded` まで待つ。ジョブ記録の `_source` を返す。
+
+    ロックの解放まで待つ(続けて起動するジョブが 409 `lock_held` にならないように)。
+    """
     job_id = start_job_ok(api.start_crawl(source_id), job_type="crawl", source_id=source_id)
     job = wait_for_job(opensearch, job_id)
     assert_job_succeeded(job)
+    wait_for_lock_released(opensearch, source_id)
     return job
 
 

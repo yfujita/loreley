@@ -248,6 +248,10 @@ test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
     await expect(warnings).toContainText('例: dummy/file?.txt(切り詰めた表示)')
     await expect(warnings).toContainText('invalid_external_id')
     await expect(warnings).toContainText('列挙が 0 件でした(前回は 120 件)')
+    await expect(warnings).toContainText(
+      '取得元の設定とアクセスを確認してください。削除対象が最小件数以下の小さなデータソースでは、割合ルールで守られません。',
+    )
+    await expect(warnings).not.toContainText('共有のマウント')
     await expect(warnings.getByText('未知の警告')).toBeVisible()
     await expect(warnings.getByText('brand_new_warning', { exact: true })).toHaveCount(1)
     await expect(warnings.getByText('警告があります')).toHaveCount(2)
@@ -256,6 +260,69 @@ test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
     await warnings.getByRole('link', { name: '前回のジョブ job-prev' }).click()
     await expect(page).toHaveURL(/\/admin\/jobs\/job-prev$/)
   })
+
+  test('警告 secret_urls_excluded: 件数つきの見出し+詳細+コード。件数がなければ付けない。状態は成功のまま', async ({
+    page,
+  }) => {
+    await openJob(
+      page,
+      'job-warn',
+      crawl('job-warn', {
+        ...jobDetails.succeeded(),
+        warnings: [{ code: 'secret_urls_excluded', count: 1234 }, { code: 'secret_urls_excluded' }],
+      }),
+    )
+
+    const warnings = page.getByTestId('j2-warnings')
+    const title = '認証値を含みうる URL を範囲外にしました'
+    await expect(warnings.getByText(`${title}(1,234 件)`, { exact: true })).toBeVisible()
+    await expect(warnings.getByText(title, { exact: true })).toBeVisible()
+    await expect(warnings).toContainText(
+      'token・password・signature などの名前のクエリを含む URL は、取得せず、索引にも登録していません。',
+    )
+    await expect(warnings).toContainText('該当の URL は記録されません。')
+    await expect(warnings.getByText('secret_urls_excluded', { exact: true })).toHaveCount(2)
+    await expect(warnings.getByText('未知の警告')).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('成功')
+  })
+
+  for (const { name, base, nextAction } of [
+    {
+      name: '再実行できる',
+      base: jobDetails.failedRerunnable(),
+      nextAction: '取得元の設定とアクセスを確認してから、再実行してください。',
+    },
+    {
+      name: '再実行できない(より新しいジョブがある)',
+      base: jobDetails.failedSuperseded(),
+      nextAction: '取得元の設定とアクセスを確認してください。',
+    },
+  ]) {
+    test(`失敗(enumeration_failed。${name}): 取得元の種類に依らない次の行動と「設定を確認」`, async ({
+      page,
+    }) => {
+      const detail = 'HTTP 503: https://wiki.example/docs/broken'
+      await openJob(
+        page,
+        'job-fail',
+        crawl('job-fail', {
+          ...base,
+          failure_reason: 'enumeration_failed',
+          failure_detail: detail,
+        }),
+        { 'GET /sources/demo-handbook': jsonResponse(sourceDetails.web()) },
+      )
+
+      const alert = page.getByTestId('j2-alert-failed')
+      await expect(alert).toContainText('取得元の文書を列挙できませんでした')
+      await expect(alert).toContainText(`詳細: ${detail}`)
+      await expect(alert.getByText(nextAction, { exact: true })).toBeVisible()
+      await expect(alert).not.toContainText('共有のマウント')
+      await alert.getByRole('link', { name: '設定を確認' }).click()
+      await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook\/edit$/)
+      await expect(page.locator('#source-form-start-urls-0')).toBeVisible()
+    })
+  }
 
   test('登録結果: スキップ・原本サイズ超過・エラーの値は文書の確認(X1)へのリンク。確定前に終わったときは「途中までの値」', async ({
     page,

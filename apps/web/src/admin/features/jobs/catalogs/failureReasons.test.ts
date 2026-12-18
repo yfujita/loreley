@@ -13,8 +13,8 @@ describe('describeFailure(jobs 2.5。失敗の見出し・詳細・次の行動)
       title: '取得元の文書を列挙できませんでした',
       detail: 'source_unreachable(dummy/wiki)',
       advice: {
-        text: '取得元のパスと共有のマウントを確認してから、再実行してください。',
-        link: null,
+        text: '取得元の設定とアクセスを確認してから、再実行してください。',
+        link: 'source-edit',
       },
     })
   })
@@ -84,8 +84,8 @@ describe('describeFailure: 「再実行」の操作が出ていないとき(reru
 
   it('再実行の前の手順がある案内は、手順だけ残す(リンクも残る)', () => {
     expect(describeFailure('enumeration_failed', null, NOT_OFFERED).advice).toEqual({
-      text: '取得元のパスと共有のマウントを確認してください。',
-      link: null,
+      text: '取得元の設定とアクセスを確認してください。',
+      link: 'source-edit',
     })
     expect(describeFailure('skip_limit_exceeded', null, NOT_OFFERED).advice).toEqual({
       text: '文書の確認で原因を解消してください。',

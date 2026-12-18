@@ -550,6 +550,18 @@ describe('S3 登録: 送信中・送信後の画面の状態', () => {
     expect(router.currentRoute.value.fullPath).toBe('/sources')
   })
 
+  // 切り替えられると、前の種別の失敗(固定文・エラー要約)が、切り替えた先のフォームに出る
+  it('送信中は種別を切り替えられない。応答が来たら、また切り替えられる', async () => {
+    const { wrapper, release } = await submitHeld()
+    const select = () => wrapper.findComponent({ name: 'VSelect' })
+    expect(select().props('disabled')).toBe(true)
+
+    release(fieldErrorsResponse([{ field: 'ttl_days', reason: 'range' }]) as never)
+    await flushPromises()
+
+    expect(select().props('disabled')).toBe(false)
+  })
+
   it('S2 への移動が失敗(ガードで中止)したら、同じ画面に残り、再び送れる', async () => {
     const { wrapper, router, release } = await submitHeld()
     router.beforeEach((to) => to.name !== 'source-detail')
@@ -826,5 +838,259 @@ describe('S3 登録: サーバーのエラー', () => {
     const alert = wrapper.get('[data-testid="source-form-alert-unexpected-error"]')
     expect(alert.text()).toContain('code: crawler_error / HTTP 502')
     expect(wrapper.find('[data-testid="source-form-resend"]').exists()).toBe(false)
+  })
+})
+
+describe('S3 登録: 種別「Web サイト」(sources v0.4 2.3)', () => {
+  type Wrapper = Awaited<ReturnType<typeof openCreate>>['wrapper']
+
+  async function selectType(wrapper: Wrapper, type: 'file_system' | 'web') {
+    wrapper.findComponent({ name: 'VSelect' }).vm.$emit('update:modelValue', type)
+    await flushPromises()
+  }
+
+  async function openWeb() {
+    const mounted = await openCreate()
+    await selectType(mounted.wrapper, 'web')
+    return mounted
+  }
+
+  const disclosure = (wrapper: Wrapper) => wrapper.get('.v-expansion-panel-title')
+  const announcement = (wrapper: Wrapper) =>
+    wrapper.get('[data-testid="source-form-type-announcement"]').text()
+
+  async function fillCommon(wrapper: Wrapper) {
+    await fill(wrapper, 'source-form-source-id', 'wiki')
+    await fill(wrapper, 'source-form-ttl', '30')
+    await fill(wrapper, 'source-form-ratio-threshold', '20')
+    await fill(wrapper, 'source-form-min-delete-count', '10')
+  }
+
+  it('切り替えると取得設定の入力欄が入れ替わり、読み上げる。起点は空の 1 行・詳細と注意は閉じて始める', async () => {
+    const { wrapper } = await openWeb()
+
+    expect(announcement(wrapper)).toBe('取得設定を Web サイト用の項目に切り替えました')
+    expect(wrapper.text()).toContain(
+      '公開されている Web サイトのページを、起点の URL から辿って取り込みます。',
+    )
+    expect(wrapper.find('#source-form-root').exists()).toBe(false)
+    expect((wrapper.get('#source-form-start-urls-0').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.find('#source-form-start-urls-1').exists()).toBe(false)
+    expect(disclosure(wrapper).attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('[data-testid="source-form-web-notice"]').attributes('role')).toBe('note')
+    for (const testid of ['source-form-web-scope-help', 'source-form-web-notes']) {
+      expect(wrapper.get(`[data-testid="${testid}"]`).attributes('open')).toBeUndefined()
+    }
+  })
+
+  it('説明文の太字の部分は、余分な空白を挟まずに続ける', async () => {
+    const { wrapper } = await openWeb()
+
+    expect(wrapper.get('#source-form-include-prefixes-help').text()).toContain(
+      '指定すると、自動の範囲の代わりになります。足されるのではありません。',
+    )
+  })
+
+  it('種別を戻しても、それぞれの種別で入力した値は残る', async () => {
+    const { wrapper } = await openCreate()
+
+    await fill(wrapper, 'source-form-root', '/data/x')
+    await selectType(wrapper, 'web')
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+    await selectType(wrapper, 'file_system')
+    expect((wrapper.get('#source-form-root').element as HTMLInputElement).value).toBe('/data/x')
+    await selectType(wrapper, 'web')
+    expect((wrapper.get('#source-form-start-urls-0').element as HTMLInputElement).value).toBe(
+      'https://a.example/',
+    )
+  })
+
+  it('登録の本文は connector_type: web と、web の 7 項目だけ(FS の入力は混ぜない)', async () => {
+    const { wrapper } = await openCreate()
+    await fill(wrapper, 'source-form-root', '/data/x')
+    await selectType(wrapper, 'web')
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', '  https://a.example/docs/ ')
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(posts()[0]?.bodyJson).toMatchObject({
+      source_id: 'wiki',
+      connector_type: 'web',
+      connector_config: {
+        start_urls: ['https://a.example/docs/'],
+        include_prefixes: [],
+        exclude_prefixes: [],
+        login_url_prefixes: [],
+        request_interval_seconds: 1,
+        max_pages: 10000,
+        obey_robots: true,
+      },
+    })
+    expect(
+      Object.keys((posts()[0]?.bodyJson as { connector_config: object }).connector_config),
+    ).toHaveLength(7)
+  })
+
+  it('起点を入力しても、登録済みの文書への影響の注意は出さない(S4 だけの注意)', async () => {
+    const { wrapper } = await openWeb()
+
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+
+    expect(wrapper.find('[data-testid="source-form-web-change-warning"]').exists()).toBe(false)
+  })
+
+  it('起点の行をすべて削除すると空の文言を出し、エラーは送信するまで出さない', async () => {
+    const { wrapper } = await openWeb()
+    await fillCommon(wrapper)
+    const listError = '#source-form-start-urls-list-error'
+
+    await wrapper.get('[data-testid="source-form-start-urls-remove-0"]').trigger('click')
+
+    expect(wrapper.get('[data-testid="source-form-start-urls"]').text()).toContain(
+      '起点の URL がありません。1 件以上必要です。',
+    )
+    expect(wrapper.find(listError).exists()).toBe(false)
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(wrapper.get(listError).text()).toBe('起点の URL を 1 件以上入力してください')
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('詳細の中のエラーで送ると、折りたたみを開く。種別を切り替えるとエラー要約は消える', async () => {
+    const { wrapper } = await openWeb()
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+    await fill(wrapper, 'source-form-max-pages', '0')
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(posts()).toHaveLength(0)
+    expect(disclosure(wrapper).attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-testid="s3-error-summary"]').text()).toContain(
+      'ページ数の上限: 1 以上 100,000 以下で入力してください',
+    )
+
+    await selectType(wrapper, 'file_system')
+    expect(wrapper.find('[data-testid="s3-error-summary"]').exists()).toBe(false)
+    // 前の種別の送信を理由に、まだ触れていない項目のエラーを出さない
+    expect(wrapper.get('#source-form-root').attributes('aria-invalid')).toBeUndefined()
+  })
+
+  it('詳細を閉じて中にエラーを残したまま、もう一度送ると、折りたたみを開く', async () => {
+    const { wrapper } = await openWeb()
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+    await fill(wrapper, 'source-form-max-pages', '0')
+    await submit(wrapper)
+    await flushPromises()
+    await disclosure(wrapper).trigger('click')
+    expect(disclosure(wrapper).attributes('aria-expanded')).toBe('false')
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(disclosure(wrapper).attributes('aria-expanded')).toBe('true')
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('詳細を閉じたあとの送信に、サーバーが詳細の中のエラーを返しても、折りたたみを開く', async () => {
+    const { wrapper } = await openWeb()
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: fieldErrorsResponse(
+        [{ field: 'connector_config.max_pages', reason: 'config_invalid', detail: '範囲外' }],
+        'config_invalid',
+      ),
+    })
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+    await submit(wrapper)
+    await flushPromises()
+    await disclosure(wrapper).trigger('click')
+    expect(disclosure(wrapper).attributes('aria-expanded')).toBe('false')
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(disclosure(wrapper).attributes('aria-expanded')).toBe('true')
+    expect(posts()).toHaveLength(2)
+  })
+
+  it('種別を切り替えると、前の種別の取得設定に由来するアラートを閉じる', async () => {
+    const { wrapper } = await openWeb()
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: fieldErrorsResponse(
+        [{ field: 'connector_config', reason: 'config_invalid', detail: '未知の項目がある' }],
+        'config_invalid',
+      ),
+    })
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+
+    await submit(wrapper)
+    await flushPromises()
+    const alert = '[data-testid="source-form-alert-unexpected-response"]'
+    expect(wrapper.find(alert).exists()).toBe(true)
+
+    await selectType(wrapper, 'file_system')
+    expect(wrapper.find(alert).exists()).toBe(false)
+  })
+
+  it('種別を切り替えても、結果不明のアラートは残す(再送に要る)', async () => {
+    const { wrapper } = await openWeb()
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: networkErrorResponse(),
+    })
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+
+    await submit(wrapper)
+    await flushPromises()
+    await selectType(wrapper, 'file_system')
+
+    expect(wrapper.find('[data-testid="source-form-alert-outcome-unknown"]').exists()).toBe(true)
+  })
+
+  it('サーバーの固定文は、該当の行の下に出す(添字は 0 起点)', async () => {
+    const { wrapper } = await openWeb()
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: fieldErrorsResponse(
+        [
+          {
+            field: 'connector_config.start_urls[0]',
+            reason: 'config_invalid',
+            detail: '範囲の外にある',
+          },
+        ],
+        'config_invalid',
+      ),
+    })
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(wrapper.get('#source-form-start-urls-0-error').text()).toContain(
+      'この起点は、巡回する範囲の外にあります。',
+    )
+  })
+
+  it('robots.txt をオフにすると、警告と、見出し行の要約を出す', async () => {
+    const { wrapper } = await openWeb()
+    expect(disclosure(wrapper).text()).toContain('robots.txt: 従う')
+
+    await wrapper.get('[data-testid="source-form-obey-robots"] input').setValue(false)
+
+    expect(disclosure(wrapper).text()).toContain('robots.txt: 従わない')
+    expect(wrapper.text()).toContain('オフにすると、サイトの robots.txt が禁止している URL')
   })
 })

@@ -4,7 +4,10 @@ import { defineComponent, h, ref } from 'vue'
 import { mountInLayout } from '../../../../tests/support/admin/mount'
 import SettingSwitch from './SettingSwitch.vue'
 
-async function mountSwitch(initial = false) {
+async function mountSwitch(
+  initial = false,
+  overrides: Partial<InstanceType<typeof SettingSwitch>['$props']> = {},
+) {
   const model = ref(initial)
   const Host = defineComponent({
     setup: () => () =>
@@ -16,6 +19,7 @@ async function mountSwitch(initial = false) {
         warning: 'オンにすると、リンクの先も対象になります。',
         defaultValue: false,
         testid: 'switch',
+        ...overrides,
       }),
   })
   const mounted = await mountInLayout(Host)
@@ -57,5 +61,27 @@ describe('SettingSwitch(DS 4.19)', () => {
     await wrapper.get('label').trigger('click')
 
     expect(model.value).toBe(true)
+  })
+})
+
+describe('SettingSwitch: 警告を出す側と、状態の文字の読み上げ(sources v0.4 2.7)', () => {
+  it('warningValue=false なら、オフのときだけ警告を出し、状態の文字と合わせて aria-describedby に結ぶ', async () => {
+    const { wrapper } = await mountSwitch(true, {
+      help: '説明',
+      warning: 'オフの警告',
+      warningValue: false,
+      describesState: true,
+      defaultValue: true,
+    })
+    const describedTexts = () =>
+      (wrapper.get('input').attributes('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => wrapper.get(`#${id}`).text())
+
+    expect(describedTexts()).toEqual(['オン(既定)', '説明'])
+
+    await wrapper.get('input').setValue(false)
+
+    expect(describedTexts()).toEqual(['オフ', '説明', 'オフの警告'])
   })
 })

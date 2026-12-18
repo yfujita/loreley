@@ -136,6 +136,33 @@ def test_every_tab_row_has_its_own_fields_and_an_empty_row_unavailable(
     assert body["tab"] == tab
 
 
+@pytest.mark.parametrize("tab", ["extract_failed", "summary_pending"])
+@pytest.mark.parametrize(
+    "stored_fields",
+    [{}, {"source_updated_at": None}],
+    ids=["key_absent", "explicit_null"],
+)
+def test_a_document_without_an_update_date_has_null_and_is_not_reported_as_unavailable(
+    readers: InMemoryReaders, client: TestClient, tab: str, stored_fields: dict[str, None]
+) -> None:
+    """Web のページは更新日がないことがある(Indexer は項目ごと書かない)。読み取りの失敗ではない。"""
+    readers.put_document(
+        "doc-1",
+        source_id="docs",
+        index_status="extract_failed",
+        summary_status="pending",
+        **stored_fields,
+    )
+    readers.refresh_search()
+
+    body = client.get(DOCUMENTS, params={"tab": tab}).json()
+
+    [row] = body["items"]
+    assert row["source_updated_at"] is None
+    assert row["unavailable"] == {}
+    assert body["unavailable"] == {}
+
+
 def test_the_rows_of_a_tab_keep_the_fields_of_their_own_type(
     readers: InMemoryReaders, client: TestClient
 ) -> None:

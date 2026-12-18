@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  withFileSystemConfig,
+  withWebConfig,
+} from '../../../../../tests/support/admin/sourceFormValues'
+
+import {
   FILE_SYSTEM_CONFIG,
+  WEB_CONFIG,
   sourceDetail,
   sourceDetails,
 } from '../../../../../tests/support/admin/fixtures/sources'
+import { CONNECTORS } from './connectors/registry'
 import { fromSettings, roundedNoticeText, UNREADABLE_FIELD_LABELS } from './fromSettings'
+import { toUpdateRequest } from './toRequest'
 
 function ok(result: ReturnType<typeof fromSettings>) {
   if (result.kind !== 'ok') throw new Error('フォームを出せる結果ではありません')
@@ -19,13 +27,7 @@ describe('fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7)',
     expect(result.values).toEqual({
       sourceId: 'demo-handbook',
       connectorType: 'file_system',
-      connectorConfig: {
-        root: '/data/handbook',
-        includePatterns: [],
-        excludePatterns: [],
-        followSymlinks: false,
-        includeHidden: false,
-      },
+      connectorConfigs: withFileSystemConfig({ root: '/data/handbook' }),
       description: '',
       scheduleCron: '0 3 * * *',
       ttlMode: 'days',
@@ -91,7 +93,7 @@ describe('fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7)',
   it('パターン・スイッチがあれば、そのまま入れる', () => {
     const result = ok(fromSettings(sourceDetails.withPatterns()))
 
-    expect(result.values.connectorConfig).toEqual({
+    expect(result.values.connectorConfigs.file_system).toEqual({
       root: '/data/handbook',
       includePatterns: ['docs/**'],
       excludePatterns: ['**/*.draft.md', '**/node_modules/**'],
@@ -103,12 +105,119 @@ describe('fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7)',
   it('connector_config のキーがなければ既定(パターンなし・スイッチはオフ)として読む', () => {
     const result = ok(fromSettings(sourceDetail({ connector_config: { root: '/data/x' } })))
 
-    expect(result.values.connectorConfig).toEqual({
+    expect(result.values.connectorConfigs.file_system).toEqual({
       root: '/data/x',
       includePatterns: [],
       excludePatterns: [],
       followSymlinks: false,
       includeHidden: false,
+    })
+  })
+
+  describe('web の取得設定(sources v0.4 2.3.1)', () => {
+    it('7 項目を入力値にする(数値は文字列)', () => {
+      const result = ok(fromSettings(sourceDetails.web()))
+
+      expect(result.values.connectorType).toBe('web')
+      expect(result.values.connectorConfigs).toEqual(
+        withWebConfig({
+          startUrls: WEB_CONFIG.start_urls,
+          includePrefixes: WEB_CONFIG.include_prefixes,
+          excludePrefixes: WEB_CONFIG.exclude_prefixes,
+          loginUrlPrefixes: WEB_CONFIG.login_url_prefixes,
+          requestIntervalSeconds: '2.5',
+          maxPages: '50000',
+          obeyRobots: true,
+        }),
+      )
+    })
+
+    it('キーがない任意の項目は、既定として読む', () => {
+      const result = ok(fromSettings(sourceDetails.web({ start_urls: ['https://a.example/'] })))
+
+      expect(result.values.connectorConfigs).toEqual(
+        withWebConfig({ startUrls: ['https://a.example/'] }),
+      )
+    })
+
+    it.each<[string, Record<string, unknown>]>([
+      ['起点の URL がない', { ...WEB_CONFIG, start_urls: undefined }],
+      ['一覧が配列でない', { ...WEB_CONFIG, include_prefixes: 'https://a.example/' }],
+      ['一覧の要素が文字列でない', { ...WEB_CONFIG, exclude_prefixes: [1] }],
+      ['間隔が数値でない', { ...WEB_CONFIG, request_interval_seconds: '1' }],
+      ['間隔が範囲外', { ...WEB_CONFIG, request_interval_seconds: 0.1 }],
+      ['上限が整数でない', { ...WEB_CONFIG, max_pages: 1.5 }],
+      ['上限が範囲外', { ...WEB_CONFIG, max_pages: 100_001 }],
+      ['真偽値が真偽値でない', { ...WEB_CONFIG, obey_robots: 'no' }],
+      ['null の項目', { ...WEB_CONFIG, max_pages: null }],
+      // 7 項目の全置換で、知らない設定を黙って消さない
+      ['未知の項目がある', { ...WEB_CONFIG, headers: {} }],
+    ])('%s: フォームを出さない', (_name, config) => {
+      expect(fromSettings(sourceDetails.web(config))).toEqual({ kind: 'unreadable-config' })
+    })
+
+    /** S4 を開いて何も編集せずに保存するときの取得設定(送信の直前の整形を含む)。 */
+    function resavedConfig(saved: Record<string, unknown>) {
+      const { values } = ok(fromSettings(sourceDetails.web(saved)))
+      CONNECTORS.web.trimInput(values.connectorConfigs)
+      return toUpdateRequest(values)?.connector_config
+    }
+
+    const UNSORTED_URLS = ['https://b.example/', 'https://c.example/', 'https://a.example/']
+    const NON_CANONICAL_URL = 'HTTPS://Wiki.Example:443/docs/%7e/index.html'
+
+    // 画面は保存されている値を並べ替え・正規化・重複除去せず、既定に置き換えない
+    it.each<[string, Record<string, unknown>]>([
+      ['すべての項目が既定と違う', WEB_CONFIG],
+      [
+        'ソート順でない一覧',
+        {
+          ...WEB_CONFIG,
+          start_urls: UNSORTED_URLS,
+          include_prefixes: UNSORTED_URLS,
+          exclude_prefixes: UNSORTED_URLS,
+          login_url_prefixes: UNSORTED_URLS,
+        },
+      ],
+      [
+        '正規形でない URL',
+        {
+          ...WEB_CONFIG,
+          start_urls: [NON_CANONICAL_URL],
+          include_prefixes: [NON_CANONICAL_URL],
+          exclude_prefixes: [NON_CANONICAL_URL],
+          login_url_prefixes: [NON_CANONICAL_URL],
+        },
+      ],
+      [
+        '同じ URL が 2 件ある',
+        {
+          ...WEB_CONFIG,
+          start_urls: ['https://a.example/', 'https://a.example/'],
+          include_prefixes: ['https://a.example/', 'https://a.example/'],
+          exclude_prefixes: ['https://a.example/x/', 'https://a.example/x/'],
+          login_url_prefixes: ['https://sso.example/', 'https://sso.example/'],
+        },
+      ],
+      ['robots.txt に従わない', { ...WEB_CONFIG, obey_robots: false }],
+      [
+        '間隔と上限が範囲の端',
+        { ...WEB_CONFIG, request_interval_seconds: 0.5, max_pages: 100_000 },
+      ],
+    ])('%s: 開いてそのまま保存すると、保存されている内容と一致する', (_name, saved) => {
+      expect(resavedConfig(saved)).toEqual(saved)
+    })
+
+    it('起点の URL だけの設定を開いてそのまま保存すると、残りは既定値で送る', () => {
+      expect(resavedConfig({ start_urls: ['https://a.example/'] })).toEqual({
+        start_urls: ['https://a.example/'],
+        include_prefixes: [],
+        exclude_prefixes: [],
+        login_url_prefixes: [],
+        request_interval_seconds: 1,
+        max_pages: 10000,
+        obey_robots: true,
+      })
     })
   })
 
@@ -253,7 +362,8 @@ describe('fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7)',
         sourceDetail({ connector_config: { ...FILE_SYSTEM_CONFIG, follow_symlinks: 'yes' } }),
       ],
       ['種別が null', sourceDetail({ connector_type: null })],
-      ['種別が未対応', sourceDetail({ connector_type: 'web' })],
+      ['種別が未対応', sourceDetail({ connector_type: 'sharepoint' })],
+      ['種別と取得設定が合わない', sourceDetail({ connector_type: 'web' })],
     ])('%s', (_name, detail) => {
       expect(fromSettings(detail)).toEqual({ kind: 'unreadable-config' })
     })

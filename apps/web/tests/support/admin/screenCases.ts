@@ -11,7 +11,7 @@ import { documents } from './fixtures/documents'
 import { jobDetail, jobList } from './fixtures/jobs'
 import { meta } from './fixtures/meta'
 import { opensearch } from './fixtures/opensearch'
-import { sourceDetails, sourceList, sourceListOf } from './fixtures/sources'
+import { sourceDetails, sourceList, sourceListOf, WEB_CONFIG } from './fixtures/sources'
 import type { ApiRouteKey, MockApiTable } from './mockApi'
 
 export type ScreenId = 'D1' | 'S1' | 'S2' | 'S3' | 'S4' | 'J1' | 'J2' | 'X1' | 'O1' | '404'
@@ -21,6 +21,8 @@ export type ScreenState = 'data' | 'empty' | 'error' | 'notfound' | 'unselected'
 export type ScreenCase = {
   screen: ScreenId
   state: ScreenState
+  /** 同じ画面・状態で、中身の構成が違うもの(種別ごとの取得設定) */
+  variant?: 'web'
   /** `baseURL`(`/admin/`)からの相対パス(先頭にスラッシュを付けない) */
   path: string
   /** この状態を作る API の応答。`GET /meta` は含まない(`withMeta` が足す) */
@@ -39,6 +41,13 @@ const DOCUMENTS: ApiRouteKey = 'GET /sources/demo-handbook/documents'
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 })
 const byTestId = (testid: string) => (page: Page) => page.getByTestId(testid)
+
+/** 横に長くなりやすい `web` のデータソース(長い URL と、robots.txt オフの警告)。 */
+const WEB_SOURCE = sourceDetails.web({
+  ...WEB_CONFIG,
+  exclude_prefixes: [`https://wiki.example/docs/${'archive'.repeat(40)}/`],
+  obey_robots: false,
+})
 
 /** データありの J2(成功したクロール)。データソースを取りに行かない。 */
 const SUCCEEDED_JOB = jobDetail({ job_id: 'job-1', source_id: 'demo-handbook' })
@@ -92,6 +101,14 @@ export const SCREEN_CASES: readonly ScreenCase[] = [
   },
   {
     screen: 'S2',
+    state: 'data',
+    variant: 'web',
+    path: 'sources/demo-handbook',
+    api: { [SOURCE]: jsonResponse(WEB_SOURCE) },
+    ready: byTestId('s2-settings-card'),
+  },
+  {
+    screen: 'S2',
     state: 'error',
     path: 'sources/demo-handbook',
     api: { [SOURCE]: UNAVAILABLE },
@@ -117,6 +134,14 @@ export const SCREEN_CASES: readonly ScreenCase[] = [
     path: 'sources/demo-handbook/edit',
     api: { [SOURCE]: jsonResponse(sourceDetails.withPatterns()) },
     ready: (page) => page.getByLabel('取得元のパス'),
+  },
+  {
+    screen: 'S4',
+    state: 'data',
+    variant: 'web',
+    path: 'sources/demo-handbook/edit',
+    api: { [SOURCE]: jsonResponse(WEB_SOURCE) },
+    ready: (page) => page.locator('#source-form-start-urls-0'),
   },
   {
     screen: 'S4',
@@ -251,7 +276,8 @@ export const SCREEN_CASES: readonly ScreenCase[] = [
   },
 ]
 
-export const caseName = (screenCase: ScreenCase) => `${screenCase.screen}(${screenCase.state})`
+export const caseName = ({ screen, state, variant }: ScreenCase) =>
+  `${screen}(${variant === undefined ? state : `${state}・${variant}`})`
 
 /** 全画面で共通のシェルの EP-14 と、この状態の応答。 */
 export function apiFor(screenCase: ScreenCase): MockApiTable {

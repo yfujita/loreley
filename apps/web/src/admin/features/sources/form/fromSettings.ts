@@ -2,7 +2,7 @@
 //
 // S4 は全置換なので、読めなかった項目を `null` のまま、または別の値で送ると設定を壊す。そこで:
 // - 読めない項目(`unavailable.<項目名>=malformed`、または値が null)は**空欄にして必須にする**(既定値を補わない)。上部の警告で知らせる
-// - `connector_config`(と種別)が読めないときは、5 項目の再入力で意図しない設定になりうるので、フォームを出さない(`unreadable-config`)
+// - `connector_config`(と種別)が読めないときは、取得設定の再入力で意図しない設定になりうるので、フォームを出さない(`unreadable-config`)
 // - TTL のモードは応答の `ttl_days` の有無で決める(`null` なら秒。日で割り切れない既存値を、丸めずそのまま編集できるようにする)
 // - 説明(任意)が読めないときも空欄にして警告に出す。ただし空のまま保存できる(保存されている値が消えて未設定になる)ので、必須にはしない(sources v0.2 2.5)
 // - しきい値が小数第 3 位以下を持つとき(Crawler の API を直接使って登録した値)は、小数第 2 位に丸めた値を入れ、`roundedNotice` を返す
@@ -11,9 +11,10 @@ import { topUnavailableReason } from '@/admin/lib/unavailable'
 import { hasMoreThanTwoDecimals, roundToTwoDecimals } from '@/admin/lib/units'
 
 import {
-  FILE_SYSTEM_CONNECTOR_TYPE,
-  readFileSystemConfig,
-} from '@/admin/features/sources/form/connectors/fileSystem'
+  CONNECTORS,
+  emptyConnectorConfigs,
+  isConnectorType,
+} from '@/admin/features/sources/form/connectors/registry'
 import type { SourceFormValues } from '@/admin/features/sources/form/sourceFormModel'
 
 /** 保存値が読めなかった項目(上部の警告に出す)。 */
@@ -65,10 +66,11 @@ function isMalformed(detail: SourceDetailResponse, field: string): boolean {
 }
 
 export function fromSettings(detail: SourceDetailResponse): FromSettingsResult {
-  if (detail.connector_type !== FILE_SYSTEM_CONNECTOR_TYPE) return { kind: 'unreadable-config' }
+  const connectorType = detail.connector_type
+  if (!isConnectorType(connectorType)) return { kind: 'unreadable-config' }
   if (isMalformed(detail, 'connector_config')) return { kind: 'unreadable-config' }
-  const connectorConfig = readFileSystemConfig(detail.connector_config)
-  if (connectorConfig === null) return { kind: 'unreadable-config' }
+  const savedConfig = CONNECTORS[connectorType].readConfig(detail.connector_config)
+  if (savedConfig === null) return { kind: 'unreadable-config' }
 
   const unreadableFields: UnreadableField[] = []
 
@@ -129,8 +131,8 @@ export function fromSettings(detail: SourceDetailResponse): FromSettingsResult {
     unreadableFields,
     values: {
       sourceId: detail.source_id,
-      connectorType: FILE_SYSTEM_CONNECTOR_TYPE,
-      connectorConfig,
+      connectorType,
+      connectorConfigs: { ...emptyConnectorConfigs(), ...savedConfig },
       description,
       scheduleCron,
       ttlMode,

@@ -33,6 +33,15 @@ const UNREADABLE: CellState<string> = { kind: 'unreadable' }
 const NONE: CellState<string> = { kind: 'none' }
 
 describe('値がないセル(MissingMark・TextCell・DateCell・JobLink・ByteSizeCell)', () => {
+  it('DateCell の noneText: 値がないときは「—」を付けずに文字で出し、読み取れないときは従来どおり(DOC-P-1)', async () => {
+    const none = await mountCell(DateCell, { cell: NONE, noneText: 'なし' })
+    expect(none.wrapper.text()).toBe('なし')
+    expect(none.wrapper.find('.sr-only').exists()).toBe(false)
+
+    const unreadable = await mountCell(DateCell, { cell: UNREADABLE, noneText: 'なし' })
+    expect(unreadable.wrapper.text()).toBe('—読み取れません')
+  })
+
   it('「—」+視覚的に隠した理由: 取得できません / 読み取れません / なし(none の文言は指定できる)', async () => {
     const cases: [CellState<string>, string][] = [
       [UNAVAILABLE, '取得できません'],

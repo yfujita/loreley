@@ -1,7 +1,12 @@
 // X1 文書の確認の E2E(API はモック。documents 1〜11 章・E 5.5・5.6)。AF-11(スキップ)・AF-12(抽出失敗)・AF-13(原本サイズ超過)・AF-14(要約未生成)・AF-15(登録文書数)を実ブラウザで確かめる。
 import { jsonResponse } from '../../../support/admin/apiErrors'
 import { expect, test } from '../../../support/shared/e2eTest'
-import { documentListOf, documents } from '../../../support/admin/fixtures/documents'
+import {
+  documentListOf,
+  documents,
+  extractFailedDocument,
+  summaryPendingDocument,
+} from '../../../support/admin/fixtures/documents'
 import { DOCS, openDocuments, sourceSelect, tab } from './documentsHelpers'
 
 test.describe('X1 文書の確認: スキップ(AF-11)・登録文書数(AF-15)', () => {
@@ -196,6 +201,49 @@ test.describe('X1: 抽出失敗(AF-12)・原本サイズ超過(AF-13)・要約�
     await expect(table.locator('tbody tr')).toContainText('text/markdown')
     await expect(table.locator('th[aria-sort="descending"]')).toContainText('登録日時')
   })
+
+  for (const { tabId, table, column, items } of [
+    {
+      tabId: 'extract-failed',
+      table: 'x1-table-extract-failed',
+      column: 3,
+      items: documentListOf('extract_failed', [
+        extractFailedDocument({ source_updated_at: null }),
+        extractFailedDocument({ document_id: 'b3'.repeat(32), external_id: 'dated.pdf' }),
+      ]),
+    },
+    {
+      tabId: 'summary-pending',
+      table: 'x1-table-summary-pending',
+      column: 2,
+      items: documentListOf('summary_pending', [
+        summaryPendingDocument({ source_updated_at: null }),
+        summaryPendingDocument({ document_id: 'd5'.repeat(32), external_id: 'dated.md' }),
+      ]),
+    },
+  ]) {
+    test(`${tabId}: 更新日がない文書(null)は「なし」と表示し、「読み取れません」にしない。375px の積み表示でも同じ`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 900 })
+      await openDocuments(
+        page,
+        { [DOCS]: jsonResponse(items) },
+        { path: `documents?source=demo-handbook&tab=${tabId}` },
+      )
+
+      const rows = page.getByTestId(table).locator('tbody tr')
+      const updatedAt = (row: number) => rows.nth(row).locator('th, td').nth(column)
+      await expect(updatedAt(0)).toHaveText('なし')
+      await expect(updatedAt(1)).toHaveText(/^2026-11-10 \d{2}:\d{2}$/)
+      await expect(rows.first()).not.toContainText('読み取れません')
+
+      await page.setViewportSize({ width: 375, height: 800 })
+      await expect(updatedAt(0)).toContainText('なし')
+      await expect(updatedAt(0).getByText('なし', { exact: true })).toBeVisible()
+      await expect(rows.first()).not.toContainText('読み取れません')
+    })
+  }
 
   test('各タブの 0 件は、肯定的な文言の空状態(要約未生成は、無効のときも 0 件になる説明つき)', async ({
     page,

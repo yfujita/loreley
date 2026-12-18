@@ -4,6 +4,7 @@ import {
   FILE_SYSTEM_CONFIG,
   sourceDetail,
   sourceDetails,
+  WEB_CONFIG,
 } from '../../../../../tests/support/admin/fixtures/sources'
 
 import { buildSourceSettingsRows, PATTERN_PREVIEW_COUNT, type SettingRow } from './settingsView'
@@ -210,5 +211,90 @@ describe('buildSourceSettingsRows(S2 の設定値。sources 1.4)', () => {
       expect(byKey(rows, 'includePatterns')).toMatchObject({ count: 0 })
       expect(byKey(rows, 'includeHidden')).toMatchObject({ text: 'いいえ' })
     })
+  })
+})
+
+describe('buildSourceSettingsRows: web の取得設定(sources v0.4 1.4)', () => {
+  const rowsOf = (config?: Record<string, unknown>) =>
+    buildSourceSettingsRows(sourceDetails.web(config), 'Asia/Tokyo')
+
+  it('取得設定の行を web の 7 項目に置き換える', () => {
+    const rows = rowsOf()
+
+    expect(rows.map((row) => row.label)).toEqual([
+      '識別子',
+      '種別',
+      '説明',
+      '起点の URL',
+      '巡回する範囲',
+      '除外する URL',
+      'ログイン画面の URL',
+      'リクエストの間隔',
+      'ページ数の上限',
+      'robots.txt に従う',
+      '実行周期',
+      'TTL',
+      '削除の割合しきい値',
+      '最小件数',
+    ])
+    expect(byKey(rows, 'connectorType')).toMatchObject({ text: 'Web サイト' })
+    // ラベルと値の対応(一覧の取り違えは、件数だけでは分からない)
+    const previewOf = (key: string) => {
+      const value = byKey(rows, key)
+      return value?.kind === 'patterns' ? value.preview : undefined
+    }
+    expect(previewOf('startUrls')).toEqual(WEB_CONFIG.start_urls)
+    expect(previewOf('includePrefixes')).toEqual(WEB_CONFIG.include_prefixes)
+    expect(previewOf('excludePrefixes')).toEqual(WEB_CONFIG.exclude_prefixes)
+    expect(previewOf('loginUrlPrefixes')).toEqual(WEB_CONFIG.login_url_prefixes)
+    expect(byKey(rows, 'requestIntervalSeconds')).toMatchObject({ text: '2.5 秒', suffix: null })
+    expect(byKey(rows, 'maxPages')).toMatchObject({ text: '50,000 ページ', suffix: null })
+    expect(byKey(rows, 'obeyRobots')).toMatchObject({
+      text: 'はい',
+      suffix: '(既定)',
+      warning: false,
+    })
+  })
+
+  it('任意の項目がなければ、既定の表示(範囲は「自動」、一覧は「なし」)', () => {
+    const rows = rowsOf({ start_urls: ['https://a.example/'] })
+
+    expect(byKey(rows, 'includePrefixes')).toMatchObject({
+      text: '自動',
+      muted: false,
+      notes: ['各起点の URL の場所から決まります。'],
+    })
+    expect(byKey(rows, 'excludePrefixes')).toMatchObject({ count: 0, emptyText: 'なし' })
+    expect(byKey(rows, 'loginUrlPrefixes')).toMatchObject({ count: 0, emptyText: 'なし' })
+    expect(byKey(rows, 'requestIntervalSeconds')).toMatchObject({
+      text: '1 秒',
+      suffix: '(既定)',
+    })
+    expect(byKey(rows, 'maxPages')).toMatchObject({ text: '10,000 ページ', suffix: '(既定)' })
+  })
+
+  it('robots.txt がオフなら、警告と補足', () => {
+    const rows = rowsOf({ start_urls: ['https://a.example/'], obey_robots: false })
+
+    expect(byKey(rows, 'obeyRobots')).toMatchObject({
+      text: 'いいえ',
+      warning: true,
+      suffix: null,
+      notes: ['サイトが robots.txt で禁止している URL も取得します。'],
+    })
+  })
+
+  it('型が違う・範囲外の項目は、その行だけ読めない', () => {
+    const rows = rowsOf({
+      start_urls: 'https://a.example/',
+      request_interval_seconds: 0,
+      max_pages: '10',
+      obey_robots: false,
+    })
+
+    for (const key of ['startUrls', 'requestIntervalSeconds', 'maxPages']) {
+      expect(byKey(rows, key)).toEqual({ kind: 'unreadable' })
+    }
+    expect(byKey(rows, 'obeyRobots')).toMatchObject({ text: 'いいえ' })
   })
 })

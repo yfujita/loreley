@@ -7,13 +7,23 @@ import {
   parseTtl,
   validateDescription,
 } from '@/admin/lib/validation/rules'
-import { validatePatternList, validateRoot } from '@/admin/lib/validation/patterns'
 import type { ErrorSummaryItem } from '@/shared/ui/ErrorSummary.vue'
 
-import type { PatternListKey } from '@/admin/features/sources/form/connectors/fileSystem'
-import { FORM_FIELD_IDS, patternAddId, patternRowId } from '@/admin/features/sources/form/fieldIds'
+import {
+  CONNECTORS,
+  CONNECTOR_TYPES,
+  type ConfigFieldKey,
+  type ListKey,
+} from '@/admin/features/sources/form/connectors/registry'
+import {
+  configFieldId,
+  FORM_FIELD_IDS,
+  isListKey,
+  listAddId,
+  listRowId,
+} from '@/admin/features/sources/form/fieldIds'
 import type {
-  PatternListErrors,
+  ListErrors,
   SourceFormErrors,
   SourceFormMode,
   SourceFormValues,
@@ -21,16 +31,6 @@ import type {
 
 function failureOf(result: { ok: true } | { ok: false; message: string }): string | undefined {
   return result.ok ? undefined : result.message
-}
-
-function patternErrors(patterns: readonly string[]): PatternListErrors | undefined {
-  const { listMessage, rowMessages } = validatePatternList(patterns)
-  const rows: Record<number, string> = {}
-  rowMessages.forEach((message, index) => {
-    if (message !== null) rows[index] = message
-  })
-  if (listMessage === null && Object.keys(rows).length === 0) return undefined
-  return { ...(listMessage !== null && { list: listMessage }), rows }
 }
 
 /**
@@ -59,12 +59,7 @@ export function validateSourceForm(
   const description = validateDescription(values.description)
   if (description !== null) errors.description = description
 
-  const root = validateRoot(values.connectorConfig.root)
-  if (root !== null) errors.root = root
-  const includePatterns = patternErrors(values.connectorConfig.includePatterns)
-  if (includePatterns !== undefined) errors.includePatterns = includePatterns
-  const excludePatterns = patternErrors(values.connectorConfig.excludePatterns)
-  if (excludePatterns !== undefined) errors.excludePatterns = excludePatterns
+  Object.assign(errors, CONNECTORS[values.connectorType].validate(values.connectorConfigs))
 
   if (options.requireCron === true && values.scheduleCron.trim() === '') {
     errors.scheduleCron = CRON_UNREADABLE_MESSAGE
@@ -79,9 +74,14 @@ export function validateSourceForm(
   return errors
 }
 
-const PATTERN_LISTS: readonly PatternListKey[] = ['includePatterns', 'excludePatterns']
+// 全種別の取得設定の項目(エラー要約の順)。エラーは選択中の種別の分しか入らないので、まとめて走査できる。
+const CONFIG_KEYS = CONNECTOR_TYPES.flatMap((type) => CONNECTORS[type].configKeys)
+const SUMMARY_LABELS = Object.assign(
+  {},
+  ...CONNECTOR_TYPES.map((type) => CONNECTORS[type].summaryLabels),
+) as Partial<Record<ConfigFieldKey | ListKey, string>>
 
-/** エラー要約の項目(画面の上から下の順。行・項目のエラーと同じ文言)。 */
+/** エラー要約の項目(画面の上から下の順。行・項目のエラーと同じ文言。項目名を付ける種別は、前に添える)。 */
 export function toSummaryItems(errors: SourceFormErrors): ErrorSummaryItem[] {
   const items: ErrorSummaryItem[] = []
   const add = (fieldId: string, message: string | undefined) => {
@@ -91,15 +91,26 @@ export function toSummaryItems(errors: SourceFormErrors): ErrorSummaryItem[] {
   add(FORM_FIELD_IDS.sourceId, errors.sourceId)
   add(FORM_FIELD_IDS.connectorType, errors.connectorType)
   add(FORM_FIELD_IDS.description, errors.description)
-  add(FORM_FIELD_IDS.root, errors.root)
-  for (const list of PATTERN_LISTS) {
-    const listErrors = errors[list]
+  for (const key of CONFIG_KEYS) {
+    const label = SUMMARY_LABELS[key]
+    if (!isListKey(key)) {
+      const message = errors[key]
+      if (message !== undefined) {
+        add(configFieldId(key), label === undefined ? message : `${label}: ${message}`)
+      }
+      continue
+    }
+    const listErrors = errors[key]
     if (listErrors === undefined) continue
     for (const [index, message] of Object.entries(listErrors.rows)) {
-      add(patternRowId(list, Number(index)), message)
+      const row = Number(index)
+      add(
+        listRowId(key, row),
+        label === undefined ? message : `${label}(${row + 1} 行目): ${message}`,
+      )
     }
     // 添字のない配列のエラーは、追加ボタンへ導く(行ではなく一覧のエラー)
-    add(patternAddId(list), listErrors.list)
+    add(listAddId(key), listErrors.list)
   }
   add(FORM_FIELD_IDS.scheduleCron, errors.scheduleCron)
   add(FORM_FIELD_IDS.ttl, errors.ttl)
@@ -112,21 +123,20 @@ export function hasFormErrors(errors: SourceFormErrors): boolean {
   return toSummaryItems(errors).length > 0
 }
 
-const SCALAR_ERROR_KEYS = [
+const COMMON_ERROR_KEYS = [
   'sourceId',
   'connectorType',
   'description',
-  'root',
   'scheduleCron',
   'ttl',
   'ratioThresholdPercent',
   'minDeleteCount',
 ] as const
 
-function mergePatternErrors(
-  server: PatternListErrors | undefined,
-  client: PatternListErrors | undefined,
-): PatternListErrors | undefined {
+function mergeListErrors(
+  server: ListErrors | undefined,
+  client: ListErrors | undefined,
+): ListErrors | undefined {
   if (server === undefined && client === undefined) return undefined
   const list = server?.list ?? client?.list
   return { ...(list !== undefined && { list }), rows: { ...client?.rows, ...server?.rows } }
@@ -138,13 +148,18 @@ export function mergeFormErrors(
   client: SourceFormErrors,
 ): SourceFormErrors {
   const merged: SourceFormErrors = {}
-  for (const key of SCALAR_ERROR_KEYS) {
+  for (const key of COMMON_ERROR_KEYS) {
     const message = server[key] ?? client[key]
     if (message !== undefined) merged[key] = message
   }
-  const include = mergePatternErrors(server.includePatterns, client.includePatterns)
-  if (include !== undefined) merged.includePatterns = include
-  const exclude = mergePatternErrors(server.excludePatterns, client.excludePatterns)
-  if (exclude !== undefined) merged.excludePatterns = exclude
+  for (const key of CONFIG_KEYS) {
+    if (isListKey(key)) {
+      const listErrors = mergeListErrors(server[key], client[key])
+      if (listErrors !== undefined) merged[key] = listErrors
+    } else {
+      const message = server[key] ?? client[key]
+      if (message !== undefined) merged[key] = message
+    }
+  }
   return merged
 }

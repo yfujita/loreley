@@ -22,6 +22,20 @@ export const FILE_SYSTEM_CONFIG = {
   include_hidden: false,
 }
 
+/**
+ * `web` の取得設定(すべて既定と違う値。`obey_robots` だけ既定)。
+ * 画面が保存値を並べ替え・正規化しないことも確かめられるよう、一覧はソート順にせず、起点の 1 件は正規形でない表記にする。
+ */
+export const WEB_CONFIG = {
+  start_urls: ['https://wiki.example/guide/', 'HTTPS://Wiki.Example:443/docs/%7e/index.html'],
+  include_prefixes: ['https://wiki.example/guide/', 'https://wiki.example/docs/'],
+  exclude_prefixes: ['https://wiki.example/docs/archive/'],
+  login_url_prefixes: ['https://sso.example/login'],
+  request_interval_seconds: 2.5,
+  max_pages: 50000,
+  obey_robots: true,
+}
+
 export function sourceListItem(overrides: Partial<SourceListItem> = {}): SourceListItem {
   return {
     source_id: 'demo-handbook',
@@ -196,6 +210,9 @@ export function sourceDetail(overrides: Partial<SourceDetailResponse> = {}): Sou
 /** EP-02 の詳細。 */
 export const sourceDetails = {
   normal: () => sourceDetail(),
+  /** `web` のデータソース */
+  web: (config: Record<string, unknown> = WEB_CONFIG) =>
+    sourceDetail({ connector_type: 'web', connector_config: { ...config } }),
   /** 未実行(直近のジョブなし) */
   neverCrawled: () => sourceDetail({ last_crawl: null, last_completed_at: null }),
   /** ロック状態 7 値(`none`・`held_crawl`・`held_delete`・`lease_expired`・`orphan`・`just_acquired`・`unknown`) */

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  withFileSystemConfig,
+  withWebConfig,
+} from '../../../../../tests/support/admin/sourceFormValues'
+
+import {
   CRON_UNREADABLE_MESSAGE,
   hasFormErrors,
   mergeFormErrors,
@@ -13,13 +18,7 @@ function valid(overrides: Partial<SourceFormValues> = {}): SourceFormValues {
   return {
     ...emptySourceFormValues(),
     sourceId: 'demo',
-    connectorConfig: {
-      root: '/data',
-      includePatterns: [],
-      excludePatterns: [],
-      followSymlinks: false,
-      includeHidden: false,
-    },
+    connectorConfigs: withFileSystemConfig({ root: '/data' }),
     ttlValue: '30',
     ratioThresholdPercent: '20',
     minDeleteCount: '10',
@@ -75,7 +74,7 @@ describe('validateSourceForm(送信時に全項目を検証する。sources 2.3�
 
     const errors = validateSourceForm(
       valid({
-        connectorConfig: { ...valid().connectorConfig, includePatterns: patterns },
+        connectorConfigs: withFileSystemConfig({ root: '/data', includePatterns: patterns }),
       }),
       'create',
     )
@@ -124,17 +123,79 @@ describe('読めない cron(requireCron。E 7.6): cron 式の入力か「手動�
   })
 })
 
+describe('web の検証とエラー要約(sources v0.4 2.3.4・2.4)', () => {
+  const webValues = (overrides: Parameters<typeof withWebConfig>[0]) =>
+    valid({ connectorType: 'web', connectorConfigs: withWebConfig(overrides) })
+
+  it('S3 の初期値で送ると、起点の URL の 1 行目だけがエラー。FS の項目は検証しない', () => {
+    const errors = validateSourceForm(webValues({}), 'create')
+
+    expect(errors).toEqual({ startUrls: { rows: { 0: '起点の URL を入力してください' } } })
+  })
+
+  it('起点が 0 行なら、一覧のエラー', () => {
+    const errors = validateSourceForm(webValues({ startUrls: [] }), 'create')
+
+    expect(errors.startUrls?.list).toBe('起点の URL を 1 件以上入力してください')
+  })
+
+  it.each([
+    ['startUrls', 20, '起点の URL は 20 件までです'],
+    ['includePrefixes', 50, '巡回する範囲は 50 件までです'],
+    ['excludePrefixes', 100, '除外する URL は 100 件までです'],
+    ['loginUrlPrefixes', 20, 'ログイン画面の URL は 20 件までです'],
+  ] as const)('%s は %i 件まで', (list, max, message) => {
+    const urls = (count: number) =>
+      Array.from({ length: count }, (_, index) => `https://a.example/${index}/`)
+    const withList = (count: number) =>
+      validateSourceForm(
+        webValues({ startUrls: ['https://a.example/'], [list]: urls(count) }),
+        'create',
+      )[list]
+
+    expect(withList(max)).toBeUndefined()
+    expect(withList(max + 1)?.list).toBe(message)
+  })
+
+  it('要約は画面の順で、行は「ラベル(n 行目)」、数値は「ラベル」を付ける', () => {
+    const errors = validateSourceForm(
+      webValues({
+        startUrls: ['https://a.example/', 'a.example'],
+        excludePrefixes: [''],
+        requestIntervalSeconds: '90',
+        maxPages: '1.5',
+      }),
+      'create',
+    )
+
+    expect(toSummaryItems(errors)).toEqual([
+      {
+        fieldId: 'source-form-start-urls-1',
+        message: '起点の URL(2 行目): http:// または https:// で始まる URL で入力してください',
+      },
+      {
+        fieldId: 'source-form-exclude-prefixes-0',
+        message: '除外する URL(1 行目): URL を入力するか、この行を削除してください',
+      },
+      {
+        fieldId: 'source-form-request-interval-seconds',
+        message: 'リクエストの間隔: 0.5 以上 60 以下で入力してください',
+      },
+      { fieldId: 'source-form-max-pages', message: 'ページ数の上限: 整数で入力してください' },
+    ])
+  })
+})
+
 describe('toSummaryItems(エラー要約。画面の上から下の順。要約の文言は項目のエラーと同一)', () => {
   it('項目へのリンク先(id)と文言を、画面の順に並べる', () => {
     const errors = validateSourceForm(
       valid({
         sourceId: '',
-        connectorConfig: {
-          ...valid().connectorConfig,
+        connectorConfigs: withFileSystemConfig({
           root: 'relative',
           includePatterns: ['ok', ''],
           excludePatterns: ['\\'],
-        },
+        }),
         ttlValue: '',
         minDeleteCount: 'x',
       }),
@@ -161,10 +222,10 @@ describe('toSummaryItems(エラー要約。画面の上から下の順。要約�
   it('添字のない配列のエラーは、追加ボタンへのリンクにする(行ではなく一覧のエラー)', () => {
     const errors = validateSourceForm(
       valid({
-        connectorConfig: {
-          ...valid().connectorConfig,
+        connectorConfigs: withFileSystemConfig({
+          root: '/data',
           excludePatterns: Array.from({ length: 101 }, () => 'a'),
-        },
+        }),
       }),
       'create',
     )

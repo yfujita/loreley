@@ -64,13 +64,13 @@ export const EXPECTED_FIELDS = {
     'last_skipped_at',
     'last_job_id',
   ] as const satisfies FieldsOf<SkippedDocument>,
-  // `title` は「なければ null」(画面は「(タイトルなし)」)
+  // `title` は「なければ null」(画面は「(タイトルなし)」)。`source_updated_at` も「なければ null」(`web` の文書は
+  // 持たないことがある。画面は「なし」)
   extractFailedDocument: [
     'document_id',
     'external_id',
     'mime_type',
     'size',
-    'source_updated_at',
     'last_seen_at',
   ] as const satisfies FieldsOf<ExtractFailedDocument>,
   // `size` は「分かる場合だけ」(画面は「不明」)
@@ -86,7 +86,6 @@ export const EXPECTED_FIELDS = {
     'document_id',
     'external_id',
     'mime_type',
-    'source_updated_at',
     'indexed_at',
   ] as const satisfies FieldsOf<SummaryPendingDocument>,
 } as const

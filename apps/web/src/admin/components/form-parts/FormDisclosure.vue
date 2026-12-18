@@ -5,10 +5,14 @@
 // (エラー要約のリンクは、開いてから項目にフォーカスを移す)。要約は閉じていても読み上げられるテキスト。
 import { computed } from 'vue'
 
+import { mdiAlertOutline } from '@/shared/theme/icons'
+
 defineProps<{
   title: string
   /** 現在の値の要約(閉じていても何が設定されているか分かる) */
   summary: string
+  /** 要約の末尾に、目立たせて出す注意(なければ出さない) */
+  summaryWarning?: string
   testid?: string
 }>()
 
@@ -29,7 +33,15 @@ const selected = computed<string | undefined>({
       <v-expansion-panel-title class="form-disclosure__title">
         <span class="form-disclosure__heading">
           <span class="text-body-strong">{{ title }}</span>
-          <span class="text-caption-sm text-on-surface-variant">{{ summary }}</span>
+          <span class="text-caption-sm text-on-surface-variant"
+            >{{ summary
+            }}<template v-if="summaryWarning !== undefined">
+              /
+              <span class="form-disclosure__warning"
+                ><v-icon :icon="mdiAlertOutline" size="14" />{{ summaryWarning }}</span
+              ></template
+            ></span
+          >
         </span>
       </v-expansion-panel-title>
       <v-expansion-panel-text>
@@ -63,6 +75,13 @@ const selected = computed<string | undefined>({
 }
 .form-disclosure__heading > span {
   overflow-wrap: anywhere;
+}
+.form-disclosure__warning {
+  font-weight: 600;
+  color: rgb(var(--v-theme-on-warning-container));
+}
+.form-disclosure__warning :deep(.v-icon) {
+  margin-right: 2px;
 }
 .form-disclosure :deep(.v-expansion-panel-text__wrapper) {
   padding: 4px 16px 16px;

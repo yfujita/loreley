@@ -2,31 +2,27 @@
 // S3 登録・S4 編集の共有フォーム(AF-1。sources 2 章・E 7 章)。1 本の `<form>` に 4 つのカード(基本・取得設定・実行周期・削除の判断)。
 // 状態(値・検証・サーバーのエラー・送信中)は `useSourceForm` が持つ。ここは並べるだけ。S4 は取得した設定(`initial`)で始める。
 // 入力欄は自前でヘルプ・エラーを出すので、すべて `hide-details` を付ける(Vuetify の詳細領域の空の `role="alert"` を出さない。0011)。
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch, type Component } from 'vue'
 
 import DetailCard from '@/admin/components/detail-card/DetailCard.vue'
-import FormDisclosure from '@/admin/components/form-parts/FormDisclosure.vue'
-import PatternListInput from '@/admin/components/form-parts/PatternListInput.vue'
-import SettingSwitch from '@/admin/components/form-parts/SettingSwitch.vue'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
-import { DESCRIPTION_MAX_CHARS, MAX_PATTERNS } from '@/admin/lib/validation/limits'
+import { DESCRIPTION_MAX_CHARS } from '@/admin/lib/validation/limits'
 import { countDescriptionChars } from '@/admin/lib/validation/rules'
 import { formatCount } from '@/shared/lib/number'
 import { mdiAlertOutline } from '@/shared/theme/icons'
 import ErrorSummary, { type ErrorSummaryItem } from '@/shared/ui/ErrorSummary.vue'
 import FormField from '@/shared/ui/FormField.vue'
 
+import FileSystemConfigFields from '@/admin/features/sources/components/FileSystemConfigFields.vue'
 import SourceFormAlerts from '@/admin/features/sources/components/SourceFormAlerts.vue'
+import WebConfigFields from '@/admin/features/sources/components/WebConfigFields.vue'
 import { useSourceForm } from '@/admin/features/sources/composables/useSourceForm'
 import {
-  DEFAULT_EXTENSIONS,
-  FILE_SYSTEM_FIELDS,
-  FILE_SYSTEM_TYPE_LABEL,
-  hasNonDefaultAdvancedConfig,
-  PATTERN_SYNTAX_HELP,
-  summarizeAdvancedConfig,
-} from '@/admin/features/sources/form/connectors/fileSystem'
-import { FORM_FIELD_IDS } from '@/admin/features/sources/form/fieldIds'
+  CONNECTORS,
+  CONNECTOR_TYPES,
+  type ConnectorType,
+} from '@/admin/features/sources/form/connectors/registry'
+import { configFieldId, FORM_FIELD_IDS, isListKey } from '@/admin/features/sources/form/fieldIds'
 import {
   roundedNoticeText,
   type RoundedNotice,
@@ -71,19 +67,42 @@ const isCreate = props.mode === 'create'
 const testidPrefix = isCreate ? 's3' : 's4'
 const saveLabel = isCreate ? '登録' : '保存'
 
-// ── 詳細な取得設定(折りたたみ): S3 は閉じて始める。S4 は既定と違う値があれば開く。エラーがあるときは開く(2.3.3)
-const advancedOpen = ref(!isCreate && hasNonDefaultAdvancedConfig(props.initial.connectorConfig))
-const advancedSummary = computed(() => summarizeAdvancedConfig(values.connectorConfig))
+// ── 種別(`connector_type`): 取得設定のカードの中身は、種別ごとの入力欄に差し替える
 
-const includeDisplay = computed(() => form.patternDisplay('includePatterns'))
-const excludeDisplay = computed(() => form.patternDisplay('excludePatterns'))
+const CONFIG_FIELD_COMPONENTS: Readonly<Record<ConnectorType, Component>> = {
+  file_system: FileSystemConfigFields,
+  web: WebConfigFields,
+}
+const connector = computed(() => CONNECTORS[values.connectorType])
+const connectorTypeItems = CONNECTOR_TYPES.map((type) => ({
+  title: CONNECTORS[type].typeLabel,
+  value: type,
+}))
+const typeAnnouncement = ref('')
+
+// ── 詳細な取得設定(折りたたみ): S3 は閉じて始める。S4 は既定と違う値があれば開く。エラーがあるときは開く(2.3.3)
+const advancedOpen = ref(
+  !isCreate && connector.value.hasNonDefaultAdvancedConfig(props.initial.connectorConfigs),
+)
+
+watch(
+  () => values.connectorType,
+  () => {
+    advancedOpen.value = false
+    typeAnnouncement.value = connector.value.switchedAnnouncement
+  },
+)
+
 const hasAdvancedError = computed(() =>
-  [includeDisplay.value, excludeDisplay.value].some(
-    (display) =>
+  connector.value.advancedKeys.some((key) => {
+    if (!isListKey(key)) return form.fieldError(key) !== null
+    const display = form.listDisplay(key)
+    return (
       display.list !== undefined ||
       Object.keys(display.serverRows).length > 0 ||
-      (form.submitted.value && Object.keys(display.clientRows).length > 0),
-  ),
+      (form.submitted.value && Object.keys(display.clientRows).length > 0)
+    )
+  }),
 )
 watch(hasAdvancedError, (hasError) => {
   if (hasError) advancedOpen.value = true
@@ -93,17 +112,18 @@ watch(hasAdvancedError, (hasError) => {
 const summary = useTemplateRef<InstanceType<typeof ErrorSummary>>('summary')
 const alerts = useTemplateRef<InstanceType<typeof SourceFormAlerts>>('alerts')
 
-watch(form.summaryVersion, () => void nextTick(() => summary.value?.focus()))
+watch(form.summaryVersion, () => {
+  // 利用者が閉じた折りたたみにエラーが残ったまま送信すると、`hasAdvancedError` は変化しないので、ここでも開く
+  if (hasAdvancedError.value) advancedOpen.value = true
+  void nextTick(() => summary.value?.focus())
+})
 watch(form.alertVersion, () => void nextTick(() => alerts.value?.focusAlert()))
 
-const ADVANCED_FIELD_PREFIXES = [
-  'source-form-include-patterns',
-  'source-form-exclude-patterns',
-] as const
 function onSummarySelect(item: ErrorSummaryItem): void {
-  if (ADVANCED_FIELD_PREFIXES.some((prefix) => item.fieldId.startsWith(prefix))) {
-    advancedOpen.value = true
-  }
+  const isAdvancedField = connector.value.advancedKeys.some((key) =>
+    item.fieldId.startsWith(configFieldId(key)),
+  )
+  if (isAdvancedField) advancedOpen.value = true
 }
 
 // ── 値の組み立て(入力欄の下の補足)
@@ -131,6 +151,7 @@ const descriptionHelp = isCreate
   : 'どんな文書が入っているか、何に使うかを書けます。空にして保存すると未設定になります。改行できます。'
 
 const disabled = computed(() => form.isDeleting.value)
+// 種別のセレクトも使う: 送信中に切り替えると、送った種別の失敗が、切り替えた先のフォームに出る
 const submitDisabled = computed(() => form.isSubmitting.value || form.isDeleting.value)
 const cancelTo = computed(() =>
   isCreate
@@ -178,6 +199,7 @@ function onResend(): void {
       :alert="form.alert.value"
       :is-submitting="form.isSubmitting.value"
       :resend-disabled="!form.canResend.value"
+      :shows-scope-change-warning="form.affectsRegisteredDocuments.value"
       @resend="onResend"
     />
 
@@ -224,6 +246,9 @@ function onResend(): void {
           :error="form.fieldError('connectorType')"
         >
           <template #help>
+            <span v-if="connector.typeDescription !== null" class="source-form__type-description">{{
+              connector.typeDescription
+            }}</span>
             登録後は変更できません。種別によって、「取得設定」の項目が変わります。
           </template>
           <template #default="{ inputId, describedBy, invalid }">
@@ -231,9 +256,9 @@ function onResend(): void {
               v-if="isCreate"
               :id="inputId"
               v-model="values.connectorType"
-              :items="[{ title: FILE_SYSTEM_TYPE_LABEL, value: 'file_system' }]"
+              :items="connectorTypeItems"
               hide-details
-              :disabled="disabled"
+              :disabled="submitDisabled"
               :error="invalid"
               :aria-describedby="describedBy"
               data-testid="source-form-connector-type"
@@ -242,7 +267,7 @@ function onResend(): void {
               v-else
               :id="inputId"
               class="source-form__readonly"
-              :model-value="FILE_SYSTEM_TYPE_LABEL"
+              :model-value="connector.typeLabel"
               readonly
               hide-details
               :aria-describedby="describedBy"
@@ -250,6 +275,9 @@ function onResend(): void {
             />
           </template>
         </FormField>
+        <p class="sr-only" role="status" data-testid="source-form-type-announcement">
+          {{ typeAnnouncement }}
+        </p>
 
         <FormField
           label="説明"
@@ -303,115 +331,13 @@ function onResend(): void {
 
     <DetailCard title="取得設定" testid="source-form-card-config">
       <div class="source-form__fields">
-        <FormField
-          :label="FILE_SYSTEM_FIELDS.root.label"
-          required
-          :input-id="FORM_FIELD_IDS.root"
-          :help="FILE_SYSTEM_FIELDS.root.help"
-          :error="form.fieldError('root')"
-        >
-          <template #default="{ inputId, describedBy, invalid }">
-            <v-text-field
-              :id="inputId"
-              v-model="values.connectorConfig.root"
-              class="source-form__mono"
-              autocomplete="off"
-              spellcheck="false"
-              :placeholder="FILE_SYSTEM_FIELDS.root.placeholder"
-              hide-details
-              :disabled="disabled"
-              :error="invalid"
-              :aria-invalid="invalid ? 'true' : undefined"
-              :aria-describedby="describedBy"
-              :data-testid="FILE_SYSTEM_FIELDS.root.testid"
-              @blur="form.touch('root')"
-            />
-          </template>
-        </FormField>
-
-        <FormDisclosure
-          v-model:open="advancedOpen"
-          title="詳細な取得設定"
-          :summary="advancedSummary"
-          :testid="FORM_FIELD_IDS.configDetails"
-        >
-          <div class="source-form__extensions">
-            <p class="text-body-strong">既定の拡張子(固定。ここでは変更できません)</p>
-            <ul class="source-form__chips">
-              <li v-for="extension in DEFAULT_EXTENSIONS" :key="extension" class="text-id">
-                {{ extension }}
-              </li>
-            </ul>
-            <p class="text-caption-sm text-on-surface-variant">
-              ファイル名の最後の拡張子(大文字小文字は区別しません)で判定します。
-            </p>
-          </div>
-
-          <PatternListInput
-            v-model="values.connectorConfig.includePatterns"
-            :label="FILE_SYSTEM_FIELDS.includePatterns.label"
-            :help="FILE_SYSTEM_FIELDS.includePatterns.help"
-            :emphasis="FILE_SYSTEM_FIELDS.includePatterns.emphasis"
-            :testid="FILE_SYSTEM_FIELDS.includePatterns.testid"
-            :max="MAX_PATTERNS"
-            empty-text="パターンはありません(既定の拡張子だけが対象です)"
-            :list-error="includeDisplay.list"
-            :client-row-errors="includeDisplay.clientRows"
-            :server-row-errors="includeDisplay.serverRows"
-            :show-all-errors="form.submitted.value"
-            :disabled="disabled"
-          />
-          <PatternListInput
-            v-model="values.connectorConfig.excludePatterns"
-            :label="FILE_SYSTEM_FIELDS.excludePatterns.label"
-            :help="FILE_SYSTEM_FIELDS.excludePatterns.help"
-            :emphasis="FILE_SYSTEM_FIELDS.excludePatterns.emphasis"
-            :testid="FILE_SYSTEM_FIELDS.excludePatterns.testid"
-            :max="MAX_PATTERNS"
-            empty-text="除外するパターンはありません"
-            :list-error="excludeDisplay.list"
-            :client-row-errors="excludeDisplay.clientRows"
-            :server-row-errors="excludeDisplay.serverRows"
-            :show-all-errors="form.submitted.value"
-            :disabled="disabled"
-          />
-
-          <details class="source-form__syntax">
-            <summary>パターンの書き方と例</summary>
-            <ul>
-              <li v-for="rule in PATTERN_SYNTAX_HELP.rules" :key="rule">{{ rule }}</li>
-              <li>
-                例:
-                <code
-                  v-for="example in PATTERN_SYNTAX_HELP.examples"
-                  :key="example"
-                  class="text-id"
-                  >{{ example }}</code
-                >
-              </li>
-              <li>{{ PATTERN_SYNTAX_HELP.note }}</li>
-            </ul>
-          </details>
-
-          <SettingSwitch
-            v-model="values.connectorConfig.followSymlinks"
-            :label="FILE_SYSTEM_FIELDS.followSymlinks.label"
-            :help="FILE_SYSTEM_FIELDS.followSymlinks.help"
-            :warning="FILE_SYSTEM_FIELDS.followSymlinks.warning"
-            :default-value="false"
-            :testid="FILE_SYSTEM_FIELDS.followSymlinks.testid"
-            :disabled="disabled"
-          />
-          <SettingSwitch
-            v-model="values.connectorConfig.includeHidden"
-            :label="FILE_SYSTEM_FIELDS.includeHidden.label"
-            :help="FILE_SYSTEM_FIELDS.includeHidden.help"
-            :warning="FILE_SYSTEM_FIELDS.includeHidden.warning"
-            :default-value="false"
-            :testid="FILE_SYSTEM_FIELDS.includeHidden.testid"
-            :disabled="disabled"
-          />
-        </FormDisclosure>
+        <component
+          :is="CONFIG_FIELD_COMPONENTS[values.connectorType]"
+          v-model="values.connectorConfigs[values.connectorType]"
+          v-model:advanced-open="advancedOpen"
+          :form="form"
+          :disabled="disabled"
+        />
       </div>
     </DetailCard>
 
@@ -637,7 +563,8 @@ function onResend(): void {
   gap: 20px;
   padding: 16px;
 }
-.source-form__mono :deep(input) {
+/* 取得設定の入力欄は子コンポーネントにあるので、共通の見た目は `.source-form` の下の全体に当てる */
+.source-form :deep(.source-form__mono input) {
   font-family: var(--font-mono);
   font-size: 0.8125rem;
 }
@@ -676,20 +603,20 @@ function onResend(): void {
   border-style: dashed;
 }
 /* 単位つきの入力は最大 280px。狭い幅では幅いっぱい(DS 4.6) */
-.source-form__affix {
+.source-form :deep(.source-form__affix) {
   display: flex;
   align-items: stretch;
   max-width: 280px;
 }
-.source-form__affix :deep(.v-input) {
+.source-form :deep(.source-form__affix .v-input) {
   flex: 1 1 auto;
   min-width: 0;
 }
-.source-form__affix :deep(.v-field) {
+.source-form :deep(.source-form__affix .v-field) {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
-.source-form__suffix {
+.source-form :deep(.source-form__suffix) {
   display: flex;
   align-items: center;
   padding: 0 12px;
@@ -699,38 +626,13 @@ function onResend(): void {
   background: rgb(var(--v-theme-surface-variant));
   color: rgb(var(--v-theme-on-surface-variant));
 }
-.source-form__extensions {
-  display: grid;
-  gap: 4px;
-}
-.source-form__extensions p {
-  margin: 0;
-}
-.source-form__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.source-form__chips li {
-  padding: 0 8px;
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 4px;
-  background: rgb(var(--v-theme-surface-variant));
-}
-.source-form__syntax summary {
+.source-form :deep(.source-form__syntax summary) {
   cursor: pointer;
   font-weight: 600;
   padding: 4px 0;
 }
-.source-form__syntax ul {
-  margin: 4px 0 0;
-  padding-left: 20px;
-}
-.source-form__syntax code {
-  margin-right: 8px;
+.source-form__type-description {
+  display: block;
 }
 .source-form__notice {
   display: inline-flex;
@@ -764,7 +666,7 @@ function onResend(): void {
   .source-form__description :deep(.v-field) {
     min-height: 96px;
   }
-  .source-form__affix {
+  .source-form :deep(.source-form__affix) {
     max-width: none;
   }
 }

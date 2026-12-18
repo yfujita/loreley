@@ -2,7 +2,7 @@
 //
 // - 入力欄の文字列は、検証してから数値にする(JSON の型は厳密。`"30"` を送らない)
 // - `ttl_days` か `ttl_seconds` の**一方だけ**をキーに持たせる。使わない方は `null` でもなく、キーごと省く(実行時は `null` を 400 `type` で拒否する)
-// - `connector_config` は 5 項目を常に全部送る(空配列・`false` も省略しない)
+// - `connector_config` は選択中の種別の項目を常に全部送る(`file_system` は 5 項目、`web` は 7 項目。空配列・`false` も省略しない)
 // - S4 は `source_id`・`connector_type` を含めない(含めると 400 `unknown_field`)。全置換なので必須項目を省略しない
 // - `description` は前後の空白を除き、空なら `null`。S4 で省略すると `null` になる(全置換)ので、常に明示して送る
 // - `schedule_cron` の空は `null`(手動のみ。S4 で省略すると `null` になるが、明示して送る)
@@ -16,7 +16,7 @@ import {
   normalizeDescription,
 } from '@/admin/lib/validation/rules'
 
-import { toConnectorConfig } from '@/admin/features/sources/form/connectors/fileSystem'
+import { CONNECTORS } from '@/admin/features/sources/form/connectors/registry'
 import type { SourceFormValues } from '@/admin/features/sources/form/sourceFormModel'
 
 /** S4(EP-04)の本文。`source_id`・`connector_type` を除いた部分で、S3 の本文の土台にもなる。 */
@@ -24,12 +24,13 @@ export function toUpdateRequest(values: SourceFormValues): UpdateSourceBody | nu
   const ttl = parseTtl(values.ttlValue)
   const ratio = parseRatioThreshold(values.ratioThresholdPercent)
   const minDeleteCount = parseMinDeleteCount(values.minDeleteCount)
-  if (!ttl.ok || !ratio.ok || !minDeleteCount.ok) return null
+  const connectorConfig = CONNECTORS[values.connectorType].toRequestConfig(values.connectorConfigs)
+  if (!ttl.ok || !ratio.ok || !minDeleteCount.ok || connectorConfig === null) return null
 
   const scheduleCron = values.scheduleCron.trim()
   return {
     description: normalizeDescription(values.description),
-    connector_config: toConnectorConfig(values.connectorConfig),
+    connector_config: connectorConfig,
     ...(values.ttlMode === 'days' ? { ttl_days: ttl.value } : { ttl_seconds: ttl.value }),
     ratio_threshold_percent: ratio.value,
     min_delete_count: minDeleteCount.value,

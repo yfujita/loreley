@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
+import {
+  withFileSystemConfig,
+  withWebConfig,
+} from '../../../../../tests/support/admin/sourceFormValues'
+
 import { describeError, type ErrorDescription } from '@/admin/api'
 import type { ApiError } from '@/shared/api/apiError'
 
@@ -34,7 +39,10 @@ function failureOf(
   const description = describeError(error, {
     operation: mode === 'create' ? 'registerSource' : 'updateSource',
   })
-  return { failure: describeSaveFailure(description, { mode }), description }
+  return {
+    failure: describeSaveFailure(description, { mode, connectorType: 'file_system' }),
+    description,
+  }
 }
 
 const configInvalid = (
@@ -496,18 +504,201 @@ describe('接続エラー・結果不明(E 6.3・6.5)', () => {
   )
 })
 
+describe('web の config_invalid(sources v0.4 2.3.4。固定文は Web Connector 設計 3.2)', () => {
+  const webFailureOf = (field: string, detail: string) => {
+    const description = describeError(configInvalid([{ field, detail }]), {
+      operation: 'registerSource',
+    })
+    return describeSaveFailure(description, { mode: 'create', connectorType: 'web' })
+  }
+
+  const LONG = 'URL が長すぎます(2,048 バイト以内。日本語などは符号化されると長くなります)'
+  const NOT_HTTP = 'http:// または https:// で始まる URL で入力してください'
+  const FORM =
+    'URL の形式が正しくありません。例: https://wiki.example/docs/(ホストは半角英数字で入力してください。日本語ドメインは使えません)'
+  const USERINFO = 'ユーザー名・パスワード(user:pass@)は使えません。認証が必要なサイトは対象外です'
+  const FRAGMENT = '「#」以降(フラグメント)は使えません'
+  const QUERY = '「?」以降(クエリ)は指定できません。URL の先頭部分(パスまで)を入力してください'
+  const SECRET =
+    'URL に認証値(token・password・signature・api_key など)が含まれています。認証値を除いた URL を指定してください。認証が必要なサイトは対象外です'
+  const SESSION =
+    'URL にセッション ID(jsessionid・phpsessid・sid など)が含まれています。セッション ID を除いた URL を指定してください'
+  const UNCONNECTABLE =
+    '接続できないアドレスです。localhost・ループバック・リンクローカルなど、固定で拒否しているアドレスは指定できません'
+  const DUPLICATE =
+    '他の行と同じ URL です(スキーム・ホストの大文字小文字・既定のポートなどをそろえたあとで一致します)'
+  const OUT_OF_SCOPE =
+    'この起点は、巡回する範囲の外にあります。「巡回する範囲」・「除外する URL」の設定と、対象外の拡張子(画像・動画・圧縮ファイルなど)を確認してください'
+
+  const URL_COMMON: [string, string][] = [
+    ['2048 バイトを超えている', LONG],
+    ['URL の形式でない', FORM],
+    ['http または https でない', NOT_HTTP],
+    ['ユーザー情報を含む', USERINFO],
+    ['フラグメントを含む', FRAGMENT],
+    ['秘密情報を含みうるパラメータを含む', SECRET],
+    ['セッション ID を含む', SESSION],
+  ]
+  const ROW_CASES = {
+    startUrls: [
+      ...URL_COMMON,
+      ['接続できないホスト', UNCONNECTABLE],
+      ['重複している', DUPLICATE],
+      ['範囲の外にある', OUT_OF_SCOPE],
+    ],
+    includePrefixes: [
+      ...URL_COMMON,
+      ['クエリを含む', QUERY],
+      ['接続できないホスト', UNCONNECTABLE],
+    ],
+    excludePrefixes: [...URL_COMMON, ['クエリを含む', QUERY]],
+    loginUrlPrefixes: [...URL_COMMON, ['クエリを含む', QUERY]],
+  } as const
+  const API_NAMES = {
+    startUrls: 'start_urls',
+    includePrefixes: 'include_prefixes',
+    excludePrefixes: 'exclude_prefixes',
+    loginUrlPrefixes: 'login_url_prefixes',
+  } as const
+
+  for (const [list, cases] of Object.entries(ROW_CASES)) {
+    const key = list as keyof typeof API_NAMES
+    it.each(cases.map(([detail, message]) => [detail, message]))(
+      `${API_NAMES[key]} の行: %s`,
+      (detail, message) => {
+        const failure = webFailureOf(`connector_config.${API_NAMES[key]}[2]`, detail as string)
+
+        expect(failure.fieldErrors).toEqual({ [key]: { rows: { 2: message } } })
+        expect(failure.alert).toBeNull()
+      },
+    )
+  }
+
+  it.each([
+    ['start_urls', '空の配列', 'startUrls', '起点の URL を 1 件以上入力してください'],
+    ['start_urls', '20 件を超えている', 'startUrls', '起点の URL は 20 件までです'],
+    ['include_prefixes', '50 件を超えている', 'includePrefixes', '巡回する範囲は 50 件までです'],
+    ['exclude_prefixes', '100 件を超えている', 'excludePrefixes', '除外する URL は 100 件までです'],
+    [
+      'login_url_prefixes',
+      '20 件を超えている',
+      'loginUrlPrefixes',
+      'ログイン画面の URL は 20 件までです',
+    ],
+  ])('%s の一覧: %s', (name, detail, key, message) => {
+    const failure = webFailureOf(`connector_config.${name}`, detail)
+
+    expect(failure.fieldErrors).toEqual({ [key]: { rows: {}, list: message } })
+    expect(failure.alert).toBeNull()
+  })
+
+  it.each([
+    ['request_interval_seconds', '数値でない', 'requestIntervalSeconds', '数値で入力してください'],
+    [
+      'request_interval_seconds',
+      '範囲外',
+      'requestIntervalSeconds',
+      '0.5 以上 60 以下で入力してください',
+    ],
+    ['max_pages', '整数でない', 'maxPages', '整数で入力してください'],
+    ['max_pages', '範囲外', 'maxPages', '1 以上 100,000 以下で入力してください'],
+  ])('%s: %s', (name, detail, key, message) => {
+    const failure = webFailureOf(`connector_config.${name}`, detail)
+
+    expect(failure.fieldErrors).toEqual({ [key]: message })
+    expect(failure.alert).toBeNull()
+  })
+
+  // 画面の操作では起きない型の違反は、項目に出さず「想定外の応答です」
+  it.each([
+    ['connector_config.obey_robots', '真偽値でない'],
+    ['connector_config.start_urls[0]', '文字列でない'],
+    ['connector_config.include_prefixes', '文字列の配列でない'],
+    ['connector_config', 'オブジェクトでない'],
+    ['connector_config', '未知の項目がある'],
+    ['connector_config.start_urls', '必須の項目がない'],
+  ])('%s の「%s」は想定外の応答', (field, detail) => {
+    const failure = webFailureOf(field, detail)
+
+    expect(failure.fieldErrors).toEqual({})
+    expect(failure.alert?.kind).toBe('unexpected-response')
+  })
+
+  it.each([
+    ['connector_config.start_urls[0]', '新しい固定文'],
+    ['connector_config', '新しい固定文'],
+  ])('%s の照合できない固定文は、上部に Crawler の固定文を出す', (field, detail) => {
+    const failure = webFailureOf(field, detail)
+
+    expect(failure.fieldErrors).toEqual({})
+    expect(failure.alert?.kind).toBe('config-message')
+    expect(failure.alert?.paragraphs).toContain('crawler fixed message')
+  })
+})
+
+describe('visibleServerErrors(web。取得設定のエラーは、送った種別を選んでいる間だけ)', () => {
+  const snapshot: SourceFormValues = {
+    ...emptySourceFormValues(),
+    sourceId: 'demo',
+    connectorType: 'web',
+    connectorConfigs: withWebConfig({ startUrls: ['https://a.example/'], maxPages: '10' }),
+  }
+  const errors = {
+    sourceId: 'dup',
+    startUrls: { rows: { 0: 'row error' } },
+    maxPages: 'max error',
+  }
+
+  it('値が変わっていなければ出し、編集した項目のエラーは消す', () => {
+    expect(visibleServerErrors(errors, snapshot, snapshot)).toEqual(errors)
+    expect(
+      visibleServerErrors(errors, snapshot, {
+        ...snapshot,
+        connectorConfigs: withWebConfig({ startUrls: ['https://b.example/'], maxPages: '10' }),
+      }),
+    ).toEqual({ sourceId: 'dup', maxPages: 'max error' })
+  })
+
+  it('起点の「範囲の外にある」は、巡回する範囲・除外する URL を編集したら消す。ほかの起点のエラーは残す', () => {
+    const failed = configInvalid([
+      { field: 'connector_config.start_urls[0]', detail: '範囲の外にある' },
+    ])
+    const outOfScope = describeSaveFailure(describeError(failed, { operation: 'registerSource' }), {
+      mode: 'create',
+      connectorType: 'web',
+    }).fieldErrors
+    const current = (patch: Parameters<typeof withWebConfig>[0]): SourceFormValues => ({
+      ...snapshot,
+      connectorConfigs: withWebConfig({
+        startUrls: ['https://a.example/'],
+        maxPages: '10',
+        ...patch,
+      }),
+    })
+
+    expect(visibleServerErrors(outOfScope, snapshot, current({}))).toEqual(outOfScope)
+    for (const patch of [
+      { includePrefixes: ['https://a.example/'] },
+      { excludePrefixes: ['https://a.example/private/'] },
+    ]) {
+      expect(visibleServerErrors(outOfScope, snapshot, current(patch))).toEqual({})
+      expect(visibleServerErrors(errors, snapshot, current(patch))).toEqual(errors)
+    }
+  })
+
+  it('種別を切り替えている間は、取得設定のエラーを出さない', () => {
+    expect(
+      visibleServerErrors(errors, snapshot, { ...snapshot, connectorType: 'file_system' }),
+    ).toEqual({ sourceId: 'dup' })
+  })
+})
+
 describe('visibleServerErrors(サーバーのエラーは、その項目が編集されたら消す。E 7.1)', () => {
   const snapshot: SourceFormValues = {
     ...emptySourceFormValues(),
     sourceId: 'demo',
     ttlValue: '0',
-    connectorConfig: {
-      root: '/a',
-      includePatterns: ['a', 'b', 'c'],
-      excludePatterns: [],
-      followSymlinks: false,
-      includeHidden: false,
-    },
+    connectorConfigs: withFileSystemConfig({ root: '/a', includePatterns: ['a', 'b', 'c'] }),
   }
   const errors = {
     sourceId: 'dup',
@@ -554,7 +745,7 @@ describe('visibleServerErrors(サーバーのエラーは、その項目が編�
   it('パターンの行は、その行を編集したときだけ消える(ほかの行・一覧のエラーは残る)', () => {
     const current: SourceFormValues = {
       ...snapshot,
-      connectorConfig: { ...snapshot.connectorConfig, includePatterns: ['a', 'B', 'c'] },
+      connectorConfigs: withFileSystemConfig({ root: '/a', includePatterns: ['a', 'B', 'c'] }),
     }
 
     const visible = visibleServerErrors(errors, snapshot, current)
@@ -565,11 +756,11 @@ describe('visibleServerErrors(サーバーのエラーは、その項目が編�
   it('行を足した・消した(件数が変わった)ら、添字がずれるので、その一覧のエラーはすべて消える', () => {
     const added: SourceFormValues = {
       ...snapshot,
-      connectorConfig: { ...snapshot.connectorConfig, includePatterns: ['a', 'b', 'c', ''] },
+      connectorConfigs: withFileSystemConfig({ root: '/a', includePatterns: ['a', 'b', 'c', ''] }),
     }
     const removed: SourceFormValues = {
       ...snapshot,
-      connectorConfig: { ...snapshot.connectorConfig, includePatterns: ['a', 'c'] },
+      connectorConfigs: withFileSystemConfig({ root: '/a', includePatterns: ['a', 'c'] }),
     }
 
     expect(visibleServerErrors(errors, snapshot, added).includePatterns).toBeUndefined()

@@ -26,6 +26,19 @@ function cellOf<TValue>(
   return rowCell(doc, field, value, expectedFor(kind, field))
 }
 
+/**
+ * 更新日時。`null` は「更新日時のない文書」(値がない。DOC-P-1)。キーの欠落・型の違いは、読めない値にする
+ * (`null` と区別するために、`cellState` に渡す前に調べる)。
+ */
+function sourceUpdatedAtCell(
+  kind: ExpectedFieldsKind,
+  doc: ExtractFailedDocument | SummaryPendingDocument,
+): CellState<string> {
+  const value = doc.source_updated_at
+  if (value !== null && typeof value !== 'string') return { kind: 'unreadable' }
+  return cellOf(kind, doc, 'source_updated_at', value)
+}
+
 // ---- スキップ(AF-11) ----
 
 export type SkipReasonView =
@@ -119,12 +132,7 @@ export function toExtractFailedRow(doc: ExtractFailedDocument, rowKey: string): 
     externalId: cellOf('extractFailedDocument', doc, 'external_id', doc.external_id),
     mimeType: cellOf('extractFailedDocument', doc, 'mime_type', doc.mime_type),
     size: cellOf('extractFailedDocument', doc, 'size', doc.size),
-    sourceUpdatedAt: cellOf(
-      'extractFailedDocument',
-      doc,
-      'source_updated_at',
-      doc.source_updated_at,
-    ),
+    sourceUpdatedAt: sourceUpdatedAtCell('extractFailedDocument', doc),
     lastSeenAt: cellOf('extractFailedDocument', doc, 'last_seen_at', doc.last_seen_at),
   }
 }
@@ -146,12 +154,7 @@ export function toSummaryPendingRow(
     title: titleOf(doc.title),
     externalId: cellOf('summaryPendingDocument', doc, 'external_id', doc.external_id),
     mimeType: cellOf('summaryPendingDocument', doc, 'mime_type', doc.mime_type),
-    sourceUpdatedAt: cellOf(
-      'summaryPendingDocument',
-      doc,
-      'source_updated_at',
-      doc.source_updated_at,
-    ),
+    sourceUpdatedAt: sourceUpdatedAtCell('summaryPendingDocument', doc),
     indexedAt: cellOf('summaryPendingDocument', doc, 'indexed_at', doc.indexed_at),
   }
 }

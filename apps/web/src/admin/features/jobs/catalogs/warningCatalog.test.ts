@@ -59,7 +59,9 @@ describe('describeWarning(jobs 2.7。警告コードは Crawler 設計の案 CA-
     )
 
     expect(item.title).toBe('列挙が 0 件でした(前回は 1,284 件)')
-    expect(item.detail).toContain('共有のマウントが外れていないか確認してください。')
+    expect(item.detail).toBe(
+      '取得元の設定とアクセスを確認してください。削除対象が最小件数以下の小さなデータソースでは、割合ルールで守られません。',
+    )
     expect(item.link).toEqual({
       label: '前回のジョブ job-prev',
       to: { name: 'job-detail', params: { jobId: 'job-prev' } },
@@ -71,6 +73,34 @@ describe('describeWarning(jobs 2.7。警告コードは Crawler 設計の案 CA-
 
     expect(item.link).toBeUndefined()
     expect(item.title).toBe('列挙が 0 件でした')
+  })
+
+  describe('secret_urls_excluded(jobs v0.3 2.7)', () => {
+    it.each([
+      [3, '認証値を含みうる URL を範囲外にしました(3 件)'],
+      [1_234_567, '認証値を含みうる URL を範囲外にしました(1,234,567 件)'],
+    ])('件数 %s は見出しに出す', (count, title) => {
+      expect(describeWarning({ code: 'secret_urls_excluded', count }, 0).title).toBe(title)
+    })
+
+    it.each([undefined, null, '3', 0, -1, 1.5, Number.NaN])(
+      '件数が正の整数でない(%s)ときは、件数を出さない',
+      (count) => {
+        expect(describeWarning({ code: 'secret_urls_excluded', count }, 0).title).toBe(
+          '認証値を含みうる URL を範囲外にしました',
+        )
+      },
+    )
+
+    it('詳細は固定の文で、リンクは置かない', () => {
+      const item = describeWarning({ code: 'secret_urls_excluded', count: 1 }, 0)
+
+      expect(item.code).toBe('secret_urls_excluded')
+      expect(item.detail).toBe(
+        'token・password・signature などの名前のクエリを含む URL は、取得せず、索引にも登録していません。ジョブの状態や文書の削除には影響しません。必要なページが範囲外になっていないか、サイトの URL の形(クエリの名前)を確認してください。該当の URL は記録されません。',
+      )
+      expect(item.link).toBeUndefined()
+    })
   })
 
   it('finish_id_list_over_threshold: 件数としきい値', () => {
