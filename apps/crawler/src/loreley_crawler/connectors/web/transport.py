@@ -100,6 +100,7 @@ class ResponseHead:
     status: int
     headers: HTTPHeaderDict  # 名前の大文字小文字を区別しない。`Set-Cookie` は含まない
     content_length: int | None
+    url: str  # この応答を返した段の URL(`body_policy` が本文を読むかを決めるため)
 
     def header(self, name: str) -> str | None:
         """同じ名前のヘッダが複数あれば、`, ` でつないだ値。"""
@@ -426,7 +427,7 @@ def _response_head(response: HTTPResponse, url: str) -> ResponseHead:
     headers = response.headers.copy()
     headers.discard("set-cookie")
     headers.discard("set-cookie2")
-    return ResponseHead(response.status, headers, content_length)
+    return ResponseHead(response.status, headers, content_length, url)
 
 
 def _parse_content_length(values: list[str], url: str) -> int | None:

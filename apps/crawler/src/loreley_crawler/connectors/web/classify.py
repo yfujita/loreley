@@ -167,6 +167,16 @@ def unparsable_html_error(url: str, *, start_index: int | None) -> ConnectorErro
     return _enumeration_error(url, start_index, phrase="HTML を解析できない")
 
 
+def page_limit_error(url: str) -> ConnectorError:
+    """要求する URL の数が `max_pages` に達し、`url` 以降を判定できない。"""
+    return _enumeration_error(url, None, phrase="ページ数の上限に達した")
+
+
+def discovered_limit_error(url: str) -> ConnectorError:
+    """発見した URL の数が上限を超えた(`url` は超えた 1 件)。"""
+    return _enumeration_error(url, None, phrase="発見した URL の数が上限に達した")
+
+
 def ensure_fetched_document(status: int, *, final_url: str, external_id: str) -> None:
     """取得で得た応答が、`external_id` の文書でなければ `ConnectorError`。"""
     if final_url != external_id:

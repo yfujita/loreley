@@ -14,6 +14,7 @@ from loreley_crawler.connectors.interface import (
 )
 from loreley_crawler.connectors.registry import (
     FILE_SYSTEM,
+    WEB,
     ConnectorRegistry,
     create_connector_registry,
 )
@@ -21,12 +22,11 @@ from tests.fakes.fake_connector import CREATE, VALIDATE_CONFIG, FakeConnector, F
 from tests.fakes.fake_fs_ops import ScriptedFsOps
 
 
-def test_only_file_system_is_registered_in_the_mvp() -> None:
+def test_file_system_and_web_are_registered_in_the_mvp() -> None:
     registry = create_connector_registry()
 
-    assert FILE_SYSTEM == "file_system"
-    assert registry.registered_names == {"file_system"}
-    assert registry.find("web") is None
+    assert (FILE_SYSTEM, WEB) == ("file_system", "web")
+    assert registry.registered_names == {"file_system", "web"}
     assert registry.find("") is None
     assert registry.find("FILE_SYSTEM") is None
 

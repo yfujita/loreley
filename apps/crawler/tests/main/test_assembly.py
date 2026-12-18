@@ -68,7 +68,20 @@ def test_the_crawl_and_the_api_use_the_same_connector_registry() -> None:
 
     crawl_dependencies = executors[JobType.CRAWL]._dependencies
     assert crawl_dependencies.connector_registry is components.api_dependencies.connector_registry
-    assert components.api_dependencies.connector_registry.registered_names == {"file_system"}
+    registered = components.api_dependencies.connector_registry.registered_names
+    assert registered == {"file_system", "web"}
+
+
+def test_the_web_connector_gets_the_configured_settings() -> None:
+    config = make_config()
+
+    components, _ = make_components(config=config)
+
+    web_type = components.api_dependencies.connector_registry.find("web")
+    assert web_type is not None
+    connector: Any = web_type.create("src-web", {"start_urls": ["http://wiki.example/"]})
+    # 渡し忘れると、`max_raw_bytes` などの設定が既定値に戻る。
+    assert connector._settings is config.web
 
 
 def test_the_crawl_executor_gets_the_configured_settings() -> None:

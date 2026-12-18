@@ -13,11 +13,11 @@ from loreley_crawler.connectors.web.charset import convert_to_utf8
 from loreley_crawler.connectors.web.classify import oversize_error
 from loreley_crawler.connectors.web.html_links import HtmlPage, parse_html
 
-_HTML_MIME_TYPE = "text/html"
+HTML_MIME_TYPE = "text/html"
 _PDF_MIME_TYPE = "application/pdf"
 _MIME_TYPES_BY_CONTENT_TYPE = {
-    "text/html": _HTML_MIME_TYPE,
-    "application/xhtml+xml": _HTML_MIME_TYPE,
+    "text/html": HTML_MIME_TYPE,
+    "application/xhtml+xml": HTML_MIME_TYPE,
     "text/plain": "text/plain",
     "text/markdown": "text/markdown",
     "text/x-markdown": "text/x-markdown",
@@ -27,12 +27,14 @@ _MIME_TYPES_BY_EXTENSION = {
     "md": "text/markdown",
     "markdown": "text/markdown",
     "pdf": _PDF_MIME_TYPE,
-    "html": _HTML_MIME_TYPE,
-    "htm": _HTML_MIME_TYPE,
+    "html": HTML_MIME_TYPE,
+    "htm": HTML_MIME_TYPE,
     "txt": "text/plain",
 }
 # サーバが種類を判別できないときに返しがちな値。このときだけ拡張子で補正する。
 _UNSPECIFIC_CONTENT_TYPES = frozenset({"", "application/octet-stream", "text/plain"})
+# UTF-8 に変換する MIME(9.5)。
+_TEXT_MIME_TYPES = frozenset({HTML_MIME_TYPE, "text/plain", "text/markdown", "text/x-markdown"})
 
 _TITLE_MAX_CHARS = 512
 # これより前は、サーバの既定値や誤設定(1970-01-01 など)とみなす。閾値を変えると、既存の文書の
@@ -52,12 +54,18 @@ class BuiltDocument:
 
 def resolve_mime_type(content_type: str | None, *, url: str) -> str | None:
     """`Content-Type`(と拡張子)から文書の MIME を決める。対象外なら None。本文は見ない。"""
-    base_type = (content_type or "").partition(";")[0].strip().lower()
+    base_type = _base_type_of(content_type)
     if base_type in _UNSPECIFIC_CONTENT_TYPES:
         by_extension = _MIME_TYPES_BY_EXTENSION.get(_extension_of(url))
         if by_extension is not None:
             return by_extension
     return _MIME_TYPES_BY_CONTENT_TYPE.get(base_type)
+
+
+def fetched_mime_type(content_type: str | None, *, url: str) -> str:
+    """取得した文書の MIME。列挙の後に対象外に変わっていても返す(4.1。Indexer が判断する)。"""
+    in_scope_type = resolve_mime_type(content_type, url=url)
+    return in_scope_type or _base_type_of(content_type) or "application/octet-stream"
 
 
 def build_document(
@@ -69,22 +77,23 @@ def build_document(
     last_modified: str | None,
     fetched_at: datetime,
 ) -> BuiltDocument:
-    """本文の全体から原本(PDF 以外は UTF-8 に変換)とメタデータを作る。
+    """本文の全体から原本(テキスト系は UTF-8 に変換)とメタデータを作る。
 
     `received` は `Content-Encoding` を展開した後のバイト列、`mime_type` は `resolve_mime_type`
-    の結果。原本の大きさの上限は、返した `content` に対して呼び出し側が確かめる。
+    か `fetched_mime_type` の結果。原本の大きさの上限は、返した `content` に対して呼び出し側が
+    確かめる。
     """
     content = received
     html = None
-    if mime_type != _PDF_MIME_TYPE:
+    if mime_type in _TEXT_MIME_TYPES:
         converted = convert_to_utf8(
             received,
             http_charset=_charset_of(content_type),
-            is_html=mime_type == _HTML_MIME_TYPE,
+            is_html=mime_type == HTML_MIME_TYPE,
         )
         if converted is not None:
             content = converted
-        if mime_type == _HTML_MIME_TYPE:
+        if mime_type == HTML_MIME_TYPE:
             # 復号できない HTML も、リンクは ASCII の部分から取り出せる。
             html = parse_html(
                 converted
@@ -151,6 +160,10 @@ def ensure_within_limit(num_bytes: int, max_bytes: int) -> None:
     """原本(変換後)か、読む前に分かる大きさが上限を超えたら `oversize`。"""
     if num_bytes > max_bytes:
         raise oversize_error()
+
+
+def _base_type_of(content_type: str | None) -> str:
+    return (content_type or "").partition(";")[0].strip().lower()
 
 
 def _extension_of(url: str) -> str:
