@@ -1,5 +1,6 @@
 """列挙のテスト(Web 設計書 13.1 の `enumeration` の行。6.1 の規則 (1)〜(5)・6.5・8.1・8.2)。"""
 
+import gzip
 import logging
 
 import pytest
@@ -14,6 +15,7 @@ from loreley_crawler.connectors.web.enumeration import DistinctUrlCounter
 from loreley_crawler.connectors.web.urls import Exclusion
 from tests.connectors.web.site_support import (
     HOST,
+    REFUSED_REDIRECT_TARGETS,
     create_connector,
     drain,
     enumerate_paths,
@@ -229,6 +231,67 @@ def test_a_page_that_cannot_be_judged_fails_the_enumeration(page, phrase: str) -
             stream.next()
     assert again.value is error
     assert "/b" not in web.requested_paths
+
+
+@pytest.mark.parametrize(
+    ("page", "phrase", "settings"),
+    [
+        # 応答せずに閉じる。
+        (lambda _exchange: None, "truncated", {}),
+        (lambda exchange: exchange.wait(), "timeout", {"read_timeout_seconds": 0.2}),
+    ],
+    ids=["closed-without-response", "read-timeout"],
+)
+def test_a_page_that_does_not_answer_fails_the_enumeration(
+    page, phrase: str, settings: dict[str, object]
+) -> None:
+    pages = {"/": html("/a", "/b"), "/a": page, "/b": html()}
+    with site(pages) as web:
+        error = enumeration_failure(create_connector(web, settings=settings))
+
+    assert error.category is C.ENUMERATION_INCOMPLETE
+    assert phrase in error.message
+    assert "再試行の上限" in error.message
+    assert web.requested_paths == ["/", "/a", "/a", "/a"]
+
+
+@pytest.mark.parametrize("obey_robots", [True, False], ids=["at-robots-txt", "at-the-page"])
+@pytest.mark.parametrize(
+    ("host", "phrase"),
+    [("unknown.test", "connect"), ("denied.test", "接続できないアドレス")],
+    ids=["unresolvable", "denied-address"],
+)
+def test_a_link_to_a_host_that_cannot_be_reached_fails_the_enumeration(
+    host: str, phrase: str, obey_robots: bool
+) -> None:
+    other_url = f"http://{host}/x"
+    with site({"/": html(other_url, "/b"), "/b": html()}) as web:
+        connector = create_connector(
+            web, include_prefixes=[web.url("/"), f"http://{host}/"], obey_robots=obey_robots
+        )
+        error = enumeration_failure(connector)
+
+    assert error.category is C.ENUMERATION_INCOMPLETE
+    assert phrase in error.message
+    assert error.message.endswith(other_url)
+    assert web.requested_paths == ["/"]
+
+
+@pytest.mark.parametrize("target", REFUSED_REDIRECT_TARGETS)
+def test_a_redirect_to_a_url_excluded_by_the_scope_rules_is_not_requested(
+    target: str, caplog
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    pages = {"/docs/": html("/docs/a"), "/docs/a": redirect(target), target: html()}
+    with site(pages) as web:
+        connector = create_connector(web, "/docs/", exclude_prefixes=[web.url("/docs/skip/")])
+        error = enumeration_failure(connector)
+
+    assert error.category is C.ENUMERATION_INCOMPLETE
+    assert error.message.startswith("範囲外へ転送された: ")
+    assert web.requested_paths == ["/docs/", "/docs/a"]
+    assert "S3CRET" not in error.message
+    assert "S3CRET" not in caplog.text
 
 
 def test_a_redirect_to_the_login_page_fails_the_enumeration() -> None:
@@ -525,6 +588,44 @@ def test_an_unavailable_robots_txt_of_a_redirect_target_fails_the_enumeration() 
     assert web.requested_paths == ["/", "/a"]
 
 
+def test_the_robots_txt_of_a_redirect_target_is_retried() -> None:
+    of_other_host = in_turn(error_status("503 Service Unavailable"), robots(""))
+
+    def robots_of(exchange) -> None:
+        is_other = exchange.request.headers["Host"].startswith("other.test")
+        (of_other_host if is_other else error_status("404 Not Found"))(exchange)
+
+    with site({"/robots.txt": robots_of, "/": html("/a"), "/x": html()}) as web:
+        web.pages["/a"] = redirect(web.url("/x", host="other.test"))
+        include = [web.url("/"), web.url("/", host="other.test")]
+        refs, terminal = drain(create_connector(web, include_prefixes=include).enumerate())
+
+    assert isinstance(terminal, Completed), terminal
+    assert [ref.external_id for ref in refs] == [web.url("/"), web.url("/x", host="other.test")]
+    assert web.all_requested_paths == [
+        "/robots.txt",
+        "/",
+        "/a",
+        "/robots.txt",
+        "/robots.txt",
+        "/x",
+    ]
+
+
+def test_robots_rules_are_kept_per_origin_and_not_per_host() -> None:
+    first_pages = {"/robots.txt": robots("User-agent: *\nDisallow: /a-only\n"), "/b-only": html()}
+    second_pages = {"/robots.txt": robots("User-agent: *\nDisallow: /b-only\n"), "/a-only": html()}
+    # 同じホストで、ポートだけが違う 2 つのサイト。
+    with site(first_pages) as first, site(second_pages) as second:
+        first.pages["/"] = html("/a-only", "/b-only", second.url("/a-only"), second.url("/b-only"))
+        include = [first.url("/"), second.url("/")]
+        _refs, terminal = drain(create_connector(first, include_prefixes=include).enumerate())
+
+    assert isinstance(terminal, Completed), terminal
+    assert first.requested_paths == ["/", "/b-only"]
+    assert second.requested_paths == ["/a-only"]
+
+
 @pytest.mark.parametrize(
     ("page", "expected"),
     [
@@ -591,6 +692,21 @@ def test_lists_target_mime_types_without_reading_bodies_that_are_not_html() -> N
     assert hints["/b"] is None
     assert hints["/"] is not None
     assert "/f" not in web.requested_paths
+
+
+def test_a_compressed_pdf_has_no_size_hint() -> None:
+    # `Content-Length` は圧縮後の大きさなので、原本の大きさの見積もりに使えない。
+    pdf = reply(
+        gzip.compress(b"%PDF-1.7"),
+        content_type="application/pdf",
+        headers=("Content-Encoding: gzip",),
+    )
+    with site({"/": html("/a.pdf"), "/a.pdf": pdf}) as web:
+        refs, terminal = drain(create_connector(web).enumerate())
+
+    assert isinstance(terminal, Completed), terminal
+    assert refs[1].external_id == web.url("/a.pdf")
+    assert refs[1].size_hint is None
 
 
 def test_a_ref_carries_the_normalized_final_url() -> None:
@@ -679,6 +795,20 @@ def test_logs_the_summary_once_when_the_stream_is_closed_midway(caplog) -> None:
     message = form_rule_log(caplog)
     assert message.startswith("列挙を終えた(closed)")
     assert "セグメント数で範囲外=1" in message
+
+
+def test_logs_the_number_of_missing_pages(caplog) -> None:
+    caplog.set_level(logging.INFO)
+    pages = {
+        "/": html("/a", "/b", "/c"),
+        "/a": error_status("404 Not Found"),
+        "/b": error_status("410 Gone"),
+        "/c": error_status("451 Unavailable"),
+    }
+    with site(pages) as web:
+        enumerate_paths(web, create_connector(web))
+
+    assert "404・410=2 " in form_rule_log(caplog)
 
 
 def test_logs_the_start_of_the_enumeration(caplog) -> None:

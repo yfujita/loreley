@@ -16,6 +16,7 @@ from loreley_crawler.connectors.web import WebConnectorType, WebNet
 from loreley_crawler.connectors.web.address_guard import PendingDnsThreads
 from tests.connectors.web.site_support import (
     HOST,
+    REFUSED_REDIRECT_TARGETS,
     Site,
     connector_type,
     create_connector,
@@ -25,6 +26,7 @@ from tests.connectors.web.site_support import (
     redirect,
     reply,
     site,
+    web_log_messages,
 )
 from tests.connectors.web.transport_support import resolver
 
@@ -105,6 +107,19 @@ def test_enumerating_again_drops_the_cached_content() -> None:
     assert web.requested_paths == ["/", "/"]
 
 
+def test_a_redirected_page_is_served_from_the_cache_under_its_final_url() -> None:
+    pages = {"/": html("/old"), "/old": redirect("/new"), "/new": html()}
+    with site(pages) as web:
+        connector = create_connector(web)
+        refs, _ = drain(connector.enumerate())
+        requested_by_enumeration = list(web.requested_paths)
+
+        document = connector.fetch(refs[1], MAX_BYTES)
+
+    assert document.metadata.url == web.url("/new")
+    assert web.requested_paths == requested_by_enumeration == ["/", "/old", "/new"]
+
+
 # --- 8.3 の表 ----------------------------------------------------------------------------------
 
 
@@ -149,6 +164,20 @@ def test_a_redirect_to_the_login_page_is_permission_denied() -> None:
 
     assert error.category is C.FETCH_PERMISSION_DENIED
     assert web.requested_paths == ["/doc"]
+
+
+@pytest.mark.parametrize("target", REFUSED_REDIRECT_TARGETS)
+def test_a_redirect_to_a_url_excluded_by_the_scope_rules_is_not_followed(
+    target: str, caplog
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    with site({"/doc": redirect(target), target: plain("x")}) as web:
+        error = fetch_error(web, exclude_prefixes=[web.url("/docs/skip/")])
+
+    assert error.category is C.FETCH_NOT_FOUND
+    assert web.requested_paths == ["/doc"]
+    assert "S3CRET" not in error.message
+    assert "S3CRET" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -281,6 +310,16 @@ def test_stops_between_pages_and_never_completes_afterwards() -> None:
     assert web.requested_paths == ["/"]
 
 
+def test_does_not_complete_when_interrupted_after_the_last_page() -> None:
+    interrupt = Interrupt()
+    with site({"/": html()}) as web:
+        stream = create_connector(web, interrupt=interrupt).enumerate()
+        stream.next()
+        interrupt.is_requested = True
+        with pytest.raises(ConnectorInterrupted):
+            stream.next()
+
+
 def test_stops_before_a_redirect_step() -> None:
     interrupt = Interrupt()
     pages = {"/": interrupting(interrupt, redirect("/next")), "/next": html()}
@@ -344,6 +383,24 @@ def test_a_closed_connector_cannot_be_used() -> None:
     assert from_fetch.value.category is C.CONNECTOR_INTERNAL_ERROR
     assert from_fetch.value.scope is ErrorScope.DOCUMENT
     assert web.requested_paths == ["/"]
+
+
+def test_closing_the_connector_releases_the_unfinished_enumeration(caplog) -> None:
+    caplog.set_level(logging.INFO)
+    with site({"/": html("/a"), "/a": html()}) as web:
+        connector = create_connector(web)
+        connector.enumerate().next()
+
+        connector.close()
+        connector.close()
+
+    # 列挙の状態を手放すときに出る。`stream.close` を呼んでいなくても出る。
+    end_logs = [
+        message
+        for message in web_log_messages(caplog.records)
+        if message.startswith("列挙を終えた(closed)")
+    ]
+    assert len(end_logs) == 1
 
 
 # --- create・validate_config(8.1・12.4) --------------------------------------------------------

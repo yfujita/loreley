@@ -13,6 +13,7 @@
 
 import json
 import secrets
+import time
 from typing import Any
 
 import pytest
@@ -46,6 +47,11 @@ from web_support import (
 # 取り消しが反映されるまでの上限。1 要求の期限(10 秒)+ 待ちの刻み 1 秒(11.3)に、ジョブ記録の
 # 書き込みなどの余裕を足した値。
 CANCEL_TIMEOUT_SECONDS = 15.0
+# 429 の応答で待たせる秒数。取り消しの上限より十分に長く、`Retry-After` の上限(既定 120 秒)以内。
+RETRY_AFTER_SECONDS = 60
+# 429 を受けた Crawler が、取得のリトライの待ち(既定 1 秒)を終えて、Connector のペーシングの待ちに
+# 入るまでの秒数。
+CRAWLER_RETRY_BACKOFF_SETTLE_SECONDS = 3.0
 
 
 def test_links_out_of_scope_are_never_requested(
@@ -177,21 +183,21 @@ def test_a_crawl_of_slow_and_missing_pages_is_cancelled_during_the_enumeration(
     crawler_api: CrawlerApi, opensearch: OpenSearchProbe, web_site: WebSite, source_id: str
 ) -> None:
     """【何を確認するか】(ケース 17 の列挙中)
-    遅い応答と 404 が続くサイトのクロール中に取り消すと、期限内に `cancelled` になり、残りの
-    ページを要求しないこと。
+    遅い 404 が続くサイトのクロール中に取り消すと、期限内に `cancelled` になり、残りのページを
+    要求しないこと。
+
+    【前提と手順】
+    404 は文書にならないので、起点を返した後の列挙の `next()` は、残りのページ(30 件、1 件あたり 2 秒以上)を
+    処理し終えるまで戻らない。
 
     【期待する結果とその根拠】
-    中断は要求の前と待ちの途中で確かめる(11.3。確定 CW-K-16)。取り消さなければ 30 秒以上
-    かかるページ数にする。
+    `next()` が戻らない間は Crawler の確認点を通らないので、Connector が `interrupt` を要求の前と
+    待ちの途中で確かめないと、期限内に止まらない(11.1・11.3。確定 CW-K-16)。
     """
-    slow_names = [f"slow{number}.html" for number in range(15)]
-    missing_names = [f"missing{number}.html" for number in range(15)]
-    links = [name for pair in zip(slow_names, missing_names, strict=True) for name in pair]
-    web_site.define("index.html", html_page(*links))
-    for name in slow_names:
-        web_site.define(name, html_page(text=name, delay_secs=2.0))
-    for name in missing_names:
-        web_site.define(name, respond(404))
+    names = [f"missing{number}.html" for number in range(30)]
+    web_site.define("index.html", html_page(*names))
+    for name in names:
+        web_site.define(name, respond(404, delay_secs=2.0))
     register_web_source(crawler_api, source_id, [web_site.url("index.html")])
 
     job_id = start_crawl(crawler_api, source_id)
@@ -204,7 +210,7 @@ def test_a_crawl_of_slow_and_missing_pages_is_cancelled_during_the_enumeration(
     )
     _cancel_and_wait(crawler_api, opensearch, job_id)
 
-    assert len(web_site.requests()) < 1 + len(links)
+    assert len(web_site.requests()) < 1 + len(names)
 
 
 def test_a_crawl_is_cancelled_during_the_fetch_stage_without_skip_records(
@@ -215,28 +221,35 @@ def test_a_crawl_is_cancelled_during_the_fetch_stage_without_skip_records(
 
     【前提と手順】
     HTML 以外は、列挙では本文を読まず、取得で要求し直す(6.6)。各テキストは、1 回目(列挙)は
-    すぐ返し、2 回目(取得)は 2 秒かかる。2 回目の要求が現れた後で取り消す。
+    すぐ返し、2 回目以降(取得)は 429 と長い `Retry-After` を返す。Crawler が取得をリトライすると、
+    Connector はペーシングで `Retry-After` の時間を待つ。この待ちの途中で取り消す。
 
     【期待する結果とその根拠】
-    中断は取得の失敗ではないので、リトライ・スキップ記録・連続スキップに数えない(11.3)。
+    `fetch` の中の待ちの間は Crawler の確認点を通らないので、Connector が `interrupt` を確かめないと
+    期限内に止まらない。中断は取得の失敗ではないので、リトライ・スキップ記録・連続スキップに
+    数えない(11.3)。
     """
-    names = [f"file{number}.txt" for number in range(12)]
+    names = [f"file{number}.txt" for number in range(3)]
     web_site.define("index.html", html_page(*names))
+    limited = respond(429, headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
     for name in names:
-        web_site.define(name, text_page(name), text_page(name, delay_secs=2.0))
+        web_site.define(name, text_page(name), limited)
     register_web_source(crawler_api, source_id, [web_site.url("index.html")])
+    # 起点と各テキストの列挙と、最初の取得。
+    requests_until_limited = 1 + len(names) + 1
 
     job_id = start_crawl(crawler_api, source_id)
     poll_until(
         web_site.requests,
-        lambda found: len(found) > 1 + len(names),
+        lambda found: len(found) >= requests_until_limited,
         timeout_secs=30.0,
         poll_interval_secs=0.2,
         what="the fetch stage requesting a text file again",
     )
+    time.sleep(CRAWLER_RETRY_BACKOFF_SETTLE_SECONDS)
     job = _cancel_and_wait(crawler_api, opensearch, job_id)
 
-    assert len(web_site.requests()) < 1 + 2 * len(names), "some files must be left unfetched"
+    assert len(web_site.requests()) == requests_until_limited, "the retry must still be waiting"
     skip_query = {
         "bool": {"filter": [{"term": {"record_type": "skip"}}, {"term": {"source_id": source_id}}]}
     }

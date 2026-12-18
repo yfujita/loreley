@@ -31,6 +31,15 @@ from tests.connectors.web.transport_support import (
 HOST = "site.test"
 LOGGER_NAME = "loreley_crawler.connectors.web"
 
+# 起点 `/` か `/docs/` の範囲で、転送先にできないパス。認証値・除外接頭辞(`/docs/skip/`)・拡張子・
+# 形の規則(同じセグメントの繰り返し)に 1 つずつ当たる。
+REFUSED_REDIRECT_TARGETS = (
+    "/docs/x?token=S3CRET",
+    "/docs/skip/x",
+    "/docs/a.png",
+    "/docs/r/r/r/r",
+)
+
 
 def reply(
     body: str | bytes = b"",
@@ -108,7 +117,13 @@ def connector_type(
 ) -> WebConnectorType:
     """待ち(ペーシング・リトライ)をせず、期限の短い `WebConnectorType`。"""
     values = {"request_deadline_seconds": 5, "read_timeout_seconds": 5} | settings
-    net = loopback_net({HOST: ("127.0.0.1",), "other.test": ("127.0.0.1",)})
+    net = loopback_net(
+        {
+            HOST: ("127.0.0.1",),
+            "other.test": ("127.0.0.1",),
+            "denied.test": ("169.254.169.254",),  # 固定の拒否範囲
+        }
+    )
     return WebConnectorType(short_settings(**values), net, sleep=sleep)
 
 
