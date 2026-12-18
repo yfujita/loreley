@@ -54,7 +54,7 @@ docker compose ps
 
 ### Web サイトを取り込む
 
-認証なしでアクセスできる社内の Web サイトも取り込めます(JavaScript の描画は未対応です)。Admin View の画面はまだ対応していないので、Admin API で登録します。手順・設定・制約は [apps/crawler/README.md の 11 章](apps/crawler/README.md#11-web-connector) を参照してください。
+認証なしでアクセスできる社内の Web サイトも取り込めます(JavaScript の描画は未対応です)。Admin View の「データソースを登録」で種別「Web サイト」を選んで登録します(Admin API でも登録できます)。手順・設定・制約は [apps/crawler/README.md の 11 章](apps/crawler/README.md#11-web-connector) を参照してください。
 
 > **注意**: データソースを登録できる人は、信頼できる人に限ってください。Docker Desktop では、Web のデータソースから `host.docker.internal` を経由して、ホストの `127.0.0.1` にだけ公開したサービス(認証のない OpenSearch など)にも接続できます。
 

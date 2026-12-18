@@ -131,12 +131,11 @@ describe('toExtractFailedRow・toSummaryPendingRow(documents 6.2・6.4)', () => 
     })
   })
 
-  it('値があるはずの項目(形式・サイズ・更新日・存在確認日時・登録日時)が null なら読み取れません', () => {
+  it('値があるはずの項目(形式・サイズ・存在確認日時・登録日時)が null なら読み取れません', () => {
     const failed = toExtractFailedRow(
       extractFailedDocument({
         mime_type: null,
         size: null,
-        source_updated_at: null,
         last_seen_at: null,
         external_id: null,
       }),
@@ -144,17 +143,37 @@ describe('toExtractFailedRow・toSummaryPendingRow(documents 6.2・6.4)', () => 
     )
     expect(failed.mimeType).toEqual({ kind: 'unreadable' })
     expect(failed.size).toEqual({ kind: 'unreadable' })
-    expect(failed.sourceUpdatedAt).toEqual({ kind: 'unreadable' })
     expect(failed.lastSeenAt).toEqual({ kind: 'unreadable' })
     expect(failed.externalId).toEqual({ kind: 'unreadable' })
 
     const pending = toSummaryPendingRow(
-      summaryPendingDocument({ indexed_at: null, mime_type: null, source_updated_at: null }),
+      summaryPendingDocument({ indexed_at: null, mime_type: null }),
       'k',
     )
     expect(pending.indexedAt).toEqual({ kind: 'unreadable' })
     expect(pending.mimeType).toEqual({ kind: 'unreadable' })
-    expect(pending.sourceUpdatedAt).toEqual({ kind: 'unreadable' })
+  })
+
+  it('更新日が null の文書は「値がない」(読み取れないのではない。DOC-P-1)', () => {
+    const failed = toExtractFailedRow(extractFailedDocument({ source_updated_at: null }), 'k')
+    const pending = toSummaryPendingRow(summaryPendingDocument({ source_updated_at: null }), 'k')
+
+    expect(failed.sourceUpdatedAt).toEqual({ kind: 'none' })
+    expect(pending.sourceUpdatedAt).toEqual({ kind: 'none' })
+  })
+
+  it.each<[string, unknown]>([
+    ['キーの欠落', undefined],
+    ['文字列でない値', 20261110],
+  ])('更新日の%sは、読み取れません', (_name, value) => {
+    const override = { source_updated_at: value as string }
+
+    expect(toExtractFailedRow(extractFailedDocument(override), 'k').sourceUpdatedAt).toEqual({
+      kind: 'unreadable',
+    })
+    expect(toSummaryPendingRow(summaryPendingDocument(override), 'k').sourceUpdatedAt).toEqual({
+      kind: 'unreadable',
+    })
   })
 })
 

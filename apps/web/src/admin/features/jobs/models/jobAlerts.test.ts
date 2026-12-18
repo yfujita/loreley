@@ -204,6 +204,16 @@ describe('jobAlertView(jobs 2.3・2.5・2.6)', () => {
       expect(config?.link).toEqual({ kind: 'source-edit', label: '設定を確認' })
     })
 
+    it('失敗(クロール・列挙の失敗): 取得元に依らない案内と、設定へのリンク(JOB-P-2)', () => {
+      const alert = jobAlertView(
+        { ...jobDetails.failedSuperseded(), failure_reason: 'enumeration_failed' },
+        NOT_OFFERED,
+      )
+
+      expect(alert?.paragraphs).toContain('取得元の設定とアクセスを確認してください。')
+      expect(alert?.link).toEqual({ kind: 'source-edit', label: '設定を確認' })
+    })
+
     it('失敗(クロール・再実行の手順つき): 手順だけ残して「再実行してください」を外す', () => {
       const alert = jobAlertView(
         { ...jobDetails.failedSuperseded(), failure_reason: 'skip_limit_exceeded' },

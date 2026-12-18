@@ -352,3 +352,42 @@ describe('PatternListInput(DS 4.18)', () => {
     expect(model.value).toEqual(['a'])
   })
 })
+
+describe('PatternListInput: URL の一覧の指定(sources v0.4 2.3.2)', () => {
+  const URL_PROPS: Props = {
+    required: true,
+    addLabel: 'URL を追加',
+    placeholder: '例: https://wiki.example/docs/',
+    byteNotice: { max: 2048, threshold: 1600 },
+    trimsWhitespace: true,
+  }
+
+  it('「必須」はグループの名前に含め、追加ボタンの文言とプレースホルダーを指定できる', async () => {
+    const { wrapper } = await mountList([''], URL_PROPS)
+
+    const label = wrapper.get('#list-label')
+    expect(label.text()).toContain('必須')
+    expect(label.text()).not.toContain('任意')
+    expect(label.find('[aria-hidden="true"]').exists()).toBe(false)
+    expect(addButton(wrapper).text()).toBe('URL を追加')
+    expect(input(wrapper, 0).attributes('placeholder')).toBe('例: https://wiki.example/docs/')
+  })
+
+  it('前後の空白は注意を出さず、フォーカスが外れたときに除く(行の数と順は変えない)', async () => {
+    const { wrapper, model } = await mountList(['a', ''], URL_PROPS)
+
+    await input(wrapper, 1).setValue(' https://a.example/\u3000')
+    expect(wrapper.find('#list-1-whitespace').exists()).toBe(false)
+    await input(wrapper, 1).trigger('blur')
+    await flushPromises()
+
+    expect(model.value).toEqual(['a', 'https://a.example/'])
+  })
+
+  it('1,600 バイトを超えた行にだけ「n / 2,048 バイト」', async () => {
+    const { wrapper } = await mountList(['a'.repeat(1600), 'a'.repeat(1601)], URL_PROPS)
+
+    expect(wrapper.find('#list-0-bytes').exists()).toBe(false)
+    expect(wrapper.get('#list-1-bytes').text()).toBe('1,601 / 2,048 バイト')
+  })
+})

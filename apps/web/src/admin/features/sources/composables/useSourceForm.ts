@@ -17,6 +17,11 @@ import { useUpdateSourceMutation } from '@/admin/queries/mutations/updateSource'
 import { useSnackbar } from '@/shared/ui/useSnackbar'
 import type { ErrorSummaryItem } from '@/shared/ui/ErrorSummary.vue'
 
+import {
+  CONNECTORS,
+  type ConnectorType,
+  type ListKey,
+} from '@/admin/features/sources/form/connectors/registry'
 import type { FieldKey } from '@/admin/features/sources/form/fieldMap'
 import {
   hasFormErrors,
@@ -50,8 +55,8 @@ export type UseSourceFormOptions = {
   unreadableCron?: boolean
 }
 
-/** パターン一覧に渡すエラー(行のクライアントの検証は入力欄が「触れたか」で出し分けるので、全行を渡す)。 */
-export type PatternListDisplay = {
+/** 一覧入力に渡すエラー(行のクライアントの検証は入力欄が「触れたか」で出し分けるので、全行を渡す)。 */
+export type ListDisplay = {
   list: string | undefined
   clientRows: Record<number, string>
   serverRows: Record<number, string>
@@ -138,12 +143,15 @@ export function useSourceForm(options: UseSourceFormOptions) {
     return serverErrors.value[key] ?? shownClientError(key) ?? null
   }
 
-  function patternDisplay(list: 'includePatterns' | 'excludePatterns'): PatternListDisplay {
+  function listDisplay(list: ListKey): ListDisplay {
     const client = clientErrors.value[list]
     const server = serverErrors.value[list]
+    // 件数の超過は、触れる前でも(貼り付け・追加で超えた時点で)一覧の下に出す。
+    // 0 件(必須の一覧)のエラーは、送信するまで出さない(行を消した直後は、一覧の空の文言で足りる)
+    const config: Record<string, unknown> = values.connectorConfigs[values.connectorType]
+    const isEmpty = (config[list] as string[] | undefined)?.length === 0
     return {
-      // 件数の超過は、触れる前でも(貼り付け・追加で超えた時点で)一覧の下に出す
-      list: server?.list ?? client?.list,
+      list: server?.list ?? (isEmpty && !submitted.value ? undefined : client?.list),
       clientRows: client?.rows ?? {},
       serverRows: server?.rows ?? {},
     }
@@ -161,7 +169,10 @@ export function useSourceForm(options: UseSourceFormOptions) {
 
   function applyFailure(thrown: unknown, snapshot: SourceFormValues): void {
     const operation = mode === 'create' ? 'registerSource' : 'updateSource'
-    const failure = describeSaveFailure(describeError(thrown, { operation }), { mode })
+    const failure = describeSaveFailure(describeError(thrown, { operation }), {
+      mode,
+      connectorType: snapshot.connectorType,
+    })
     if (failure.deleting) {
       isDeleting.value = true
       // 編集不可に切り替わったことを、削除中のアラートにフォーカスして知らせる
@@ -248,6 +259,7 @@ export function useSourceForm(options: UseSourceFormOptions) {
     // 二重送信を防ぐ(ボタンの無効化が間に合わない連打も)。削除中は送らない。
     if (isSubmitting.value || isDeleting.value) return
 
+    CONNECTORS[values.connectorType].trimInput(values.connectorConfigs)
     submitted.value = true
     alert.value = null
     serverState.value = null
@@ -274,6 +286,28 @@ export function useSourceForm(options: UseSourceFormOptions) {
     showSummary(false)
     await execute(request)
   }
+
+  /** S4: 保存されている値から、登録済みの文書に影響する変更をしている */
+  const affectsRegisteredDocuments = computed(
+    () =>
+      mode === 'edit' &&
+      CONNECTORS[values.connectorType].affectsRegisteredDocuments(
+        options.initial.connectorConfigs,
+        values.connectorConfigs,
+      ),
+  )
+
+  /**
+   * S3 で種別を切り替える(入力した値は、種別ごとに保つ)。切り替えた先の入力欄はまだ触れていないので、
+   * 前の種別の送信を理由にエラーを出さない。
+   */
+  watch(
+    (): ConnectorType => values.connectorType,
+    () => {
+      submitted.value = false
+      isSummaryOpen.value = false
+    },
+  )
 
   /** 読めない cron について、「手動実行のみにする」(cron は空のまま `null` で保存する)を選ぶ。 */
   function chooseManualCron(): void {
@@ -305,7 +339,7 @@ export function useSourceForm(options: UseSourceFormOptions) {
     summaryItems,
     summaryVersion,
     fieldError,
-    patternDisplay,
+    listDisplay,
     touch,
     submit,
     resend,
@@ -315,5 +349,8 @@ export function useSourceForm(options: UseSourceFormOptions) {
     isCronChoiceRequired,
     isManualCronChosen,
     chooseManualCron,
+    affectsRegisteredDocuments,
   }
 }
+
+export type SourceFormState = ReturnType<typeof useSourceForm>

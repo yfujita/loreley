@@ -403,7 +403,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 - 対象は、**認証なしでアクセスできる HTTP・HTTPS のサイト**だけ。JavaScript は実行しない
 - データソースを登録できる人は、信頼できる人に限る。Crawler から届くホストに、登録した人が接続させられる(11.6 の最初の項目)
-- Admin View の画面は、まだ Web に対応していない。登録は Admin API か Crawler の HTTP API で行う
+- 登録は、Admin View(「データソースを登録」で種別「Web サイト」を選ぶ)・Admin API・Crawler の HTTP API のいずれかで行う
 
 ### 11.1 登録とクロール
 

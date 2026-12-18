@@ -60,7 +60,7 @@ function enumeratedZeroAfterNonzero(raw: RawWarning): Omit<WarningItem, 'key' | 
         ? '列挙が 0 件でした'
         : `列挙が 0 件でした(前回は ${formatCount(previousCount)} 件)`,
     detail:
-      '共有のマウントが外れていないか確認してください。削除対象が最小件数以下の小さなデータソースでは、割合ルールで守られません。',
+      '取得元の設定とアクセスを確認してください。削除対象が最小件数以下の小さなデータソースでは、割合ルールで守られません。',
     ...(typeof previousJobId === 'string' &&
       previousJobId !== '' && {
         link: {
@@ -68,6 +68,18 @@ function enumeratedZeroAfterNonzero(raw: RawWarning): Omit<WarningItem, 'key' | 
           to: { name: ROUTE_NAMES.jobDetail, params: { jobId: previousJobId } },
         },
       }),
+  }
+}
+
+function secretUrlsExcluded(raw: RawWarning): Omit<WarningItem, 'key' | 'code'> {
+  const count = countOf(raw, 'count')
+  const hasCount = count !== null && Number.isInteger(count) && count > 0
+  return {
+    title: hasCount
+      ? `認証値を含みうる URL を範囲外にしました(${formatCount(count)} 件)`
+      : '認証値を含みうる URL を範囲外にしました',
+    detail:
+      'token・password・signature などの名前のクエリを含む URL は、取得せず、索引にも登録していません。ジョブの状態や文書の削除には影響しません。必要なページが範囲外になっていないか、サイトの URL の形(クエリの名前)を確認してください。該当の URL は記録されません。',
   }
 }
 
@@ -104,6 +116,7 @@ const KNOWN_WARNINGS: Readonly<
     detail: '削除結果で確認してください。',
   }),
   polling_aborted: pollingAborted,
+  secret_urls_excluded: secretUrlsExcluded,
 }
 
 /** 警告 1 件を `WarningList` の項目にする。未知のコードは見出しを「未知の警告」にして詳細は空(コードは補足に出す。見出しと重ねない)。 */

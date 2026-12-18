@@ -19,6 +19,7 @@ import {
   savedSettings,
   sourceDetail,
   sourceDetails,
+  WEB_CONFIG,
 } from '../../../../../tests/support/admin/fixtures/sources'
 import { fill, mountSourceFormPage } from '../../../../../tests/support/admin/sourceFormPages'
 
@@ -927,5 +928,51 @@ describe('S4 編集: ID が変わったら作り直す(E 5.8。別の ID の設�
 
     expect(value(mounted, 'source-form-root')).toBe('/data/handbook')
     expect(gets('/sources/source-a').length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('S4 編集: web のデータソース(sources v0.4 2.3・2.5)', () => {
+  const webDetail = (config: Record<string, unknown> = WEB_CONFIG) => ({
+    ...sourceDetails.web(config),
+    source_id: 'source-a',
+  })
+  const changeWarning = '[data-testid="source-form-web-change-warning"]'
+  const expanded = (mounted: Mounted) =>
+    mounted.wrapper.get('.v-expansion-panel-title').attributes('aria-expanded')
+
+  it('現在の 7 項目で始める。種別は読み取り専用、既定と違う値があれば詳細を開く', async () => {
+    const mounted = await openEdit(webDetail())
+
+    expect(value(mounted, 'source-form-connector-type')).toBe('Web サイト')
+    expect(value(mounted, 'source-form-start-urls-1')).toBe('https://wiki.example/guide/')
+    expect(value(mounted, 'source-form-exclude-prefixes-0')).toBe(
+      'https://wiki.example/docs/archive/',
+    )
+    expect(value(mounted, 'source-form-request-interval-seconds')).toBe('2.5')
+    expect(value(mounted, 'source-form-max-pages')).toBe('50000')
+    expect(expanded(mounted)).toBe('true')
+    expect(mounted.wrapper.find(changeWarning).exists()).toBe(false)
+  })
+
+  it('すべて既定なら、詳細は閉じて始める', async () => {
+    const mounted = await openEdit(webDetail({ start_urls: ['https://a.example/'] }))
+
+    expect(expanded(mounted)).toBe('false')
+  })
+
+  it('起点や範囲を変えると影響の注意を出し、元に戻すと消える。範囲以外の変更では出さない', async () => {
+    const mounted = await openEdit(webDetail())
+
+    await fill(mounted.wrapper, 'source-form-max-pages', '100')
+    expect(mounted.wrapper.find(changeWarning).exists()).toBe(false)
+
+    await fill(mounted.wrapper, 'source-form-start-urls-1', 'https://wiki.example/handbook/')
+    expect(mounted.wrapper.get(changeWarning).attributes('role')).toBe('status')
+    expect(mounted.wrapper.get(changeWarning).text()).toContain(
+      '起点や範囲の変更は、登録済みの文書に影響します',
+    )
+
+    await fill(mounted.wrapper, 'source-form-start-urls-1', 'https://wiki.example/guide/')
+    expect(mounted.wrapper.find(changeWarning).exists()).toBe(false)
   })
 })

@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import DetailCard from '@/admin/components/detail-card/DetailCard.vue'
 import KeyValueList, { type KeyValueItem } from '@/admin/components/key-value-list/KeyValueList.vue'
 import { formatCount } from '@/shared/lib/number'
+import { mdiAlertOutline } from '@/shared/theme/icons'
 
 import type { SettingRow } from '@/admin/features/sources/models/settingsView'
 
@@ -26,8 +27,18 @@ const items = computed<KeyValueItem[]>(() =>
     <KeyValueList :items="items">
       <template v-for="row in rows" :key="row.key" #[`value-${row.key}`]>
         <template v-if="row.value.kind === 'text'">
+          <v-icon
+            v-if="row.value.warning"
+            class="source-settings__warning"
+            :icon="mdiAlertOutline"
+            size="16"
+          />
           <span
-            :class="{ 'text-id': row.value.mono, 'text-on-surface-variant': row.value.muted }"
+            :class="{
+              'text-id': row.value.mono,
+              'text-on-surface-variant': row.value.muted,
+              'source-settings__warning': row.value.warning,
+            }"
             >{{ row.value.text }}</span
           >
           <span v-if="row.value.suffix !== null" class="text-on-surface-variant">{{
@@ -93,6 +104,14 @@ const items = computed<KeyValueItem[]>(() =>
   margin: 4px 0 0;
   padding-left: 0;
   list-style: none;
+  overflow-wrap: anywhere;
+}
+.source-settings__warning {
+  font-weight: 600;
+  color: rgb(var(--v-theme-on-warning-container));
+}
+.source-settings__warning.v-icon {
+  margin-right: 4px;
 }
 .source-settings__note {
   display: block;

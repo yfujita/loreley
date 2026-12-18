@@ -1,32 +1,52 @@
 <script setup lang="ts">
-// 設定スイッチ(DS 4.19。S3・S4 の `follow_symlinks`・`include_hidden`): 真偽値の項目用。
+// 設定スイッチ(DS 4.19。S3・S4 の `follow_symlinks`・`include_hidden`・`obey_robots`): 真偽値の項目用。
 // 寸法・色・`role="switch"` は `AutoRefreshSwitch`(DS 4.17)と同じ。違いは、ラベルの右に状態の文字「オン」「オフ(既定)」
-// (`aria-hidden`。色・位置と合わせて伝える。値が既定と同じときだけ「(既定)」)、ラベルの下の説明文、オンにしたときだけ出す警告文。
-// 説明文・警告文は `aria-describedby`。ラベルを押してもスイッチが切り替わる。
+// (`aria-hidden`。色・位置と合わせて伝える。値が既定と同じときだけ「(既定)」)、ラベルの下の説明文、`warningValue`(省略時はオン)の
+// ときだけ出す警告文。説明文・警告文は `aria-describedby`(`describesState` なら状態の文字も)。ラベルを押してもスイッチが切り替わる。
 import { computed, useId } from 'vue'
 
 import { mdiAlertOutline } from '@/shared/theme/icons'
 
-const props = defineProps<{
-  label: string
-  /** 説明文(常に出す。オフ=既定の挙動) */
-  help: string
-  /** オンにしたときだけ出す警告文 */
-  warning?: string
-  /** 既定の値(状態の文字に「(既定)」を付けるか) */
-  defaultValue: boolean
-  testid?: string
-  disabled?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    label: string
+    /** 説明文(常に出す) */
+    help: string
+    /** 値が `warningValue` のときだけ出す警告文 */
+    warning?: string
+    /** 警告文を出す側の値 */
+    warningValue?: boolean
+    /** 状態の文字を `aria-describedby` に含める(sources v0.4 2.7) */
+    describesState?: boolean
+    /** 既定の値(状態の文字に「(既定)」を付けるか) */
+    defaultValue: boolean
+    testid?: string
+    disabled?: boolean
+  }>(),
+  {
+    warning: undefined,
+    warningValue: true,
+    describesState: false,
+    testid: undefined,
+    disabled: false,
+  },
+)
 
 const modelValue = defineModel<boolean>({ required: true })
 
 const switchId = useId()
 const helpId = computed(() => `${switchId}-help`)
 const warningId = computed(() => `${switchId}-warning`)
-const showsWarning = computed(() => modelValue.value && props.warning !== undefined)
+const stateId = computed(() => `${switchId}-state`)
+const showsWarning = computed(
+  () => modelValue.value === props.warningValue && props.warning !== undefined,
+)
 const describedBy = computed(() =>
-  showsWarning.value ? `${helpId.value} ${warningId.value}` : helpId.value,
+  [
+    ...(props.describesState ? [stateId.value] : []),
+    helpId.value,
+    ...(showsWarning.value ? [warningId.value] : []),
+  ].join(' '),
 )
 const stateText = computed(() => {
   const text = modelValue.value ? 'オン' : 'オフ'
@@ -50,6 +70,7 @@ const stateText = computed(() => {
         :data-testid="testid"
       />
       <span
+        :id="stateId"
         class="setting-switch__state text-caption-sm text-on-surface-variant"
         aria-hidden="true"
         >{{ stateText }}</span

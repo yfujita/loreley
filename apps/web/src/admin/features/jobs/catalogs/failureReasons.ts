@@ -20,9 +20,9 @@ type FailureAdviceEntry = FailureAdvice & {
 const FAILURE_ADVICE: Readonly<Record<string, FailureAdviceEntry>> = {
   config_invalid: { text: '設定を確認してください。', link: 'source-edit' },
   enumeration_failed: {
-    text: '取得元のパスと共有のマウントを確認してから、再実行してください。',
-    withoutRerun: '取得元のパスと共有のマウントを確認してください。',
-    link: null,
+    text: '取得元の設定とアクセスを確認してから、再実行してください。',
+    withoutRerun: '取得元の設定とアクセスを確認してください。',
+    link: 'source-edit',
   },
   indexer_unavailable: {
     text: 'しばらくしてから再実行してください。',

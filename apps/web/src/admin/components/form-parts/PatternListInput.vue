@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// パターン一覧入力(DS 4.18。S3・S4 の `include_patterns`・`exclude_patterns`): 文字列の配列を、1 行 1 項目の入力欄の一覧で編集する。
-// 行は「行番号(1 起点)・入力欄(等幅)・削除ボタン」。行の並べ替えはない。0 行から始める。
+// パターン一覧入力(DS 4.18。S3・S4 の `include_patterns`・`exclude_patterns` と、`web` の URL の 4 つの一覧):
+// 文字列の配列を、1 行 1 項目の入力欄の一覧で編集する。行は「行番号(1 起点)・入力欄(等幅)・削除ボタン」。行の並べ替えはない。
+// 値に固有の文言・上限・前後の空白の扱いは props で受ける(省略時はパターンの一覧)。
 //
 // - 行と配列の添字は 1 対 1(空の行も自動では除かない。サーバーの添字エラー `include_patterns[2]` を該当の行に出すため)
 // - 入力欄で Enter はフォームを送信せず、下に新しい行を追加して移る(入力が空のときは何もしない)
@@ -8,7 +9,8 @@
 // - 件数と上限: 「N / 最大 件」。上限に達したら追加ボタンを `aria-disabled`(フォーカスできるまま、押しても何も起きない)
 // - フォーカスが外れたときの検証は入力欄だけ。行を追加しただけで何も入力せず Tab で離れたときは、空の行のエラーを出さない
 //   (一度でも入力があった行を空にして離れたとき、または送信時(`showAllErrors`)から出す)
-// - 前後の空白は注意(エラーにしない)。800 バイトを超えた行の下に「n / 1,024 バイト」
+// - 前後の空白は注意(エラーにしない)。`trimsWhitespace` のときは注意を出さず、フォーカスが外れたときに除く
+// - `byteNotice.threshold` バイトを超えた行の下に「n / {max} バイト」
 // - 入力欄の `aria-describedby` は、バイト数・注記・エラーの id を、表示が変わるたびにまとめて組み立て直す
 import { computed, nextTick, ref, watch } from 'vue'
 
@@ -19,19 +21,18 @@ import {
   mdiDeleteOutline,
   mdiPlus,
 } from '@/shared/theme/icons'
-import { MAX_PATTERN_BYTES } from '@/admin/lib/validation/limits'
+import { MAX_PATTERN_BYTES, PATTERN_BYTES_NOTICE_THRESHOLD } from '@/admin/lib/validation/limits'
 import {
   hasSurroundingWhitespace,
   PATTERN_MESSAGES,
-  shouldShowPatternByteCount,
   utf8ByteLength,
 } from '@/admin/lib/validation/patterns'
 
 const props = withDefaults(
   defineProps<{
     label: string
-    /** 説明文(一覧の `aria-describedby`) */
-    help: string
+    /** 説明文(一覧の `aria-describedby`)。太字を含むときは `help` スロットで渡す */
+    help?: string
     /** 太字の注意(任意) */
     emphasis?: string | null
     /** `data-testid` と `id` の接頭辞(`source-form-include-patterns` など。行は `-{i}`、追加は `-add`、削除は `-remove-{i}`) */
@@ -49,8 +50,23 @@ const props = withDefaults(
     /** 送信を試みた(触れていない行のエラーも出す) */
     showAllErrors?: boolean
     disabled?: boolean
+    /** 必須の項目(ラベルの横に「必須」。省略時は「任意」) */
+    required?: boolean
+    addLabel?: string
+    /** 行の入力欄のプレースホルダー */
+    placeholder?: string
+    /** 1 行のバイト数の上限と、件数の下に「n / 上限 バイト」を出し始める値 */
+    byteNotice?: { max: number; threshold: number }
+    /** 前後の空白を除く値(URL)。省略時は、空白も値の一部 */
+    trimsWhitespace?: boolean
   }>(),
   {
+    help: undefined,
+    required: false,
+    addLabel: 'パターンを追加',
+    placeholder: undefined,
+    byteNotice: () => ({ max: MAX_PATTERN_BYTES, threshold: PATTERN_BYTES_NOTICE_THRESHOLD }),
+    trimsWhitespace: false,
     emphasis: null,
     listError: undefined,
     clientRowErrors: () => ({}),
@@ -111,12 +127,20 @@ function visibleRowError(index: number): string | undefined {
   return props.showAllErrors || touched ? props.clientRowErrors[index] : undefined
 }
 
+function showsByteCount(value: string): boolean {
+  return utf8ByteLength(value) > props.byteNotice.threshold
+}
+
+function showsWhitespaceWarning(value: string): boolean {
+  return !props.trimsWhitespace && hasSurroundingWhitespace(value)
+}
+
 /** 行の入力欄の `aria-describedby`。バイト数・前後の空白の注記・エラーのうち、いま表示しているものだけを結ぶ。 */
 function rowDescribedBy(index: number): string | undefined {
   const value = patterns.value[index] ?? ''
   const ids = [
-    shouldShowPatternByteCount(value) ? `${rowInputId(index)}-bytes` : null,
-    hasSurroundingWhitespace(value) ? `${rowInputId(index)}-whitespace` : null,
+    showsByteCount(value) ? `${rowInputId(index)}-bytes` : null,
+    showsWhitespaceWarning(value) ? `${rowInputId(index)}-whitespace` : null,
     visibleRowError(index) !== undefined ? `${rowInputId(index)}-error` : null,
   ].filter((id): id is string => id !== null)
   return ids.length > 0 ? ids.join(' ') : undefined
@@ -191,8 +215,10 @@ function onInput(index: number, value: string): void {
 function onBlur(index: number): void {
   const key = rowKeys.value[index]
   if (key === undefined) return
+  const value = patterns.value[index] ?? ''
+  if (props.trimsWhitespace && value !== value.trim()) onInput(index, value.trim())
   // 追加しただけで何も入力していない行は、離れてもエラーを出さない
-  if ((patterns.value[index] ?? '') !== '' || filledKeys.has(key)) {
+  if (value !== '' || filledKeys.has(key)) {
     touchedKeys.add(key)
     touchedVersion.value += 1
   }
@@ -257,7 +283,8 @@ function onPaste(event: ClipboardEvent, index: number): void {
     :data-testid="testid"
   >
     <p :id="labelId" class="text-body-strong pattern-list__label">
-      {{ label }}<span class="pattern-list__optional text-caption-sm" aria-hidden="true">任意</span>
+      {{ label }}<span v-if="required" class="pattern-list__required">必須</span
+      ><span v-else class="pattern-list__optional text-caption-sm" aria-hidden="true">任意</span>
     </p>
 
     <ol v-if="patterns.length > 0" class="pattern-list__rows" :data-testid="`${testid}-rows`">
@@ -276,6 +303,7 @@ function onPaste(event: ClipboardEvent, index: number): void {
             autocomplete="off"
             spellcheck="false"
             hide-details
+            :placeholder="placeholder"
             :disabled="disabled"
             :error="visibleRowError(index) !== undefined"
             :aria-invalid="visibleRowError(index) !== undefined ? 'true' : undefined"
@@ -299,14 +327,14 @@ function onPaste(event: ClipboardEvent, index: number): void {
           </v-btn>
         </div>
         <p
-          v-if="shouldShowPatternByteCount(pattern)"
+          v-if="showsByteCount(pattern)"
           :id="`${rowInputId(index)}-bytes`"
           class="pattern-list__note text-caption-sm text-on-surface-variant"
         >
-          {{ formatCount(utf8ByteLength(pattern)) }} / {{ formatCount(MAX_PATTERN_BYTES) }} バイト
+          {{ formatCount(utf8ByteLength(pattern)) }} / {{ formatCount(byteNotice.max) }} バイト
         </p>
         <p
-          v-if="hasSurroundingWhitespace(pattern)"
+          v-if="showsWhitespaceWarning(pattern)"
           :id="`${rowInputId(index)}-whitespace`"
           class="pattern-list__note pattern-list__warning text-caption-sm"
         >
@@ -339,7 +367,7 @@ function onPaste(event: ClipboardEvent, index: number): void {
         :data-testid="addButtonId"
         @click="addRow"
       >
-        パターンを追加
+        {{ addLabel }}
       </v-btn>
       <span class="text-caption-sm text-on-surface-variant" :data-testid="`${testid}-count`">{{
         countText
@@ -362,7 +390,7 @@ function onPaste(event: ClipboardEvent, index: number): void {
     </p>
 
     <p :id="helpId" class="text-caption-sm text-on-surface-variant pattern-list__help">
-      {{ help }}
+      <slot name="help">{{ help }}</slot>
     </p>
     <p v-if="emphasis !== null" class="text-caption-sm pattern-list__emphasis">{{ emphasis }}</p>
 
@@ -383,6 +411,18 @@ function onPaste(event: ClipboardEvent, index: number): void {
   margin-left: 8px;
   font-weight: 400;
   color: rgb(var(--v-theme-on-surface-variant));
+}
+.pattern-list__required {
+  display: inline-block;
+  margin-left: 8px;
+  vertical-align: 1px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 0 6px;
+  color: rgb(var(--v-theme-on-surface-variant));
+  border: 1px solid rgba(var(--v-border-color), 0.4);
+  border-radius: 2px;
 }
 .pattern-list__rows {
   display: grid;

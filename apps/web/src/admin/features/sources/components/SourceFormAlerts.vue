@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // S3・S4 のフォーム上部のアラート(sources 2.4・2.5・2.6・E 6.3・6.5・7.6)。
-// - S4: 反映の注意(情報。次に開始するジョブから使われる)/ 削除中(編集不可)/ 保存値が読めない項目(警告。説明は別の段落。sources v0.2 2.5)
+// - S4: 反映の注意(情報。次に開始するジョブから使われる)/ 起点や範囲の変更の注意(`web`)/ 削除中(編集不可)/ 保存値が読めない項目(警告。説明は別の段落。sources v0.2 2.5)
 // - 保存の失敗: 想定外の応答・Crawler の固定文・接続エラー・結果不明(「確認」と「もう一度保存」)。入力内容は残し、消えない
 // 項目別のエラーはここに出さない(入力欄の下とエラー要約)。丸めの注意はしきい値の欄の下に出す(E 7.7)。
 import { computed, useTemplateRef } from 'vue'
@@ -22,6 +22,8 @@ const props = defineProps<{
   isDeleting: boolean
   unreadableFields: readonly UnreadableField[]
   alert: FormAlert | null
+  /** 保存されている値から、登録済みの文書に影響する変更をしている(S4 の `web`) */
+  showsScopeChangeWarning: boolean
   /** 保存中(「もう一度保存」を押せない) */
   isSubmitting: boolean
   /**
@@ -69,6 +71,30 @@ const resendLabel = computed(() => (props.mode === 'create' ? 'もう一度登�
       <p>
         保存した設定は、次に開始するジョブから使われます。実行中のジョブには反映されません(実行待ちのジョブには、開始時に反映されます)。
       </p>
+    </PageAlert>
+
+    <PageAlert
+      v-if="showsScopeChangeWarning && !isDeleting"
+      type="warning"
+      role="status"
+      title="起点や範囲の変更は、登録済みの文書に影響します"
+      data-testid="source-form-web-change-warning"
+    >
+      <ul class="source-form-alerts__list">
+        <li>
+          <strong
+            >起点の URL・ホスト・スキーム(http と https)を変えると、URL が変わるため、古い URL
+            の文書は「見つからなくなった」扱いになり、期限(TTL)を過ぎてから削除されます。</strong
+          >それまで、同じ内容が新旧 2 件、検索結果に並びます。
+        </li>
+        <li>
+          <strong
+            >範囲を狭める(巡回する範囲を絞る・除外する URL
+            を増やす)と、外れた文書は同様に期限後に削除されます。</strong
+          >一度に多くの文書が外れると、削除の割合のしきい値(「削除の判断」のカード)を超えて、そのクロールでは削除されません。
+        </li>
+        <li>範囲を広げる場合は、新しい文書が追加されるだけです。</li>
+      </ul>
     </PageAlert>
 
     <div v-if="isDeleting" ref="deletingElement" tabindex="-1" class="source-form-alerts__alert">
@@ -154,6 +180,10 @@ const resendLabel = computed(() => (props.mode === 'create' ? 'もう一度登�
 .source-form-alerts {
   display: grid;
   gap: 16px;
+}
+.source-form-alerts__list {
+  margin: 4px 0 0;
+  padding-left: 20px;
 }
 .source-form-alerts:empty {
   display: none;

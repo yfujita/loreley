@@ -2,6 +2,10 @@
 // 項目そのものは Connector 設計(FS 2 章)の 5 項目で、本画面は追加・変更しない(画面にない項目を送ると、Crawler は `config_invalid` にする)。
 // Connector の種別を足すときは、種別ごとにこの形のファイルを足す(admin-view 8.3.1)。
 import { formatCount } from '@/shared/lib/number'
+import { validatePatternList, validateRoot } from '@/admin/lib/validation/patterns'
+
+import { toListErrors } from '@/admin/features/sources/form/connectors/listErrors'
+import type { SourceFormErrors } from '@/admin/features/sources/form/sourceFormModel'
 
 export const FILE_SYSTEM_CONNECTOR_TYPE = 'file_system'
 export const FILE_SYSTEM_TYPE_LABEL = 'ローカルディレクトリ / ファイル共有'
@@ -102,6 +106,19 @@ export function summarizeAdvancedConfig(config: FileSystemFormConfig): string {
     `シンボリックリンク: ${config.followSymlinks ? 'たどる' : 'たどらない'}`,
     `隠しファイル: ${config.includeHidden ? '対象にする' : '対象にしない'}`,
   ].join(' / ')
+}
+
+/** 画面の検証(sources 2.3.2)。 */
+export function validateFileSystemConfig(config: FileSystemFormConfig): SourceFormErrors {
+  const errors: SourceFormErrors = {}
+  const root = validateRoot(config.root)
+  if (root !== null) errors.root = root
+  for (const list of ['includePatterns', 'excludePatterns'] as const) {
+    const { listMessage, rowMessages } = validatePatternList(config[list])
+    const listErrors = toListErrors(listMessage, rowMessages)
+    if (listErrors !== undefined) errors[list] = listErrors
+  }
+  return errors
 }
 
 /** リクエストの `connector_config`。5 項目を常に全部送る(空配列・`false` も省略しない。admin-view 10.4)。 */

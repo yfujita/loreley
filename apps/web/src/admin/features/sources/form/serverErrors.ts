@@ -8,11 +8,21 @@ import type { ErrorDescription, FieldErrorEntry } from '@/admin/api'
 import { MAX_PATTERN_BYTES } from '@/admin/lib/validation/limits'
 import { PATTERN_MESSAGES } from '@/admin/lib/validation/patterns'
 import { RULE_MESSAGES } from '@/admin/lib/validation/rules'
+import { URL_MESSAGES, WEB_NUMBER_MESSAGES } from '@/admin/lib/validation/webConfig'
 import { formatCount } from '@/shared/lib/number'
 
+import type { PatternListKey } from '@/admin/features/sources/form/connectors/fileSystem'
+import {
+  CONNECTORS,
+  type ConfigFieldKey,
+  type ConnectorType,
+  type ListKey,
+} from '@/admin/features/sources/form/connectors/registry'
+import { WEB_FIELDS, type UrlListKey } from '@/admin/features/sources/form/connectors/web'
+import { isListKey } from '@/admin/features/sources/form/fieldIds'
 import { resolveFieldTarget, type FieldKey } from '@/admin/features/sources/form/fieldMap'
 import type {
-  PatternListErrors,
+  ListErrors,
   SourceFormErrors,
   SourceFormMode,
   SourceFormValues,
@@ -54,9 +64,14 @@ export type FormFailure = {
   deleting: boolean
 }
 
-export type FailureContext = { mode: SourceFormMode }
+export type FailureContext = {
+  mode: SourceFormMode
+  /** 送った種別(取得設定のエラーを、どの種別の項目に結ぶか) */
+  connectorType: ConnectorType
+}
 
-// ── `config_invalid` の固定文(Crawler の `file_system` Connector が返す `detail`)→ 画面の文言(sources 2.3.2)。
+// ── `config_invalid` の固定文(Crawler の Connector が返す `detail`)→ 画面の文言(`file_system` は sources 2.3.2、
+// `web` は sources v0.4 2.3.4)。
 // 完全一致で照合する。照合できない固定文は、上部アラートに Crawler の固定文をそのまま出す。
 // 文字数の上限(1,024 バイト・100 件)は Crawler の設定値の既定。設定が違えば照合できず、上部アラートに落ちる(安全側)。
 export const ROOT_DETAIL_MESSAGES: Readonly<Record<string, string>> = {
@@ -85,6 +100,104 @@ export const PATTERN_ROW_DETAIL_MESSAGES: Readonly<Record<string, string>> = {
 export const PATTERN_LIST_DETAIL_MESSAGES: Readonly<Record<string, string>> = {
   文字列の配列でない: 'パターンの形式が正しくありません',
   '100 件を超えている': PATTERN_MESSAGES.tooManyPatterns,
+}
+
+// `web` の固定文は、Web Connector 設計書 3.2 の表と完全一致させる(どちらかを変えるときは両方を変える)。
+const URL_DETAIL_MESSAGES: Readonly<Record<string, string>> = {
+  // 上限は固定文のとおり。画面はサーバーの値を数えていないので「現在 N バイト」は付けない
+  '2048 バイトを超えている': URL_MESSAGES.tooLong,
+  'URL の形式でない':
+    'URL の形式が正しくありません。例: https://wiki.example/docs/(ホストは半角英数字で入力してください。日本語ドメインは使えません)',
+  'http または https でない': URL_MESSAGES.notHttp,
+  ユーザー情報を含む:
+    'ユーザー名・パスワード(user:pass@)は使えません。認証が必要なサイトは対象外です',
+  フラグメントを含む: '「#」以降(フラグメント)は使えません',
+  秘密情報を含みうるパラメータを含む:
+    'URL に認証値(token・password・signature・api_key など)が含まれています。認証値を除いた URL を指定してください。認証が必要なサイトは対象外です',
+  'セッション ID を含む':
+    'URL にセッション ID(jsessionid・phpsessid・sid など)が含まれています。セッション ID を除いた URL を指定してください',
+}
+
+const QUERY_DETAIL_MESSAGES: Readonly<Record<string, string>> = {
+  クエリを含む: '「?」以降(クエリ)は指定できません。URL の先頭部分(パスまで)を入力してください',
+}
+
+const UNCONNECTABLE_DETAIL_MESSAGES: Readonly<Record<string, string>> = {
+  接続できないホスト:
+    '接続できないアドレスです。localhost・ループバック・リンクローカルなど、固定で拒否しているアドレスは指定できません',
+}
+
+const URL_ROW_DETAIL_MESSAGES: Readonly<Record<UrlListKey, Readonly<Record<string, string>>>> = {
+  startUrls: {
+    ...URL_DETAIL_MESSAGES,
+    ...UNCONNECTABLE_DETAIL_MESSAGES,
+    重複している:
+      '他の行と同じ URL です(スキーム・ホストの大文字小文字・既定のポートなどをそろえたあとで一致します)',
+    範囲の外にある:
+      'この起点は、巡回する範囲の外にあります。「巡回する範囲」・「除外する URL」の設定と、対象外の拡張子(画像・動画・圧縮ファイルなど)を確認してください',
+  },
+  includePrefixes: {
+    ...URL_DETAIL_MESSAGES,
+    ...QUERY_DETAIL_MESSAGES,
+    ...UNCONNECTABLE_DETAIL_MESSAGES,
+  },
+  excludePrefixes: { ...URL_DETAIL_MESSAGES, ...QUERY_DETAIL_MESSAGES },
+  loginUrlPrefixes: { ...URL_DETAIL_MESSAGES, ...QUERY_DETAIL_MESSAGES },
+}
+
+const WEB_NUMBER_DETAIL_MESSAGES = {
+  requestIntervalSeconds: {
+    数値でない: WEB_NUMBER_MESSAGES.intervalNotNumber,
+    範囲外: WEB_NUMBER_MESSAGES.intervalOutOfRange,
+  },
+  maxPages: {
+    整数でない: WEB_NUMBER_MESSAGES.maxPagesNotInteger,
+    範囲外: WEB_NUMBER_MESSAGES.maxPagesOutOfRange,
+  },
+} as const
+
+/** 件数の超過の固定文(`{n} 件を超えている`。n は Crawler の設定値なので、数値は見ない)。 */
+const TOO_MANY_DETAIL = /^\d+ 件を超えている$/
+
+/**
+ * 画面の操作では起きない型の違反。項目には出さず「想定外の応答です」にする(sources v0.4 2.3.4)。
+ * `file_system` は従来どおり(照合できれば項目に、できなければ Crawler の固定文を出す)。
+ */
+const UNEXPECTED_VIOLATIONS: Readonly<Record<ConnectorType, ReadonlySet<string>>> = {
+  file_system: new Set(),
+  web: new Set([
+    '真偽値でない',
+    '文字列でない',
+    '文字列の配列でない',
+    'オブジェクトでない',
+    '未知の項目がある',
+    '必須の項目がない',
+  ]),
+}
+
+function lookup(table: Readonly<Record<string, string>>, detail: string): string | undefined {
+  return Object.hasOwn(table, detail) ? table[detail] : undefined
+}
+
+function isPatternList(list: ListKey): list is PatternListKey {
+  return list === 'includePatterns' || list === 'excludePatterns'
+}
+
+function rowDetailMessage(list: ListKey, detail: string): string | undefined {
+  return lookup(
+    isPatternList(list) ? PATTERN_ROW_DETAIL_MESSAGES : URL_ROW_DETAIL_MESSAGES[list],
+    detail,
+  )
+}
+
+function listDetailMessage(list: ListKey, detail: string): string | undefined {
+  if (isPatternList(list)) return lookup(PATTERN_LIST_DETAIL_MESSAGES, detail)
+  if (TOO_MANY_DETAIL.test(detail)) return WEB_FIELDS[list].tooManyMessage
+  return list === 'startUrls' && detail === '空の配列' ? URL_MESSAGES.startUrlsRequired : undefined
+}
+
+function configFieldDetailMessage(key: ConfigFieldKey, detail: string): string | undefined {
+  return lookup(key === 'root' ? ROOT_DETAIL_MESSAGES : WEB_NUMBER_DETAIL_MESSAGES[key], detail)
 }
 
 const CRON_FORMAT_MESSAGE = '5 項目の cron 式で入力してください(例: 0 3 * * *)'
@@ -132,7 +245,9 @@ function topLevelMessage(key: FieldKey, reason: string): string | undefined {
       if (reason === 'type') return 'cron 式の形式が正しくありません'
       return undefined
     case 'root':
-      // `connector_config.root` の違反は `config_invalid`(`detail` の固定文)だけ。ほかの reason は対応できない
+    case 'requestIntervalSeconds':
+    case 'maxPages':
+      // 取得設定の違反は `config_invalid`(`detail` の固定文)だけ。ほかの reason は対応できない
       return undefined
   }
 }
@@ -145,13 +260,13 @@ type Distribution = {
   configMessageNeeded: boolean
 }
 
-function addPatternError(
+function addListError(
   errors: SourceFormErrors,
-  list: 'includePatterns' | 'excludePatterns',
+  list: ListKey,
   place: { index: number } | { list: true },
   message: string,
 ): void {
-  const current: PatternListErrors = errors[list] ?? { rows: {} }
+  const current: ListErrors = errors[list] ?? { rows: {} }
   if ('index' in place) {
     // 同じ行に複数あるときは最初の 1 件
     current.rows[place.index] ??= message
@@ -161,13 +276,27 @@ function addPatternError(
   errors[list] = current
 }
 
-function distribute(entries: readonly FieldErrorEntry[]): Distribution {
+function distribute(
+  entries: readonly FieldErrorEntry[],
+  connectorType: ConnectorType,
+): Distribution {
   const fieldErrors: SourceFormErrors = {}
   const unmappedFields: string[] = []
   let configMessageNeeded = false
 
   for (const entry of entries) {
-    const target = resolveFieldTarget(entry.field)
+    const target = resolveFieldTarget(entry.field, connectorType)
+    const detail = entry.reason === 'config_invalid' ? entry.detail : null
+    /** 画面の文言にできなかった項目を、上部アラートに回す。 */
+    const unmatched = () => {
+      if (entry.reason === 'config_invalid') configMessageNeeded = true
+      else unmappedFields.push(entry.field)
+    }
+    if (detail !== null && UNEXPECTED_VIOLATIONS[connectorType].has(detail)) {
+      unmappedFields.push(entry.field)
+      continue
+    }
+
     switch (target.kind) {
       case 'config-alert':
         configMessageNeeded = true
@@ -175,46 +304,29 @@ function distribute(entries: readonly FieldErrorEntry[]): Distribution {
       case 'unknown':
         unmappedFields.push(entry.field)
         break
-      case 'pattern-row': {
-        const message =
-          entry.reason === 'config_invalid' && entry.detail !== null
-            ? PATTERN_ROW_DETAIL_MESSAGES[entry.detail]
-            : undefined
-        if (message === undefined) {
-          if (entry.reason === 'config_invalid') configMessageNeeded = true
-          else unmappedFields.push(entry.field)
-          break
-        }
-        addPatternError(fieldErrors, target.list, { index: target.index }, message)
+      case 'list-row': {
+        const message = detail === null ? undefined : rowDetailMessage(target.list, detail)
+        if (message === undefined) unmatched()
+        else addListError(fieldErrors, target.list, { index: target.index }, message)
         break
       }
-      case 'pattern-list': {
-        const message =
-          entry.reason === 'config_invalid' && entry.detail !== null
-            ? PATTERN_LIST_DETAIL_MESSAGES[entry.detail]
-            : undefined
-        if (message === undefined) {
-          if (entry.reason === 'config_invalid') configMessageNeeded = true
-          else unmappedFields.push(entry.field)
-          break
-        }
-        addPatternError(fieldErrors, target.list, { list: true }, message)
+      case 'list': {
+        const message = detail === null ? undefined : listDetailMessage(target.list, detail)
+        if (message === undefined) unmatched()
+        else addListError(fieldErrors, target.list, { list: true }, message)
         break
       }
       case 'field': {
+        const { key } = target
         const message =
-          target.key === 'root'
-            ? entry.reason === 'config_invalid' && entry.detail !== null
-              ? ROOT_DETAIL_MESSAGES[entry.detail]
-              : undefined
-            : topLevelMessage(target.key, entry.reason)
-        if (message === undefined) {
-          if (entry.reason === 'config_invalid') configMessageNeeded = true
-          else unmappedFields.push(entry.field)
-          break
-        }
+          key === 'root' || key === 'requestIntervalSeconds' || key === 'maxPages'
+            ? detail === null
+              ? undefined
+              : configFieldDetailMessage(key, detail)
+            : topLevelMessage(key, entry.reason)
         // 同じ項目に複数あるときは最初の 1 件
-        fieldErrors[target.key] ??= message
+        if (message === undefined) unmatched()
+        else fieldErrors[key] ??= message
         break
       }
     }
@@ -261,7 +373,8 @@ function unexpectedError(description: ErrorDescription, mode: SourceFormMode): F
 }
 
 /** 400 `invalid_request`・`config_invalid`: 項目別と上部アラートに振り分ける。 */
-function invalidInput(description: ErrorDescription, mode: SourceFormMode): FormFailure {
+function invalidInput(description: ErrorDescription, context: FailureContext): FormFailure {
+  const { mode, connectorType } = context
   const entries = description.fieldErrors
   // `details`・`errors` がない `invalid_request` は想定外(本文が JSON として読めない・Content-Type 違い・1 MiB 超など。S-E4)。
   // `config_invalid` で `errors` が空なのは、分解不能・切り詰め(Crawler の固定文を出す)。
@@ -269,7 +382,7 @@ function invalidInput(description: ErrorDescription, mode: SourceFormMode): Form
     return unexpectedResponse(description, [])
   }
 
-  const { fieldErrors, unmappedFields, configMessageNeeded } = distribute(entries)
+  const { fieldErrors, unmappedFields, configMessageNeeded } = distribute(entries, connectorType)
   const hasFieldErrors = Object.keys(fieldErrors).length > 0
 
   if (unmappedFields.length > 0) {
@@ -355,7 +468,7 @@ export function describeSaveFailure(
   switch (description.diagnostic.code) {
     case 'invalid_request':
     case 'config_invalid':
-      return invalidInput(description, mode)
+      return invalidInput(description, context)
     case 'source_already_exists': {
       // `status=deleting` のデータソースの識別子でも同じ 409 が返る(設定がまだ残っているため。sources 2.4)
       const base = 'この識別子は既に登録されています。別の識別子を入力してください'
@@ -409,40 +522,20 @@ export function describeSaveFailure(
   }
 }
 
-const SCALAR_KEYS = [
+const COMMON_KEYS = [
   'sourceId',
   'connectorType',
   'description',
-  'root',
   'scheduleCron',
   'ratioThresholdPercent',
   'minDeleteCount',
 ] as const
 
-function scalarValue(values: SourceFormValues, key: (typeof SCALAR_KEYS)[number]): string {
-  switch (key) {
-    case 'sourceId':
-      return values.sourceId
-    case 'connectorType':
-      return values.connectorType
-    case 'description':
-      return values.description
-    case 'root':
-      return values.connectorConfig.root
-    case 'scheduleCron':
-      return values.scheduleCron
-    case 'ratioThresholdPercent':
-      return values.ratioThresholdPercent
-    case 'minDeleteCount':
-      return values.minDeleteCount
-  }
-}
-
-function visiblePatternErrors(
-  errors: PatternListErrors | undefined,
+function visibleListErrors(
+  errors: ListErrors | undefined,
   snapshot: readonly string[],
   current: readonly string[],
-): PatternListErrors | undefined {
+): ListErrors | undefined {
   if (errors === undefined) return undefined
   // 行を足した・消した(件数が変わった)ら、添字がずれるので、サーバーのエラーはすべて古い。
   if (snapshot.length !== current.length) return undefined
@@ -457,6 +550,7 @@ function visiblePatternErrors(
 /**
  * サーバーの項目別エラーのうち、まだ表示してよいもの。**その項目が編集されたら消す**(E 7.1)。
  * エラーを受けた時点の値(`snapshot`)と現在の値を比べて導く(編集のたびにエラーを消す処理を持たない。元の値に戻せば再び出る)。
+ * 取得設定のエラーは、送ったときの種別を選んでいる間だけ出す(隠れた入力欄のエラーを要約に出さない)。
  */
 export function visibleServerErrors(
   errors: SourceFormErrors,
@@ -464,11 +558,9 @@ export function visibleServerErrors(
   current: SourceFormValues,
 ): SourceFormErrors {
   const visible: SourceFormErrors = {}
-  for (const key of SCALAR_KEYS) {
+  for (const key of COMMON_KEYS) {
     const message = errors[key]
-    if (message !== undefined && scalarValue(snapshot, key) === scalarValue(current, key)) {
-      visible[key] = message
-    }
+    if (message !== undefined && snapshot[key] === current[key]) visible[key] = message
   }
   if (
     errors.ttl !== undefined &&
@@ -477,17 +569,22 @@ export function visibleServerErrors(
   ) {
     visible.ttl = errors.ttl
   }
-  const include = visiblePatternErrors(
-    errors.includePatterns,
-    snapshot.connectorConfig.includePatterns,
-    current.connectorConfig.includePatterns,
-  )
-  if (include !== undefined) visible.includePatterns = include
-  const exclude = visiblePatternErrors(
-    errors.excludePatterns,
-    snapshot.connectorConfig.excludePatterns,
-    current.connectorConfig.excludePatterns,
-  )
-  if (exclude !== undefined) visible.excludePatterns = exclude
+  if (snapshot.connectorType !== current.connectorType) return visible
+
+  const sentConfig: Record<string, unknown> = snapshot.connectorConfigs[snapshot.connectorType]
+  const currentConfig: Record<string, unknown> = current.connectorConfigs[current.connectorType]
+  for (const key of CONNECTORS[current.connectorType].configKeys) {
+    if (isListKey(key)) {
+      const listErrors = visibleListErrors(
+        errors[key],
+        sentConfig[key] as string[],
+        currentConfig[key] as string[],
+      )
+      if (listErrors !== undefined) visible[key] = listErrors
+    } else {
+      const message = errors[key]
+      if (message !== undefined && sentConfig[key] === currentConfig[key]) visible[key] = message
+    }
+  }
   return visible
 }

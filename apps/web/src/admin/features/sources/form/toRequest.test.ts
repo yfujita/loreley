@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
+import {
+  withFileSystemConfig,
+  withWebConfig,
+} from '../../../../../tests/support/admin/sourceFormValues'
+
 import { emptySourceFormValues, type SourceFormValues } from './sourceFormModel'
 import { toRegisterRequest, toUpdateRequest } from './toRequest'
 
@@ -7,13 +12,7 @@ function valid(overrides: Partial<SourceFormValues> = {}): SourceFormValues {
   return {
     ...emptySourceFormValues(),
     sourceId: 'demo-handbook',
-    connectorConfig: {
-      root: '/data/handbook',
-      includePatterns: [],
-      excludePatterns: [],
-      followSymlinks: false,
-      includeHidden: false,
-    },
+    connectorConfigs: withFileSystemConfig({ root: '/data/handbook' }),
     scheduleCron: '0 3 * * *',
     ttlMode: 'days',
     ttlValue: '30',
@@ -124,13 +123,13 @@ describe('connector_config は 5 項目を常に全部送る(admin-view 10.4)', 
   it('パターンは入力のまま(前後の空白も自動で除かない。行と添字を 1 対 1 に保つ)', () => {
     const config = toUpdateRequest(
       valid({
-        connectorConfig: {
+        connectorConfigs: withFileSystemConfig({
           root: '/data',
           includePatterns: ['docs/**', ' padded '],
           excludePatterns: ['**/*.draft.md'],
           followSymlinks: true,
           includeHidden: true,
-        },
+        }),
       }),
     )?.connector_config
 
@@ -148,7 +147,54 @@ describe('connector_config は 5 項目を常に全部送る(admin-view 10.4)', 
     const config = toUpdateRequest(values)?.connector_config as { include_patterns: string[] }
     config.include_patterns.push('x')
 
-    expect(values.connectorConfig.includePatterns).toEqual([])
+    expect(values.connectorConfigs.file_system.includePatterns).toEqual([])
+  })
+})
+
+describe('web の本文(sources v0.4 2.5)', () => {
+  const webValues = (overrides: Parameters<typeof withWebConfig>[0]) =>
+    valid({ connectorType: 'web', connectorConfigs: withWebConfig(overrides) })
+
+  it('7 項目を常に送る(空の一覧は []、数値は数)。FS の項目は混ぜない', () => {
+    const body = toRegisterRequest(webValues({ startUrls: ['https://a.example/'] }))
+
+    expect(body?.connector_type).toBe('web')
+    expect(body?.connector_config).toEqual({
+      start_urls: ['https://a.example/'],
+      include_prefixes: [],
+      exclude_prefixes: [],
+      login_url_prefixes: [],
+      request_interval_seconds: 1,
+      max_pages: 10000,
+      obey_robots: true,
+    })
+  })
+
+  it('URL の前後の空白(全角空白を含む)を除いて送る', () => {
+    const config = toUpdateRequest(
+      webValues({
+        startUrls: [' https://a.example/\u3000'],
+        excludePrefixes: ['\thttps://a.example/x '],
+        requestIntervalSeconds: ' 1.5 ',
+        obeyRobots: false,
+      }),
+    )?.connector_config
+
+    expect(config).toMatchObject({
+      start_urls: ['https://a.example/'],
+      exclude_prefixes: ['https://a.example/x'],
+      request_interval_seconds: 1.5,
+      obey_robots: false,
+    })
+  })
+
+  it.each([
+    { requestIntervalSeconds: '' },
+    { requestIntervalSeconds: '0.4' },
+    { maxPages: 'many' },
+    { maxPages: '0' },
+  ])('数値として送れない値(%o)なら、本文を作らない', (overrides) => {
+    expect(toUpdateRequest(webValues(overrides))).toBeNull()
   })
 })
 
