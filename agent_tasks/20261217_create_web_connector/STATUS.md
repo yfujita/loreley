@@ -3,9 +3,9 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: PR-2 の V1(レビュー)。P2-1・P2-2 は完了。code-reviewer の指摘(Critical・Important なし)は対応済み。test-reviewer と web-ui-reviewer を実施する。ブランチ `feat/web-connector-admin`(比較基準 `a8e556f`)
+- 現在工程: PR-2 の V2(PR の作成と CI)。V1 のレビューは完了(0036〜0038)。ブランチ `feat/web-connector-admin`(比較基準 `a8e556f`)
 - 最終更新: 2026-12-19
-- 最新作業記録: 0037-p2-2-tests-and-code-review.md
+- 最新作業記録: 0038-pr2-v1-review.md
 
 ## 現在の状況
 
@@ -15,13 +15,13 @@
 
 ## 次のアクション
 
-1. V1(test・web-ui reviewer)→ 指摘への対応 → V2(PR-2)(0027)
+1. V2(PR-2 の作成と CI の確認)(0027)
 2. T1(task-reviewer)→ 完了チェックリスト
 
 ## 未解決事項
 
 - 完了報告で伝える: 依存の版のずれ(Crawler は urllib3 2.8.1・lxml 6.2.1、Indexer・api は 2.8.0・6.1.3。上げる場合は別 Issue)、I-49(登録されていない connector_type の PUT が 500。別 Issue の候補)
-- PR-2 で直す: `apps/web/src/admin/features/sources/form/fromSettings.test.ts:256`、追補 v0.5 の「承認待ち」の表記
+- 完了報告で伝える: 種別の選択が UI 仕様のネイティブの `<select>` ではなく `v-select` のまま(0036 の 2)。行の削除ボタンのクリックの空振りの可能性(0038、未確認)。日時として読めない更新日が「なし」になる(0037)
 - デプロイの順序: Indexer を先に、戻すときは Crawler を先に
 - 既存の compose 環境は、更新時に `docker compose down` が必要(ユーザーの手元の停止中の開発スタックも)
 - 未確認事項は 0033 の「検証」と追補 18 章
