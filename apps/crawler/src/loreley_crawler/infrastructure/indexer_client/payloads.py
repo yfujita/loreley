@@ -188,9 +188,10 @@ def _document_payload(document: DocumentToRegister) -> dict[str, Any]:
         "mime_type": document.mime_type,
         "raw_content": base64.b64encode(document.raw_content).decode("ascii"),
         "content_hash": document.content_hash,
-        "source_updated_at": format_instant(document.source_updated_at),
         "size": document.size,
     }
+    if document.source_updated_at is not None:
+        payload["source_updated_at"] = format_instant(document.source_updated_at)
     if document.url is not None:
         payload["url"] = document.url
     if document.path is not None:

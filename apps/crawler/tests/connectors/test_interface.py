@@ -13,6 +13,7 @@ import pytest
 from loreley_crawler.connectors.interface import (
     Completed,
     ConnectorError,
+    ConnectorInterrupted,
     DocumentMetadata,
     DocumentRef,
     ErrorCategory,
@@ -134,6 +135,24 @@ def test_converting_passes_a_connector_error_through_unchanged() -> None:
     assert exc_info.value is original
 
 
+def test_converting_passes_a_connector_interrupted_through_unchanged() -> None:
+    original = ConnectorInterrupted()
+
+    with (
+        pytest.raises(ConnectorInterrupted) as exc_info,
+        converting_unexpected_errors(ErrorScope.SOURCE),
+    ):
+        raise original
+
+    assert exc_info.value is original
+
+
+def test_a_connector_interrupted_is_an_exception_but_not_a_connector_error() -> None:
+    # 操作の失敗(列挙の `Failed`・取得の失敗)と区別する(CW-P-38)。
+    assert issubclass(ConnectorInterrupted, Exception)
+    assert not issubclass(ConnectorInterrupted, ConnectorError)
+
+
 def test_converting_changes_other_exceptions_and_does_not_chain_the_original() -> None:
     with (
         pytest.raises(ConnectorError) as exc_info,
@@ -224,6 +243,22 @@ def test_metadata_requires_a_timezone_aware_modification_time() -> None:
     with pytest.raises(ValueError, match="timezone"):
         DocumentMetadata("t", "text/plain", datetime(2026, 1, 1))
     DocumentMetadata("t", "text/plain", datetime(2026, 1, 1, tzinfo=timezone(timedelta(hours=9))))
+
+
+def test_metadata_accepts_no_modification_time() -> None:
+    metadata = DocumentMetadata("t", "text/plain", None)
+
+    assert metadata.source_updated_at is None
+
+
+def test_the_timezone_is_still_required_when_the_modification_time_is_given() -> None:
+    with pytest.raises(ValueError, match="timezone"):
+        DocumentMetadata("t", "text/plain", datetime(2026, 1, 1, 12, 0))
+
+
+def test_completed_has_no_excluded_secret_urls_by_default() -> None:
+    assert Completed().secret_url_excluded_count == 0
+    assert Completed(secret_url_excluded_count=3) != Completed()
 
 
 def test_completed_is_a_distinct_value_that_is_not_a_document_ref() -> None:

@@ -5,6 +5,7 @@ import pytest
 from loreley_crawler.connectors.interface import (
     Completed,
     ConnectorError,
+    ConnectorInterrupted,
     DocumentRef,
     ErrorCategory,
     ErrorScope,
@@ -328,6 +329,18 @@ def test_an_unexpected_exception_becomes_an_internal_error_of_scope_source(
     assert again.value is converted
 
 
+def test_a_connector_interrupted_passes_through_and_is_not_remembered_as_a_failure() -> None:
+    enumeration, connector = enumeration_of(ref("a"), Completed())
+    connector.behavior.inject(NEXT, ConnectorInterrupted())
+
+    with pytest.raises(ConnectorInterrupted):
+        enumeration.next()
+
+    # 列挙の `Failed` ではないので、終端として覚えず、Connector の呼び出しを続けられる。
+    assert connector.streams[0].closed is False
+    assert [item.external_id for item in drain(enumeration)[:-1]] == ["a"]
+
+
 def test_stop_iteration_from_a_stream_is_a_failure_not_a_completion() -> None:
     enumeration, _ = enumeration_of(ref("a"), StopIteration(), Completed())
     enumeration.next()
@@ -351,6 +364,30 @@ def test_a_stream_returning_something_else_is_an_internal_error(bad_item: object
 
     assert exc_info.value.category is ErrorCategory.CONNECTOR_INTERNAL_ERROR
     assert exc_info.value.scope is ErrorScope.SOURCE
+
+
+def test_the_secret_url_count_of_completed_is_returned_as_it_is() -> None:
+    completed = Completed(secret_url_excluded_count=3)
+    enumeration, _ = enumeration_of(ref("a"), completed)
+
+    results = drain(enumeration)
+
+    assert results[-1] is completed
+
+
+@pytest.mark.parametrize("bad_count", [-1, True, False, 1.0, "1", None])
+def test_a_completed_whose_count_is_not_a_non_negative_int_is_an_internal_error(
+    bad_count: object,
+) -> None:
+    enumeration, _ = enumeration_of(Completed(secret_url_excluded_count=bad_count))  # type: ignore[arg-type]
+
+    with pytest.raises(ConnectorError) as exc_info:
+        enumeration.next()
+
+    assert exc_info.value.category is ErrorCategory.CONNECTOR_INTERNAL_ERROR
+    assert exc_info.value.scope is ErrorScope.SOURCE
+    with pytest.raises(ConnectorError):  # 完了にならず、失敗が繰り返される
+        enumeration.next()
 
 
 def test_a_ref_whose_external_id_is_not_a_string_is_an_internal_error() -> None:

@@ -3,10 +3,13 @@
 呼び出しの規則:
 - 同じ `Connector` への呼び出し(`close` を含む)は、Job Runner のスレッドだけが直列に行う
   (module R9)。並行呼び出しへの対応は要らない。
-- Connector は内部でリトライしない(CI-P-5)。失敗は `ConnectorError` で表す。
+- Connector は内部でリトライしない(CI-P-5。列挙中の HTTP 取得は例外。3.1)。失敗は
+  `ConnectorError` で表す。`create` の `interrupt` が真を返したための中断は `ConnectorInterrupted`
+  で表す(失敗ではない)。
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 
 from loreley_crawler.connectors.interface.models import Completed, DocumentRef, FetchedDocument
 
@@ -57,5 +60,16 @@ class ConnectorType(ABC):
         """
 
     @abstractmethod
-    def create(self, source_id: str, connector_config: object) -> Connector:
-        """`Connector` を作る。接続を伴う確認(FS ではルートの確認)の失敗は `ConnectorError`。"""
+    def create(
+        self,
+        source_id: str,
+        connector_config: object,
+        *,
+        interrupt: Callable[[], bool] | None = None,
+    ) -> Connector:
+        """`Connector` を作る。接続を伴う確認(FS ではルートの確認)の失敗は `ConnectorError`。
+
+        `interrupt` は、取り消しが要求された、または所有権を失ったときに真を返す関数(interface
+        3.2。Job Runner のスレッドからだけ呼ぶ)。1 回の操作が長く戻らない Connector が、待ちの
+        途中で呼び、真なら `ConnectorInterrupted` を送出する。使わない Connector は無視してよい。
+        """

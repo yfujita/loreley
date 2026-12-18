@@ -57,6 +57,7 @@ from loreley_crawler.crawl.warning_log import (
     ENUMERATED_ZERO_AFTER_NONZERO,
     FINISH_ID_LIST_OVER_THRESHOLD,
     INVALID_EXTERNAL_ID,
+    SECRET_URLS_EXCLUDED,
     WarningLog,
 )
 from loreley_crawler.documents import (
@@ -360,6 +361,12 @@ class CrawlRun:
             ],
         )
 
+    def _warn_about_secret_urls(self, completed: Completed) -> None:
+        """認証値を含みうるため範囲外にした URL があれば、件数だけを警告に残す(URL は載せない)。"""
+        if completed.secret_url_excluded_count == 0:
+            return
+        self._warnings.add(SECRET_URLS_EXCLUDED, count=completed.secret_url_excluded_count)
+
     def _warn_about_zero_enumeration(self) -> None:
         """今回 0 件で、直前に完了したクロールが 1 件以上なら警告する(マウント外れの手がかり)。"""
         if self._require_enumeration().enumerated_count != 0:
@@ -419,6 +426,7 @@ class CrawlRun:
                     f"列挙した文書数が上限 {error.max_enumerated_documents} 件を超えた",
                 ) from None
             if isinstance(result, Completed):
+                self._warn_about_secret_urls(result)
                 return chunk, True
             if isinstance(result, InvalidExternalId):
                 self._record_invalid_id(result)

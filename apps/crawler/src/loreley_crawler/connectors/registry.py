@@ -1,12 +1,13 @@
 """`connector_type` から保護済みの `ConnectorType` を引くレジストリ(module 4.10。CM-P-7)。
 
 MVP の `connector_type` は `file_system` だけ。レジストリが返す `ConnectorType` は保護ラッパで、
-`validate_config`・`create` で `ConnectorError` 以外の例外が出たら `connector_internal_error`
-(source)に変換する。論理上の共通処理(interface 3.2)の一部を、`sources`・`crawl` が `documents`
-に依存せずに受けられるようここに置く(R3)。列挙・取得の変換は `documents` が行う。
+`validate_config`・`create` で `ConnectorError`・`ConnectorInterrupted` 以外の例外が出たら
+`connector_internal_error`(source)に変換する。論理上の共通処理(interface 3.2)の一部を、
+`sources`・`crawl` が `documents` に依存せずに受けられるようここに置く(R3)。列挙・取得の変換は
+`documents` が行う。
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from loreley_crawler.connectors.filesystem import FileSystemConnectorType, FileSystemSettings, FsOps
 from loreley_crawler.connectors.interface import (
@@ -27,9 +28,15 @@ class _GuardedConnectorType(ConnectorType):
         with converting_unexpected_errors(ErrorScope.SOURCE):
             self._inner.validate_config(connector_config)
 
-    def create(self, source_id: str, connector_config: object) -> Connector:
+    def create(
+        self,
+        source_id: str,
+        connector_config: object,
+        *,
+        interrupt: Callable[[], bool] | None = None,
+    ) -> Connector:
         with converting_unexpected_errors(ErrorScope.SOURCE):
-            return self._inner.create(source_id, connector_config)
+            return self._inner.create(source_id, connector_config, interrupt=interrupt)
 
 
 class ConnectorRegistry:

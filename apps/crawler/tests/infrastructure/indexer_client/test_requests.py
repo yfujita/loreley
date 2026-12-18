@@ -290,6 +290,28 @@ def test_url_and_path_are_omitted_when_they_are_none(
     assert "path" not in document
 
 
+def test_source_updated_at_is_omitted_when_it_is_none(
+    client: HttpIndexerClient, server: LocalServer
+) -> None:
+    register(client, make_document(source_updated_at=None))
+
+    document = only_request(server).json()["documents"][0]
+    assert "source_updated_at" not in document
+    # 省いても、他の必須の項目は変わらない。
+    assert document["size"] == 5
+    assert document["content_hash"] == CONTENT_HASH
+
+
+@pytest.mark.parametrize("raw_content", [b"", b"a"])
+def test_source_updated_at_is_sent_when_it_is_given(
+    client: HttpIndexerClient, server: LocalServer, raw_content: bytes
+) -> None:
+    register(client, make_document(raw_content=raw_content, size=len(raw_content)))
+
+    document = only_request(server).json()["documents"][0]
+    assert document["source_updated_at"] == "2026-11-08T12:00:00.000Z"
+
+
 @pytest.mark.parametrize(
     "raw_content",
     [

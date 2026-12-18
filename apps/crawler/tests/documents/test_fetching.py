@@ -7,6 +7,7 @@ import pytest
 
 from loreley_crawler.connectors.interface import (
     ConnectorError,
+    ConnectorInterrupted,
     DocumentMetadata,
     DocumentRef,
     ErrorCategory,
@@ -181,6 +182,23 @@ def test_a_connector_error_passes_through_unchanged() -> None:
     # fake は注入した例外を複製して送出するので、同一性ではなく中身を比べる。
     assert (exc_info.value.category, exc_info.value.message) == (failure.category, failure.message)
     assert (exc_info.value.scope, exc_info.value.retry) == (failure.scope, failure.retry)
+
+
+def test_a_connector_interrupted_passes_through_unchanged() -> None:
+    connector = FakeConnector.of({"a.txt": b"x"})
+    connector.behavior.inject(FETCH, ConnectorInterrupted(), key="a.txt")
+
+    with pytest.raises(ConnectorInterrupted):
+        fetcher_for(connector).fetch(ref("a.txt"))
+
+
+def test_a_document_without_a_modification_time_is_prepared_with_none() -> None:
+    metadata = DocumentMetadata("t", "text/plain", None)
+    connector = FakeConnector({}, {"a.txt": FetchedDocument(b"x", metadata)})
+
+    prepared = fetcher_for(connector).fetch(ref("a.txt"))
+
+    assert prepared.metadata.source_updated_at is None
 
 
 def test_a_missing_document_is_fetch_not_found() -> None:

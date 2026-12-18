@@ -8,7 +8,12 @@ from typing import Any
 
 import pytest
 
-from loreley_crawler.connectors.interface import Completed, DocumentRef
+from loreley_crawler.connectors.interface import (
+    Completed,
+    ConnectorError,
+    DocumentRef,
+    ErrorCategory,
+)
 from loreley_crawler.crawl import CrawlSettings
 from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import FailureType
@@ -142,6 +147,55 @@ def test_a_long_or_control_character_name_is_shown_escaped_and_cut() -> None:
         assert "\n" not in shown
         assert shown.startswith("/bad\\n")
         assert len(shown) <= 200
+
+
+# --- 認証値を含みうるため範囲外にした URL(CW-K-22) ---
+
+
+def test_excluded_secret_urls_leave_a_warning_with_the_count_only() -> None:
+    items = [DocumentRef("a", "a"), Completed(secret_url_excluded_count=3)]
+    with crawl_env(items=items, documents={"a": fetched_document(b"1")}) as env:
+        body = run_full(env)
+
+        assert body["warnings"] == [{"code": "secret_urls_excluded", "count": 3}]
+        # 警告は観測のためだけで、ジョブの status・終了通知の内容を変えない。
+        assert body["status"] == "succeeded"
+        assert finish_content(env) == {
+            "enumerated_count": 1,
+            "skipped_document_ids": [],
+            "oversize_document_ids": [],
+        }
+
+
+def test_no_secret_url_warning_when_none_were_excluded() -> None:
+    with crawl_env(
+        items=[DocumentRef("a", "a"), Completed()], documents={"a": fetched_document(b"1")}
+    ) as env:
+        assert "warnings" not in run_full(env)
+
+
+def test_the_secret_url_warning_does_not_hide_the_zero_enumeration_warning() -> None:
+    with crawl_env(items=[Completed(secret_url_excluded_count=1)]) as env:
+        seed_previous(env, 5)
+
+        body = run_full(env)
+
+        assert [warning["code"] for warning in body["warnings"]] == [
+            "secret_urls_excluded",
+            "enumerated_zero_after_nonzero",
+        ]
+        assert body["status"] == "succeeded"
+
+
+def test_no_secret_url_warning_when_the_enumeration_failed_before_completing() -> None:
+    failure = ConnectorError.of(ErrorCategory.ENUMERATION_INCOMPLETE, "unreadable")
+    with crawl_env(
+        items=[DocumentRef("a", "a"), failure], documents={"a": fetched_document(b"1")}
+    ) as env:
+        body = run_full(env)
+
+        assert body["status"] == "failed"
+        assert "warnings" not in body
 
 
 # --- 終了通知の ID 一覧の閾値 ---

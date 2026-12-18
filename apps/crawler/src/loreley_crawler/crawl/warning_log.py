@@ -16,6 +16,7 @@ ENUMERATED_ZERO_AFTER_NONZERO = "enumerated_zero_after_nonzero"
 FINISH_ID_LIST_OVER_THRESHOLD = "finish_id_list_over_threshold"
 FINISH_NOT_ACKNOWLEDGED = "finish_not_acknowledged"
 POLLING_ABORTED = "polling_aborted"
+SECRET_URLS_EXCLUDED = "secret_urls_excluded"
 
 
 class WarningLog:

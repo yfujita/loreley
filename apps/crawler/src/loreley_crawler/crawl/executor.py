@@ -12,6 +12,9 @@
   `enumeration_completed` の初回の送信を始める前に限り送る。送信後はポーリングを打ち切る
   (ポーリング中なら確認結果の区分 `unconfirmed`)
 - 所有権の喪失(`OwnershipLost`): `failed`(`lock_lost`)。`lock_not_owned` は喪失として記録済み
+- Connector の中断(`ConnectorInterrupted`。`interrupt` が真を返した): 確認点(所有・取り消し)を
+  呼び直し、検出したものを上の取り消し・所有権の喪失として扱う。何も検出しなければ `failed`
+  (`internal_error`)。列挙・取得・列挙の開始のどこで中断しても、この 1 か所に届く
 - メンテナンス(`MaintenanceDetected`): `failed`(`maintenance`)
 - Store 層の異常: `StoreUnavailableError`(`StoreWriteFailedError` を含む)は `failed`
   (`store_unavailable`)、`StoreUnexpectedResponseError` は `failed`(`internal_error`)
@@ -36,6 +39,8 @@ import logging
 from dataclasses import dataclass
 
 from loreley_crawler.common.errors import StoreUnavailableError, StoreUnexpectedResponseError
+from loreley_crawler.connectors.interface import ConnectorInterrupted
+from loreley_crawler.crawl.constants import LOCAL_CHECKS
 from loreley_crawler.crawl.dependencies import CrawlDependencies
 from loreley_crawler.crawl.failure import CrawlFailure
 from loreley_crawler.crawl.run import CrawlRun
@@ -55,6 +60,9 @@ from loreley_crawler.jobs import (
 )
 
 logger = logging.getLogger(__name__)
+
+# `interrupt` と確認点の間で状態が変わった(起きない見込みの競合)ときの説明(architecture 4.7)。
+UNDETECTED_INTERRUPTION_DETAIL = "Connector が中断したが確認点で検出されなかった"
 
 
 @dataclass(frozen=True)
@@ -162,6 +170,8 @@ class CrawlExecutor:
                 loggable_id(context.job_id),
             )
             return
+        if isinstance(error, ConnectorInterrupted):
+            error = _interruption_as_checkpoint(context)
         if isinstance(error, CancellationRequested):
             self._end_cancelled(context, run)
             return
@@ -209,6 +219,20 @@ def _log_ended(context: JobContext, outcome: str, recorded: bool) -> None:
 def _zero_registration() -> dict[str, object]:
     """集計が 1 件もない段階の登録結果(0 件・`partial=true`。CA-K-15)。"""
     return RegistrationTally().to_record(enumerated_count=0)
+
+
+def _interruption_as_checkpoint(context: JobContext) -> Exception:
+    """Connector の中断を、確認点が検出する取り消し・所有権の喪失に変える(architecture 4.7)。
+
+    `ConnectorInterrupted` は `interrupt` が真を返したときに出るので、同じ確認点を呼び直せば、
+    同じものが検出される。変換をここ 1 か所に置くのは、列挙・取得・列挙の開始のどこで中断しても
+    同じ経路になり、各場所に捕捉を足すより漏れが少ないため。
+    """
+    try:
+        context.check(LOCAL_CHECKS)
+    except (CancellationRequested, OwnershipLost) as detected:
+        return detected
+    return CrawlFailure(FailureReason.INTERNAL_ERROR, UNDETECTED_INTERRUPTION_DETAIL)
 
 
 def _failure_of(error: Exception) -> tuple[FailureReason, str | None]:

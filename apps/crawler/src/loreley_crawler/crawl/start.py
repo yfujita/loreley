@@ -8,12 +8,14 @@ Job Runner がリースを設定した後、次の順に行う。
 3. 設定スナップショット(6 項目)と `settings_source_updated_at` を、ジョブ記録に追記する
 4. メンテナンスフラグを再確認する(立っていれば `MaintenanceDetected`)
 5. 保持した `connector_config` で `validate_config`・`create`(設定は読み直さない)。失敗は
-   `config_invalid` / `enumeration_failed`
+   `config_invalid` / `enumeration_failed`。`create` には、取り消し・所有権の喪失を知らせる
+   中断の問い合わせ関数(`interrupt`)を渡す(interface 3.2。connector-web 11.3)
 
 `connector_config` は、このモジュールの局所変数にだけ持つ。ジョブ記録・`JobContext`・ログ・例外・
 `CrawlRun` の状態には出さない(中身は不透明で、認証情報の参照名を含みうる。R11)。
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from loreley_crawler.common.errors import StoreUnexpectedResponseError, is_store_unavailable
@@ -30,7 +32,14 @@ from loreley_crawler.crawl.constants import LOCAL_CHECKS
 from loreley_crawler.crawl.failure import CrawlFailure
 from loreley_crawler.crawl.snapshot import SettingsSnapshot
 from loreley_crawler.infrastructure.indexer_client import LockInfo
-from loreley_crawler.jobs import Check, FailureReason, JobContext, JobRecord
+from loreley_crawler.jobs import (
+    CancellationRequested,
+    Check,
+    FailureReason,
+    JobContext,
+    JobRecord,
+    OwnershipLost,
+)
 from loreley_crawler.sources import MalformedSourceRecord, SourceReader, SourceRecord, SourceStatus
 
 # `failure_detail` の固定文(architecture 4.8。設定なし・`deleting`・欠落・型違いを区別する)。
@@ -112,7 +121,9 @@ def _create_connector(
         connector_type.validate_config(connector_config)
         # 列挙の前なので、一時的な失敗(`source_unreachable` など)はリトライする(6.2)。
         return context.retrier(Check.ALL).run(
-            lambda: connector_type.create(source_id, connector_config),
+            lambda: connector_type.create(
+                source_id, connector_config, interrupt=_interruption_query(context)
+            ),
             is_retryable_error=lambda error: (
                 isinstance(error, ConnectorError) and error.retry is RetryHint.TRANSIENT
             ),
@@ -124,6 +135,24 @@ def _create_connector(
             else FailureReason.ENUMERATION_FAILED
         )
         raise CrawlFailure(reason, f"{error.category.value}: {error.message}") from None
+
+
+def _interruption_query(context: JobContext) -> Callable[[], bool]:
+    """Connector に渡す、取り消しが要求された・所有権を失ったときに真を返す関数。
+
+    メモリ上の確認(`LOCAL_CHECKS`)だけで I/O がなく、Connector の待ちの途中から頻繁に呼べる。
+    メンテナンスフラグは Store 層を読むので含めない(architecture 4.6)。例外を投げずに真偽で
+    返し、確認点への変換は `CrawlExecutor` が行う。
+    """
+
+    def is_interrupted() -> bool:
+        try:
+            context.check(LOCAL_CHECKS)
+        except (OwnershipLost, CancellationRequested):
+            return True
+        return False
+
+    return is_interrupted
 
 
 def _job_flag(record: JobRecord, name: str) -> bool:

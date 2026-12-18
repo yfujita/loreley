@@ -112,9 +112,20 @@ def to_connector_error(error: Exception, scope: ErrorScope) -> ConnectorError:
     )
 
 
+class ConnectorInterrupted(Exception):
+    """`interrupt` が真を返したため、Connector が操作を中断した(interface 3.2)。
+
+    操作の失敗ではないので、`ConnectorError` の子にせず、エラー分類を持たない。列挙の `Failed`・
+    取得の失敗には数えない。`converting_unexpected_errors` と保護ラッパは変換せずに通し、
+    `crawl` が確認点(取り消し・所有権の喪失)に変える。
+    """
+
+
 @contextmanager
 def converting_unexpected_errors(scope: ErrorScope) -> Iterator[None]:
-    """ブロック内の `ConnectorError` 以外の例外を `connector_internal_error` に変換する。
+    """ブロック内の `ConnectorError`・`ConnectorInterrupted` 以外の例外を内部エラーに変換する。
+
+    変換先は `connector_internal_error`。`ConnectorInterrupted` は失敗ではないので、そのまま通す。
 
     `Exception` だけを対象にする(`KeyboardInterrupt` などは変換しない)。元の例外は連鎖に残さない
     (`from None`)。例外のメッセージ(`OSError` のファイル名、値の repr など)が、
@@ -123,7 +134,7 @@ def converting_unexpected_errors(scope: ErrorScope) -> Iterator[None]:
     """
     try:
         yield
-    except ConnectorError:
+    except (ConnectorError, ConnectorInterrupted):
         raise
     except Exception as error:
         raise to_connector_error(error, scope) from None

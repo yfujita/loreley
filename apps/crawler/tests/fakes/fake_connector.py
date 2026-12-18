@@ -9,7 +9,7 @@
   `VALIDATE_CONFIG`・`CREATE`。
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 
 from loreley_crawler.connectors.interface import (
@@ -127,12 +127,20 @@ class FakeConnectorType(ConnectorType):
         self.behavior = FakeBehavior()
         self.validated_configs: list[object] = []
         self.created: list[tuple[str, object]] = []
+        self.interrupts: list[Callable[[], bool] | None] = []
 
     def validate_config(self, connector_config: object) -> None:
         self.validated_configs.append(connector_config)
         self.behavior.enter(VALIDATE_CONFIG)
 
-    def create(self, source_id: str, connector_config: object) -> Connector:
+    def create(
+        self,
+        source_id: str,
+        connector_config: object,
+        *,
+        interrupt: Callable[[], bool] | None = None,
+    ) -> Connector:
         self.created.append((source_id, connector_config))
+        self.interrupts.append(interrupt)
         self.behavior.enter(CREATE)
         return self.connector

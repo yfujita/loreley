@@ -7,6 +7,7 @@ from loreley_crawler.connectors.interface.connector import (
 )
 from loreley_crawler.connectors.interface.errors import (
     ConnectorError,
+    ConnectorInterrupted,
     ErrorCategory,
     ErrorScope,
     RetryHint,
@@ -25,6 +26,7 @@ __all__ = [
     "Completed",
     "Connector",
     "ConnectorError",
+    "ConnectorInterrupted",
     "ConnectorType",
     "DocumentMetadata",
     "DocumentRef",
