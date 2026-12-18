@@ -190,7 +190,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 ### ネットワーク
 
-`web-site` は OpenSearch・Indexer と別のネットワーク(`web-site`)に置き、Crawler だけを両方につなぐ。既定のネットワークのサブネットは、`deploy/compose/compose.yaml` が Crawler の `LORELEY_CRAWLER_WEB_DENIED_NETWORKS` にも渡すので、Web のソースから OpenSearch・Indexer には接続できない。
+`web-site` は OpenSearch・Indexer と別のネットワーク(`web-site`)に置き、Crawler だけを両方につなぐ。既定のネットワークのサブネットは、`deploy/compose/compose.yaml` が Crawler の `LORELEY_CRAWLER_WEB_DENIED_NETWORKS` にも渡すので、Web のソースから OpenSearch・Indexer には接続できない。`compose.yaml` は `LORELEY_CRAWLER_WEB_REQUIRE_SELF_IN_DENIED_NETWORKS=true` も渡すので、テストのスタックは、Crawler のアドレスが拒否の範囲にないと起動しない(2 つのネットワークにつないだ Crawler で、起動できることを確かめている)。
 
 ## 未実施(スコープ外)
 

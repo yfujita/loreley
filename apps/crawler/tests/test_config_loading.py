@@ -9,7 +9,7 @@ import dataclasses
 import logging
 import os
 from datetime import UTC
-from ipaddress import ip_network
+from ipaddress import ip_address, ip_network
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -228,6 +228,7 @@ MAPPING: list[tuple[str, str, str, Any]] = [
 SPECIAL_FIELDS = {
     "web_ca_bundle_path",
     "web_denied_networks",
+    "web_require_self_in_denied_networks",
     "opensearch_username",
     "opensearch_password",
     "indexer_max_raw_bytes",
@@ -1031,3 +1032,122 @@ def test_an_invalid_denied_network_fails_the_startup_without_echoing_it(
     assert "SENTINEL" not in f"{error} {error!r}"
     assert error.__cause__ is None
     assert error.__context__ is None
+
+
+# --- 自分のアドレスが拒否範囲にあることの検査(起動時) ---
+
+SUBNET = "10.231.47.0/24"
+RECREATE_HINT = (
+    "with the bundled compose file, run `docker compose down` and then `up` to recreate the "
+    "network, or check LORELEY_COMPOSE_SUBNET"
+)
+NOT_IN_DENIED_MESSAGE = (
+    "invalid web settings: require_self_in_denied_networks: none of this host's addresses is in "
+    f"denied_networks; {RECREATE_HINT}"
+)
+
+
+def set_own_addresses(monkeypatch: pytest.MonkeyPatch, *addresses: str) -> None:
+    """自分のホスト名の解決結果を差し替える。"""
+    answers = [(None, None, None, "", (address, 0)) for address in addresses]
+    monkeypatch.setattr(config_module.socket, "gethostname", lambda: "crawler-host")
+    monkeypatch.setattr(
+        config_module.socket,
+        "getaddrinfo",
+        lambda host, port, **kwargs: answers if host == "crawler-host" else [],
+    )
+
+
+def load_requiring_self(monkeypatch: pytest.MonkeyPatch, denied_networks: str) -> CrawlerConfig:
+    return load(
+        monkeypatch,
+        web_require_self_in_denied_networks="true",
+        web_denied_networks=denied_networks,
+    )
+
+
+@pytest.mark.parametrize(
+    ("addresses", "denied_networks"),
+    [
+        (("10.231.47.5",), SUBNET),
+        # 複数のネットワークに接続していれば、どれか 1 つが入っていればよい。
+        (("172.20.0.3", "10.231.47.5"), SUBNET),
+        (("172.20.0.3",), f"{SUBNET},172.16.0.0/12"),
+        (("172.20.0.3", "fd00:1::5"), "fd00:1::/64"),
+    ],
+)
+def test_the_startup_continues_when_an_own_address_is_denied(
+    monkeypatch: pytest.MonkeyPatch, addresses: tuple[str, ...], denied_networks: str
+) -> None:
+    set_own_addresses(monkeypatch, *addresses)
+
+    config = load_requiring_self(monkeypatch, denied_networks)
+
+    assert config.web.require_self_in_denied_networks is True
+
+
+@pytest.mark.parametrize(
+    ("addresses", "denied_networks"),
+    [
+        (("172.20.0.3",), SUBNET),  # 作り直していない古いネットワーク
+        (("10.231.47.5",), ""),
+        ((), SUBNET),
+        # ループバックは、拒否範囲に書かれていても自分のアドレスに数えない。
+        (("127.0.1.1", "::1"), "127.0.0.0/8,::1/128"),
+    ],
+)
+def test_the_startup_fails_when_no_own_address_is_denied(
+    monkeypatch: pytest.MonkeyPatch, addresses: tuple[str, ...], denied_networks: str
+) -> None:
+    set_own_addresses(monkeypatch, *addresses)
+
+    with pytest.raises(ConfigError) as raised:
+        load_requiring_self(monkeypatch, denied_networks)
+
+    assert str(raised.value) == NOT_IN_DENIED_MESSAGE
+
+
+@pytest.mark.parametrize(
+    "failure", [OSError("SENTINEL-host"), UnicodeError("SENTINEL-host")], ids=["os", "unicode"]
+)
+def test_the_startup_fails_when_the_own_addresses_cannot_be_determined(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise failure
+
+    monkeypatch.setattr(config_module.socket, "getaddrinfo", fail)
+
+    with pytest.raises(ConfigError) as raised:
+        load_requiring_self(monkeypatch, SUBNET)
+
+    assert str(raised.value) == (
+        "invalid web settings: require_self_in_denied_networks: the addresses of this host "
+        f"cannot be determined; {RECREATE_HINT}"
+    )
+    assert raised.value.__context__ is None
+
+
+@pytest.mark.parametrize("values", [{}, {"web_require_self_in_denied_networks": "false"}])
+def test_the_own_addresses_are_not_looked_up_unless_the_check_is_enabled(
+    monkeypatch: pytest.MonkeyPatch, values: dict[str, str]
+) -> None:
+    def forbidden(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the check is disabled")
+
+    monkeypatch.setattr(config_module.socket, "getaddrinfo", forbidden)
+
+    config = load(monkeypatch, web_denied_networks=SUBNET, **values)
+
+    assert config.web.require_self_in_denied_networks is False
+
+
+def test_the_own_addresses_are_the_non_loopback_answers_of_the_host_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_own_addresses(monkeypatch, "127.0.1.1", "10.231.47.5", "::1", "fd00:1::5")
+
+    assert config_module.fetch_own_addresses() == (
+        ip_address("10.231.47.5"),
+        ip_address("fd00:1::5"),
+    )

@@ -50,6 +50,7 @@ cp .env.example .env
 | `INDEXER_HOST_PORT` | `8000` | Indexer のホスト側ポート |
 | `INDEXER_LOG_LEVEL` | `INFO` | Indexer のログレベル |
 | `CRAWLER_LOG_LEVEL` | `INFO` | Crawler のログレベル |
+| `LORELEY_COMPOSE_SUBNET` | `10.231.47.0/24` | 内部ネットワークの範囲(CIDR)。Crawler の Web Connector はこの範囲への接続を拒否する。変えるときは「内部ネットワークと Web Connector」の手順を行う |
 | `WEB_HOST_PORT` | `8090` | web のホスト側ポート(バインドは常に `127.0.0.1`)。api はホストに公開しないので、対応する変数はない |
 | `API_LOG_LEVEL` | `INFO` | api のログレベル |
 | `CRAWLER_DOCUMENTS_DIR` | `./documents` | Crawler が読む検索対象のディレクトリ(ホスト側のパス)。コンテナ内では `/data/documents` に読み取り専用で mount される。**注意点は「`crawler` サービス」を参照** |
@@ -80,7 +81,7 @@ docker compose logs web api           # web・api のログ
 
 docker compose up -d --build opensearch opensearch-init indexer   # Indexer だけを起動する(crawler・api・web を起動しない)
 
-docker compose down                   # 停止(データは残る)
+docker compose down                   # 停止(データは残る。以前の版から更新するときは、先にこれを実行する)
 docker compose down -v                # 停止してデータ(名前付きボリューム)も削除
 ```
 
@@ -104,6 +105,60 @@ docker compose down -v                # 停止してデータ(名前付きボリ
   - **パスに `:` を含むと使えない**(短縮形の `ホスト側:コンテナ側:ro` の区切りと衝突するため。実機では未確認)
   - 相対パスは、`compose.yaml` のあるディレクトリ(`deploy/compose`)が基準になる。結合テストのスクリプトは絶対パスで渡す
 - **Indexer の上限と索引名は同値で渡す**: Crawler は起動時に、自分の上限(原本 1 件・バッチ・`last-seen` の件数など)が Indexer の上限以下かを検査し、超えていると起動に失敗する。Indexer の上限 6 項目(`INDEXER_MAX_RAW_BYTES`・`INDEXER_MAX_BATCH_DOCUMENTS`・`INDEXER_MAX_BATCH_BYTES`・`INDEXER_MAX_REQUEST_BODY_BYTES`・`INDEXER_MAX_LAST_SEEN_IDS`・`INDEXER_SKIP_OVERSIZE_ID_LIMIT`)は、**Indexer の `LORELEY_INDEXER_*` と Crawler の `LORELEY_CRAWLER_INDEXER_*` の両方に、同じ変数・同じ既定値(Indexer のコードの既定値)**で渡している(渡さないと、Crawler は検査を省略して警告を出すだけになる)。値を変えるときは、同じ変数 1 か所を変えれば両方に反映される。ただし、Crawler 自身の値(`LORELEY_CRAWLER_*`)が上限を超えないかは、別に確認する。索引名は、`LORELEY_JOBS_INDEX_NAME` を `opensearch-init`・Indexer・Crawler に、`LORELEY_SOURCES_INDEX_NAME` を `opensearch-init`・Crawler に渡す(2 つは別の名前にする。同じだと Crawler が起動に失敗する)
+
+## 内部ネットワークと Web Connector
+
+Web Connector は、管理者が登録した URL に Crawler から接続する。OpenSearch などのサービス名はプライベート IP に解決され、Connector の固定の拒否範囲では防げないので、`compose.yaml` は内部ネットワークに固定のサブネット(`LORELEY_COMPOSE_SUBNET`。既定 `10.231.47.0/24`)を与え、同じ値を Crawler の `LORELEY_CRAWLER_WEB_DENIED_NETWORKS` に渡す。
+
+### 更新するとき・サブネットを変えるとき
+
+```sh
+docker compose down            # ネットワークを削除する(データは残る。`-v` は付けない)
+docker compose up -d --build
+```
+
+次の場合は、`up` の前に `down` が要る。`up` だけでは、既存のネットワークが古い範囲のまま使われる(compose v2.3.3 で確認)。
+
+- 固定のサブネットがない版から更新するとき
+- `LORELEY_COMPOSE_SUBNET` を変えるとき
+
+`down` を忘れると拒否する範囲と実際の範囲がずれるので、Crawler は起動時に検査して停止する(`compose.yaml` が `LORELEY_CRAWLER_WEB_REQUIRE_SELF_IN_DENIED_NETWORKS=true` を渡す)。`docker compose ps` で `crawler` が再起動を繰り返し、`docker compose logs crawler` に次の行が出る。
+
+```
+ConfigError: invalid web settings: require_self_in_denied_networks: none of this host's addresses is in denied_networks; with the bundled compose file, run `docker compose down` and then `up` to recreate the network, or check LORELEY_COMPOSE_SUBNET
+```
+
+サブネットは、社内のネットワークやほかの Docker ネットワークと重ならない値にする。ほかの Docker ネットワークと重なると、ネットワークの作成に失敗する。社内のネットワークと重なると、その範囲の社内サイトは取り込めない。
+
+### 拒否する範囲や社内 CA を足す
+
+`compose.yaml` は固定の値を渡すので、追加は上書きのファイルで行う。`deploy/compose/compose.override.yaml` を作ると、`deploy/compose` で実行する `docker compose` が自動で読み込む(`-f` を指定する場合は、このファイルも `-f` で足す。`.gitignore` に入っていないので、コミットしないこと)。
+
+```yaml
+services:
+  crawler:
+    environment:
+      # 値は置き換えになるので、内部ネットワークの範囲も必ず書く(書かないと Crawler が起動に失敗する)。
+      LORELEY_CRAWLER_WEB_DENIED_NETWORKS: "${LORELEY_COMPOSE_SUBNET:-10.231.47.0/24},192.168.65.0/24"
+      # 社内 CA を使う場合は、次の行と `volumes` のコメントを外す(証明書は uid 10001 が読める権限にする)。
+      # LORELEY_CRAWLER_WEB_CA_BUNDLE_PATH: /etc/loreley/corp-ca.pem
+    # volumes:
+    #   - ./corp-ca.pem:/etc/loreley/corp-ca.pem:ro
+```
+
+反映は `docker compose up -d`(ネットワークは変わらないので `down` は要らない)。
+
+### Docker Desktop の `host.docker.internal`(既知の制約)
+
+Docker Desktop(Mac・Windows)では、コンテナから `host.docker.internal` などの名前でホストに接続でき、ホストの `127.0.0.1` にだけ公開したポート(OpenSearch `9200`、Indexer `8000`、web `8090` 経由の認証のない Admin API)にも届く。**固定の拒否範囲でも、上のサブネットでも防げない**。Loreley はこれをコードでは防いでいない。データソースを登録できる人は信頼する前提である。
+
+狭めたい場合は、上の例のように、ホストへの経路の範囲を拒否に足せる。範囲は Docker Desktop の版や設定で変わるので、解決されるアドレスを確かめて指定する。
+
+```sh
+docker compose exec crawler python -c "import socket; print({a[4][0] for a in socket.getaddrinfo('host.docker.internal', 80)})"
+```
+
+この対処で防げるのは、指定した範囲に解決・到達する経路だけで、ホストへの経路をすべて塞げる保証はない。
 
 ## `api` サービス
 

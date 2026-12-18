@@ -32,6 +32,7 @@ def test_the_defaults_are_the_values_of_the_design() -> None:
     assert settings.content_cache_max_bytes == 32 * MIB
     assert settings.ca_bundle_path is None
     assert settings.denied_networks == ()
+    assert settings.require_self_in_denied_networks is False
     assert settings.max_pending_dns_threads == 4
 
 

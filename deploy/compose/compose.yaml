@@ -60,7 +60,9 @@
 #   Docker ネットワークと重なるときは、LORELEY_COMPOSE_SUBNET で変える。
 #   サブネットを変えたとき(このファイルを、固定のサブネットがない版から更新したときを含む)は、
 #   `docker compose down` でネットワークを作り直すこと。`up` だけでは、既存のネットワークが古い範囲のまま
-#   使われ、拒否する範囲と実際の範囲がずれて、拒否が効かない(compose v2.3.3 で確認)。
+#   使われ、拒否する範囲と実際の範囲がずれて、拒否が効かない(compose v2.3.3 で確認)。ずれたときは
+#   Crawler が起動に失敗する(LORELEY_CRAWLER_WEB_REQUIRE_SELF_IN_DENIED_NETWORKS。`docker compose logs crawler`
+#   で確認する)。
 
 x-compose-subnet: &compose_subnet ${LORELEY_COMPOSE_SUBNET:-10.231.47.0/24}
 
@@ -207,6 +209,9 @@ services:
       LORELEY_CRAWLER_INDEXER_SKIP_OVERSIZE_ID_LIMIT: ${INDEXER_SKIP_OVERSIZE_ID_LIMIT:-10000}
       # このファイルの内部ネットワーク(ファイル冒頭の「内部ネットワークの範囲」を参照)。
       LORELEY_CRAWLER_WEB_DENIED_NETWORKS: *compose_subnet
+      # ネットワークの作り直し忘れで拒否範囲がずれた状態を、起動時に止める(自分のアドレスが上の範囲に
+      # なければ起動しない)。
+      LORELEY_CRAWLER_WEB_REQUIRE_SELF_IN_DENIED_NETWORKS: "true"
     volumes:
       # 検索対象のディレクトリ。Crawler は原本を書き換えないので読み取り専用で mount する。
       # コンテナ内は /data/documents 固定で、データソース設定の connector_config の root に書く。

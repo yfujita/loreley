@@ -1,6 +1,6 @@
 # Loreley Crawler
 
-社内ドキュメントのデータソースを巡回し、Indexer に登録を依頼するコンポーネント。ジョブ・ロック・リースの管理、削除(ソース削除ジョブを含む)の起動と結果の確認、定期起動を担う。設計は `docs/v0.x/system-design/crawler/` の最新版(`crawler-architecture-v0.6.md`(以下 arch)、`crawler-api-v0.6.md`(以下 api)、`crawler-module-structure-v0.7.md`(以下 module)、`crawler-design-decisions-v0.5.md`、Connector は `connector/` の interface・file-system・web の v0.3)を正とし、本書は起動・設定・運用の要点をまとめる。
+社内ドキュメントのデータソースを巡回し、Indexer に登録を依頼するコンポーネント。ジョブ・ロック・リースの管理、削除(ソース削除ジョブを含む)の起動と結果の確認、定期起動を担う。設計は `docs/v0.x/system-design/crawler/` の最新版(`crawler-architecture`(以下 arch)、`crawler-api`(以下 api)、`crawler-module-structure`(以下 module)、`crawler-design-decisions`、Connector は `connector/` の interface・file-system・web。版番号が最大のもの)を正とし、本書は起動・設定・運用の要点をまとめる。本文の 2〜10 章が版を付けて引く文書は、その記述を書いた時点の版である。
 
 **設計書の位置づけ**: これらの設計書は、2026-11-16 にユーザーが現行版全体を承認した(`-P-` は**承認済みの案**。案を変えるにはユーザー判断が要る)。ただし「確定」(`-K-` の ID)は従来どおりユーザー回答・既承認文書の引用だけで、承認は確定への格上げでも仮値の確定でもない。承認の対象は decisions v0.3 の4章の10件(と CM-U-4・CA-U-3)を含み、それ以外の未決(`-U-`)は未決のまま(例: CA-U-18 実機確認、arch U-24 フラグの書き込み手段)。実装で決めた内容は設計書の新版に反映済みで、承認の対象ではない(各設計書の冒頭参照)。ID の接頭辞は、`CA-`=arch、`CAPI-`=api、`CM-`=module、`CFS-`=FileSystem Connector 設計書、`CI-`=Connector interface 設計書。本書で「案」と書いた挙動は承認済みの案を指す。未決と書いた挙動は変わりうる。
 
@@ -10,12 +10,12 @@
 
 ## 1. 概要
 
-- **責務**: データソース(MVP は FileSystem)の列挙・取得、Indexer への開始通知・`last-seen`・バッチ登録・終了通知、削除結果の確認(Status API のポーリング)、ジョブとソース単位のロック(リース+ハートビート)の管理、ソース削除ジョブ(arch 8章)、定期起動(Scheduler)、Crawler の HTTP API(Admin API から呼ばれる)の受け口
+- **責務**: データソース(FileSystem と Web サイト)の列挙・取得、Indexer への開始通知・`last-seen`・バッチ登録・終了通知、削除結果の確認(Status API のポーリング)、ジョブとソース単位のロック(リース+ハートビート)の管理、ソース削除ジョブ(arch 8章)、定期起動(Scheduler)、Crawler の HTTP API(Admin API から呼ばれる)の受け口
 - **MVP の前提**: 単一ホスト・単一 Crawler・直列実行(Job Runner は 1 スレッドで、ジョブを 1 件ずつ実行する)・認証なし。ソース単位のロック・Job Runner・取り消し要求・起床通知はプロセス内にあり、**複数プロセス・複数 Crawler は対象外**
 - **認証・認可がない**: Crawler の HTTP API(クロール・ソース削除ジョブの起動、ロック解放、設定の登録・更新)は、内部ネットワークにだけ置き、ホストや外部に公開しない(api 3.1)。`deploy/compose/compose.yaml` はホストに公開しない。結合テスト用の `tests/integration/crawler/compose.test.yaml` だけが、ホストのループバック(`127.0.0.1:8001`)に publish する(`deploy/compose/README.md`)
 - **他モジュールとの関係**: Indexer と HTTP で直接通信する(メッセージブローカーなし)。OpenSearch の `loreley-sources`(データソース設定。Crawler だけが書く)と `loreley-jobs`(ジョブ・ロック・スキップ記録・原本サイズ超過記録。Crawler が書く。メンテナンスフラグは**読み取りのみ**)に読み書きする。検索インデックスと `loreley-deletions` は読まない・書かない(Indexer だけが書く)。**索引とマッピングは作らない**(作成は `opensearch-init`。9 章)
 - **削除の判断・実行はしない**: 削除は Indexer の Deletion Manager が行う。Crawler は終了通知(列挙の完了と件数)を送り、結果を確認するだけ
-- **スコープ外**: Web Connector(MVP は FileSystem のみ)。infra の前提作業(9 章)と結合テスト(8 章)は、別タスクで実施した
+- **Web サイトの取り込み**: 設定・使い方・既知の制約は 11 章。infra の前提作業(9 章)と結合テスト(8 章)は、別タスクで実施した
 - **現在のステータス**: 単体テストに加え、結合テスト(`tests/integration/crawler`。compose で実 OpenSearch・実 Indexer・実 FileSystem(Docker の bind mount)に接続。2026-11-16 に OpenSearch 3.9.0 で 13 件成功(結果記録の時点)。その後テストを足し、現在は 17 件で、2026-12-02 に 17 passed。結果は `docs/v0.x/test-results/crawler-integration.md`)を実施した。主要フロー・件数照合・TTL 削除・ソース削除・メンテナンスフラグは実機で確認済み。**権限エラー(`skip` 記録・`partially_succeeded`)・10,001 件超・並行時の原子性・`docker stop`・起動時の回復・実 NFS/SMB などは未実施**(8 章)。infra の前提作業(索引定義・compose の `crawler` サービス)は済み(9 章)
 
 ## 2. 構成
@@ -103,7 +103,7 @@ uv lock --check              # uv.lock が pyproject.toml と一致している�
 
 ## 4. 設定(環境変数)
 
-設定は環境変数のみ(`.env` は読まない)。接頭辞は `LORELEY_CRAWLER_`(下の表では省略)。値の形式が不正、または整合性検査に違反すると起動に失敗する。
+設定は環境変数のみ(`.env` は読まない)。接頭辞は `LORELEY_CRAWLER_`(下の表では省略)。値の形式が不正、または整合性検査に違反すると起動に失敗する。Web Connector の `WEB_*` は 11 章にまとめている。
 
 **必須は 3 つ**: `OWNER`・`OPENSEARCH_URL`・`INDEXER_URL`。未設定だと、`invalid settings: LORELEY_CRAWLER_OWNER: missing; ...` のように、**環境変数名と検証の種別だけ**を標準エラー出力に出して終了する(終了コード 1)。値は、秘密値(`OPENSEARCH_PASSWORD` など)の漏洩を防ぐため出さない。
 
@@ -396,3 +396,119 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 - **`external_id` の衝突**: 規則適用後の `document_id` が同じで、元の `external_id` が異なる文書があると、ジョブは `failed`(`external_id_collision`)になる(承認済みの案。CA-P-24。CA-U-6 は案どおり承認)
 - **データソース設定の取得・一覧**の経路は未決(CAPI-U-2)
 - **メンテナンスフラグの書き込み手段**(6 章)は未決(arch U-24)、**停止時の扱い**(6 章。CM-U-4)は承認済みの案、**定期起動の周期の形式**(CA-U-8)は、ユーザー回答 2026-11-16 で cron 式に変更(設計書の改版は別担当)
+
+## 11. Web Connector
+
+`connector_type` が `web` のデータソースは、起点の URL からリンクをたどって、範囲内の HTML・テキスト・Markdown・PDF を取り込む。設計の正本は `docs/v0.x/system-design/crawler/connector/connector-web-v0.x.md`(版番号が最大のもの。以下 web)。
+
+- 対象は、**認証なしでアクセスできる HTTP・HTTPS のサイト**だけ。JavaScript は実行しない
+- データソースを登録できる人は、信頼できる人に限る。Crawler から届くホストに、登録した人が接続させられる(11.6 の最初の項目)
+- Admin View の画面は、まだ Web に対応していない。登録は Admin API か Crawler の HTTP API で行う
+
+### 11.1 登録とクロール
+
+同梱の compose では、`web` サービス経由の Admin API に登録する(認証はない)。
+
+```sh
+curl -X POST http://127.0.0.1:8090/api/admin/v1/sources -H 'Content-Type: application/json' -d '{
+  "source_id": "wiki",
+  "connector_type": "web",
+  "connector_config": {"start_urls": ["https://wiki.example/docs/"]},
+  "ttl_days": 7,
+  "ratio_threshold_percent": 20,
+  "min_delete_count": 10,
+  "schedule_cron": "0 2 * * *"
+}'
+curl -X POST http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
+```
+
+`connector_config` の項目は次のとおり。登録時の違反は `config_invalid`(`{項目名}: {違反の種類}`。値は返さない)になる。
+
+| 項目 | 必須 | 既定 | 内容 |
+| --- | --- | --- | --- |
+| `start_urls` | ○ | | 巡回の起点(1〜20 件)。`http`・`https` の絶対 URL。ユーザー情報(`user:pass@`)、フラグメント、空白、セッション ID や認証値のパラメータは含められない |
+| `include_prefixes` | | 起点から導出 | 範囲に含める URL の接頭辞(50 件まで)。指定すると、導出した既定を**置き換える**。`[]` は省略と同じ |
+| `exclude_prefixes` | | `[]` | 範囲から除く接頭辞(100 件まで)。包含より優先する |
+| `login_url_prefixes` | | `[]` | ログイン画面の URL の接頭辞(20 件まで)。ここへの転送は、説明文が「ログイン画面へ転送された」の失敗になる |
+| `request_interval_seconds` | | `1.0` | 同じホストへの要求の最小間隔(0.5〜60) |
+| `max_pages` | | `10000` | 1 回の列挙で要求する URL の数の上限(1〜100,000)。超えると失敗し、何も削除しない |
+| `obey_robots` | | `true` | robots.txt・`<meta name="robots">`・`X-Robots-Tag` に従うか。`false` はサイトの管理者の了解を得て使う |
+
+**範囲の決まり方**: `include_prefixes` を省くと、起点のパスのディレクトリが範囲になる。`/docs/index.html`・`/docs/`・`/docs` はどれも `/docs/` 配下。拡張子のないページ(例: `/wiki/Main_Page`)を起点にすると、その配下だけが範囲になるので、兄弟のページも含めるには `include_prefixes` に `/wiki/` までを指定する。接頭辞にクエリは書けない。画像・CSS・JavaScript・圧縮ファイルなどの拡張子は、要求せずに範囲外にする。サイトマップは使わない。
+
+**URL と文書の同一性**: 文書の識別子は正規化した URL で、表記が違うだけの `/docs` と `/docs/`、`?a=1&b=2` と `?b=2&a=1`、`/docs/` と `/docs/index.html` は、サイトが転送でまとめない限り**別の文書**になる。セッション ID(`jsessionid`・`phpsessid`・`sid`・`sessionid`・`session_id`・`session`・`cfid`・`cftoken`)は除いて扱う。認証値を含みうるパラメータ(`token`・`password`・`signature`・`x-amz-*` など。一覧は web 10.1)を持つ URL は要求せず、件数をジョブの警告 `secret_urls_excluded` に残す。
+
+### 11.2 失敗と削除
+
+列挙の途中で「存在する・しない」を判定できないものがあると、ジョブは `failed` になり、**何も削除しない**。主な例は、接続の失敗・タイムアウト・429・5xx(列挙中の Connector 内のリトライの後)、401・403、範囲外への転送、リダイレクトのループ、robots.txt を取得できない、`max_pages` の超過、解析できない HTML。404・410、対象外の形式、robots の拒否、`noindex` は「文書にしない」で、以前に取り込んだ文書は期限(TTL)の後に削除される。
+
+- 恒久的に 403 を返すページや、意図して範囲外へ転送するページは、`exclude_prefixes` で除く(ジョブの失敗の説明に URL が出る)
+- 1 回のクロールは、要求の数 ×(間隔 + 応答時間)かかる(5,000 ページで約 2 時間の見積もり。実測ではない)。定期起動の間隔と TTL は、これより十分長くする(例: 1 日ごとのクロールに TTL 7 日)
+- `start_urls`・`include_prefixes`・サイトのホスト名やスキームを変えると、文書の識別子が変わる。旧 URL の文書は TTL の後に削除され、その間は新旧が二重に検索される。範囲を狭めると、外れた文書が削除される
+
+### 11.3 環境変数
+
+接頭辞は `LORELEY_CRAWLER_`(表では省略)。違反は起動に失敗する。1 ページの本文の上限は、専用の変数はなく `MAX_RAW_BYTES`(4 章)を使う。
+
+| 環境変数 | 既定 | 範囲 | 内容 |
+| --- | --- | --- | --- |
+| `WEB_USER_AGENT` | `Loreley-Crawler/0.1` | 印字できる ASCII 1〜200 文字 | `User-Agent`。robots.txt のグループは製品トークン `Loreley-Crawler` で照合する |
+| `WEB_CONNECT_TIMEOUT_SECONDS` | `10` | 1〜60 | TCP 接続の待ち |
+| `WEB_READ_TIMEOUT_SECONDS` | `30` | 1〜300 | 受信が止まってからの待ち |
+| `WEB_REQUEST_DEADLINE_SECONDS` | `120` | 10〜600 | 1 要求の全体の期限 |
+| `WEB_DNS_TIMEOUT_SECONDS` | `10` | 1〜60 | 名前解決の待ち |
+| `WEB_MAX_REDIRECTS` | `5` | 0〜10 | リダイレクトの最大回数 |
+| `WEB_RETRY_MAX_ATTEMPTS` | `3` | 1〜5 | 列挙中の要求の試行回数(最初の 1 回を含む) |
+| `WEB_RETRY_BACKOFF_INITIAL_SECONDS` / `WEB_RETRY_BACKOFF_MAX_SECONDS` | `1` / `30` | 0.1〜10 / 1〜120 | 列挙中のリトライの待ち |
+| `WEB_RETRY_AFTER_MAX_SECONDS` | `120` | 1〜3600 | 従う `Retry-After` の上限 |
+| `WEB_ENUMERATION_RETRY_BUDGET` | `100` | 0〜10,000 | 1 回の列挙のリトライの総数 |
+| `WEB_CRAWL_DELAY_MAX_SECONDS` | `30` | 1〜600 | 従う `Crawl-delay` の上限 |
+| `WEB_ROBOTS_MAX_BYTES` | `524288` | 65536〜4194304 | robots.txt を読む上限 |
+| `WEB_CONTENT_CACHE_MAX_BYTES` | `33554432` | 0〜536870912 | 列挙で読んだ HTML を取得まで保持する上限 |
+| `WEB_CA_BUNDLE_PATH` | 未設定 | 読める絶対パス | 社内 CA の証明書(PEM)。システムの信頼ストアに追加する。証明書の検証は無効にできない |
+| `WEB_DENIED_NETWORKS` | 空 | CIDR のカンマ区切り 100 件まで | 固定の拒否範囲に追加して、接続を拒否する範囲 |
+| `WEB_REQUIRE_SELF_IN_DENIED_NETWORKS` | `false` | 真偽値 | `true` のとき、このホストのアドレス(ループバックを除く)が 1 つも `WEB_DENIED_NETWORKS` に入らなければ起動しない |
+| `WEB_MAX_PENDING_DNS_THREADS` | `4` | 1〜32 | 期限切れの後も残る名前解決のスレッドの上限 |
+
+### 11.4 接続先の拒否
+
+次の範囲には接続しない(設定では外せない)。`127.0.0.0/8`・`::1`、`169.254.0.0/16`・`fe80::/10`、`0.0.0.0/8`・`::`、`100.64.0.0/10`、マルチキャスト、`255.255.255.255`、クラウドの特別なアドレス(`168.63.129.16`、`192.0.0.0/24`、`fd00:ec2::254`、`fd20:ce::254`、`fd00:c1::a9fe:a9fe`)、埋め込みの IPv4 を確実に取り出せない IPv6(`64:ff9b:1::/48`、`2001::/32`、`::/96`)。
+
+**プライベート IP(10/8・172.16/12・192.168/16・fc00::/7)は拒否しない**(社内サイトのため)。Crawler と同じネットワークにある内部のサービス(OpenSearch・Indexer など)は、そのネットワークの範囲を `WEB_DENIED_NETWORKS` に指定して拒否する。
+
+- 同梱の compose は指定済みで、`WEB_REQUIRE_SELF_IN_DENIED_NETWORKS=true` も有効にする。変え方と更新の手順は `deploy/compose/README.md` の「内部ネットワークと Web Connector」
+- ほかの方法で動かす場合は、`WEB_DENIED_NETWORKS` を自分で設定する。`WEB_REQUIRE_SELF_IN_DENIED_NETWORKS=true` にすると、指定した範囲と実際のネットワークのずれを起動時に検出できる。自分のアドレスは、自分のホスト名を解決して調べる(ホスト名がループバックにしか解決されないホストでは起動しない)
+
+### 11.5 更新とロールバック
+
+- **デプロイの順序**: Indexer を先に更新し、戻すときは Crawler を先に戻す。古い Indexer は、更新日(`Last-Modified`)のないページを含むバッチを 400 で拒否する
+- **版を戻す手順**: (1) Web のソースの定期起動を止める(`schedule_cron` を `null` にする)。索引から消すなら、ソースを削除する。(2) 実行中の Web のクロールを取り消す。(3) Crawler を戻し、必要なら続けて Indexer を戻す。戻した後に残った Web のソースの文書は検索に残り、手動のクロールは `config_invalid` で失敗する(削除は起きない)。そのソースの更新は 500 になりうる
+
+### 11.6 既知の制約
+
+**接続先と秘密情報**
+
+- **Docker Desktop では、Web のソースからホストのサービスに接続できる**。`host.docker.internal`(192.168.65.x など)を経由すると、ホストの `127.0.0.1` にだけ公開したポートにも届く。固定の拒否範囲でも compose のサブネットでも防げない。ホストに公開した OpenSearch(認証なし)の索引一覧が検索索引に入ることを実測した。認証のない Admin API(`127.0.0.1:8090`)にも届きうる(未確認)。データソースを登録できる人を信頼する前提とする。範囲を足して狭める手順は `deploy/compose/README.md`
+- 固定の拒否範囲は外せない。`100.64.0.0/10` を社内網に使う環境(一部の VPN など)のサイトは取り込めない
+- `?key=<値>`・`?auth=<値>` で秘密を渡す URL は範囲内になり、索引とジョブ記録に残りうる(`key`・`auth` はページの識別に使うサイトがあるため)
+- パスに埋め込まれたトークン(`/share/<token>/`)は判別できない。`exclude_prefixes` で除く。設定値に書くと、そのまま保存される
+- クエリを `;` で区切る形のセッション ID(`?a=1;jsessionid=x`)は、除かれず、登録時にも拒否されない(認証値のパラメータは `;` で区切っても検出する)
+
+**取り込みと削除**
+
+- 次の場合は、ページ(と、そこからしかたどれないページ)が静かに列挙から外れ、TTL の後に削除されうる
+  - 起点以外のページが 400・405・406・414・451 などの 4xx を一時的に返す(WAF など)
+  - 起点以外のページの転送先が robots.txt で拒否されている(ジョブは失敗にしない)
+  - ページが、200 で「見つかりません」やログイン画面を返すようになる(検知できない。削除の割合しきい値が最後の防御になる)
+- 起点の URL が文書にならない応答(範囲外への転送、robots の拒否、404 など)を返すと、ジョブは失敗する
+- TLS の終了の通知(close_notify)を送らないサーバが、本文の長さを示さずに応答すると、途中切断とみなして失敗する
+- 平文の HTTP で本文の長さを示さない応答は、途中で切れても検知できない。切れた先のリンクの文書が削除されうる
+- 閉じられていないコメント・`<script>`・属性値の引用符で HTML の後ろが読めなくなっても、検知できない
+- タグの入れ子が約 256 段に達するページ(`<div>`・`<span>`・`<b>` などの閉じ忘れの積み重ねを含む)や、大きなテキストの塊が合計約 10 MB を超えるページは解析が打ち切られ、1 ページでジョブ全体が失敗する。`exclude_prefixes` で除く
+
+**文字コードと未対応の機能**
+
+- 文字コードの宣言がない EUC-JP の一部(かな中心の短い文など)は、文字化けのまま索引化されうる。機種依存文字(①・㈱ など)を含む EUC-JP のページは、本文の抽出に失敗することがある
+- 宣言が ISO-8859-1・windows-1252 のページは、UTF-8・CP932 として読む。実際に windows-1252 の非 ASCII を含むと、文字化けか抽出の失敗になる
+- 認証、JavaScript の描画、サイトマップ、プロキシ、IDN(非 ASCII)のホスト名、条件付き要求による差分クロール、並列の取得は未対応
+- セッション ID の名前(`sid`・`session` など)を別の意味で使うサイト(`?session=2024` など)では、別のページが 1 つにまとまり、片方しか取り込めない。一覧は設定で変えられない

@@ -36,6 +36,8 @@ class WebSettings:
     - `max_body_bytes`: 列挙で読む HTML の上限(Crawler の `max_raw_bytes`)
     - `ca_bundle_path`: 社内 CA の証明書(PEM)。システムの信頼ストアに追加する
     - `denied_networks`: 追加で拒否するアドレス範囲
+    - `require_self_in_denied_networks`: 自分のアドレスが `denied_networks` に入らなければ起動しない
+      (`config.py` が起動時に検査する。同梱の compose が有効にする)
     - `max_pending_dns_threads`: 期限切れの後も残る名前解決のスレッドの上限(プロセス全体で数える)
     """
 
@@ -56,6 +58,7 @@ class WebSettings:
     content_cache_max_bytes: int = 32 * MIB
     ca_bundle_path: str | None = None
     denied_networks: tuple[IpNetwork, ...] = ()
+    require_self_in_denied_networks: bool = False
     max_pending_dns_threads: int = 4
 
     def __post_init__(self) -> None:
