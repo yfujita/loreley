@@ -7,9 +7,10 @@ urllib3 の低水準の `HTTPConnection`・`HTTPSConnection` を使い、接続�
 `Location` の解決と、範囲・robots の検査は、注入された `follow` が行う(設計 5.2・7.6。URL を 2 回
 分解すると、検査した先と接続する先がずれうる)。接続先の検査だけは呼び出し側に任せず、ここで各段に行う。
 
-**urllib3・`http.client` の内部への依存**(版を上げるときは `tests/connectors/web/` で確かめる):
-`HTTPConnection._new_conn`・`response_class`、`HTTPResponse.fp`、urllib3 の応答の `_decoder` と
-各デコーダの `_obj`・`_state`・`_decoders`。
+**urllib3・`http.client`・`ssl` の内部への依存**(版を上げるときは `tests/connectors/web/` で
+確かめる): `HTTPConnection._new_conn`・`response_class`、`SSLSocket.suppress_ragged_eofs`、
+`HTTPResponse.fp`・`chunked`、urllib3 の応答の `_fp`・`_decoder` と各デコーダの
+`_obj`・`_state`・`_decoders`。
 """
 
 import http.client
@@ -18,10 +19,11 @@ import socket
 import ssl
 import time
 import zlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from urllib3 import HTTPHeaderDict
 from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.exceptions import (
     ConnectTimeoutError,
@@ -96,12 +98,16 @@ class RequestTarget:
 @dataclass(frozen=True)
 class ResponseHead:
     status: int
-    headers: Mapping[str, str]  # 名前の大文字小文字を区別しない。`Set-Cookie` は含まない
+    headers: HTTPHeaderDict  # 名前の大文字小文字を区別しない。`Set-Cookie` は含まない
     content_length: int | None
 
     def header(self, name: str) -> str | None:
         """同じ名前のヘッダが複数あれば、`, ` でつないだ値。"""
         return self.headers.get(name)
+
+    def header_values(self, name: str) -> list[str]:
+        """同じ名前のヘッダの値を、ヘッダごとに返す。"""
+        return self.headers.getlist(name)
 
 
 @dataclass(frozen=True)
@@ -231,6 +237,10 @@ class _PinnedConnection:
                 sock.setsockopt(*option)
             sock.settimeout(wait_secs)
             sock.connect((str(address), self.port))
+            # 接続の前に期限が切れると、`shutdown` が何も止めないまま接続が成功し、以降の受信を
+            # 期限で打ち切れない。
+            if self._deadline.expired:
+                raise TimeoutError
             sock.settimeout(self.timeout)
         except BaseException:
             sock.close()
@@ -243,7 +253,11 @@ class _PinnedHTTPConnection(_PinnedConnection, HTTPConnection):
 
 
 class _PinnedHTTPSConnection(_PinnedConnection, HTTPSConnection):
-    pass
+    def connect(self) -> None:
+        super().connect()
+        # 既定では、close_notify のない切断が正常な終わり(`b""`)になり、長さを示さない本文の
+        # 途中切断を見分けられない(設計 7.5)。
+        self.sock.suppress_ragged_eofs = False
 
 
 class Transport:
@@ -279,15 +293,16 @@ class Transport:
             outcome = self._request_once(current, body_policy)
             if isinstance(outcome, Response):
                 return replace(outcome, redirected_from=tuple(redirected_from))
+            # 超える段では `follow` を呼ばない(中で robots.txt の要求が起きるため)。
+            if len(redirected_from) >= redirect_limit:
+                raise TransportError(
+                    FailureKind.TOO_MANY_REDIRECTS, "too many redirects", current.url
+                )
             next_target = follow(current, outcome.location)
             redirected_from.append(current)
             # ループは、この要求の連鎖の中だけで見る。
             if any(next_target.url == passed.url for passed in redirected_from):
                 raise TransportError(FailureKind.REDIRECT_LOOP, "redirect loop", next_target.url)
-            if len(redirected_from) > redirect_limit:
-                raise TransportError(
-                    FailureKind.TOO_MANY_REDIRECTS, "too many redirects", next_target.url
-                )
             current = next_target
 
     def _request_once(self, target: RequestTarget, body_policy: BodyPolicy) -> Response | _Redirect:
@@ -345,8 +360,14 @@ class Transport:
             "timeout": min(self._settings.read_timeout_seconds, deadline.remaining_secs()),
         }
         if target.scheme == "https":
+            # 接続先は検査済みの IP で、SNI と証明書の検証は元のホスト名で行う(設計 4.2)。
+            # `assert_hostname` は渡さない(渡すと urllib3 が OpenSSL の `check_hostname` を切る)。
             return _PinnedHTTPSConnection(
-                target.host, target.port, ssl_context=self._ssl_context, **options
+                target.host,
+                target.port,
+                ssl_context=self._ssl_context,
+                server_hostname=target.host,
+                **options,
             )
         return _PinnedHTTPConnection(target.host, target.port, **options)
 
@@ -394,6 +415,10 @@ def _response_head(response: HTTPResponse, url: str) -> ResponseHead:
     # `http.client` と urllib3 で本文の区切りの解釈が分かれる値は、受け付けない。
     codings = [value.lower() for value in response.headers.getlist("transfer-encoding")]
     if codings not in ([], ["chunked"], ["identity"]):
+        raise _bad_response("Transfer-Encoding", url)
+    # 末尾の空白などは urllib3 の値からは消えるが、`http.client` は chunked と読まず、区切りの行が
+    # 本文に混じる。
+    if response.chunked != response._fp.chunked:
         raise _bad_response("Transfer-Encoding", url)
     content_length = None
     if codings != ["chunked"]:
@@ -459,6 +484,10 @@ def _read_body(
     chunks: list[bytes] = []
     num_bytes = 0
     while chunk := response.read1(_READ_CHUNK_BYTES, decode_content=True):
+        # `Content-Length: 5, 5` は urllib3 だけが 5 と読み、`http.client` は接続の終わりまで
+        # 読むので、超過が分かる。
+        if response.length_remaining is not None and response.length_remaining < 0:
+            raise _bad_response("longer than Content-Length", url)
         if num_bytes + len(chunk) > limit.max_bytes:
             if not limit.truncate:
                 raise too_large
@@ -470,10 +499,13 @@ def _read_body(
     # ここからは、`read1` が `b""` を返した後。本当に終わりまで届いたかを確かめる。
     if response.length_remaining:
         raise TransportError(FailureKind.TRUNCATED, "shorter than Content-Length", url)
-    is_declared_empty = response.length_remaining == 0 and response.tell() == 0
-    if is_encoded and not is_declared_empty and not _is_decoding_complete(response._decoder):
+    received_nothing = response.tell() == 0
+    if is_encoded and not received_nothing and not _is_decoding_complete(response._decoder):
         # 圧縮データが途中で終わっても、urllib3 は例外を出さずに途中までを返す(CW-U-25)。
-        raise TransportError(FailureKind.DECODE_ERROR, "incomplete compressed body", url)
+        # 長さを示さない応答では通信の途中の切断でも起きるので、リトライの対象にする。
+        is_close_delimited = head.content_length is None and not response.chunked
+        kind = FailureKind.TRUNCATED if is_close_delimited else FailureKind.DECODE_ERROR
+        raise TransportError(kind, "incomplete compressed body", url)
     return b"".join(chunks), False
 
 

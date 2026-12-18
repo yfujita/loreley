@@ -18,12 +18,12 @@ from loreley_crawler.connectors.web.urls import (
     MAX_URL_BYTES,
     CrawlScope,
     NormalizedUrl,
-    # 検査と正規化で `\` の解釈(ホストの終わりの位置)が分かれないように、同じ関数を使う。
-    _replace_backslashes,
     create_scope,
     find_exclusion,
     has_credential_parameter,
     normalize_url,
+    # 検査と正規化で `\` の解釈(ホストの終わりの位置)が分かれないように、同じ関数を使う。
+    replace_backslashes,
 )
 
 START_URLS = "start_urls"
@@ -191,7 +191,7 @@ def _parse_url(value: str, item: str) -> NormalizedUrl:
     if not colon or scheme.lower() not in {"http", "https"}:
         raise _invalid(item, "http または https でない")
     try:
-        parts = urlsplit(_replace_backslashes(value))
+        parts = urlsplit(replace_backslashes(value))
     except ValueError:
         raise _invalid(item, _NOT_A_URL) from None
     if not parts.hostname:

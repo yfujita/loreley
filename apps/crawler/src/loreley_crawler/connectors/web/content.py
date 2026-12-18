@@ -8,13 +8,9 @@ from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from urllib.parse import unquote_to_bytes, urlsplit
 
-from loreley_crawler.connectors.interface import (
-    ConnectorError,
-    DocumentMetadata,
-    ErrorCategory,
-    FetchedDocument,
-)
+from loreley_crawler.connectors.interface import DocumentMetadata, FetchedDocument
 from loreley_crawler.connectors.web.charset import convert_to_utf8
+from loreley_crawler.connectors.web.classify import oversize_error
 from loreley_crawler.connectors.web.html_links import HtmlPage, parse_html
 
 _HTML_MIME_TYPE = "text/html"
@@ -154,7 +150,7 @@ def size_hint_of(
 def ensure_within_limit(num_bytes: int, max_bytes: int) -> None:
     """原本(変換後)か、読む前に分かる大きさが上限を超えたら `oversize`。"""
     if num_bytes > max_bytes:
-        raise ConnectorError.of(ErrorCategory.OVERSIZE, "原本が上限を超えている")
+        raise oversize_error()
 
 
 def _extension_of(url: str) -> str:

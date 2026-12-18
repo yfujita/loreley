@@ -32,6 +32,11 @@ def test_to_display_url(url: str, displayed: str) -> None:
         "http://[abc]/",
         "http://user:pa/ss@wiki.example/",
         "http://user:pa?ss@wiki.example/",
+        # 正規化していない URL は、パラメータがホストの側に入ることがある。
+        "https://wiki.example\\a;token=SECRET/x",
+        "https://wiki.example;token=SECRET/x",
+        "https://wiki.example%3Btoken=SECRET/x",
+        "http://[fd00::a];token=SECRET/x",
         "",
     ],
 )

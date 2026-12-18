@@ -154,6 +154,11 @@ class Exchange:
                 return
             self._sock.sendall(data[index : index + 1])
 
+    def send_close_notify(self) -> None:
+        """TLS の正常な終わりを送る(`SSLSocket.close` だけでは close_notify は送られない)。"""
+        assert isinstance(self._sock, ssl.SSLSocket)
+        self._sock.unwrap()
+
     def wait(self, secs: float = TRICKLE_MAX_SECS) -> None:
         """接続を開いたまま、何も送らずに待つ。"""
         self._stopping.wait(secs)
@@ -171,9 +176,15 @@ def routes(table: Mapping[str, Handler]) -> Handler:
 
 
 class LocalServer:
-    """127.0.0.1 の 1 接続 1 応答のサーバ。`handler` が返ったら接続を閉じる。"""
+    """127.0.0.1(`address`)の 1 接続 1 応答のサーバ。`handler` が返ったら接続を閉じる。"""
 
-    def __init__(self, handler: Handler, tls_context: ssl.SSLContext | None = None) -> None:
+    def __init__(
+        self,
+        handler: Handler,
+        tls_context: ssl.SSLContext | None = None,
+        *,
+        address: str = "127.0.0.1",
+    ) -> None:
         self.requests: list[ReceivedRequest] = []
         self.server_names: list[str | None] = []
         self.num_connections = 0
@@ -184,7 +195,8 @@ class LocalServer:
         self._stopping = threading.Event()
         self._connections: list[socket.socket] = []
         self._threads: list[threading.Thread] = []
-        self._listener = socket.create_server(("127.0.0.1", 0))
+        family = socket.AF_INET6 if ":" in address else socket.AF_INET
+        self._listener = socket.create_server((address, 0), family=family)
         self._listener.settimeout(0.05)
         self.port = self._listener.getsockname()[1]
         self._acceptor = threading.Thread(target=self._accept, daemon=True)
@@ -247,8 +259,13 @@ def _read_request(connection: socket.socket) -> ReceivedRequest | None:
 
 
 @contextmanager
-def serving(handler: Handler, tls_context: ssl.SSLContext | None = None) -> Iterator[LocalServer]:
-    server = LocalServer(handler, tls_context)
+def serving(
+    handler: Handler,
+    tls_context: ssl.SSLContext | None = None,
+    *,
+    address: str = "127.0.0.1",
+) -> Iterator[LocalServer]:
+    server = LocalServer(handler, tls_context, address=address)
     try:
         yield server
     finally:
@@ -269,7 +286,7 @@ class ServerPki:
         return context
 
 
-def create_pki(directory: Path) -> ServerPki:
+def create_pki(directory: Path, *, ca_name: str = "Loreley Test CA") -> ServerPki:
     config = directory / "openssl.cnf"
     config.write_text(
         "[req]\ndistinguished_name = name\n[name]\n"
@@ -287,7 +304,7 @@ def create_pki(directory: Path) -> ServerPki:
     new_key = ("-newkey", "rsa:2048", "-nodes", "-config", str(config))
     openssl(
         *("req", "-x509", *new_key, "-extensions", "ca", "-days", "2"),
-        *("-subj", "/CN=Loreley Test CA", "-keyout", "ca.key", "-out", "ca.pem"),
+        *("-subj", f"/CN={ca_name}", "-keyout", "ca.key", "-out", "ca.pem"),
     )
     openssl(
         *("req", *new_key, "-subj", "/CN=site.test"),

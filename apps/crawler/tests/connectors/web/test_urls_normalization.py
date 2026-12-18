@@ -78,6 +78,6 @@ def test_backslash_is_replaced_before_the_host_is_decided() -> None:
 
 def test_a_remaining_backslash_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     # 置き換えに誤りがあった場合の防御の重ね(5.2 の規則 1)。
-    monkeypatch.setattr(urls, "_replace_backslashes", lambda url: url)
+    monkeypatch.setattr(urls, "replace_backslashes", lambda url: url)
 
     assert normalize_url("https://wiki.example/a\\b") is None

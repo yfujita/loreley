@@ -9,6 +9,7 @@ MAX_DISPLAY_URL_CHARS = 200
 
 _UNDISPLAYABLE_URL = "(表示できない URL)"
 _PATH_PARAMETERS = re.compile(r";[^/]*")
+_HOST_AND_PORT = re.compile(r"(\[[0-9A-Fa-f:.]*\]|[A-Za-z0-9._-]*)(:[0-9]*)?")
 
 
 def to_display_url(url: str) -> str:
@@ -27,6 +28,9 @@ def to_display_url(url: str) -> str:
     if parts.scheme not in {"http", "https"}:
         return _UNDISPLAYABLE_URL
     host_and_port = parts.netloc.rpartition("@")[2]
+    # 正規化していない URL では、`\` や `;` の後のパスやパラメータがホストの側に入る。
+    if _HOST_AND_PORT.fullmatch(host_and_port) is None:
+        return _UNDISPLAYABLE_URL
     path = _PATH_PARAMETERS.sub(";…", parts.path)
     query_mark = "?…" if parts.query else ""
     return format_display_text(

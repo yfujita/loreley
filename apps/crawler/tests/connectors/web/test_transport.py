@@ -16,7 +16,8 @@ from urllib3.response import GzipDecoder
 from loreley_crawler.connectors.interface import ConnectorInterrupted
 from loreley_crawler.connectors.web import transport as transport_module
 from loreley_crawler.connectors.web.address_guard import PendingDnsThreads, WebNet
-from loreley_crawler.connectors.web.retry import FailureKind, TransportError
+from loreley_crawler.connectors.web.deadline import DeadlineGuard
+from loreley_crawler.connectors.web.retry import EnumerationRetrier, FailureKind, TransportError
 from loreley_crawler.connectors.web.transport import BodyLimit, RequestTarget
 from tests.connectors.web.transport_support import (
     chunked,
@@ -29,6 +30,7 @@ from tests.connectors.web.transport_support import (
     response_bytes,
     routes,
     serving,
+    short_settings,
     target,
 )
 
@@ -143,11 +145,19 @@ def numbered_redirects(exchange) -> None:
 
 @pytest.mark.parametrize(("max_redirects", "num_requests"), [(None, 6), (0, 1), (2, 3)])
 def test_stops_after_too_many_redirects(max_redirects: int | None, num_requests: int) -> None:
+    followed: list[str] = []
+
+    def follow(current: RequestTarget, location: str) -> RequestTarget:
+        followed.append(location)
+        return follow_any(current, location)
+
     with serving(numbered_redirects) as server, pytest.raises(TransportError) as error:
-        fetch(new_transport(), server.url("/0"), max_redirects=max_redirects)
+        fetch(new_transport(), server.url("/0"), follow=follow, max_redirects=max_redirects)
 
     assert error.value.kind is FailureKind.TOO_MANY_REDIRECTS
     assert len(server.requests) == num_requests
+    # 上限を超える段の `follow` は呼ばない。
+    assert len(followed) == num_requests - 1
 
 
 def test_a_refusal_by_follow_propagates_and_sends_nothing_more() -> None:
@@ -275,6 +285,13 @@ TRUNCATED_RESPONSES = {
     "before the last chunk": raw(OK, TE_CHUNKED, body=b"3\r\nabc\r\n"),
     "before the first chunk": raw(OK, TE_CHUNKED),
     "inside a gzip chunk": raw(OK, TE_CHUNKED, CE_GZIP, body=b"14\r\n" + GZIPPED[:10]),
+    # 長さを示さない応答は、圧縮データの終わりが唯一の終わりの目印になる。
+    "cut gzip closed by the server": response_bytes(
+        GZIPPED[:30], headers=(CE_GZIP,), content_length=False
+    ),
+    "cut deflate closed by the server": response_bytes(
+        zlib.compress(BODY)[:20], headers=("Content-Encoding: deflate",), content_length=False
+    ),
 }
 
 BAD_RESPONSES = {
@@ -289,6 +306,9 @@ BAD_RESPONSES = {
     "two different Content-Length": raw(OK, "Content-Length: 3", "Content-Length: 4"),
     "unsupported Transfer-Encoding": raw(OK, "Transfer-Encoding: gzip, chunked"),
     "two Transfer-Encoding": raw(OK, TE_CHUNKED, TE_CHUNKED, body=chunked(b"abc")),
+    "space after chunked": raw(OK, TE_CHUNKED + " ", body=chunked(b"abc")),
+    "tab after chunked": raw(OK, TE_CHUNKED + "\t", body=chunked(b"abc")),
+    "longer than repeated Content-Length": raw(OK, "Content-Length: 5, 5", body=b"0123456789"),
     "too many headers": raw(OK, *[f"X-{i}: 1" for i in range(200)]),
     "header line too long": raw(OK, "X: " + "a" * 70_000),
 }
@@ -300,18 +320,12 @@ UNDECODABLE_RESPONSES = {
     "unsupported mixed": response_bytes(GZIPPED, headers=("Content-Encoding: gzip, br",)),
     # 本文の区切りは正しいのに、圧縮データが途中で終わる(urllib3 は例外を出さない)。
     "cut gzip with Content-Length": response_bytes(GZIPPED[:30], headers=(CE_GZIP,)),
-    "cut gzip closed by the server": response_bytes(
-        GZIPPED[:30], headers=(CE_GZIP,), content_length=False
-    ),
     "cut gzip in complete chunks": raw(OK, TE_CHUNKED, CE_GZIP, body=chunked(GZIPPED[:30])),
     "gzip without trailer": response_bytes(GZIPPED[:-4], headers=(CE_GZIP,)),
     "cut deflate": response_bytes(zlib.compress(BODY)[:20], headers=("Content-Encoding: deflate",)),
     "cut second member": response_bytes(GZIPPED + GZIPPED[:30], headers=(CE_GZIP,)),
     "cut inner layer": response_bytes(
         gzip.compress(GZIPPED[:30]), headers=("Content-Encoding: gzip, gzip",)
-    ),
-    "empty gzip body closed by the server": response_bytes(
-        headers=(CE_GZIP,), content_length=False
     ),
 }
 
@@ -377,6 +391,8 @@ def raw_deflate(data: bytes) -> bytes:
         # 生の UTF-8 のヘッダ(0x85 を含む)は、不正なヘッダとは扱わない。
         (raw(OK, "X-Title: \xe5\x85\xa8", "Content-Length: 3", body=b"abc"), b"abc"),
         (response_bytes(headers=(CE_GZIP,)), b""),
+        (response_bytes(headers=(CE_GZIP,), content_length=False), b""),
+        (raw(OK, TE_CHUNKED, CE_GZIP, body=b"0\r\n\r\n"), b""),
         (raw(OK, TE_CHUNKED, CE_GZIP, body=chunked(GZIPPED)), BODY),
         (raw(OK, TE_CHUNKED, "Content-Length: abc", body=chunked(BODY)), BODY),
         (raw(OK, "Content-Length: 3", "Content-Length: 3", body=b"abc"), b"abc"),
@@ -394,6 +410,8 @@ def raw_deflate(data: bytes) -> bytes:
         "identity",
         "raw UTF-8 header",
         "empty with gzip",
+        "empty with gzip closed by the server",
+        "empty chunked with gzip",
         "chunked gzip",
         "chunked overrides Content-Length",
         "repeated same Content-Length",
@@ -553,6 +571,8 @@ def test_the_deadline_stops_slow_responses(handler) -> None:
 
     assert error.value.kind is FailureKind.TIMEOUT
     assert error.value.detail == "request deadline exceeded"
+    # 元の例外(URL や応答の内容を含みうる)は、連鎖に残さない。
+    assert error.value.__suppress_context__ or error.value.__context__ is None
     assert deadline_secs - 0.1 <= elapsed_secs < deadline_secs + 1
     assert len(server.requests) == 1
 
@@ -608,14 +628,16 @@ def test_tries_the_addresses_in_order() -> None:
     assert response.body == b"ok"
 
 
-def test_the_connect_timeout_is_shared_by_all_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
-    waits: list[float] = []
+def replace_sockets_with_unreachable(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, float]]:
+    """接続できないソケットに差し替え、`dup`(期限への登録)と `connect` の記録を返す。"""
+    calls: list[tuple[str, float]] = []
 
     class UnreachableSocket:
         def __init__(self, *args: object) -> None:
             self.wait_secs = 0.0
 
         def dup(self) -> "UnreachableSocket":
+            calls.append(("dup", 0.0))
             return UnreachableSocket()
 
         def setsockopt(self, *args: object) -> None:
@@ -625,7 +647,7 @@ def test_the_connect_timeout_is_shared_by_all_addresses(monkeypatch: pytest.Monk
             self.wait_secs = wait_secs
 
         def connect(self, address: tuple) -> None:
-            waits.append(self.wait_secs)
+            calls.append(("connect", self.wait_secs))
             time.sleep(min(self.wait_secs, 0.2))
             raise TimeoutError
 
@@ -636,6 +658,51 @@ def test_the_connect_timeout_is_shared_by_all_addresses(monkeypatch: pytest.Monk
             pass
 
     monkeypatch.setattr(transport_module.socket, "socket", UnreachableSocket)
+    return calls
+
+
+def test_the_socket_is_registered_before_connect_and_waits_within_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = replace_sockets_with_unreachable(monkeypatch)
+    transport = new_transport(
+        net=loopback_net({"site.test": ("10.0.0.1",)}),
+        connect_timeout_seconds=10,
+        request_deadline_seconds=0.5,
+    )
+
+    with pytest.raises(TransportError):
+        fetch(transport, "http://site.test/")
+
+    assert [name for name, _ in calls] == ["dup", "connect"]
+    assert 0 < calls[1][1] <= 0.5
+
+
+def test_a_deadline_expiring_before_connect_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deadline_secs = 0.3
+    register = DeadlineGuard.register
+
+    def register_then_stall(guard: DeadlineGuard, sock: socket.socket) -> None:
+        register(guard, sock)
+        time.sleep(deadline_secs + 0.2)
+
+    monkeypatch.setattr(DeadlineGuard, "register", register_then_stall)
+    with serving(lambda exchange: exchange.wait()) as server:
+        transport = new_transport(request_deadline_seconds=deadline_secs, read_timeout_seconds=2)
+        started_at = time.monotonic()
+        with pytest.raises(TransportError) as error:
+            fetch(transport, server.url())
+        elapsed_secs = time.monotonic() - started_at
+
+    assert error.value.detail == "request deadline exceeded"
+    assert elapsed_secs < deadline_secs + 1
+    assert server.requests == []
+
+
+def test_the_connect_timeout_is_shared_by_all_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = replace_sockets_with_unreachable(monkeypatch)
     net = loopback_net({"site.test": tuple(f"10.0.0.{i}" for i in range(1, 10))})
     transport = new_transport(net=net, connect_timeout_seconds=0.5)
 
@@ -643,6 +710,7 @@ def test_the_connect_timeout_is_shared_by_all_addresses(monkeypatch: pytest.Monk
         fetch(transport, "http://site.test/")
 
     assert error.value.kind is FailureKind.TIMEOUT
+    waits = [wait_secs for name, wait_secs in calls if name == "connect"]
     assert 2 <= len(waits) <= 4
     assert waits == sorted(waits, reverse=True)
     assert waits[0] <= 0.5
@@ -751,3 +819,91 @@ def test_request_target_rejects_what_cannot_be_requested(overrides: dict) -> Non
 
     with pytest.raises(ValueError):
         RequestTarget(**values)
+
+
+def test_the_pacing_wait_is_not_counted_in_the_deadline() -> None:
+    pacer = new_pacer(interval_secs=0.6)
+    with serving(responds(response_bytes(b"ok"))) as server:
+        transport = new_transport(pacer=pacer, request_deadline_seconds=0.4)
+        fetch(transport, server.url())
+
+        assert fetch(transport, server.url()).body == b"ok"
+
+
+def test_every_redirect_step_has_its_own_deadline() -> None:
+    def after_a_while(data: bytes):
+        def handler(exchange) -> None:
+            exchange.wait(0.6)
+            exchange.send(data)
+
+        return handler
+
+    table = {
+        "/a": after_a_while(redirect("/b")),
+        "/b": after_a_while(response_bytes(b"ok")),
+    }
+    with serving(routes(table)) as server:
+        transport = new_transport(request_deadline_seconds=1.0)
+
+        assert fetch(transport, server.url("/a")).body == b"ok"
+
+
+def has_ipv6_loopback() -> bool:
+    try:
+        with socket.create_server(("::1", 0), family=socket.AF_INET6):
+            return True
+    except OSError:
+        return False
+
+
+@pytest.mark.skipif(not has_ipv6_loopback(), reason="IPv6 のループバックがない")
+def test_connects_to_an_ipv6_literal() -> None:
+    with serving(responds(response_bytes(b"ok")), address="::1") as server:
+        response = fetch(new_transport(), server.url(host="[::1]"))
+
+    assert response.body == b"ok"
+    assert server.requests[0].headers["Host"] == f"[::1]:{server.port}"
+
+
+def test_sends_the_configured_user_agent() -> None:
+    with serving(responds(response_bytes())) as server:
+        fetch(new_transport(user_agent="Custom-Crawler/9"), server.url())
+
+    assert server.requests[0].headers["User-Agent"] == "Custom-Crawler/9"
+
+
+@pytest.mark.parametrize(
+    ("first_response", "min_waited_secs"),
+    [
+        (b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc", 0),
+        (response_bytes(status="429 Too Many Requests", headers=("Retry-After: 7",)), 7),
+    ],
+    ids=["truncated", "429 with Retry-After"],
+)
+def test_the_enumeration_retrier_retries_requests_of_the_transport(
+    first_response: bytes, min_waited_secs: float
+) -> None:
+    responses = [first_response, response_bytes(b"ok")]
+    waits: list[float] = []
+    retrier = EnumerationRetrier(short_settings(), sleep=waits.append)
+    # `Retry-After` はペーシングにも反映されるので、そちらの待ちも差し替える。
+    transport = new_transport(pacer=new_pacer(sleep=lambda secs: None))
+
+    with serving(lambda exchange: exchange.send(responses.pop(0))) as server:
+        response = retrier.run(lambda: fetch(transport, server.url()), display_url="(test)")
+
+    assert response.body == b"ok"
+    assert retrier.retries_used == 1
+    assert sum(waits) >= min_waited_secs
+
+
+def test_the_origin_distinguishes_scheme_host_and_port() -> None:
+    urls = [
+        "http://site.test/",
+        "https://site.test/",
+        "http://site.test:8080/",
+        "http://other.test/",
+    ]
+
+    assert len({target(url).origin for url in urls}) == len(urls)
+    assert target("http://site.test/a").origin == target("http://site.test:80/b").origin

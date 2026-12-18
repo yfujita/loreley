@@ -163,7 +163,7 @@ def normalize_url(url: str) -> NormalizedUrl | None:
     違反なので呼び出し側が先に検査し、実行時に得た URL は `normalize_link` を使う。
     """
     try:
-        parts = urlsplit(_replace_backslashes(url))
+        parts = urlsplit(replace_backslashes(url))
     except ValueError:
         return None
     if parts.scheme not in _DEFAULT_PORTS:
@@ -193,7 +193,7 @@ def normalize_link(base_url: str, reference: str) -> NormalizedUrl | None:
     """
     cleaned = reference.strip(_ASCII_WHITESPACE).translate(_TAB_AND_NEWLINES)
     try:
-        resolved = _resolve_reference(base_url, _replace_backslashes(cleaned))
+        resolved = _resolve_reference(base_url, replace_backslashes(cleaned))
     except ValueError:
         return None
     return normalize_url(resolved)
@@ -219,7 +219,7 @@ def extract_parameter_names(url: str) -> list[str]:
     ドットセグメントで消えるセグメントのパラメータも含む。`url` は `normalize_url` が受け付ける
     ものを渡す(ホストが壊れた値は `ValueError` になりうる)。
     """
-    parts = urlsplit(_replace_backslashes(url))
+    parts = urlsplit(replace_backslashes(url))
     parameters = [
         parameter for segment in parts.path.split("/") for parameter in _split_segment(segment)[1]
     ]
@@ -290,7 +290,7 @@ def find_exclusion(url: str, scope: CrawlScope) -> Exclusion | None:
     return None
 
 
-def _replace_backslashes(url: str) -> str:
+def replace_backslashes(url: str) -> str:
     """最初の `?`・`#` より前の `\\` を `/` にする(ブラウザ(WHATWG URL)と同じ解釈。CW-K-28)。"""
     head_end = _BEFORE_QUERY_OR_FRAGMENT.match(url).end()
     return url[:head_end].replace("\\", "/") + url[head_end:]

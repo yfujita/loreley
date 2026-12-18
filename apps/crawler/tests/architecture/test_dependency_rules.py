@@ -15,6 +15,7 @@ from tests.architecture.dependency_rules import (
     EXTERNAL_LIBRARY_OWNERS,
     find_cycles,
     find_violations,
+    imports_reachable_from,
     module_of,
 )
 
@@ -937,3 +938,26 @@ def test_no_module_other_than_main_imports_main() -> None:
     ]
 
     assert importers == []
+
+
+def test_the_web_transport_does_not_depend_on_url_parsing() -> None:
+    """Web 設計書 5.2・7.6: URL を 2 回分解すると、検査した先と接続する先がずれうるので、
+    `transport` は呼び出し側が分解した宛先だけを扱う。
+    """
+    reached = imports_reachable_from(load_package_sources(), "connectors/web/transport.py")
+
+    assert "connectors.web.retry" in reached  # 検査が空振りしていないこと
+    assert "connectors.web.urls" not in reached
+
+
+def test_reachable_imports_include_indirect_ones() -> None:
+    sources = {
+        "connectors/web/transport.py": "from loreley_crawler.connectors.web import retry",
+        "connectors/web/retry.py": "from loreley_crawler.connectors.web.urls import normalize_url",
+        "connectors/web/urls.py": "",
+        "connectors/web/__init__.py": "",
+    }
+
+    reached = imports_reachable_from(sources, "connectors/web/transport.py")
+
+    assert reached == {"connectors.web.retry", "connectors.web.urls"}

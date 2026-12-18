@@ -82,6 +82,14 @@ def test_the_longer_of_interval_and_crawl_delay_is_used(
     assert clock.waited(pacer) == expected_secs
 
 
+def test_a_crawl_delay_applies_only_to_its_host(clock: FakeClock) -> None:
+    pacer = new_pacer(clock, interval_secs=2)
+    pacer.set_crawl_delay(SITE, 30)
+    pacer.finished(OTHER)
+
+    assert clock.waited(pacer, OTHER) == 2
+
+
 @pytest.mark.parametrize(("retry_after_secs", "expected_secs"), [(1, 2.5), (60, 60), (9999, 120)])
 def test_retry_after_postpones_up_to_the_limit(
     clock: FakeClock, retry_after_secs: float, expected_secs: float

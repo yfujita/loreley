@@ -10,6 +10,7 @@ import urllib3.connectionpool
 from opensearchpy import client as opensearch_client
 from opensearchpy import connection_pool, helpers
 from opensearchpy.connection import base as opensearch_connection
+from protego import Protego
 
 from loreley_crawler.common.log_setup import (
     RESTRICTED_LOG_LEVEL,
@@ -123,6 +124,20 @@ def test_the_libraries_never_emit_below_error_even_with_debug(logger_name: str) 
 
     assert stream.getvalue().count("SENTINEL") == 0
     assert "POSITIVE-CONTROL" in stream.getvalue()
+
+
+def test_the_robots_parser_does_not_log_the_values_of_robots_txt() -> None:
+    """protego は DEBUG に robots.txt の値(クロール先の内容)を出す。"""
+    stream = io.StringIO()
+    configure_logging(level="DEBUG", secrets=[], stream=stream)
+    robots_txt = "User-agent: *\nCrawl-delay: SENTINEL-VALUE\n"
+
+    Protego.parse(robots_txt)
+
+    assert "SENTINEL" not in stream.getvalue()
+    logging.getLogger("protego").setLevel(logging.DEBUG)
+    Protego.parse(robots_txt)
+    assert "SENTINEL-VALUE" in stream.getvalue()  # 検査が空振りしていないこと
 
 
 def test_the_trace_logger_is_not_a_child_of_the_opensearch_logger() -> None:

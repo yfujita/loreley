@@ -225,6 +225,30 @@ def find_cycles(sources: Mapping[str, str]) -> list[list[str]]:
     return _cycles_in(graph)
 
 
+def imports_reachable_from(sources: Mapping[str, str], path: str) -> set[str]:
+    """`path` のファイルから、パッケージ内の import を辿って届くドット名。
+
+    モジュールの中(同じモジュールのファイルどうし)の向きを検査するときに使う。
+    """
+    known_dotted_names = _known_dotted_names(sources)
+    paths_by_dotted_name = {dotted_name_of_file(each): each for each in sources}
+    reached: set[str] = set()
+    pending = [path]
+    while pending:
+        current = pending.pop()
+        imported = _internal_imports(
+            sources[current],
+            dotted_name_of_file(current),
+            PurePosixPath(current).name == "__init__.py",
+            known_dotted_names,
+        )
+        for name in set(imported) - reached:
+            reached.add(name)
+            if name in paths_by_dotted_name:
+                pending.append(paths_by_dotted_name[name])
+    return reached
+
+
 def _known_dotted_names(sources: Mapping[str, str]) -> set[str]:
     names: set[str] = set()
     for path in sources:

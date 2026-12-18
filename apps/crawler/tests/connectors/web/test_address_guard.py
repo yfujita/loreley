@@ -245,7 +245,9 @@ def test_the_thread_limit_is_shared_between_guards_and_recovers() -> None:
 
     hanging.release.set()
     wait_for_count(pending, 0)
-    assert resolve(first) == ["10.0.0.1"]
+    # 回復の確認は、高負荷でもスレッドの完了を待てる長さの guard で行う。
+    recovered = AddressGuard(short_settings(max_pending_dns_threads=2), net)
+    assert resolve(recovered) == ["10.0.0.1"]
 
 
 def test_no_thread_is_started_after_the_deadline() -> None:

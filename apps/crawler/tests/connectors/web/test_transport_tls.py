@@ -17,6 +17,7 @@ from loreley_crawler.connectors.web.retry import FailureKind, TransportError
 from loreley_crawler.connectors.web.transport import Transport
 from tests.connectors.web.transport_support import (
     ServerPki,
+    chunked,
     create_pki,
     fetch,
     loopback_net,
@@ -185,3 +186,55 @@ def test_truncation_over_tls(pki: ServerPki, payload: bytes) -> None:
         error = error_of(trusting_transport(pki), server.url(host="site.test"))
 
     assert error.kind is FailureKind.TRUNCATED
+
+
+CLOSE_DELIMITED = response_bytes(BODY, content_length=False)
+
+
+def test_a_close_delimited_body_cut_without_close_notify_is_truncated(pki: ServerPki) -> None:
+    with serving(responds(CLOSE_DELIMITED), pki.server_context()) as server:
+        error = error_of(trusting_transport(pki), server.url(host="site.test"))
+
+    assert error.kind is FailureKind.TRUNCATED
+
+
+def test_a_close_delimited_body_ended_with_close_notify_is_accepted(pki: ServerPki) -> None:
+    def send_and_end(exchange) -> None:
+        exchange.send(CLOSE_DELIMITED)
+        exchange.send_close_notify()
+
+    with serving(send_and_end, pki.server_context()) as server:
+        response = fetch(trusting_transport(pki), server.url(host="site.test"))
+
+    assert response.body == BODY
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        response_bytes(BODY),
+        response_bytes(
+            chunked(BODY), headers=("Transfer-Encoding: chunked",), content_length=False
+        ),
+    ],
+    ids=["Content-Length", "chunked"],
+)
+def test_a_delimited_body_does_not_need_close_notify(pki: ServerPki, payload: bytes) -> None:
+    with serving(responds(payload), pki.server_context()) as server:
+        response = fetch(trusting_transport(pki), server.url(host="site.test"))
+
+    assert response.body == BODY
+
+
+def test_the_ca_bundle_is_added_to_the_system_trust_store(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    system = create_pki(tmp_path_factory.mktemp("system"), ca_name="Loreley Test System CA")
+    company = create_pki(tmp_path_factory.mktemp("company"), ca_name="Loreley Test Company CA")
+    # OpenSSL は、システムの信頼ストアの場所をこの環境変数で差し替えられる。
+    monkeypatch.setenv("SSL_CERT_FILE", system.ca_path)
+    transport = trusting_transport(company)
+
+    for pki in (system, company):
+        with serving(responds(response_bytes(BODY)), pki.server_context()) as server:
+            assert fetch(transport, server.url(host="site.test")).body == BODY

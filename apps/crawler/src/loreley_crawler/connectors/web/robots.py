@@ -90,7 +90,7 @@ class RobotsPolicy:
             return _NO_DIRECTIVES
         # `head.header()` は同じ名前のヘッダを `, ` でつなぐので、UA 名の指定がどのヘッダに
         # 付いたものか分からなくなる。ヘッダごとの値を読む。
-        return meta | parse_x_robots_tag(head.headers.getlist("x-robots-tag"))
+        return meta | parse_x_robots_tag(head.header_values("x-robots-tag"))
 
     def _load_rules(self, url: str, retrier: EnumerationRetrier | None) -> Protego:
         parts = urlsplit(url)
