@@ -3,9 +3,9 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: 実装(0027)の PR-1(Crawler・Indexer)は実装と V1 レビューが完了し、V2(CI)とユーザーのマージ待ち。ブランチ `feat/web-connector`
+- 現在工程: 実装(0027)の PR-1(Crawler・Indexer)は PR #123(https://github.com/yfujita/loreley/pull/123)を作成し、CI は全ジョブ成功(2026-12-18)。ユーザーのレビューとマージ待ち。ブランチ `feat/web-connector`
 - 最終更新: 2026-12-18
-- 最新作業記録: 0033-pr1-p1-10-p1-11-v1.md
+- 最新作業記録: 0034-pr123-external-review.md(外部レビューの指摘 4 件に対応)
 
 ## 現在の状況
 
@@ -15,10 +15,9 @@
 
 ## 次のアクション
 
-1. V2: PR-1 の CI(`ci-result`)の成功を確認する
-2. ユーザーが PR-1 をレビューしてマージする(マージの前に、下の「ユーザー判断待ち」を確認する)
-3. main から `feat/web-connector-admin` を切り、P2-1(Admin View)→ P2-2(Admin API のテストと Playwright)→ V1(code・test・web-ui reviewer)→ V2(PR-2)(0027)
-4. T1(task-reviewer)→ 完了チェックリスト
+1. ユーザーが PR-1 をレビューしてマージする(マージの前に、下の「ユーザー判断待ち」を確認する)
+2. main から `feat/web-connector-admin` を切り、P2-1(Admin View)→ P2-2(Admin API のテストと Playwright)→ V1(code・test・web-ui reviewer)→ V2(PR-2)(0027)
+3. T1(task-reviewer)→ 完了チェックリスト
 
 ## 未解決事項
 
@@ -30,5 +29,5 @@
 
 ## ユーザー判断待ち
 
-- 追補 `connector-web-v0.5.md` 17.3 の CW-P-62〜76(実装で決めた細部)の承認。以前の回答が対象にするのは URL の細部だけで、ほかは「PR-1 のマージで承認する」方法の提案(未回答)
+- 追補 `connector-web-v0.5.md` 17.3 の CW-P-62〜78(実装で決めた細部)の承認。以前の回答が対象にするのは URL の細部だけで、ほかは「PR-1 のマージで承認する」方法の提案(未回答)
 - 追補の形(v0.4 を書き換えず v0.5 を組で読む)でよいか
