@@ -68,6 +68,8 @@ x-compose-subnet: &compose_subnet ${LORELEY_COMPOSE_SUBNET:-10.231.47.0/24}
 
 networks:
   default:
+    # Docker デーモンの既定で IPv6 が付くと、拒否範囲(IPv4 のサブネット)の外のアドレスができる。
+    enable_ipv6: false
     ipam:
       config:
         - subnet: *compose_subnet

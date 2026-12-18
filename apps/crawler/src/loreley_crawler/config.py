@@ -565,15 +565,15 @@ def _check_own_address_is_denied(denied_networks: tuple[IPv4Network | IPv6Networ
     try:
         own_addresses = fetch_own_addresses()
     except (OSError, UnicodeError):
-        pass
-    else:
-        if any(address in network for address in own_addresses for network in denied_networks):
-            return
+        own_addresses = ()
+    if any(address in network for address in own_addresses for network in denied_networks):
+        return
+    # `except` の外で送出し、元の例外(ホスト名を持ちうる)を `__context__` に連鎖させない。
+    if own_addresses:
         raise ValueError(
             "require_self_in_denied_networks: none of this host's addresses is in "
             f"denied_networks; {_RECREATE_NETWORK_HINT}"
         )
-    # `except` の外で送出し、元の例外(ホスト名を持ちうる)を `__context__` に連鎖させない。
     raise ValueError(
         "require_self_in_denied_networks: the addresses of this host cannot be determined; "
         f"{_RECREATE_NETWORK_HINT}"

@@ -1047,6 +1047,12 @@ NOT_IN_DENIED_MESSAGE = (
 )
 
 
+UNDETERMINED_MESSAGE = (
+    "invalid web settings: require_self_in_denied_networks: the addresses of this host "
+    f"cannot be determined; {RECREATE_HINT}"
+)
+
+
 def set_own_addresses(monkeypatch: pytest.MonkeyPatch, *addresses: str) -> None:
     """自分のホスト名の解決結果を差し替える。"""
     answers = [(None, None, None, "", (address, 0)) for address in addresses]
@@ -1091,9 +1097,6 @@ def test_the_startup_continues_when_an_own_address_is_denied(
     [
         (("172.20.0.3",), SUBNET),  # 作り直していない古いネットワーク
         (("10.231.47.5",), ""),
-        ((), SUBNET),
-        # ループバックは、拒否範囲に書かれていても自分のアドレスに数えない。
-        (("127.0.1.1", "::1"), "127.0.0.0/8,::1/128"),
     ],
 )
 def test_the_startup_fails_when_no_own_address_is_denied(
@@ -1105,6 +1108,25 @@ def test_the_startup_fails_when_no_own_address_is_denied(
         load_requiring_self(monkeypatch, denied_networks)
 
     assert str(raised.value) == NOT_IN_DENIED_MESSAGE
+
+
+@pytest.mark.parametrize(
+    ("addresses", "denied_networks"),
+    [
+        ((), SUBNET),
+        # ループバックは、拒否範囲に書かれていても自分のアドレスに数えない。
+        (("127.0.1.1", "::1"), "127.0.0.0/8,::1/128"),
+    ],
+)
+def test_the_startup_fails_when_there_is_no_own_address_but_loopback(
+    monkeypatch: pytest.MonkeyPatch, addresses: tuple[str, ...], denied_networks: str
+) -> None:
+    set_own_addresses(monkeypatch, *addresses)
+
+    with pytest.raises(ConfigError) as raised:
+        load_requiring_self(monkeypatch, denied_networks)
+
+    assert str(raised.value) == UNDETERMINED_MESSAGE
 
 
 @pytest.mark.parametrize(
@@ -1121,10 +1143,7 @@ def test_the_startup_fails_when_the_own_addresses_cannot_be_determined(
     with pytest.raises(ConfigError) as raised:
         load_requiring_self(monkeypatch, SUBNET)
 
-    assert str(raised.value) == (
-        "invalid web settings: require_self_in_denied_networks: the addresses of this host "
-        f"cannot be determined; {RECREATE_HINT}"
-    )
+    assert str(raised.value) == UNDETERMINED_MESSAGE
     assert raised.value.__context__ is None
 
 
