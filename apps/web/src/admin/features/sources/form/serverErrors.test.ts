@@ -659,6 +659,33 @@ describe('visibleServerErrors(web。取得設定のエラーは、送った種�
     ).toEqual({ sourceId: 'dup', maxPages: 'max error' })
   })
 
+  it('起点の「範囲の外にある」は、巡回する範囲・除外する URL を編集したら消す。ほかの起点のエラーは残す', () => {
+    const failed = configInvalid([
+      { field: 'connector_config.start_urls[0]', detail: '範囲の外にある' },
+    ])
+    const outOfScope = describeSaveFailure(describeError(failed, { operation: 'registerSource' }), {
+      mode: 'create',
+      connectorType: 'web',
+    }).fieldErrors
+    const current = (patch: Parameters<typeof withWebConfig>[0]): SourceFormValues => ({
+      ...snapshot,
+      connectorConfigs: withWebConfig({
+        startUrls: ['https://a.example/'],
+        maxPages: '10',
+        ...patch,
+      }),
+    })
+
+    expect(visibleServerErrors(outOfScope, snapshot, current({}))).toEqual(outOfScope)
+    for (const patch of [
+      { includePrefixes: ['https://a.example/'] },
+      { excludePrefixes: ['https://a.example/private/'] },
+    ]) {
+      expect(visibleServerErrors(outOfScope, snapshot, current(patch))).toEqual({})
+      expect(visibleServerErrors(errors, snapshot, current(patch))).toEqual(errors)
+    }
+  })
+
   it('種別を切り替えている間は、取得設定のエラーを出さない', () => {
     expect(
       visibleServerErrors(errors, snapshot, { ...snapshot, connectorType: 'file_system' }),

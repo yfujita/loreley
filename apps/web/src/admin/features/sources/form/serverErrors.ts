@@ -127,14 +127,17 @@ const UNCONNECTABLE_DETAIL_MESSAGES: Readonly<Record<string, string>> = {
     '接続できないアドレスです。localhost・ループバック・リンクローカルなど、固定で拒否しているアドレスは指定できません',
 }
 
+// 起点の行の「範囲の外にある」は、範囲の指定(巡回する範囲・除外する URL)が原因のことがある
+const START_URL_OUT_OF_SCOPE =
+  'この起点は、巡回する範囲の外にあります。「巡回する範囲」・「除外する URL」の設定と、対象外の拡張子(画像・動画・圧縮ファイルなど)を確認してください'
+
 const URL_ROW_DETAIL_MESSAGES: Readonly<Record<UrlListKey, Readonly<Record<string, string>>>> = {
   startUrls: {
     ...URL_DETAIL_MESSAGES,
     ...UNCONNECTABLE_DETAIL_MESSAGES,
     重複している:
       '他の行と同じ URL です(スキーム・ホストの大文字小文字・既定のポートなどをそろえたあとで一致します)',
-    範囲の外にある:
-      'この起点は、巡回する範囲の外にあります。「巡回する範囲」・「除外する URL」の設定と、対象外の拡張子(画像・動画・圧縮ファイルなど)を確認してください',
+    範囲の外にある: START_URL_OUT_OF_SCOPE,
   },
   includePrefixes: {
     ...URL_DETAIL_MESSAGES,
@@ -535,16 +538,28 @@ function visibleListErrors(
   errors: ListErrors | undefined,
   snapshot: readonly string[],
   current: readonly string[],
+  /** 行の値が同じでも、古いとみなすエラーの文言 */
+  staleMessage: string | null,
 ): ListErrors | undefined {
   if (errors === undefined) return undefined
   // 行を足した・消した(件数が変わった)ら、添字がずれるので、サーバーのエラーはすべて古い。
   if (snapshot.length !== current.length) return undefined
   const rows: Record<number, string> = {}
   for (const [index, message] of Object.entries(errors.rows)) {
-    if (snapshot[Number(index)] === current[Number(index)]) rows[Number(index)] = message
+    const isUnedited = snapshot[Number(index)] === current[Number(index)]
+    if (isUnedited && message !== staleMessage) rows[Number(index)] = message
   }
   if (errors.list === undefined && Object.keys(rows).length === 0) return undefined
   return { ...(errors.list !== undefined && { list: errors.list }), rows }
+}
+
+/** 起点の範囲を決める指定(巡回する範囲・除外する URL)を編集したか。 */
+function isScopeEdited(snapshot: SourceFormValues, current: SourceFormValues): boolean {
+  const sent = snapshot.connectorConfigs.web
+  const now = current.connectorConfigs.web
+  return (['includePrefixes', 'excludePrefixes'] as const).some(
+    (key) => JSON.stringify(sent[key]) !== JSON.stringify(now[key]),
+  )
 }
 
 /**
@@ -579,6 +594,7 @@ export function visibleServerErrors(
         errors[key],
         sentConfig[key] as string[],
         currentConfig[key] as string[],
+        key === 'startUrls' && isScopeEdited(snapshot, current) ? START_URL_OUT_OF_SCOPE : null,
       )
       if (listErrors !== undefined) visible[key] = listErrors
     } else {

@@ -942,6 +942,43 @@ describe('S3 登録: 種別「Web サイト」(sources v0.4 2.3)', () => {
     expect(wrapper.get('#source-form-root').attributes('aria-invalid')).toBeUndefined()
   })
 
+  it('種別を切り替えると、前の種別の取得設定に由来するアラートを閉じる', async () => {
+    const { wrapper } = await openWeb()
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: fieldErrorsResponse(
+        [{ field: 'connector_config', reason: 'config_invalid', detail: '未知の項目がある' }],
+        'config_invalid',
+      ),
+    })
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+
+    await submit(wrapper)
+    await flushPromises()
+    const alert = '[data-testid="source-form-alert-unexpected-response"]'
+    expect(wrapper.find(alert).exists()).toBe(true)
+
+    await selectType(wrapper, 'file_system')
+    expect(wrapper.find(alert).exists()).toBe(false)
+  })
+
+  it('種別を切り替えても、結果不明のアラートは残す(再送に要る)', async () => {
+    const { wrapper } = await openWeb()
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: networkErrorResponse(),
+    })
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+
+    await submit(wrapper)
+    await flushPromises()
+    await selectType(wrapper, 'file_system')
+
+    expect(wrapper.find('[data-testid="source-form-alert-outcome-unknown"]').exists()).toBe(true)
+  })
+
   it('サーバーの固定文は、該当の行の下に出す(添字は 0 起点)', async () => {
     const { wrapper } = await openWeb()
     stub.routes({

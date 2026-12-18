@@ -306,6 +306,9 @@ export function useSourceForm(options: UseSourceFormOptions) {
     () => {
       submitted.value = false
       isSummaryOpen.value = false
+      // 取得設定に由来するアラートは前の種別のものなので閉じる。結果不明などの、再送に要るアラートは残す
+      const kind = alert.value?.kind
+      if (kind === 'config-message' || kind === 'unexpected-response') alert.value = null
     },
   )
 
