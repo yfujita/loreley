@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin View S2 データソース詳細・S3 登録・S4 編集 v0.4(モック。Web Connector の追加。確定(WU-P-n。ユーザー回答 2026-12-18))</title>
+<!--
+  Admin View G1 データソース(S2 詳細・S3 登録・S4 編集)v0.4 の静的モック。実装コードではない。
+  - 仕様の正: docs/v0.x/ui-design/admin/sources-v0.4.md(Web Connector の追加)。v0.1〜v0.3 からの差分だけを示す。値が食い違う場合は仕様書を正とする。
+  - 差分モックの範囲: Web の取得設定(S2 の設定値カードの行、S3・S4 の「取得設定」カード)と、種別セレクトの 2 択、運用上の注意、S4 の変更の注意。v0.1〜v0.3 から変わらないカード(基本のうち識別子・説明、実行周期、削除の判断)は省略し、点線の枠で示す。
+    ファイル共有(file_system)のフォームは admin-sources-detail-v0.1.html を参照(変更なし)。
+  - 1ファイル完結・外部通信なし・外部フォントなし。ダミーデータのみ(ホストは .example。実在しない)。
+  - トークンは admin-sources-detail-v0.1.html・v0.2.html と同じ値(新しい色・フォントは足していない)。
+  - JavaScript は 3 つだけ: (1) 画面枠(サイドバー・上部バー)の複製(表示用)、(2) 狭い画面のナビ開閉、(3) 取得設定カードの見本の組み立て(同じ部品を状態ごとに並べるための表示用。入力の検証・API の処理ではない。入力欄は触れるが、何も保存しない)。
+  - 決定の状態: 確定(WU-P-1〜11。ユーザー回答 2026-12-18。作業記録 0019 の回答 3・5。文言の調整は実装時に可)。項目・上限・既定は Connector 設計の案(CW-P-8。設計 PR のマージで承認)。
+-->
+<style>
+:root{
+  --v-theme-background:244,246,248; --v-theme-on-background:26,37,48;
+  --v-theme-surface:255,255,255; --v-theme-on-surface:26,37,48;
+  --v-theme-surface-variant:233,237,241; --v-theme-on-surface-variant:70,83,95;
+  --v-theme-primary:29,91,135; --v-theme-on-primary:255,255,255;
+  --v-theme-primary-container:227,238,246; --v-theme-on-primary-container:18,63,95;
+  --v-theme-secondary-container:230,234,238; --v-theme-on-secondary-container:59,72,84;
+  --v-theme-error:179,38,30; --v-theme-on-error:255,255,255;
+  --v-theme-error-container:252,232,230; --v-theme-on-error-container:122,23,18;
+  --v-theme-warning:143,90,0; --v-theme-on-warning:255,255,255;
+  --v-theme-warning-container:255,241,214; --v-theme-on-warning-container:107,66,0;
+  --v-theme-success:29,111,66; --v-theme-success-container:226,243,232; --v-theme-on-success-container:17,77,46;
+  --v-theme-info:47,107,154; --v-theme-info-container:225,237,247; --v-theme-on-info-container:23,63,97;
+  --v-theme-focus:11,87,208; --v-theme-ink:38,50,62;
+  --v-border-color:26,37,48; --v-border-opacity:.16;
+  --line-strong:111,124,136;
+  --radius-sm:2px; --radius-md:4px; --radius-lg:8px;
+  --shadow-dialog:0 8px 24px rgba(26,37,48,.20);
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo UI","Noto Sans JP",sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:rgb(var(--v-theme-background));color:rgb(var(--v-theme-on-background));font-family:var(--font-sans);font-size:.875rem;line-height:1.5714}
+h1,h2,h3,h4,p,dl,dd,ul,ol{margin:0}
+ul,ol{padding:0;list-style:none}
+a{color:rgb(var(--v-theme-primary))}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid rgb(var(--v-theme-focus));outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:8px;top:-48px;background:#fff;padding:8px 12px;border-radius:var(--radius-md);z-index:50}
+.skip:focus{top:8px}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:var(--font-mono);font-size:.8125rem}
+.t2{color:rgb(var(--v-theme-on-surface-variant))}
+.cap{font-size:.75rem;line-height:1.5}
+
+/* 見本ページの枠 */
+.doc{max-width:1240px;margin:0 auto;padding:24px 24px 64px}
+.doc h1.mock-title{font-size:1.25rem;line-height:1.4;font-weight:600}
+.index{margin:16px 0 8px;padding:12px 16px;background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-lg);display:grid;gap:8px}
+.index ul{display:flex;flex-wrap:wrap;gap:4px 16px}
+.index b{font-weight:600}
+.index a{display:inline-block;padding:4px 0}
+.sec{margin-top:40px;scroll-margin-top:16px}
+.sec>h2{font-size:1rem;line-height:1.5;font-weight:600;padding-bottom:8px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));margin-bottom:12px}
+.state{margin-top:24px;scroll-margin-top:16px}
+.state>h3{font-size:.875rem;font-weight:600;margin-bottom:4px}
+.state>.cap{margin-bottom:8px;max-width:90ch}
+
+/* 部品(design-system・v0.1 と同じ) */
+.tag{--tg-bg:var(--v-theme-secondary-container);--tg-fg:var(--v-theme-on-secondary-container);display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px 0 6px;border-radius:var(--radius-md);font-size:.75rem;line-height:1;font-weight:600;white-space:nowrap;background:rgb(var(--tg-bg));color:rgb(var(--tg-fg))}
+.tag .ic{width:16px;height:16px}
+.tag--success{--tg-bg:var(--v-theme-success-container);--tg-fg:var(--v-theme-on-success-container)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:0 16px;border-radius:var(--radius-md);border:1px solid transparent;background:none;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn .ic{width:18px;height:18px}
+.btn--primary{background:rgb(var(--v-theme-primary));color:rgb(var(--v-theme-on-primary))}
+.btn--outlined{border-color:rgb(var(--line-strong));background:rgb(var(--v-theme-surface))}
+.btn--text{color:rgb(var(--v-theme-primary));padding:0 12px}
+.btn--icon{width:36px;padding:0}
+.btn--sm{min-height:32px;padding:0 12px}
+.btn:hover:not(:disabled){filter:brightness(.94)}
+.btn--text:hover:not(:disabled){background:rgba(var(--v-theme-primary),.08);filter:none}
+.field{display:grid;gap:4px}
+.field>label,.field>.lbl{font-weight:600;display:block}
+.req{display:inline-block;margin-left:8px;vertical-align:1px;font-size:.75rem;font-weight:600;color:rgb(var(--v-theme-on-surface-variant));border:1px solid rgba(var(--v-border-color),.4);border-radius:var(--radius-sm);padding:0 6px;line-height:1.5}
+.help{font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant))}
+.help .ic{width:16px;height:16px;display:inline-block;vertical-align:-3px;margin-right:6px}
+.help--warn{color:rgb(var(--v-theme-on-warning-container));font-weight:600}
+.help--warn .ic{color:rgb(var(--v-theme-warning))}
+.input{height:40px;width:100%;border:1px solid rgb(var(--line-strong));border-radius:var(--radius-md);padding:0 12px;background:rgb(var(--v-theme-surface));min-width:0}
+.input::placeholder{color:#66727E}
+.input:focus-visible{border-color:rgb(var(--v-theme-primary));outline-offset:1px}
+.input[readonly]{background:rgb(var(--v-theme-surface-variant));border-style:dashed}
+.select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#46535F 50%),linear-gradient(135deg,#46535F 50%,transparent 50%);background-position:calc(100% - 18px) 17px,calc(100% - 13px) 17px;background-size:5px 5px;background-repeat:no-repeat;padding-right:32px}
+.field--error .input{border-color:rgb(var(--v-theme-error));box-shadow:inset 0 0 0 1px rgb(var(--v-theme-error))}
+.errmsg{display:flex;gap:6px;align-items:flex-start;font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-error));font-weight:600}
+.errmsg .ic{width:16px;height:16px;margin-top:1px}
+.alert{--tn:var(--v-theme-info);--ct:var(--v-theme-info-container);--on:var(--v-theme-on-info-container);display:flex;gap:12px;align-items:flex-start;min-width:0;padding:12px 16px;border-radius:var(--radius-md);background:rgb(var(--ct));color:rgb(var(--on));border:1px solid rgba(var(--tn),.35);border-left:4px solid rgb(var(--tn))}
+.alert>.ic{margin-top:1px;color:rgb(var(--tn))}
+.alert .body{flex:1;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+.alert .ttl{font-weight:600}
+.alert ul.bl{list-style:disc;padding-left:20px;display:grid;gap:2px}
+.alert--warning{--tn:var(--v-theme-warning);--ct:var(--v-theme-warning-container);--on:var(--v-theme-on-warning-container)}
+.alert--error{--tn:var(--v-theme-error);--ct:var(--v-theme-error-container);--on:var(--v-theme-on-error-container)}
+.card{background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-lg);overflow:hidden}
+.card>h2,.card>.card-h{font-size:1rem;line-height:1.5;font-weight:600;padding:12px 16px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity));display:flex;align-items:center;justify-content:space-between;gap:12px}
+.card .pad{padding:16px}
+.kv{display:grid;grid-template-columns:200px minmax(0,1fr);margin:0}
+.kv dt,.kv dd{padding:10px 16px;border-bottom:1px solid rgba(var(--v-border-color),.08)}
+.kv dt{color:rgb(var(--v-theme-on-surface-variant))}
+.kv dd{overflow-wrap:anywhere}
+.kv dt:last-of-type,.kv dd:last-of-type{border-bottom:0}
+.kv .none{color:rgb(var(--v-theme-on-surface-variant))}
+.kv .sub{display:block}
+.kv--wide{grid-template-columns:240px minmax(0,1fr)}
+.kv .cnt{font-weight:600}
+.kv .warnv{display:flex;gap:6px;align-items:flex-start;color:rgb(var(--v-theme-on-warning-container));font-weight:600}
+.kv .warnv .ic{width:16px;height:16px;margin-top:3px;color:rgb(var(--v-theme-warning))}
+.pats{margin:4px 0 0;padding:0;list-style:none;display:grid;gap:2px}
+.pats li{overflow-wrap:anywhere}
+.stub{border:1px dashed rgba(var(--v-border-color),.4);border-radius:var(--radius-lg);padding:12px 16px;color:rgb(var(--v-theme-on-surface-variant));font-size:.75rem}
+
+/* 取得設定(v0.1 と同じ部品。Web 用の追加は「v0.4」の印の行) */
+.opt{display:inline-block;margin-left:8px;vertical-align:1px;font-size:.75rem;font-weight:400;color:rgb(var(--v-theme-on-surface-variant))}
+.adv{border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-md);background:rgb(var(--v-theme-surface))}
+.adv>summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:44px;padding:8px 12px;cursor:pointer;list-style:none;font-weight:600}
+.adv>summary::-webkit-details-marker{display:none}
+.adv>summary .chev{width:18px;height:18px;flex:none}
+.adv[open]>summary .chev{transform:rotate(90deg)}
+.adv>summary .advsum{font-weight:400;font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant));flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.advbody{display:grid;gap:20px;padding:16px 12px;border-top:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.sumi{display:inline-block;white-space:nowrap;margin-right:6px}
+.sumi--warn{color:rgb(var(--v-theme-on-warning-container));font-weight:600}
+.plrows{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.plrow{display:grid;grid-template-columns:28px minmax(0,1fr) 40px;gap:0 8px;align-items:start}
+.plrow .no{padding-top:10px;text-align:right;font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant));font-variant-numeric:tabular-nums}
+.plrow .plin{display:grid;gap:4px;min-width:0}
+.plrow .btn--icon{width:40px;height:40px;padding:0}
+.plrow--err .input{border-color:rgb(var(--v-theme-error));box-shadow:inset 0 0 0 1px rgb(var(--v-theme-error))}
+.plbytes{font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant));font-variant-numeric:tabular-nums}
+.plbytes--over{color:rgb(var(--v-theme-error));font-weight:600}
+.plempty{padding:10px 12px;border:1px dashed rgba(var(--v-border-color),.4);border-radius:var(--radius-md);color:rgb(var(--v-theme-on-surface-variant))}
+.plfoot{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.plcount{font-size:.75rem;color:rgb(var(--v-theme-on-surface-variant));font-variant-numeric:tabular-nums}
+.ghelp{border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-md)}
+.ghelp>summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:6px 12px;cursor:pointer;list-style:none;font-weight:600;color:rgb(var(--v-theme-primary))}
+.ghelp>summary::-webkit-details-marker{display:none}
+.ghelp>summary .chev{width:16px;height:16px;flex:none}
+.ghelp[open]>summary .chev{transform:rotate(90deg)}
+.ghelp .gbody{display:grid;gap:8px;padding:4px 12px 12px;font-size:.8125rem}
+.swrow{display:flex;gap:12px;align-items:flex-start}
+.sw{appearance:none;-webkit-appearance:none;flex:none;width:36px;height:20px;margin:2px 0 0;border-radius:10px;background:rgb(var(--line-strong));position:relative;cursor:pointer}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff}
+.sw:checked{background:rgb(var(--v-theme-primary))}
+.sw:checked::after{left:18px}
+.swbody{display:grid;gap:2px;min-width:0}
+.swbody>label{font-weight:600;cursor:pointer}
+.swst{display:inline-block;margin-left:8px;font-size:.75rem;font-weight:400;white-space:nowrap;color:rgb(var(--v-theme-on-surface-variant))}
+/* v0.4 追加(Web): 小見出し・単位つきの数値・例の表・運用上の注意 */
+.grp{font-size:.875rem;line-height:1.5;font-weight:600;padding-bottom:4px;border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.inunit{display:flex;align-items:center;gap:8px}
+.inunit .input{width:140px;flex:none}
+.inunit .unit{color:rgb(var(--v-theme-on-surface-variant))}
+.tblwrap{overflow-x:auto;border:1px solid rgba(var(--v-border-color),var(--v-border-opacity));border-radius:var(--radius-md)}
+.ex{border-collapse:collapse;width:100%;min-width:600px;font-size:.8125rem;table-layout:fixed}
+.ex caption{text-align:left;padding:6px 10px;font-weight:600;color:rgb(var(--v-theme-on-surface-variant));font-size:.75rem}
+.ex th,.ex td{text-align:left;padding:6px 10px;border-top:1px solid rgba(var(--v-border-color),.08);vertical-align:top;font-weight:400}
+.ex thead th{font-weight:600;color:rgb(var(--v-theme-on-surface-variant));font-size:.75rem}
+.ex .mono{overflow-wrap:anywhere}
+.nlist{display:grid;gap:10px;list-style:disc;padding-left:20px}
+.nlist li b{display:block}
+.nlist li span{display:block}
+
+/* シェル(v0.1 と同じ) */
+.app{position:relative;display:block;background:rgb(var(--v-theme-background));border:1px solid rgba(var(--v-border-color),.28);border-radius:var(--radius-lg);overflow:hidden}
+.app.shell-ready{display:grid;grid-template-columns:232px minmax(0,1fr)}
+.topbar{position:relative;z-index:6;display:none;align-items:center;gap:8px;height:48px;padding:0 8px;background:rgb(var(--v-theme-surface));border-bottom:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.topbar .brand{font-weight:600}
+.sidebar{background:rgb(var(--v-theme-surface-variant));padding:16px 12px;display:flex;flex-direction:column;gap:4px;border-right:1px solid rgba(var(--v-border-color),var(--v-border-opacity))}
+.sidebar .brand{display:flex;align-items:center;gap:10px;padding:4px 12px 16px;font-size:1rem;font-weight:600;line-height:1.2}
+.sidebar .brand svg{width:24px;height:24px;flex:none}
+.sidebar .brand small{display:block;font-size:.75rem;font-weight:400;color:rgb(var(--v-theme-on-surface-variant))}
+.sidebar hr{border:0;border-top:1px solid rgba(var(--v-border-color),.2);margin:8px 12px}
+.navi{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 12px;border-radius:var(--radius-md);color:rgb(var(--v-theme-on-surface));text-decoration:none}
+.navi:hover{background:rgba(var(--v-theme-primary),.08)}
+.navi .ic{color:rgb(var(--v-theme-on-surface-variant))}
+.navi .ext{margin-left:auto;width:16px;height:16px}
+.navi[aria-current="page"]{background:rgb(var(--v-theme-surface));font-weight:600;box-shadow:inset 3px 0 0 rgb(var(--v-theme-primary))}
+.navi[aria-current="page"] .ic{color:rgb(var(--v-theme-primary))}
+.sidebar .grow{flex:1}
+.main{padding:24px 32px 40px;min-width:0}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:4px}
+.crumbs .ic{width:16px;height:16px;color:rgb(var(--v-theme-on-surface-variant))}
+.crumbs a{text-decoration:none;padding:2px 0}
+.crumbs a:hover{text-decoration:underline}
+.pagehead{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.pagehead h1{font-size:1.25rem;line-height:1.4;font-weight:600;display:flex;align-items:center;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.pagehead .desc{margin-top:2px;max-width:70ch}
+.pagehead .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fresh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fresh .stamp{white-space:nowrap;font-size:.75rem;line-height:1.5;color:rgb(var(--v-theme-on-surface-variant));font-variant-numeric:tabular-nums}
+.stack{display:grid;gap:16px;min-width:0}
+.sections{display:grid;gap:16px;max-width:720px}
+.form{display:grid;gap:20px}
+.formacts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center}
+.mockcard{max-width:720px}
+
+@media (max-width:1144px){ .main{padding:20px 24px 32px} }
+@media (max-width:839px){
+  .app.shell-ready{grid-template-columns:minmax(0,1fr)}
+  .topbar{display:flex}
+  .sidebar{display:none}
+  .app.nav-open .sidebar{display:flex;position:absolute;z-index:5;left:0;top:48px;bottom:0;width:272px;box-shadow:var(--shadow-dialog)}
+  .app.nav-open::after{content:"";position:absolute;inset:48px 0 0 0;background:rgba(26,37,48,.4);z-index:4}
+  .main{padding:16px}
+}
+@media (max-width:599px){
+  .doc{padding:16px 16px 48px}
+  .btn{min-height:44px}
+  .btn--sm{min-height:44px}
+  .btn--icon{width:44px}
+  .input{height:44px}
+  .kv,.kv--wide{grid-template-columns:minmax(0,1fr)}
+  .kv dt{padding-bottom:0;border-bottom:0;font-size:.75rem}
+  .plrow{grid-template-columns:22px minmax(0,1fr) 44px}
+  .plrow .btn--icon{width:44px;height:44px}
+  .swrow{min-height:44px}
+  .adv>summary{padding:8px 10px}
+  .ghelp>summary{min-height:44px}
+  .advbody{padding:16px 10px}
+  .ex{min-width:0;table-layout:auto}
+  .ex thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .ex tr{display:block;border-top:1px solid rgba(var(--v-border-color),.08);padding:6px 0}
+  .ex th,.ex td{display:block;border-top:0;padding:2px 10px;overflow-wrap:anywhere}
+  .ex td::before{content:"範囲 → ";font-family:var(--font-sans);color:rgb(var(--v-theme-on-surface-variant));font-size:.75rem}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.8 12.4l2.9 2.9 5.6-6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.8L21.2 20H2.8z"/><path d="M12 10v4.2M12 17.3v.1"/></symbol>
+  <symbol id="i-fail" viewBox="0 0 24 24"><path d="M8.6 3h6.8L21 8.6v6.8L15.4 21H8.6L3 15.4V8.6z"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.1"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.6v.1"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></symbol>
+  <symbol id="i-jobs" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h4"/></symbol>
+  <symbol id="i-docs" viewBox="0 0 24 24"><path d="M6 3h8l4 4v5M6 3v18h6"/><circle cx="16.5" cy="17" r="3"/><path d="M18.7 19.3L21 21.6"/></symbol>
+  <symbol id="i-cluster" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7v.1M8 17v.1"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="8" rx="1"/><rect x="13" y="4" width="7" height="5" rx="1"/><rect x="4" y="14" width="7" height="6" rx="1"/><rect x="13" y="11" width="7" height="9" rx="1"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#1D5B87" stroke="none"/><path d="M4.5 14c2-3.2 4-3.2 5.5 0s3.5 3.2 5.5 0 2.5-2.5 3.5-2.5" stroke="#fff" fill="none"/><path d="M7 8.5h3" stroke="#fff"/></symbol>
+</svg>
+
+<template id="tpl-shell">
+  <div class="topbar"><button class="btn btn--text btn--icon" type="button" data-nav-toggle aria-label="メニューを開く" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button><span class="brand">Loreley 管理</span></div>
+  <nav class="sidebar" aria-label="メインメニュー">
+    <div class="brand"><svg aria-hidden="true"><use href="#i-wave"/></svg><span>Loreley<small>管理</small></span></div>
+    <a class="navi" href="admin-dashboard-v0.1.html" data-key="dashboard"><svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg>ダッシュボード</a><hr>
+    <a class="navi" href="admin-sources-v0.1.html" data-key="sources"><svg class="ic" aria-hidden="true"><use href="#i-db"/></svg>データソース</a>
+    <a class="navi" href="admin-jobs-v0.1.html" data-key="jobs"><svg class="ic" aria-hidden="true"><use href="#i-jobs"/></svg>ジョブ</a><hr>
+    <a class="navi" href="admin-documents-v0.1.html" data-key="documents"><svg class="ic" aria-hidden="true"><use href="#i-docs"/></svg>文書の確認</a>
+    <a class="navi" href="admin-opensearch-v0.1.html" data-key="opensearch"><svg class="ic" aria-hidden="true"><use href="#i-cluster"/></svg>OpenSearch</a>
+    <div class="grow"></div>
+    <a class="navi" href="#" target="_blank" rel="noopener">OpenSearch Dashboards<svg class="ic ext" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr-only">(別タブで開く。設定されている場合のみ表示)</span></a>
+  </nav>
+</template>
+<noscript><p style="padding:8px 16px;background:#FFF1D6;color:#6B4200">このモックは、画面枠の表示と取得設定カードの組み立てに JavaScript を使います。JavaScript を有効にしてください。</p></noscript>
+<a class="skip" href="#main">メインコンテンツへ移動</a>
+
+<div class="doc">
+<header>
+  <h1 class="mock-title">Admin View S2 データソース詳細・S3 登録・S4 編集 v0.4(静的モック。Web Connector の追加。確定(WU-P-n。ユーザー回答 2026-12-18))</h1>
+  <p class="t2" style="margin-top:4px;max-width:80ch">仕様は <span class="mono">admin/sources-v0.4.md</span>(v0.1〜v0.3 からの差分)。ダミーデータのみ(ホストは <span class="mono">.example</span>)。ファイル共有のフォームと、実行周期・削除の判断のカード、ダイアログ、S1 は変更なしで省略(<a href="admin-sources-detail-v0.1.html">admin-sources-detail-v0.1.html</a>)。URL ハッシュ(例: <span class="mono">#s3-web-errors</span>)で直接開ける。</p>
+  <nav class="index" aria-label="状態一覧">
+    <div><b>S2 データソース詳細</b>
+      <ul>
+        <li><a href="#s2-web-default">Web・既定の設定</a></li>
+        <li><a href="#s2-web-custom">Web・既定と違う設定(範囲指定・robots.txt オフ)</a></li>
+      </ul></div>
+    <div><b>S3 データソース登録</b>
+      <ul>
+        <li><a href="#s3-web-normal">種別を「Web サイト」にした直後</a></li>
+        <li><a href="#s3-web-open">詳細な取得設定を開いた(既定値)</a></li>
+        <li><a href="#s3-web-robots">robots.txt をオフにした</a></li>
+        <li><a href="#s3-web-errors">検証エラー(画面)</a></li>
+        <li><a href="#s3-web-notes">運用上の注意を開いた</a></li>
+      </ul></div>
+    <div><b>S4 データソース編集</b>
+      <ul>
+        <li><a href="#s4-web-normal">現在値(既定と違う値あり)</a></li>
+        <li><a href="#s4-web-changed">起点・範囲を変えた(変更の注意)</a></li>
+        <li><a href="#s4-web-default">すべて既定(閉じて始める)</a></li>
+        <li><a href="#s4-web-server">保存の失敗: サーバーの固定文(3 通り)</a></li>
+      </ul></div>
+  </nav>
+</header>
+
+<main id="main">
+
+<!-- ================================ S2 ================================ -->
+<section class="sec" aria-labelledby="h-s2">
+<h2 id="h-s2">S2 データソース詳細</h2>
+
+<div class="state" id="s2-web-default">
+<h3>Web・既定の設定</h3>
+<p class="cap t2">設定値カードの取得設定の行を Web の 7 項目に置き換える(1.4)。範囲が空のときは「自動」と補足。既定と同じ値には補助色の「(既定)」。ほかのカードは v0.1 のまま(省略)。</p>
+<div class="app" data-shell="sources">
+  <div class="main">
+    <nav class="crumbs" aria-label="パンくず"><a href="#s2-web-default">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">demo-wiki</span></nav>
+    <div class="pagehead">
+      <div><h1><span class="mono" style="font-size:1.25rem">demo-wiki</span><span class="tag tag--success"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>成功</span></h1><p class="desc t2">最終クロール 2026-12-17 03:12</p></div>
+      <div class="acts">
+        <div class="fresh"><span class="stamp">最終更新 2026-12-18 10:44:30</span><button class="btn btn--outlined" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>更新</button></div>
+        <button class="btn btn--outlined" type="button">編集</button>
+        <button class="btn btn--primary" type="button">クロール起動</button>
+        <button class="btn btn--outlined btn--icon" type="button" aria-label="その他の操作(demo-wiki)" aria-haspopup="menu"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg></button>
+      </div>
+    </div>
+    <section class="card" aria-labelledby="n-set1"><h2 id="n-set1">設定値</h2>
+      <dl class="kv kv--wide">
+        <dt>識別子</dt><dd class="mono">demo-wiki</dd>
+        <dt>種別</dt><dd>Web サイト</dd>
+        <dt>説明</dt><dd><span class="none t2">未設定</span></dd>
+        <dt>起点の URL</dt><dd><span class="cnt">2 件</span><ul class="pats"><li class="mono">https://wiki.example/docs/index.html</li><li class="mono">https://wiki.example/guide/</li></ul></dd>
+        <dt>巡回する範囲</dt><dd>自動<span class="sub cap t2">各起点の URL の場所から決まります。</span></dd>
+        <dt>除外する URL</dt><dd><span class="none t2">なし</span></dd>
+        <dt>ログイン画面の URL</dt><dd><span class="none t2">なし</span></dd>
+        <dt>リクエストの間隔</dt><dd>1 秒<span class="t2">(既定)</span></dd>
+        <dt>ページ数の上限</dt><dd>10,000 ページ<span class="t2">(既定)</span></dd>
+        <dt>robots.txt に従う</dt><dd>はい<span class="t2">(既定)</span></dd>
+        <dt>実行周期</dt><dd><span class="mono">0 3 * * *</span><span class="sub cap t2">Asia/Tokyo(Crawler の設定)で解釈</span></dd>
+        <dt>TTL</dt><dd>30 日</dd>
+        <dt>削除の割合しきい値</dt><dd>20 %</dd>
+        <dt>最小件数</dt><dd>10 件</dd>
+      </dl>
+    </section>
+  </div>
+</div>
+</div>
+
+<div class="state" id="s2-web-custom">
+<h3>Web・既定と違う設定(範囲を指定・除外あり・ログイン画面・間隔 2.5 秒・上限 50,000・robots.txt オフ)</h3>
+<p class="cap t2">範囲を指定したときは件数+一覧。robots.txt がオフのときは「いいえ」+警告アイコン+補足(既定と違う危うい側を目立たせる。WU-P-5)。数値は小数を省かない(2.5 秒)。長い URL は折り返す。</p>
+<div class="mockcard">
+<section class="card" aria-labelledby="n-set2"><h2 id="n-set2">設定値</h2>
+  <dl class="kv kv--wide">
+    <dt>種別</dt><dd>Web サイト</dd>
+    <dt>起点の URL</dt><dd><span class="cnt">1 件</span><ul class="pats"><li class="mono">https://wiki.example/docs/guides/getting-started-with-the-very-long-path-segment-that-wraps-in-narrow-cards-1234567890/index.html</li></ul></dd>
+    <dt>巡回する範囲</dt><dd><span class="cnt">2 件</span><ul class="pats"><li class="mono">https://wiki.example/docs/</li><li class="mono">https://wiki.example/guide/</li></ul></dd>
+    <dt>除外する URL</dt><dd><span class="cnt">3 件</span><ul class="pats"><li class="mono">https://wiki.example/docs/archive/</li><li class="mono">https://wiki.example/docs/private/</li><li class="mono">https://wiki.example/docs/old/</li></ul></dd>
+    <dt>ログイン画面の URL</dt><dd><span class="cnt">1 件</span><ul class="pats"><li class="mono">https://sso.example/login</li></ul></dd>
+    <dt>リクエストの間隔</dt><dd>2.5 秒</dd>
+    <dt>ページ数の上限</dt><dd>50,000 ページ</dd>
+    <dt>robots.txt に従う</dt><dd><span class="warnv"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><span>いいえ</span></span><span class="sub cap t2">サイトが robots.txt で禁止している URL も取得します。</span></dd>
+  </dl>
+</section>
+</div>
+</div>
+</section>
+
+<!-- ================================ S3 ================================ -->
+<section class="sec" aria-labelledby="h-s3">
+<h2 id="h-s3">S3 データソース登録</h2>
+
+<div class="state" id="s3-web-normal">
+<h3>種別を「Web サイト」にした直後(「詳細な取得設定」「運用上の注意」は閉じて始める)</h3>
+<p class="cap t2">種別のセレクトに 2 つ目の選択肢。選ぶと「取得設定」のカードの中身が Web の項目に切り替わる(WU-P-1)。先頭に短い注意(常に表示。WU-P-7)。起点の URL は最初から空の 1 行。<b>「範囲の決まり方と例」「詳細な取得設定」「運用上の注意」はいずれも閉じている。</b>数値は既定値を入力済み(開くと見える)。</p>
+<div class="app" data-shell="sources">
+  <div class="main">
+    <nav class="crumbs" aria-label="パンくず"><a href="#s3-web-normal">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">登録</span></nav>
+    <div class="pagehead"><h1>データソースを登録</h1></div>
+    <form class="sections" onsubmit="return false" aria-label="データソースの登録">
+      <section class="card" aria-labelledby="s3n-a"><h2 id="s3n-a">基本</h2><div class="pad form">
+        <div class="field"><label for="s3n-id">識別子(source_id)<span class="req">必須</span></label><input class="input mono" id="s3n-id" autocomplete="off" spellcheck="false" placeholder="例: demo-wiki"></div>
+        <div class="field"><label for="s3n-type">種別<span class="req">必須</span></label>
+          <select class="input select" id="s3n-type" aria-describedby="s3n-type-h s3n-type-d" data-testid="source-form-connector-type"><option>ローカルディレクトリ / ファイル共有</option><option selected>Web サイト</option></select>
+          <span class="help" id="s3n-type-h">登録後は変更できません。種別によって、「取得設定」の項目が変わります。</span>
+          <span class="help" id="s3n-type-d">公開されている Web サイトのページを、起点の URL から辿って取り込みます。</span></div>
+      </div></section>
+      <div id="s3n-card"></div>
+      <div class="stub">実行周期・削除の判断のカード(v0.1 から変更なし。省略)</div>
+      <div class="formacts"><button class="btn btn--text" type="button">キャンセル</button><button class="btn btn--primary" type="submit">登録</button></div>
+    </form>
+  </div>
+</div>
+</div>
+
+<div class="state" id="s3-web-open">
+<h3>「詳細な取得設定」と「範囲の決まり方と例」を開いた(既定値)</h3>
+<p class="cap t2">「詳細な取得設定」は 3 つの小見出し(範囲 / 巡回の速さと上限 / robots.txt)。「巡回する範囲」の説明は、<b>「指定すると、自動の範囲の代わりになります(追加ではありません)」</b>を太字で先頭に置く(FS の「追加で対象にするパターン」と意味が逆なため)。数値は既定値(1 秒・10000)を入力済みで、ヘルプに既定を添える。例の表は 7 行(幅 600px 未満では 1 行を縦に積む)。</p>
+<div class="mockcard" id="s3o-card"></div>
+</div>
+
+<div class="state" id="s3-web-robots">
+<h3>robots.txt をオフにした(警告を出す側がオフ。見出し行の要約も強調)</h3>
+<p class="cap t2">FS のスイッチは「オンのとき」に警告を出す。Web の robots.txt は既定がオンなので、<b>オフにしたときだけ</b>スイッチの下に警告アイコン付きで影響を出す(DS 4.19 の拡張。WU-P-5)。状態文字は「オン(既定)」「オフ」。閉じた状態でも、見出し行の要約に「robots.txt: 従わない」を警告色の太字で出す。</p>
+<div class="mockcard" id="s3r-card"></div>
+</div>
+
+<div class="state" id="s3-web-errors">
+<h3>検証エラー(画面): 要約+各項目。閉じていた「詳細な取得設定」は自動で開く</h3>
+<p class="cap t2">画面が検査するもの: 空の行・スキームが http(s) でない・空白を含む・バイト数・数値の範囲・整数。要約の項目名は「ラベル(n 行目)」。要約の文言は項目のエラーの文言と同一。ユーザー情報・クエリ・重複・範囲外などは画面では検査せず、サーバーの固定文で出す(S4 のサーバーエラーの例)。</p>
+<div class="sections">
+  <div class="alert alert--error" role="alert" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><div class="body"><p class="ttl">入力内容を確認してください(5 件)</p>
+    <ul class="bl">
+      <li><a href="#s3e-start-1">起点の URL(2 行目)</a>: http:// または https:// で始まる URL で入力してください</li>
+      <li><a href="#s3e-exc-0">除外する URL(1 行目)</a>: URL に空白は使えません。必要なら「%20」に置き換えてください</li>
+      <li><a href="#s3e-login-0">ログイン画面の URL(1 行目)</a>: URL を入力するか、この行を削除してください</li>
+      <li><a href="#s3e-interval">リクエストの間隔</a>: 0.5 以上 60 以下で入力してください</li>
+      <li><a href="#s3e-max">ページ数の上限</a>: 整数で入力してください</li>
+    </ul></div></div>
+</div>
+<div class="mockcard" id="s3e-card" style="margin-top:16px"></div>
+</div>
+
+<div class="state" id="s3-web-notes">
+<h3>運用上の注意を開いた(8 項目。登録前に確認)</h3>
+<p class="cap t2">取得設定カードの末尾の閉じた折りたたみ。初期は S3・S4 とも閉じ、エラーのときも開かない。1 項目 = 太字の見出し 1 行+説明(WarningList と同じ作り)。内容は確定した事実(CW-K)で、8 項目の見せ方も確定(WU-P-7)。</p>
+<div class="mockcard" id="s3t-card"></div>
+</div>
+</section>
+
+<!-- ================================ S4 ================================ -->
+<section class="sec" aria-labelledby="h-s4">
+<h2 id="h-s4">S4 データソース編集</h2>
+
+<div class="state" id="s4-web-normal">
+<h3>現在値(既定と違う値がある → 「詳細な取得設定」を開いて始める。変更前なので変更の注意は出ない)</h3>
+<p class="cap t2">種別は読み取り専用(破線の枠)。範囲・除外・ログイン画面の URL・間隔が入っているので、閉じずに開いて始める。保存値は 7 項目すべて入力欄に入れる(全置換の更新)。</p>
+<div class="app" data-shell="sources">
+  <div class="main">
+    <nav class="crumbs" aria-label="パンくず"><a href="#s4-web-normal">データソース</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><a href="#s4-web-normal">demo-wiki</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="t2" aria-current="page">編集</span></nav>
+    <div class="pagehead"><h1>データソースを編集<span class="mono" style="font-size:1.25rem">demo-wiki</span></h1></div>
+    <form class="sections" onsubmit="return false" aria-label="データソースの編集">
+      <div class="alert" role="note"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div class="body"><p>保存した設定は、次に開始するジョブから使われます。実行中のジョブには反映されません(実行待ちのジョブには、開始時に反映されます)。</p></div></div>
+      <section class="card" aria-labelledby="s4n-a"><h2 id="s4n-a">基本</h2><div class="pad form">
+        <div class="field"><label for="s4n-id">識別子(source_id)</label><input class="input mono" id="s4n-id" value="demo-wiki" readonly><span class="help">登録後は変更できません。</span></div>
+        <div class="field"><label for="s4n-type">種別</label><input class="input" id="s4n-type" value="Web サイト" readonly><span class="help">登録後は変更できません。</span></div>
+      </div></section>
+      <div id="s4n-card"></div>
+      <div class="stub">実行周期・削除の判断のカード(v0.1 から変更なし。省略)</div>
+      <div class="formacts"><button class="btn btn--text" type="button">キャンセル</button><button class="btn btn--primary" type="submit">保存</button></div>
+    </form>
+  </div>
+</div>
+</div>
+
+<div class="state" id="s4-web-changed">
+<h3>起点・範囲を変えた(S4 だけ。保存されている値と比べて起点・範囲・除外が変わったときに出す)</h3>
+<p class="cap t2">例: 起点のホストを <span class="mono">wiki.example</span> から <span class="mono">wiki-new.example</span> に変え、除外を 1 件足した。上部の「保存した設定は…」の下に warning アラートを出す(<code>role="status"</code>)。入力を元の値に戻すと消える。並べ替えだけでは出さない。事実は Connector 設計 5.5(確定)、条件と文言も確定(WU-P-8)。</p>
+<div class="sections">
+  <div class="alert" role="note"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div class="body"><p>保存した設定は、次に開始するジョブから使われます。実行中のジョブには反映されません(実行待ちのジョブには、開始時に反映されます)。</p></div></div>
+  <div class="alert alert--warning" role="status" data-testid="source-form-web-change-warning"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><div class="body"><p class="ttl">起点や範囲の変更は、登録済みの文書に影響します</p>
+    <ul class="bl">
+      <li><b>起点の URL・ホスト・スキーム(http と https)を変えると、URL が変わるため、古い URL の文書は「見つからなくなった」扱いになり、期限(TTL)を過ぎてから削除されます。</b>それまで、同じ内容が新旧 2 件、検索結果に並びます。</li>
+      <li><b>範囲を狭める(巡回する範囲を絞る・除外する URL を増やす)と、外れた文書は同様に期限後に削除されます。</b>一度に多くの文書が外れると、削除の割合のしきい値(「削除の判断」のカード)を超えて、そのクロールでは削除されません。</li>
+      <li>範囲を広げる場合は、新しい文書が追加されるだけです。</li>
+    </ul></div></div>
+</div>
+<div class="mockcard" id="s4c-card" style="margin-top:16px"></div>
+</div>
+
+<div class="state" id="s4-web-default">
+<h3>すべて既定(「詳細な取得設定」を閉じて始める)</h3>
+<p class="cap t2">範囲・除外・ログイン画面が空で、間隔 1 秒・上限 10,000・robots.txt オン。見出し行の要約で、現在の設定が閉じていても分かる(FS の「すべて既定で閉じて始める」と同じ)。</p>
+<div class="mockcard" id="s4d-card"></div>
+</div>
+
+<div class="state" id="s4-web-server">
+<h3>保存の失敗: サーバー(Crawler)の固定文を完全一致で照合して、行の下に出す(3 通り)</h3>
+<p class="cap t2">Crawler は最初の違反 1 件だけを返す。(A) 起点にユーザー情報(<code>ユーザー情報を含む</code>)。(B) 範囲を指定していて、起点が範囲の外(<code>範囲の外にある</code>)。(C) 画面の表にない固定文は、フォーム上部のアラートに固定文をそのまま出す(v0.3 の 2.4)。入力内容は残す。</p>
+<div class="sections">
+  <h4 class="cap t2" style="font-weight:600">(A) 起点の URL(2 行目): ユーザー情報を含む</h4>
+  <div class="alert alert--error" role="alert" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-fail"/></svg><div class="body"><p class="ttl">設定を保存できませんでした(1 件)</p>
+    <ul class="bl"><li><a href="#s4a-start-1">起点の URL(2 行目)</a>: ユーザー名・パスワード(user:pass@)は使えません。認証が必要なサイトは対象外です</li></ul><p>入力内容はそのままです。直してから、もう一度保存してください。</p></div></div>
+</div>
+<div class="mockcard" id="s4a-card" style="margin-top:12px"></div>
+<div class="sections" style="margin-top:24px">
+  <h4 class="cap t2" style="font-weight:600">(B) 起点の URL(1 行目): 範囲の外にある(巡回する範囲を指定している)</h4>
+  <div class="alert alert--error" role="alert" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-fail"/></svg><div class="body"><p class="ttl">設定を保存できませんでした(1 件)</p>
+    <ul class="bl"><li><a href="#s4b-start-0">起点の URL(1 行目)</a>: この起点は、巡回する範囲の外にあります。「巡回する範囲」・「除外する URL」の設定と、対象外の拡張子(画像・動画・圧縮ファイルなど)を確認してください</li></ul><p>入力内容はそのままです。直してから、もう一度保存してください。</p></div></div>
+</div>
+<div class="mockcard" id="s4b-card" style="margin-top:12px"></div>
+<div class="sections" style="margin-top:24px">
+  <h4 class="cap t2" style="font-weight:600">(C) 照合できない固定文(例): フォーム上部のアラートだけ</h4>
+  <div class="alert alert--error" role="alert" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-fail"/></svg><div class="body"><p class="ttl">設定を保存できませんでした: 取得設定を確認してください</p>
+    <p class="mono">start_urls[0]: (画面に対応のない固定文の例)</p><p>入力内容はそのままです。</p></div></div>
+</div>
+</div>
+</section>
+
+</main>
+</div>
+<script>
+/* 画面枠の複製(表示用) */
+document.querySelectorAll('[data-shell]').forEach(function(app){
+  var t=document.getElementById('tpl-shell').content.cloneNode(true);
+  var a=t.querySelector('[data-key="'+app.getAttribute('data-shell')+'"]'); if(a) a.setAttribute('aria-current','page');
+  app.insertBefore(t,app.firstChild); app.classList.add('shell-ready');
+});
+function setNav(app,open){
+  app.classList.toggle('nav-open',open);
+  var b=app.querySelector('[data-nav-toggle]');
+  b.setAttribute('aria-expanded',open); b.setAttribute('aria-label',open?'メニューを閉じる':'メニューを開く');
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-nav-toggle]');
+  if(b){ var app=b.closest('.app'); setNav(app,!app.classList.contains('nav-open')); return; }
+  if(e.target.classList&&e.target.classList.contains('nav-open')) setNav(e.target,false);
+});
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Escape') return;
+  var open=document.querySelector('.app.nav-open'); if(open){ setNav(open,false); open.querySelector('[data-nav-toggle]').focus(); }
+});
+</script>
+<script>
+/* 取得設定カード(Web)の見本の組み立て(表示用)。仕様: admin/sources-v0.4.md 2.3。検証・保存・API の処理は含まない。 */
+(function(){
+var T={
+  start:{lab:'起点の URL',key:'start-urls',max:20,ph:'例: https://wiki.example/docs/',req:true,
+    help:'巡回を始める URL です(http:// または https:// で始まる絶対 URL)。ここから辿れるページが対象になります。1 行に 1 件、20 件まで。認証値やセッション ID を含む URL は登録できません。',
+    empty:'起点の URL がありません。1 件以上必要です。'},
+  inc:{lab:'巡回する範囲(URL の先頭部分)',key:'include-prefixes',max:50,ph:'例: https://wiki.example/docs/',
+    help:'<b>指定すると、自動の範囲の代わりになります(追加ではありません)。</b>空のままなら、各起点の URL の場所から自動で決まります。ここに書いた先頭部分で始まる URL だけが対象です。「?」以降(クエリ)と、「;token=…」などの認証値、「;jsessionid=…」などのセッション ID は書けません。',
+    empty:'指定していません(起点の URL から自動で決まります)'},
+  exc:{lab:'除外する URL(先頭部分)',key:'exclude-prefixes',max:100,ph:'例: https://wiki.example/docs/archive/',
+    help:'この先頭部分で始まる URL は巡回しません。<b>巡回する範囲より優先されます。</b>範囲の外へ転送されるページや、恒久的にアクセスを拒否されるページを除くのにも使えます。クエリと、「;token=…」などの認証値、「;jsessionid=…」などのセッション ID は書けません。',
+    empty:'指定していません'},
+  login:{lab:'ログイン画面の URL(先頭部分)',key:'login-url-prefixes',max:20,ph:'例: https://sso.example/login',
+    help:'範囲内のページがここへ転送されたとき、「ログイン画面へ転送された」としてクロールを失敗にします(原因が分かりやすくなります)。範囲の外のホストを書けます(そこへは接続しません)。クエリと、「;token=…」などの認証値、「;jsessionid=…」などのセッション ID は書けません。',
+    empty:'指定していません'}
+};
+var EX=[['https://wiki.example/docs/index.html','https://wiki.example/docs/',''],['https://wiki.example/docs/','https://wiki.example/docs/',''],['https://wiki.example/docs','https://wiki.example/docs/',''],['https://wiki.example/docs?x=1','https://wiki.example/docs/',''],['https://wiki.example/','https://wiki.example/',''],['https://wiki.example/docs/v1.2','https://wiki.example/docs/','「.」を含む最後の部分はファイル名として扱う'],['https://wiki.example/wiki/Main_Page','https://wiki.example/wiki/Main_Page/','拡張子のない最後の部分はディレクトリとして扱う']];
+var NOTES=[
+ ['ログインが必要なページは取得できません','認証・Cookie・ヘッダーは設定できません。範囲内のページがログイン画面へ転送されたり、アクセスを拒否(401・403)されると、そのクロールは失敗します。ログイン画面の URL を「ログイン画面の URL」に書くと、失敗の原因が分かりやすくなります。'],
+ ['範囲内でエラーになるページがあると、クロール全体が失敗します','範囲の外への転送、リダイレクトのループ、401・403・423・425、サーバーエラー(500 番台)、接続・タイムアウトの失敗が該当します。一部のページだけを飛ばすことはしません。失敗したら、ジョブの詳細に出る URL を「除外する URL」に追加して、再実行してください。'],
+ ['ページが静かに外れることがあります','サイト(WAF など)が一時的に 400・405 などの 4xx を返したページは、エラーにならずに列挙から外れ、そのページと、そこからしか辿れないページは、期限(TTL)を過ぎると削除されることがあります。起点の URL で返ったときは、クロールが失敗します。'],
+ ['認証値を含む URL は取得しません','token・password・signature などの名前のクエリを含む URL は範囲外にし、ジョブの警告に件数を出します。key・auth は除いていません。?key=<API キー> のような URL は範囲内になり、索引やジョブの記録に残りうるので、そのような URL が多いサイトは対象にしないでください。'],
+ ['セッション ID は URL から取り除かれます','sid・session・jsessionid などの名前のパラメータは、別のページを指す意味で使われていても取り除かれ、異なるページが 1 件にまとまることがあります。'],
+ ['URL の同一視は限られます','スキーム・ホストの大文字小文字や既定のポートなどは揃えますが、/docs と /docs/、クエリの順序が違う URL は、別の文書として登録されます(転送されていれば 1 件になります)。'],
+ ['接続できないアドレスがあります','localhost・ループバック・リンクローカル、100.64.0.0/10(共有アドレス空間。社内サイトで使われることがある)、クラウドのメタデータのアドレスなど、固定で拒否するアドレスがあります。加えて、運用の設定(Crawler 側)で拒否するネットワークがあります。社内サイトに接続できない場合は、管理者に確認してください。'],
+ ['文字コードは、ページが宣言していないと文字化けすることがあります','宣言のない EUC-JP などは、既知の制約です。']
+];
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function utf8(s){return new TextEncoder().encode(s).length;}
+function num(n){return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,',');}
+function err(id,m){return '<span class="errmsg" id="'+id+'"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>'+esc(m)+'</span>';}
+function rows(c,k){
+  var t=T[k],L=c[k]||[],lab=t.lab,key=t.key,p=c.p,h='';
+  if(!L.length) return '<li class="plempty">'+t.empty+'</li>';
+  L.forEach(function(it,i){
+    var v=typeof it==='string'?it:it.v,e=typeof it==='string'?'':(it.e||''),id=p+'-'+k+'-'+i,n=utf8(v),desc=[];
+    var by=n>1600?'<span class="plbytes'+(n>2048?' plbytes--over':'')+'" id="'+id+'-b">'+num(n)+' / 2,048 バイト</span>':'';
+    if(by) desc.push(id+'-b'); if(e) desc.push(id+'-m');
+    h+='<li class="plrow'+(e?' plrow--err':'')+'"><span class="no" aria-hidden="true">'+(i+1)+'</span><div class="plin"><label class="sr-only" for="'+id+'">'+lab+' '+(i+1)+' 行目</label>'+
+      '<input class="input mono" id="'+id+'" value="'+esc(v)+'" placeholder="'+esc(t.ph)+'" autocomplete="off" spellcheck="false" data-testid="source-form-'+key+'-'+i+'"'+(e?' aria-invalid="true"':'')+(desc.length?' aria-describedby="'+desc.join(' ')+'"':'')+'>'+by+(e?err(id+'-m',e):'')+'</div>'+
+      '<button class="btn btn--outlined btn--icon" type="button" aria-label="'+lab+' '+(i+1)+' 行目を削除" data-testid="source-form-'+key+'-remove-'+i+'"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></li>';
+  });
+  return h;
+}
+function list(c,k){
+  var t=T[k],id=c.p+'-'+k+'-list',n=(c[k]||[]).length,mx=t.max;
+  var le=(c.le&&c.le[k])?err(id+'-le',c.le[k]):'';
+  return '<div class="field plist'+(le?' field--error':'')+'" role="group" aria-labelledby="'+id+'-l" aria-describedby="'+id+'-h" id="'+id+'" data-testid="source-form-'+t.key+'">'+
+    '<span class="lbl" id="'+id+'-l">'+t.lab+(t.req?'<span class="req">必須</span>':'')+'</span><span class="help" id="'+id+'-h">'+t.help+'</span>'+
+    '<ul class="plrows">'+rows(c,k)+'</ul><div class="plfoot"><button class="btn btn--outlined btn--sm" type="button" data-testid="source-form-'+t.key+'-add"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>URL を追加</button><span class="plcount">'+n+' / '+mx+' 件</span></div>'+le+'</div>';
+}
+function unit(c,k,lab,val,u,help,mode,e){
+  var id=c.p+'-'+k;
+  return '<div class="field'+(e?' field--error':'')+'"><label for="'+id+'">'+lab+'</label><div class="inunit"><input class="input" id="'+id+'" value="'+esc(val)+'" inputmode="'+mode+'" autocomplete="off" aria-describedby="'+id+'-h'+(e?' '+id+'-m':'')+'"'+(e?' aria-invalid="true"':'')+' data-testid="source-form-'+(k==='interval'?'request-interval-seconds':'max-pages')+'"><span class="unit" aria-hidden="true">'+u+'</span></div><span class="help" id="'+id+'-h">'+help+'</span>'+(e?err(id+'-m',e):'')+'</div>';
+}
+function sumHTML(c){
+  var inc=(c.inc||[]).length,exc=(c.exc||[]).length,lg=(c.login||[]).length;
+  var parts=[inc?'範囲: 指定 '+inc+' 件':'範囲: 自動','除外 '+exc+' 件','ログイン画面 '+lg+' 件','間隔 '+c.interval+' 秒','上限 '+num(c.max)+' ページ'];
+  var h=parts.map(function(t){return '<span class="sumi">'+t+'</span>';}).join(' ');
+  h+=' <span class="sumi'+(c.robots?'':' sumi--warn')+'">robots.txt: '+(c.robots?'従う':'従わない')+'</span>';
+  return h;
+}
+function exTable(){
+  return '<div class="tblwrap"><table class="ex"><caption>起点の URL と、自動で決まる範囲の例</caption><thead><tr><th scope="col">起点の URL</th><th scope="col">範囲の先頭部分</th></tr></thead><tbody>'+
+    EX.map(function(r){return '<tr><th scope="row" class="mono">'+r[0]+'</th><td><span class="mono">'+r[1]+'</span>'+(r[2]?'<span class="cap t2" style="display:block">'+r[2]+'</span>':'')+'</td></tr>';}).join('')+'</tbody></table></div>';
+}
+function card(c){
+  var p=c.p,sw=c.robots,h='';
+  h+='<section class="card" aria-labelledby="'+p+'-h"><h2 id="'+p+'-h">取得設定</h2><div class="pad form">';
+  h+='<div class="alert" role="note" data-testid="source-form-web-notice"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div class="body"><p><b>公開されていて、ログインが不要な Web サイトだけが対象です</b>(認証や Cookie は設定できません)。サイトの robots.txt に従い、間隔(既定 1 秒)をあけて取得します。localhost や社内の特別なアドレスには接続できません。詳しい制約は、下の「運用上の注意」を確認してください。</p></div></div>';
+  h+=list(c,'start');
+  h+='<details class="ghelp"'+(c.scopeHelp?' open':'')+' data-testid="source-form-web-scope-help"><summary><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg>範囲の決まり方と例</summary><div class="gbody">'+
+    '<p>「巡回する範囲」を空にしたときは、各起点の URL の「ディレクトリ」にあたる部分から始まる URL が対象になります。起点の URL を 1 つずつ見て決まります。</p>'+exTable()+
+    '<p><b>/wiki/Main_Page のように拡張子のないページを起点にすると、範囲は /wiki/Main_Page/ 以下だけになり、同じ階層の別ページ(/wiki/Other_Page)は入りません。</b>同じ階層も対象にするときは、「巡回する範囲」に https://wiki.example/wiki/ と書きます。</p>'+
+    '<p>「巡回する範囲」に 1 件以上書くと、この自動の範囲の代わりにそれが使われます(足されません)。<b>起点の URL は、指定した範囲に入っていなければ保存できません。</b></p></div></details>';
+  h+='<details class="adv" id="'+p+'-adv"'+(c.adv?' open':'')+' data-testid="source-form-config-details"><summary><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg>詳細な取得設定<span class="advsum">'+sumHTML(c)+'</span></summary><div class="advbody">';
+  h+='<div class="form"><h3 class="grp">範囲</h3>'+list(c,'inc')+list(c,'exc')+list(c,'login')+'</div>';
+  h+='<div class="form"><h3 class="grp">巡回の速さと上限</h3>'+
+    unit(c,'interval','リクエストの間隔',c.interval,'秒','同じサイトへの要求の最小の間隔です。0.5 以上 60 以下(既定: 1 秒)。サイトの robots.txt に Crawl-delay があれば、長いほう(最大 30 秒)が使われます。短くすると取得は速くなりますが、サイトへの負荷が増えます。','decimal',c.eInterval)+
+    unit(c,'max','ページ数の上限',c.max,'ページ','1 回のクロールで取得する範囲内のページ数の上限です。1 以上 100,000 以下(既定: 10,000 ページ)。<b>上限に達すると、そのクロールは失敗し、その回の削除は行われません</b>(それまでに登録された文書は残ります)。範囲を絞るか、上限を上げてください。','numeric',c.eMax)+'</div>';
+  h+='<div class="form"><h3 class="grp">robots.txt</h3><div class="swrow"><input class="sw" type="checkbox" role="switch" id="'+p+'-robots"'+(sw?' checked':'')+' aria-describedby="'+p+'-robots-h'+(sw?'':' '+p+'-robots-w')+'" data-testid="source-form-obey-robots"><div class="swbody"><label for="'+p+'-robots">robots.txt に従う<span class="swst">'+(sw?'オン(既定)':'オフ')+'</span></label>'+
+    '<span class="help" id="'+p+'-robots-h">サイトの robots.txt が禁止している URL は取得せず、ページが noindex を指定している場合は文書にしません。</span>'+
+    (sw?'':'<span class="help help--warn" id="'+p+'-robots-w"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg>オフにすると、サイトの robots.txt が禁止している URL や、ページが noindex を指定している文書も取得・登録します。サイトの運営者の意思に反する取得になりえます。意図して許可を得ている場合だけオフにしてください。</span>')+'</div></div></div>';
+  h+='</div></details>';
+  h+='<details class="ghelp"'+(c.notes?' open':'')+' data-testid="source-form-web-notes"><summary><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg>運用上の注意(登録前に確認)</summary><div class="gbody"><ul class="nlist">'+
+    NOTES.map(function(n){return '<li><b>'+n[0]+'</b><span>'+n[1]+'</span></li>';}).join('')+'</ul></div></details>';
+  h+='</div></section>';
+  return h;
+}
+var D={interval:'1',max:'10000',robots:true,adv:false,inc:[],exc:[],login:[]};
+function mk(id,o){ var el=document.getElementById(id); if(!el) return; var c={}; for(var k in D) c[k]=D[k]; for(var k2 in o) c[k2]=o[k2]; c.p=id.replace('-card',''); el.innerHTML=card(c); }
+mk('s3n-card',{start:['']});
+mk('s3o-card',{start:[''],adv:true,scopeHelp:true});
+mk('s3r-card',{start:['https://wiki.example/docs/'],robots:false});
+mk('s3e-card',{start:['https://wiki.example/docs/',{v:'wiki.example/guide/',e:'http:// または https:// で始まる URL で入力してください'}],
+  exc:[{v:'https://wiki.example/docs/old drafts/',e:'URL に空白は使えません。必要なら「%20」に置き換えてください'}],
+  login:[{v:'',e:'URL を入力するか、この行を削除してください'}],
+  interval:'90',max:'1.5k',eInterval:'0.5 以上 60 以下で入力してください',eMax:'整数で入力してください',adv:true});
+mk('s3t-card',{start:['https://wiki.example/docs/'],notes:true});
+var S4={start:['https://wiki.example/docs/index.html','https://wiki.example/guide/'],inc:['https://wiki.example/docs/','https://wiki.example/guide/'],exc:['https://wiki.example/docs/archive/','https://wiki.example/docs/private/'],login:['https://sso.example/login'],interval:'2.5',max:'50000',adv:true};
+mk('s4n-card',S4);
+mk('s4c-card',{start:['https://wiki-new.example/docs/index.html','https://wiki-new.example/guide/'],inc:['https://wiki-new.example/docs/','https://wiki-new.example/guide/'],exc:['https://wiki-new.example/docs/archive/','https://wiki-new.example/docs/private/','https://wiki-new.example/docs/old/'],login:['https://sso.example/login'],interval:'2.5',max:'50000',adv:true});
+mk('s4d-card',{start:['https://wiki.example/docs/index.html'],adv:false});
+mk('s4a-card',{start:['https://wiki.example/docs/index.html',{v:'https://editor:secret@wiki.example/guide/',e:'ユーザー名・パスワード(user:pass@)は使えません。認証が必要なサイトは対象外です'}],adv:false});
+mk('s4b-card',{start:[{v:'https://wiki.example/handbook/',e:'この起点は、巡回する範囲の外にあります。「巡回する範囲」・「除外する URL」の設定と、対象外の拡張子(画像・動画・圧縮ファイルなど)を確認してください'}],inc:['https://wiki.example/docs/'],adv:true});
+})();
+</script>
+</body>
+</html>
