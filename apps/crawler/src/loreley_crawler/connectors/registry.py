@@ -16,6 +16,18 @@ from loreley_crawler.connectors.interface import (
     ErrorScope,
     converting_unexpected_errors,
 )
+from loreley_crawler.connectors.web import WebSettings
+
+# `config.py` は `connectors` の入口だけを import する(FS の `FileSystemSettings` と同じ)ので、
+# `WebSettings` を再公開する。`web` の登録は、Connector の実装がそろうフェーズで行う。
+__all__ = [
+    "FILE_SYSTEM",
+    "ConnectorRegistry",
+    "FileSystemSettings",
+    "FsOps",
+    "WebSettings",
+    "create_connector_registry",
+]
 
 FILE_SYSTEM = "file_system"
 

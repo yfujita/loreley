@@ -9,6 +9,8 @@ import dataclasses
 import logging
 import os
 from datetime import UTC
+from ipaddress import ip_network
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -25,7 +27,7 @@ from loreley_crawler.config import (
     load_config,
     warn_about_unchecked_indexer_limits,
 )
-from loreley_crawler.connectors.registry import FileSystemSettings
+from loreley_crawler.connectors.registry import FileSystemSettings, WebSettings
 from loreley_crawler.crawl import CrawlSettings
 from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import ApiTimeouts, IndexerClientConfig
@@ -206,9 +208,26 @@ MAPPING: list[tuple[str, str, str, Any]] = [
     ("fs_max_pattern_bytes", "512", "file_system.max_pattern_bytes", 512),
     ("fs_read_chunk_bytes", "4096", "file_system.read_chunk_bytes", 4096),
     ("fs_message_path_max_chars", "100", "file_system.message_path_max_chars", 100),
+    ("web_user_agent", "Bot/9", "web.user_agent", "Bot/9"),
+    ("web_connect_timeout_seconds", "11", "web.connect_timeout_seconds", 11),
+    ("web_read_timeout_seconds", "31", "web.read_timeout_seconds", 31),
+    ("web_request_deadline_seconds", "121", "web.request_deadline_seconds", 121),
+    ("web_dns_timeout_seconds", "12", "web.dns_timeout_seconds", 12),
+    ("web_max_redirects", "6", "web.max_redirects", 6),
+    ("web_retry_max_attempts", "4", "web.retry_max_attempts", 4),
+    ("web_retry_backoff_initial_seconds", "0.5", "web.retry_backoff_initial_seconds", 0.5),
+    ("web_retry_backoff_max_seconds", "40", "web.retry_backoff_max_seconds", 40),
+    ("web_retry_after_max_seconds", "130", "web.retry_after_max_seconds", 130),
+    ("web_enumeration_retry_budget", "101", "web.enumeration_retry_budget", 101),
+    ("web_crawl_delay_max_seconds", "32", "web.crawl_delay_max_seconds", 32),
+    ("web_robots_max_bytes", str(100 * 1024), "web.robots_max_bytes", 100 * 1024),
+    ("web_content_cache_max_bytes", "0", "web.content_cache_max_bytes", 0),
+    ("web_max_pending_dns_threads", "5", "web.max_pending_dns_threads", 5),
 ]
-# 認証の 2 項目と、Indexer の上限 6 項目は、下の専用のテストで確かめる。
+# 認証の 2 項目、Indexer の上限 6 項目、Web の CA と拒否範囲は、下の専用のテストで確かめる。
 SPECIAL_FIELDS = {
+    "web_ca_bundle_path",
+    "web_denied_networks",
     "opensearch_username",
     "opensearch_password",
     "indexer_max_raw_bytes",
@@ -261,6 +280,10 @@ def test_every_module_setting_field_has_an_environment_variable() -> None:
     for dataclass_type, template in templates:
         for item in dataclasses.fields(dataclass_type):
             assert template.format(item.name) in names, (dataclass_type.__name__, item.name)
+    # Web は、`max_body_bytes` だけ環境変数を持たない(Crawler の `max_raw_bytes` から決まる。3.3)。
+    web_names = {item.name for item in dataclasses.fields(WebSettings)} - {"max_body_bytes"}
+    assert {f"web_{name}" for name in web_names} <= names
+    assert "web_max_body_bytes" not in names
     # Scheduler の設定は、環境変数名の規則が `scheduler_` 接頭辞だけではない(タイムゾーンは全ソース
     # 共通の `LORELEY_CRAWLER_TIMEZONE`)。
     scheduler_names = {
@@ -808,3 +831,203 @@ def test_the_http_port_must_be_in_the_tcp_range(
         load_config()
     assert str(raised.value).startswith(f"invalid settings: {PREFIX}HTTP_PORT: ")
     assert port not in str(raised.value).split(": ", 2)[2]  # 値は載せない
+
+
+# --- Web Connector(Web 設計書 3.3) ---
+
+
+def test_the_web_defaults_are_the_design_values_with_the_crawler_max_raw_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    web = load(monkeypatch).web
+
+    assert web == WebSettings()
+    assert web.max_body_bytes == DocumentsSettings().max_raw_bytes
+
+
+def test_max_body_bytes_follows_the_crawler_max_raw_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load(monkeypatch, max_raw_bytes=str(10 * MIB)).web.max_body_bytes == 10 * MIB
+
+
+def test_max_body_bytes_cannot_be_set_by_an_environment_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(f"{PREFIX}WEB_MAX_BODY_BYTES", "1")
+
+    assert load(monkeypatch).web.max_body_bytes == DocumentsSettings().max_raw_bytes
+
+
+# (環境変数のフィールド名, 範囲の外の値, 設定エラーの項目名)。内側は MAPPING が通す。
+WEB_OUT_OF_RANGE = [
+    ("web_connect_timeout_seconds", "0", "connect_timeout_seconds"),
+    ("web_connect_timeout_seconds", "61", "connect_timeout_seconds"),
+    ("web_read_timeout_seconds", "301", "read_timeout_seconds"),
+    ("web_request_deadline_seconds", "9", "request_deadline_seconds"),
+    ("web_request_deadline_seconds", "601", "request_deadline_seconds"),
+    ("web_dns_timeout_seconds", "0", "dns_timeout_seconds"),
+    ("web_max_redirects", "-1", "max_redirects"),
+    ("web_max_redirects", "11", "max_redirects"),
+    ("web_retry_max_attempts", "0", "retry_max_attempts"),
+    ("web_retry_max_attempts", "6", "retry_max_attempts"),
+    ("web_retry_backoff_initial_seconds", "0.09", "retry_backoff_initial_seconds"),
+    ("web_retry_backoff_initial_seconds", "10.1", "retry_backoff_initial_seconds"),
+    ("web_retry_backoff_max_seconds", "0.9", "retry_backoff_max_seconds"),
+    ("web_retry_backoff_max_seconds", "121", "retry_backoff_max_seconds"),
+    ("web_retry_after_max_seconds", "3601", "retry_after_max_seconds"),
+    ("web_enumeration_retry_budget", "10001", "enumeration_retry_budget"),
+    ("web_crawl_delay_max_seconds", "601", "crawl_delay_max_seconds"),
+    ("web_robots_max_bytes", str(64 * 1024 - 1), "robots_max_bytes"),
+    ("web_robots_max_bytes", str(4 * MIB + 1), "robots_max_bytes"),
+    ("web_content_cache_max_bytes", "-1", "content_cache_max_bytes"),
+    ("web_content_cache_max_bytes", str(512 * MIB + 1), "content_cache_max_bytes"),
+    ("web_max_pending_dns_threads", "0", "max_pending_dns_threads"),
+    ("web_max_pending_dns_threads", "33", "max_pending_dns_threads"),
+]
+
+
+@pytest.mark.parametrize(("field", "raw", "item"), WEB_OUT_OF_RANGE)
+def test_a_web_value_outside_its_range_fails_the_startup_without_echoing_it(
+    monkeypatch: pytest.MonkeyPatch, field: str, raw: str, item: str
+) -> None:
+    error = error_of(monkeypatch, **{field: raw})
+
+    message = str(error)
+    assert message.startswith(f"invalid web settings: {item} must be")
+    assert f": {raw}" not in message
+    assert error.__context__ is None
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "web_connect_timeout_seconds",
+        "web_max_redirects",
+        "web_retry_backoff_initial_seconds",
+        "web_robots_max_bytes",
+        "web_max_pending_dns_threads",
+    ],
+)
+@pytest.mark.parametrize("raw", ["abc", "SENTINEL-web", "1,5"])
+def test_a_web_value_of_the_wrong_type_fails_naming_the_variable_only(
+    monkeypatch: pytest.MonkeyPatch, field: str, raw: str
+) -> None:
+    error = error_of(monkeypatch, **{field: raw})
+
+    assert str(error).startswith(f"invalid settings: {PREFIX}{field.upper()}: ")
+    assert raw not in str(error)
+
+
+@pytest.mark.parametrize("user_agent", ["", "x" * 201, "日本語", "bot\r\nX-Injected: 1"])
+def test_an_invalid_web_user_agent_fails_without_echoing_it(
+    monkeypatch: pytest.MonkeyPatch, user_agent: str
+) -> None:
+    error = error_of(monkeypatch, web_user_agent=user_agent)
+
+    assert str(error) == (
+        "invalid web settings: user_agent must be 1 to 200 printable ASCII characters"
+    )
+
+
+def test_a_readable_ca_bundle_reaches_the_web_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ca_bundle = tmp_path / "corp-ca.pem"
+    ca_bundle.write_text("-----BEGIN CERTIFICATE-----\n", encoding="ascii")
+
+    config = load(monkeypatch, web_ca_bundle_path=str(ca_bundle))
+
+    assert config.web.ca_bundle_path == str(ca_bundle)
+
+
+def test_an_unreadable_ca_bundle_fails_the_startup_without_echoing_the_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    missing = tmp_path / "SENTINEL-missing" / "ca.pem"
+
+    error = error_of(monkeypatch, web_ca_bundle_path=str(missing))
+
+    assert str(error) == "invalid web settings: ca_bundle_path must be a readable file"
+    assert "SENTINEL" not in f"{error} {error!r}"
+    assert error.__cause__ is None
+    assert error.__context__ is None
+
+
+def test_a_directory_as_the_ca_bundle_fails_the_startup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    error = error_of(monkeypatch, web_ca_bundle_path=str(tmp_path))
+
+    assert str(error) == "invalid web settings: ca_bundle_path must be a readable file"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root はモードに関係なく読める")
+def test_a_ca_bundle_without_read_permission_fails_the_startup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ca_bundle = tmp_path / "ca.pem"
+    ca_bundle.write_text("x", encoding="ascii")
+    ca_bundle.chmod(0o000)
+
+    error = error_of(monkeypatch, web_ca_bundle_path=str(ca_bundle))
+
+    assert str(error) == "invalid web settings: ca_bundle_path must be a readable file"
+
+
+@pytest.mark.parametrize("path", ["ca.pem", "./ca.pem", ""])
+def test_a_relative_or_empty_ca_bundle_path_fails_before_it_is_read(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    error = error_of(monkeypatch, web_ca_bundle_path=path)
+
+    assert str(error) == "invalid web settings: ca_bundle_path must be an absolute path"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("", ()),
+        ("  ", ()),
+        ("10.0.0.0/8", (ip_network("10.0.0.0/8"),)),
+        (
+            "10.0.0.0/8,172.16.0.0/12, fd00::/8 ",
+            (ip_network("10.0.0.0/8"), ip_network("172.16.0.0/12"), ip_network("fd00::/8")),
+        ),
+        # ホスト部が 0 でない書き方は、そのネットワークとして受ける。
+        ("10.0.0.5/24", (ip_network("10.0.0.0/24"),)),
+        ("192.0.2.1", (ip_network("192.0.2.1/32"),)),
+    ],
+)
+def test_denied_networks_are_split_from_a_comma_separated_list(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: tuple[object, ...]
+) -> None:
+    assert load(monkeypatch, web_denied_networks=raw).web.denied_networks == expected
+
+
+def test_up_to_100_denied_networks_are_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    hundred = ",".join(f"10.{i}.0.0/16" for i in range(100))
+
+    assert len(load(monkeypatch, web_denied_networks=hundred).web.denied_networks) == 100
+
+
+def test_101_denied_networks_fail_the_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    too_many = ",".join(f"10.{i}.0.0/16" for i in range(101))
+
+    error = error_of(monkeypatch, web_denied_networks=too_many)
+
+    assert str(error) == "invalid web settings: denied_networks must have at most 100 networks"
+
+
+@pytest.mark.parametrize(
+    "raw", ["SENTINEL-not-a-network", "10.0.0.0/33", "10.0.0.0/8,", ",10.0.0.0/8", "10.0.0.0/8,,x"]
+)
+def test_an_invalid_denied_network_fails_the_startup_without_echoing_it(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    error = error_of(monkeypatch, web_denied_networks=raw)
+
+    assert str(error) == (
+        "invalid web settings: denied_networks must be CIDR networks separated by commas"
+    )
+    assert "SENTINEL" not in f"{error} {error!r}"
+    assert error.__cause__ is None
+    assert error.__context__ is None
