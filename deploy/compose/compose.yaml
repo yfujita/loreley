@@ -52,6 +52,27 @@
 #   (LORELEY_ADMITTING_LOCK_GRACE_SECONDS)は、Crawler と api に同じ変数を渡す。ずれると、画面の表示と
 #   実際の実行時刻、ロック状態の表示と Crawler の拒否が食い違う(データは壊れない)。
 #   api は Crawler の値を読めないので、この変数で揃える。
+#
+# 内部ネットワークの範囲と、Web Connector の接続先の拒否(重要):
+#   Web Connector は、設定された URL に Crawler から接続する。OpenSearch などのサービス名はプライベート IP に
+#   解決され、固定の拒否範囲では防げないので、このファイルの内部ネットワークに固定のサブネットを与え、同じ値を
+#   Crawler の LORELEY_CRAWLER_WEB_DENIED_NETWORKS に渡す(connector-web 4.3)。社内のネットワークや、ほかの
+#   Docker ネットワークと重なるときは、LORELEY_COMPOSE_SUBNET で変える。
+#   サブネットを変えたとき(このファイルを、固定のサブネットがない版から更新したときを含む)は、
+#   `docker compose down` でネットワークを作り直すこと。`up` だけでは、既存のネットワークが古い範囲のまま
+#   使われ、拒否する範囲と実際の範囲がずれて、拒否が効かない(compose v2.3.3 で確認)。ずれたときは
+#   Crawler が起動に失敗する(LORELEY_CRAWLER_WEB_REQUIRE_SELF_IN_DENIED_NETWORKS。`docker compose logs crawler`
+#   で確認する)。
+
+x-compose-subnet: &compose_subnet ${LORELEY_COMPOSE_SUBNET:-10.231.47.0/24}
+
+networks:
+  default:
+    # Docker デーモンの既定で IPv6 が付くと、拒否範囲(IPv4 のサブネット)の外のアドレスができる。
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: *compose_subnet
 
 services:
   opensearch:
@@ -188,6 +209,11 @@ services:
       LORELEY_CRAWLER_INDEXER_MAX_REQUEST_BODY_BYTES: ${INDEXER_MAX_REQUEST_BODY_BYTES:-104857600}
       LORELEY_CRAWLER_INDEXER_MAX_LAST_SEEN_IDS: ${INDEXER_MAX_LAST_SEEN_IDS:-1000}
       LORELEY_CRAWLER_INDEXER_SKIP_OVERSIZE_ID_LIMIT: ${INDEXER_SKIP_OVERSIZE_ID_LIMIT:-10000}
+      # このファイルの内部ネットワーク(ファイル冒頭の「内部ネットワークの範囲」を参照)。
+      LORELEY_CRAWLER_WEB_DENIED_NETWORKS: *compose_subnet
+      # ネットワークの作り直し忘れで拒否範囲がずれた状態を、起動時に止める(自分のアドレスが上の範囲に
+      # なければ起動しない)。
+      LORELEY_CRAWLER_WEB_REQUIRE_SELF_IN_DENIED_NETWORKS: "true"
     volumes:
       # 検索対象のディレクトリ。Crawler は原本を書き換えないので読み取り専用で mount する。
       # コンテナ内は /data/documents 固定で、データソース設定の connector_config の root に書く。

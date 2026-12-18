@@ -151,7 +151,9 @@ def assemble(
     `JobContext` から確認点つきのものを受ける。
     """
     retrier = Retrier(config.retry_policy)
-    registry = connector_registry or create_connector_registry(fs_settings=config.file_system)
+    registry = connector_registry or create_connector_registry(
+        fs_settings=config.file_system, web_settings=config.web
+    )
     jobs_repository = backends.jobs_repository
 
     source_reader = SourceReader(backends.sources_repository)

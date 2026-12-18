@@ -2,6 +2,7 @@
 
 `EnumerationStream.next()` の結果に `document_id` を付け、重複を除き、衝突を検出する。
 Connector の想定外の例外は `connector_internal_error`(source)に変換する(CI-P-12)。
+`ConnectorInterrupted` は失敗ではないので、変換も記憶もせず、そのまま上へ抜ける。
 
 列挙した文書について、`document_id` と、元の `external_id`(規則適用前)の SHA-256 を持つ
 (architecture CA-P-26。interface CI-U-10 への回答)。同じ `document_id` で元の値の SHA-256 が
@@ -141,11 +142,18 @@ def _check_shape(item: object) -> None:
     形が違うものを、完了や文書と取り違えない。違反は呼び出し側で `connector_internal_error` になる。
     """
     if isinstance(item, Completed):
+        _check_secret_url_excluded_count(item.secret_url_excluded_count)
         return
     if not isinstance(item, DocumentRef):
         raise TypeError("enumeration must return DocumentRef or Completed")
     if not isinstance(item.external_id, str):
         raise TypeError("external_id of a DocumentRef must be a string")
+
+
+def _check_secret_url_excluded_count(count: object) -> None:
+    # `bool` は `int` の子クラスだが、件数として受け付けない。
+    if type(count) is not int or count < 0:
+        raise TypeError("secret_url_excluded_count of a Completed must be a non-negative int")
 
 
 def _digest_of_raw_external_id(raw_external_id: str) -> bytes:

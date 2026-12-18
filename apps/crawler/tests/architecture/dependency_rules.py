@@ -54,8 +54,11 @@ ALLOWED: dict[str, frozenset[str]] = {
     # R5: connectors は opensearch・indexer_client と他の機能に依存しない(葉)。
     # 内部は、直下(レジストリ)→ filesystem → interface の一方向で、interface は他に依存しない。
     # MVP の FS は infrastructure を使わない(R2)ので、infrastructure は 1 つも許可しない。
-    "connectors": frozenset({"connectors.filesystem", "connectors.interface"}),
+    # Web(Web 設計書 12.2。module CM-P-40): `web` も `filesystem` と同じく interface だけに依存し、
+    # `filesystem` と `web` は互いに依存しない。HTTP 通信の部品は `web/` の内部に持つ(CM-U-8)。
+    "connectors": frozenset({"connectors.filesystem", "connectors.web", "connectors.interface"}),
     "connectors.filesystem": frozenset({"connectors.interface"}),
+    "connectors.web": frozenset({"connectors.interface"}),
     "connectors.interface": frozenset(),
     # R2・R5: 外部システムへのアクセスは infrastructure に限る。infrastructure どうしも依存しない。
     "infrastructure.opensearch": frozenset(),
@@ -76,6 +79,7 @@ ALLOWED: dict[str, frozenset[str]] = {
             "connectors",
             "connectors.interface",
             "connectors.filesystem",
+            "connectors.web",
             "infrastructure.opensearch",
             "infrastructure.indexer_client",
         }
@@ -109,11 +113,16 @@ ALLOWED: dict[str, frozenset[str]] = {
 # - OpenSearch(opensearch-py)は `opensearch` だけ。
 # - Indexer の HTTP クライアントは urllib3(CM-U-2。実装時に選定)で、`indexer_client` だけ。
 #   `opensearch` は opensearch-py の例外・クライアントで足りるので、urllib3 を直接使わない。
+# - Web Connector は HTTP 通信(urllib3)・HTML の解析(lxml)・robots.txt の解析(protego)を
+#   `connectors.web` の内部に持つ(Web 設計書 12.2。CM-U-8 への回答)。urllib3 は `indexer_client`
+#   と `connectors.web` の 2 つ。lxml・protego は `connectors.web` だけ。
 # - 選ばなかった HTTP クライアントは、どのモジュールも import しない(空の集合)。
 #   `httpx2` は TestClient 用の dev 依存で、テストだけが使う(`tests/` はこの検査の対象外)。
 EXTERNAL_LIBRARY_OWNERS: dict[str, frozenset[str]] = {
     "opensearchpy": frozenset({"infrastructure.opensearch"}),
-    "urllib3": frozenset({"infrastructure.indexer_client"}),
+    "urllib3": frozenset({"infrastructure.indexer_client", "connectors.web"}),
+    "lxml": frozenset({"connectors.web"}),
+    "protego": frozenset({"connectors.web"}),
     "httpx": frozenset(),
     "httpx2": frozenset(),
     "requests": frozenset(),
@@ -123,7 +132,7 @@ EXTERNAL_LIBRARY_OWNERS: dict[str, frozenset[str]] = {
 # 子のモジュールを持つ最上位のパッケージ → 子の名前。
 _SUB_MODULES: dict[str, set[str]] = {
     "jobs": {"records", "locks"},
-    "connectors": {"interface", "filesystem"},
+    "connectors": {"interface", "filesystem", "web"},
     "infrastructure": {"opensearch", "indexer_client"},
 }
 _SINGLE_MODULES = {
@@ -214,6 +223,30 @@ def find_cycles(sources: Mapping[str, str]) -> list[list[str]]:
             t for t in targets if t is not None and t != own_module
         )
     return _cycles_in(graph)
+
+
+def imports_reachable_from(sources: Mapping[str, str], path: str) -> set[str]:
+    """`path` のファイルから、パッケージ内の import を辿って届くドット名。
+
+    モジュールの中(同じモジュールのファイルどうし)の向きを検査するときに使う。
+    """
+    known_dotted_names = _known_dotted_names(sources)
+    paths_by_dotted_name = {dotted_name_of_file(each): each for each in sources}
+    reached: set[str] = set()
+    pending = [path]
+    while pending:
+        current = pending.pop()
+        imported = _internal_imports(
+            sources[current],
+            dotted_name_of_file(current),
+            PurePosixPath(current).name == "__init__.py",
+            known_dotted_names,
+        )
+        for name in set(imported) - reached:
+            reached.add(name)
+            if name in paths_by_dotted_name:
+                pending.append(paths_by_dotted_name[name])
+    return reached
 
 
 def _known_dotted_names(sources: Mapping[str, str]) -> set[str]:

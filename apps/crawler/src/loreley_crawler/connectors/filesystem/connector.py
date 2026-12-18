@@ -1,6 +1,7 @@
 """FileSystem の `ConnectorType` と `Connector`(FS 設計書 1.3・3.2・9.1)。"""
 
 import codecs
+from collections.abc import Callable
 
 from loreley_crawler.connectors.filesystem.config import FileSystemConfig, parse_config
 from loreley_crawler.connectors.filesystem.enumeration import FileSystemEnumerationStream
@@ -66,8 +67,18 @@ class FileSystemConnectorType(ConnectorType):
     def validate_config(self, connector_config: object) -> None:
         parse_config(connector_config, self._settings)
 
-    def create(self, source_id: str, connector_config: object) -> Connector:
-        """ルートを確認する(3.2)。失敗は、開始通知の前にジョブを `failed` にする根拠になる。"""
+    def create(
+        self,
+        source_id: str,
+        connector_config: object,
+        *,
+        interrupt: Callable[[], bool] | None = None,
+    ) -> Connector:
+        """ルートを確認する(3.2)。失敗は、開始通知の前にジョブを `failed` にする根拠になる。
+
+        `interrupt` は使わない。走査は 1 件ごとに戻り待ちを含まないので、共通処理の確認点で
+        取り消しが反映される(FS 文書 9.1。CFS-P-32)。
+        """
         config = parse_config(connector_config, self._settings)
         self._check_filesystem_encoding()
         max_chars = self._settings.message_path_max_chars

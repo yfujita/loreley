@@ -52,6 +52,12 @@ docker compose ps
 3. データソースの詳細画面で「クロール起動」を実行します。
 4. 「ジョブ」でクロールが成功したことを確認し、「文書の確認」で取り込まれた文書を確認します。
 
+### Web サイトを取り込む
+
+認証なしでアクセスできる社内の Web サイトも取り込めます(JavaScript の描画は未対応です)。Admin View の画面はまだ対応していないので、Admin API で登録します。手順・設定・制約は [apps/crawler/README.md の 11 章](apps/crawler/README.md#11-web-connector) を参照してください。
+
+> **注意**: データソースを登録できる人は、信頼できる人に限ってください。Docker Desktop では、Web のデータソースから `host.docker.internal` を経由して、ホストの `127.0.0.1` にだけ公開したサービス(認証のない OpenSearch など)にも接続できます。
+
 ### 検索画面(Search View)を使う
 
 上の手順で文書を取り込んだあと、ブラウザで <http://127.0.0.1:8090/search/> を開きます。<http://127.0.0.1:8090/> を開いても、検索画面に移ります。
@@ -73,6 +79,8 @@ cd deploy/compose
 docker compose down       # データは残る
 docker compose down -v    # データも削除する
 ```
+
+**以前の版から更新するときは、先に `docker compose down` を実行してから起動してください**(データは残ります)。compose の内部ネットワークの範囲が固定になったためです。`up` だけで更新すると、古いネットワークが使われ続け、Crawler が起動に失敗します。詳しくは [deploy/compose/README.md](deploy/compose/README.md#内部ネットワークと-web-connector) を参照してください。
 
 > **注意**: Admin View と各 API には認証がありません。ポートは `127.0.0.1` にだけ公開しているので、ホストの外には公開しないでください。
 

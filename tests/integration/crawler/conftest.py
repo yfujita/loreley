@@ -1,12 +1,13 @@
 """結合テストの共通フィクスチャ。
 
-前提: compose で `opensearch`・`opensearch-init`・`indexer`・`crawler` が起動済みで、`crawler` が
-healthy であること。テストは、起動済みのスタックに 127.0.0.1 経由でつなぐ(スタックの起動・停止は、
-このディレクトリの README と `scripts/run-crawler-integration-test.sh` が担当する。
-ここでは起動しない)。
+前提: compose で `opensearch`・`opensearch-init`・`indexer`・`crawler`・`web-site` が起動済みで、
+`crawler` が healthy であること。テストは、起動済みのスタックに 127.0.0.1 経由でつなぐ
+(スタックの起動・停止は、このディレクトリの README と `scripts/run-crawler-integration-test.sh` が
+担当する。ここでは起動しない)。
 
 共通部品(OpenSearch の検証ヘルパ、Crawler の API クライアント、`document_id` の独立実装、検索対象の
-ディレクトリ)は `support.py` にある。
+ディレクトリ)は `support.py` に、Web Connector の分(テスト用の HTTP サーバの操作など)は
+`web_support.py` にある。
 """
 
 from collections.abc import Iterator
@@ -27,6 +28,7 @@ from support import (
     register_source,
     unique_id,
 )
+from web_support import WEB_SITE_CONTROL_URL, WebSite
 
 STACK_HINT = (
     "compose のスタックが起動していません。先に次のどちらかで起動してください。\n"
@@ -48,6 +50,7 @@ def stack_is_up() -> None:
         "OpenSearch": f"{OPENSEARCH_URL}/_cluster/health",
         "Indexer": f"{INDEXER_URL}/healthz",
         "Crawler": f"{CRAWLER_URL}/healthz",
+        "テスト用の HTTP サーバ": f"{WEB_SITE_CONTROL_URL}/_control/health",
     }
     for name, url in checks.items():
         try:
@@ -131,3 +134,15 @@ def registered_source(
     """
     register_source(crawler_api, source_directory)
     return source_directory
+
+
+@pytest.fixture(scope="session")
+def web_site_control() -> Iterator[httpx.Client]:
+    with httpx.Client(base_url=WEB_SITE_CONTROL_URL, timeout=30.0) as client:
+        yield client
+
+
+@pytest.fixture
+def web_site(web_site_control: httpx.Client, source_id: str) -> WebSite:
+    """`source_id` の下にページを定義する、テスト用の HTTP サーバ上のサイト(ソースは未登録)。"""
+    return WebSite(web_site_control, source_id)

@@ -12,8 +12,10 @@ import pytest
 from loreley_crawler.connectors.interface import (
     Completed,
     ConnectorError,
+    DocumentMetadata,
     DocumentRef,
     ErrorCategory,
+    FetchedDocument,
 )
 from loreley_crawler.crawl import CrawlSettings
 from loreley_crawler.crawl.executor import ReadyToFinish
@@ -26,7 +28,13 @@ from loreley_crawler.infrastructure.indexer_client import (
     IndexerRejected,
 )
 from tests.crawl.support import CrawlEnv, crawl_env, document_id_of
-from tests.fakes.fake_connector import CONNECTOR_CLOSE, FETCH, STREAM_CLOSE, fetched_document
+from tests.fakes.fake_connector import (
+    CONNECTOR_CLOSE,
+    FETCH,
+    FIXED_MODIFIED_AT,
+    STREAM_CLOSE,
+    fetched_document,
+)
 from tests.fakes.fake_indexer_client import REGISTER_DOCUMENTS, REPORT_LAST_SEEN
 
 NAMES = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]
@@ -144,6 +152,19 @@ def test_the_uploaded_documents_carry_the_prepared_values() -> None:  # 観点 #
         )
         assert document.title == "docs/a.txt"
         assert document.mime_type == "text/plain"
+        assert document.source_updated_at == FIXED_MODIFIED_AT
+
+
+def test_a_document_without_a_modification_time_is_uploaded_without_one() -> None:
+    metadata = DocumentMetadata("a", "text/plain", None)
+    with crawl_env(
+        items=[DocumentRef("a", "a"), Completed()],
+        documents={"a": FetchedDocument(b"x", metadata)},
+    ) as env:
+        run_to_finish(env)
+
+        (document,) = env.indexer.calls_of(REGISTER_DOCUMENTS)[0].arguments["documents"]
+        assert document.source_updated_at is None
 
 
 def test_an_empty_enumeration_sends_no_last_seen_and_no_batch() -> None:

@@ -7,12 +7,14 @@ import pytest
 from loreley_crawler.connectors.filesystem import FileSystemConnector, FileSystemSettings
 from loreley_crawler.connectors.interface import (
     ConnectorError,
+    ConnectorInterrupted,
     ErrorCategory,
     ErrorScope,
     RetryHint,
 )
 from loreley_crawler.connectors.registry import (
     FILE_SYSTEM,
+    WEB,
     ConnectorRegistry,
     create_connector_registry,
 )
@@ -20,12 +22,11 @@ from tests.fakes.fake_connector import CREATE, VALIDATE_CONFIG, FakeConnector, F
 from tests.fakes.fake_fs_ops import ScriptedFsOps
 
 
-def test_only_file_system_is_registered_in_the_mvp() -> None:
+def test_file_system_and_web_are_registered_in_the_mvp() -> None:
     registry = create_connector_registry()
 
-    assert FILE_SYSTEM == "file_system"
-    assert registry.registered_names == {"file_system"}
-    assert registry.find("web") is None
+    assert (FILE_SYSTEM, WEB) == ("file_system", "web")
+    assert registry.registered_names == {"file_system", "web"}
     assert registry.find("") is None
     assert registry.find("FILE_SYSTEM") is None
 
@@ -109,3 +110,35 @@ def test_the_registry_returns_the_same_guarded_type_for_the_same_name() -> None:
     registry = create_connector_registry()
 
     assert registry.find("file_system") is registry.find("file_system")
+
+
+def test_the_guard_passes_the_interrupt_to_the_inner_create_as_a_keyword() -> None:
+    inner = FakeConnectorType()
+    guarded = ConnectorRegistry({"fake": inner}).find("fake")
+    assert guarded is not None
+
+    def interrupt() -> bool:
+        return False
+
+    guarded.create("src", {})
+    guarded.create("src", {}, interrupt=interrupt)
+
+    assert inner.interrupts == [None, interrupt]
+
+
+def test_the_interrupt_can_only_be_given_as_a_keyword() -> None:
+    guarded = ConnectorRegistry({"fake": FakeConnectorType()}).find("fake")
+    assert guarded is not None
+
+    with pytest.raises(TypeError):
+        guarded.create("src", {}, lambda: False)  # type: ignore[misc]
+
+
+def test_a_connector_interrupted_passes_through_the_guard_unchanged() -> None:
+    inner = FakeConnectorType()
+    inner.behavior.inject(CREATE, ConnectorInterrupted())
+    guarded = ConnectorRegistry({"fake": inner}).find("fake")
+    assert guarded is not None
+
+    with pytest.raises(ConnectorInterrupted):
+        guarded.create("src", {}, interrupt=lambda: True)

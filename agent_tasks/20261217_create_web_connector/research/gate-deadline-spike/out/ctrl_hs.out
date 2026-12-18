@@ -1,0 +1,3 @@
+{"run": 1, "case": "ctrl_hs_trickle", "elapsed": 8.198, "expired": false, "outcome": "SSLEOFError", "status": null, "bytes_read": 0, "shutdown_error": null, "events": [[0.001, "registered"], [0.001, "connect-start"], [0.002, "connected"]], "fd_delta": 0, "thread_delta": 0}
+{"run": 2, "case": "ctrl_hs_trickle", "elapsed": 8.06, "expired": false, "outcome": "SSLEOFError", "status": null, "bytes_read": 0, "shutdown_error": null, "events": [[0.002, "registered"], [0.002, "connect-start"], [0.002, "connected"]], "fd_delta": 0, "thread_delta": 0}
+{"SUMMARY": "ctrl_hs_trickle", "runs": 2, "min": 8.06, "max": 8.198, "mean": 8.129, "all_expired": false, "pass_within_deadline_plus_1s": null, "outcomes": ["SSLEOFError"], "max_fd_delta": 0, "max_thread_delta": 0}

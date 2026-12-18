@@ -25,7 +25,8 @@ class DocumentToRegister:
 
     `raw_content` は原本のバイト列で、送るときに標準の base64(パディングあり・改行なし)にする。
     `external_id` は規則適用後の最終形、`content_hash`・`size` は `documents` が導出した値を渡す
-    (ここでは検証も算出もしない)。`url`・`path` は任意で、`None` なら項目ごと送らない。
+    (ここでは検証も算出もしない)。`source_updated_at`・`url`・`path` は任意で、`None` なら項目ごと
+    送らない。
     `repr` に本文を出さない(R11)。
     """
 
@@ -34,7 +35,7 @@ class DocumentToRegister:
     mime_type: str
     raw_content: bytes = field(repr=False)
     content_hash: str
-    source_updated_at: datetime
+    source_updated_at: datetime | None
     size: int
     url: str | None = None
     path: str | None = None

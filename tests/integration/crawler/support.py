@@ -360,6 +360,9 @@ class CrawlerApi:
     def start_source_delete(self, source_id: str) -> httpx.Response:
         return self._client.post(f"/sources/{source_id}/delete-jobs")
 
+    def cancel_job(self, job_id: str) -> httpx.Response:
+        return self._client.post(f"/jobs/{job_id}/cancel")
+
 
 def source_settings(
     source_id: str, directory: "SourceDirectory", **overrides: Any

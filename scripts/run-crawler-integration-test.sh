@@ -23,9 +23,9 @@
 #                                   ただし、下の「固定する値」(ポート・索引名・cron のタイムゾーンなど)は上書きされる。
 #
 # 固定する値(テストが前提にする):
-#   ホスト側ポート 9200・8000・8001、テストの接続先 URL(LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER}_URL を
-#   上のポートの 127.0.0.1 に)、索引名 4 つ(既定値)、LORELEY_CRON_TIMEZONE=UTC、
-#   LORELEY_ADMITTING_LOCK_GRACE_SECONDS=60。
+#   ホスト側ポート 9200・8000・8001・8002、テストの接続先 URL(LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,WEB_SITE}_URL
+#   を上のポートの 127.0.0.1 に)、索引名 4 つ(既定値)、LORELEY_CRON_TIMEZONE=UTC、
+#   LORELEY_ADMITTING_LOCK_GRACE_SECONDS=60、内部ネットワークのサブネット(scripts/lib/it-common.sh)。
 #
 # 設計上の注意:
 #   - `docker compose up --wait` は使わない。ホストの compose v2.3.3 では、使い捨てコンテナ
@@ -37,7 +37,8 @@
 #     (別の結合テストが実行中、または SIGKILL などで残った)は、何も消さず、保持者の PID・開始時刻・
 #     スクリプト名を表示して終了コード 1 で中止する。残ったロックは自動では解除しない。保持者が
 #     動いていないことを確かめてから、表示される手順(rm -rf)で手動で解除する。
-#   - ホスト側ポートは 9200(OpenSearch)・8000(Indexer)・8001(Crawler)で固定。テストがこの 3 つに接続する。
+#   - ホスト側ポートは 9200(OpenSearch)・8000(Indexer)・8001(Crawler)・8002(Web Connector の巡回先の
+#     テスト用サーバ)で固定。テストがこの 4 つに接続する。
 #   - Crawler が読む文書は tests/integration/crawler/data に置く。Docker に root 所有で作らせないよう、
 #     起動前にこのスクリプトが作り、終了時に削除する(--keep のときは残す)。
 #   - 終了時の `down -v` と `rm -rf` が、利用者のデータを消さないよう、事前確認で loreley-it の
@@ -56,18 +57,21 @@ source "$it_common"
 readonly OPENSEARCH_PORT=9200
 readonly INDEXER_PORT=8000
 readonly CRAWLER_PORT=8001
+readonly WEB_SITE_PORT=8002
 # compose は deploy/compose/.env やシェルの環境変数でホスト側ポートを変えられる。テストは 9200・8000・8001 に
 # 接続するので、ここで固定する(シェルの環境変数は .env より優先される)。固定しないと、ポート確認は
-# 9200・8000・8001 を見るのに、スタックは別のポートで起動し、テストが「起動していません」と誤って中止する。
+# 固定のポートを見るのに、スタックは別のポートで起動し、テストが「起動していません」と誤って中止する。
 export OPENSEARCH_HOST_PORT="$OPENSEARCH_PORT"
 export INDEXER_HOST_PORT="$INDEXER_PORT"
 export CRAWLER_HOST_PORT="$CRAWLER_PORT"
+export WEB_SITE_HOST_PORT="$WEB_SITE_PORT"
 # テストの接続先も、compose が publish するポートに固定する。固定しないと、シェルに残った
 # LORELEY_IT_*_URL が、ソース登録・削除やクロール起動、OpenSearch への直接書き込みを、このスクリプトが
 # 起動したのとは別の環境に向けてしまう(pytest を直接実行するときだけ、環境変数で変えられる)。
 export LORELEY_IT_OPENSEARCH_URL="http://127.0.0.1:${OPENSEARCH_PORT}"
 export LORELEY_IT_INDEXER_URL="http://127.0.0.1:${INDEXER_PORT}"
 export LORELEY_IT_CRAWLER_URL="http://127.0.0.1:${CRAWLER_PORT}"
+export LORELEY_IT_WEB_SITE_URL="http://127.0.0.1:${WEB_SITE_PORT}"
 # 索引名も同じ理由で固定する。テストは loreley-jobs・loreley-sources を読むので、シェルや
 # deploy/compose/.env で別の名前にされていると、スタックだけが別の索引を使って、テストが失敗する。
 # 削除記録・検索エイリアスはこのテストでは読まないが、compose が opensearch-init と Indexer に渡すので、
@@ -95,9 +99,9 @@ usage() {
 
 IT_SCRIPT_NAME="run-crawler-integration-test"
 IT_COMPOSE_TEST_FILE="tests/integration/crawler/compose.test.yaml"
-IT_PORTS=("OpenSearch:${OPENSEARCH_PORT}" "Indexer:${INDEXER_PORT}" "Crawler:${CRAWLER_PORT}")
-IT_SERVICES=(opensearch opensearch-init indexer crawler)
-IT_WAIT_CHECKS=("opensearch:healthy" "opensearch-init:exited_ok" "indexer:healthy" "crawler:healthy")
+IT_PORTS=("OpenSearch:${OPENSEARCH_PORT}" "Indexer:${INDEXER_PORT}" "Crawler:${CRAWLER_PORT}" "WebSite:${WEB_SITE_PORT}")
+IT_SERVICES=(opensearch opensearch-init indexer crawler web-site)
+IT_WAIT_CHECKS=("opensearch:healthy" "opensearch-init:exited_ok" "indexer:healthy" "crawler:healthy" "web-site:healthy")
 IT_RESULTS_DIR="tests/integration/crawler/results"
 IT_REQUIRE_UV=true
 pytest_cmd=(uv run --project tests/integration/crawler pytest tests/integration/crawler -v)

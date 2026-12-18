@@ -10,7 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from tests.architecture.dependency_rules import ALLOWED, find_cycles, find_violations, module_of
+from tests.architecture.dependency_rules import (
+    ALLOWED,
+    EXTERNAL_LIBRARY_OWNERS,
+    find_cycles,
+    find_violations,
+    imports_reachable_from,
+    module_of,
+)
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "src" / "loreley_crawler"
 
@@ -29,6 +36,7 @@ PLANNED_PACKAGES = [
     "connectors",
     "connectors/interface",
     "connectors/filesystem",
+    "connectors/web",
     "infrastructure",
     "infrastructure/opensearch",
     "infrastructure/indexer_client",
@@ -147,8 +155,9 @@ def test_the_allowed_table_is_exactly_the_reviewed_one() -> None:
         },
         "source_delete": {"jobs", "sources", "infrastructure.indexer_client"},
         "documents": {"connectors.interface"},
-        "connectors": {"connectors.filesystem", "connectors.interface"},
+        "connectors": {"connectors.filesystem", "connectors.web", "connectors.interface"},
         "connectors.filesystem": {"connectors.interface"},
+        "connectors.web": {"connectors.interface"},
         "connectors.interface": set(),
         "infrastructure.opensearch": set(),
         "infrastructure.indexer_client": set(),
@@ -166,6 +175,7 @@ def test_the_allowed_table_is_exactly_the_reviewed_one() -> None:
             "connectors",
             "connectors.interface",
             "connectors.filesystem",
+            "connectors.web",
             "infrastructure.opensearch",
             "infrastructure.indexer_client",
         },
@@ -213,13 +223,19 @@ def test_nothing_depends_on_main() -> None:
 
 
 def test_connectors_use_no_infrastructure_module_in_the_mvp() -> None:  # R2、R5
-    for module in ("connectors", "connectors.filesystem", "connectors.interface"):
+    for module in ("connectors", "connectors.filesystem", "connectors.web", "connectors.interface"):
         assert not [name for name in ALLOWED[module] if name.startswith("infrastructure")]
 
 
 def test_config_imports_other_modules_only_through_their_entrances() -> None:
     """`config.py` が内部のモジュール(`jobs.records` など)に触れる設計にしない。"""
-    internal = {"jobs.records", "jobs.locks", "connectors.filesystem", "connectors.interface"}
+    internal = {
+        "jobs.records",
+        "jobs.locks",
+        "connectors.filesystem",
+        "connectors.web",
+        "connectors.interface",
+    }
     assert not ALLOWED["config"] & internal
 
 
@@ -288,6 +304,13 @@ def test_common_must_not_import_any_other_package_of_crawler(target: str) -> Non
         ("connectors/registry.py", "from loreley_crawler.connectors.interface import Connector"),
         ("connectors/filesystem/a.py", "from loreley_crawler.connectors.interface import X"),
         ("connectors/filesystem/a.py", "from ..interface import X"),
+        ("connectors/registry.py", "from loreley_crawler.connectors.web import WebSettings"),
+        ("connectors/web/a.py", "from loreley_crawler.connectors.interface import X"),
+        ("connectors/web/a.py", "from ..interface import X"),
+        (
+            "connectors/web/a.py",
+            "from loreley_crawler.common.display_text import format_display_text",
+        ),
         ("main.py", "from loreley_crawler.config import Settings"),
         ("main.py", "from loreley_crawler.api import create_app"),
         ("main.py", "from loreley_crawler.crawl import CrawlRunner"),
@@ -404,6 +427,59 @@ def test_the_selected_http_client_urllib3_is_limited_to_indexer_client() -> None
     [violation] = violations_of({"infrastructure/opensearch/a.py": "import urllib3"})
     assert "infrastructure.opensearch must not import urllib3" in violation
     assert violations_of({"infrastructure/indexer_client/a.py": "import urllib3"}) == []
+
+
+def test_urllib3_lxml_and_protego_have_the_reviewed_owners() -> None:  # Web 設計書 12.2
+    assert {
+        library: set(owners)
+        for library, owners in EXTERNAL_LIBRARY_OWNERS.items()
+        if library in {"urllib3", "lxml", "protego"}
+    } == {
+        "urllib3": {"infrastructure.indexer_client", "connectors.web"},
+        "lxml": {"connectors.web"},
+        "protego": {"connectors.web"},
+    }
+
+
+@pytest.mark.parametrize("library", ["urllib3", "lxml", "protego"])
+def test_web_may_import_its_http_html_and_robots_libraries(library: str) -> None:
+    assert violations_of({"connectors/web/a.py": f"import {library}"}) == []
+    assert violations_of({"connectors/web/a.py": f"from {library} import x"}) == []
+
+
+@pytest.mark.parametrize("library", ["lxml", "protego"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "infrastructure/indexer_client/a.py",
+        "infrastructure/opensearch/a.py",
+        "connectors/filesystem/a.py",
+        "connectors/a.py",
+        "documents/a.py",
+        "main.py",
+    ],
+)
+def test_lxml_and_protego_are_limited_to_web(path: str, library: str) -> None:
+    [violation] = violations_of({path: f"import {library}"})
+    assert f"must not import {library}" in violation
+    assert "['connectors.web']" in violation
+
+
+@pytest.mark.parametrize("path", ["connectors/filesystem/a.py", "connectors/a.py", "main.py"])
+def test_urllib3_is_limited_to_indexer_client_and_web(path: str) -> None:
+    [violation] = violations_of({path: "import urllib3"})
+    assert "must not import urllib3" in violation
+
+
+@pytest.mark.parametrize("library", ["httpx", "httpx2", "requests", "aiohttp"])
+def test_web_must_not_import_the_http_clients_that_were_not_selected(library: str) -> None:
+    [violation] = violations_of({"connectors/web/a.py": f"import {library}"})
+    assert f"connectors.web must not import {library}" in violation
+
+
+def test_web_must_not_use_the_opensearch_client_library() -> None:
+    [violation] = violations_of({"connectors/web/a.py": "import opensearchpy"})
+    assert "connectors.web must not import opensearchpy" in violation
 
 
 @pytest.mark.parametrize("library", ["httpx", "httpx2", "requests", "aiohttp"])
@@ -611,6 +687,59 @@ def test_connectors_interface_imports_nothing_but_common() -> None:
     assert violations_of(sources) == []
 
 
+@pytest.mark.parametrize(
+    "path", ["connectors/web/a.py", "connectors/web/b.py", "connectors/web/__init__.py"]
+)
+@pytest.mark.parametrize(
+    "forbidden",
+    [
+        "connectors",
+        "connectors.filesystem",
+        "infrastructure.opensearch",
+        "infrastructure.indexer_client",
+        "sources",
+        "jobs",
+        "crawl",
+        "documents",
+        "config",
+    ],
+)
+def test_web_depends_only_on_interface_and_common(path: str, forbidden: str) -> None:  # R5
+    [violation] = violations_of({path: f"from loreley_crawler.{forbidden} import x"})
+    assert f"connectors.web must not import {forbidden}" in violation
+
+
+def test_web_and_filesystem_must_not_import_each_other() -> None:  # R5
+    sources = {
+        "connectors/web/a.py": "from loreley_crawler.connectors.filesystem import x",
+        "connectors/filesystem/a.py": "from loreley_crawler.connectors.web import x",
+    }
+    violations = violations_of(sources)
+    assert len(violations) == 2
+    assert "connectors.filesystem must not import connectors.web" in violations[0]
+    assert "connectors.web must not import connectors.filesystem" in violations[1]
+
+
+def test_web_must_not_import_the_registry_in_the_connectors_entrance() -> None:  # R5
+    [violation] = violations_of({"connectors/web/a.py": "from ...connectors import registry"})
+    assert "connectors.web must not import connectors (imports" in violation
+
+
+def test_the_interface_must_not_import_web() -> None:  # R5
+    [violation] = violations_of(
+        {"connectors/interface/a.py": "from loreley_crawler.connectors.web import WebSettings"}
+    )
+    assert "connectors.interface must not import connectors.web" in violation
+
+
+@pytest.mark.parametrize("module", ["documents", "sources", "crawl"])
+def test_application_features_must_not_import_web_directly(module: str) -> None:  # R3、R5
+    [violation] = violations_of(
+        {f"{module}/a.py": "from loreley_crawler.connectors.web import WebSettings"}
+    )
+    assert f"{module} must not import connectors.web" in violation
+
+
 # --- R6: jobs の内部 ---
 
 
@@ -755,10 +884,9 @@ def test_empty_layers_pass() -> None:
         ("infrastructure.opensearch.results", "infrastructure.opensearch"),
         ("infrastructure.indexer_client.client", "infrastructure.indexer_client"),
         ("infrastructure.cache", None),
-        # Web Connector は MVP では作らない(CM-U-8)。`connectors/web.py` のような直下のファイルは
-        # `connectors` として扱い、`connectors/web/` ディレクトリを置くなら、先に分類とルール
-        # (`_SUB_MODULES`・`ALLOWED`)を更新する(今は `connectors` の下位として暫定の分類)。
-        ("connectors.web", "connectors"),
+        ("connectors.web", "connectors.web"),
+        ("connectors.web.settings", "connectors.web"),
+        ("connectors.webhook", "connectors"),
         ("other", None),
     ],
 )
@@ -810,3 +938,26 @@ def test_no_module_other_than_main_imports_main() -> None:
     ]
 
     assert importers == []
+
+
+def test_the_web_transport_does_not_depend_on_url_parsing() -> None:
+    """Web 設計書 5.2・7.6: URL を 2 回分解すると、検査した先と接続する先がずれうるので、
+    `transport` は呼び出し側が分解した宛先だけを扱う。
+    """
+    reached = imports_reachable_from(load_package_sources(), "connectors/web/transport.py")
+
+    assert "connectors.web.retry" in reached  # 検査が空振りしていないこと
+    assert "connectors.web.urls" not in reached
+
+
+def test_reachable_imports_include_indirect_ones() -> None:
+    sources = {
+        "connectors/web/transport.py": "from loreley_crawler.connectors.web import retry",
+        "connectors/web/retry.py": "from loreley_crawler.connectors.web.urls import normalize_url",
+        "connectors/web/urls.py": "",
+        "connectors/web/__init__.py": "",
+    }
+
+    reached = imports_reachable_from(sources, "connectors/web/transport.py")
+
+    assert reached == {"connectors.web.retry", "connectors.web.urls"}

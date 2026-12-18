@@ -20,9 +20,11 @@
 
 import dataclasses
 import logging
+import socket
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, tzinfo
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -30,7 +32,7 @@ from pydantic import BeforeValidator, Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from loreley_crawler.common.retry import RetryPolicy
-from loreley_crawler.connectors.registry import FileSystemSettings
+from loreley_crawler.connectors.registry import FileSystemSettings, WebSettings
 from loreley_crawler.crawl import CrawlSettings
 from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import (
@@ -334,6 +336,28 @@ class Settings(BaseSettings):
     fs_read_chunk_bytes: int = FileSystemSettings.read_chunk_bytes
     fs_message_path_max_chars: int = FileSystemSettings.message_path_max_chars
 
+    # --- Web Connector(Web 設計書 3.3)。`max_body_bytes` に環境変数はない(`max_raw_bytes`) ---
+    web_user_agent: str = WebSettings.user_agent
+    web_connect_timeout_seconds: int = WebSettings.connect_timeout_seconds
+    web_read_timeout_seconds: int = WebSettings.read_timeout_seconds
+    web_request_deadline_seconds: int = WebSettings.request_deadline_seconds
+    web_dns_timeout_seconds: int = WebSettings.dns_timeout_seconds
+    web_max_redirects: int = WebSettings.max_redirects
+    web_retry_max_attempts: int = WebSettings.retry_max_attempts
+    web_retry_backoff_initial_seconds: float = WebSettings.retry_backoff_initial_seconds
+    web_retry_backoff_max_seconds: float = WebSettings.retry_backoff_max_seconds
+    web_retry_after_max_seconds: int = WebSettings.retry_after_max_seconds
+    web_enumeration_retry_budget: int = WebSettings.enumeration_retry_budget
+    web_crawl_delay_max_seconds: int = WebSettings.crawl_delay_max_seconds
+    web_robots_max_bytes: int = WebSettings.robots_max_bytes
+    web_content_cache_max_bytes: int = WebSettings.content_cache_max_bytes
+    web_ca_bundle_path: str | None = None
+    # CIDR のカンマ区切り(空は 0 件)。pydantic-settings は複合型の環境変数を JSON として読むので、
+    # 文字列で受けて `_parse_denied_networks` が分ける。
+    web_denied_networks: str = ""
+    web_require_self_in_denied_networks: bool = WebSettings.require_self_in_denied_networks
+    web_max_pending_dns_threads: int = WebSettings.max_pending_dns_threads
+
 
 @dataclass(frozen=True)
 class CrawlerConfig:
@@ -358,6 +382,7 @@ class CrawlerConfig:
     crawl: CrawlSettings
     documents: DocumentsSettings
     file_system: FileSystemSettings
+    web: WebSettings
     # 未設定のため、整合性検査を省略した Indexer の設定名(`MAX_RAW_BYTES` など)。
     unchecked_indexer_limits: tuple[str, ...]
 
@@ -434,6 +459,7 @@ def build_config(settings: Settings) -> CrawlerConfig:
         crawl=crawl,
         documents=documents,
         file_system=_construct("file system", lambda: _pick(settings, FileSystemSettings, "fs_{}")),
+        web=_construct("web", lambda: _web_settings(settings, documents)),
         unchecked_indexer_limits=limit_check.unchecked_limits,
     )
     violations = [
@@ -475,6 +501,106 @@ def _pick[T](settings: Settings, dataclass_type: type[T], template: str) -> T:
         for item in dataclasses.fields(dataclass_type)
     }
     return dataclass_type(**values)
+
+
+# 環境変数ではなく、Crawler の他の設定から決まる項目(`_web_settings`)。
+_WEB_DERIVED_FIELDS = ("max_body_bytes", "denied_networks")
+
+
+def _web_settings(settings: Settings, documents: DocumentsSettings) -> WebSettings:
+    """`web_*` の環境変数から `WebSettings` を作る。
+
+    `max_body_bytes` は Crawler の `max_raw_bytes` と同じ値にする(設計書 3.3)。別の値を持てると、
+    列挙で読める HTML が登録できる原本より大きくなるなど、上限が二重になるため。
+    `ca_bundle_path` のファイルは、実行時に全ソースが失敗するより早く気づけるよう、起動時に読む。
+    `require_self_in_denied_networks` の検査も、ここ(起動時)で行う。
+    """
+    derived = {
+        "max_body_bytes": documents.max_raw_bytes,
+        "denied_networks": _parse_denied_networks(settings.web_denied_networks),
+    }
+    values = {
+        item.name: derived[item.name]
+        if item.name in _WEB_DERIVED_FIELDS
+        else getattr(settings, f"web_{item.name}")
+        for item in dataclasses.fields(WebSettings)
+    }
+    web = WebSettings(**values)
+    if web.ca_bundle_path is not None:
+        _check_readable_file(web.ca_bundle_path)
+    if web.require_self_in_denied_networks:
+        _check_own_address_is_denied(web.denied_networks)
+    return web
+
+
+def _parse_denied_networks(text: str) -> tuple[IPv4Network | IPv6Network, ...]:
+    """CIDR のカンマ区切りを分ける。空文字列は 0 件。不正な要素は、値を載せない `ValueError`。
+
+    ホスト部が 0 でない表記(`10.0.0.5/24`)も、そのネットワークとして受ける(`strict=False`)。
+    拒否する範囲が広がる側の読み替えで、運用者がホストのアドレスを書いても起動に失敗しない。
+    """
+    if text.strip() == "":
+        return ()
+    try:
+        return tuple(ip_network(item.strip(), strict=False) for item in text.split(","))
+    except ValueError:
+        pass
+    # `except` の外で送出し、元の例外(値を持つ)を `__context__` に連鎖させない。
+    raise ValueError("denied_networks must be CIDR networks separated by commas")
+
+
+_RECREATE_NETWORK_HINT = (
+    "with the bundled compose file, run `docker compose down` and then `up` to recreate the "
+    "network, or check LORELEY_COMPOSE_SUBNET"
+)
+
+
+def _check_own_address_is_denied(denied_networks: tuple[IPv4Network | IPv6Network, ...]) -> None:
+    """自分のアドレスが拒否範囲に 1 つもなければ、`ValueError`。調べられない場合も起動させない。
+
+    同梱の compose は、内部ネットワークのサブネットを拒否範囲に渡す。固定のサブネットがない版から
+    更新して `docker compose down` をしないと、ネットワークは古い範囲のまま使われ、エラーなしで
+    OpenSearch などの内部のサービスに接続できてしまうので、ずれを起動時に止める。
+    """
+    try:
+        own_addresses = fetch_own_addresses()
+    except (OSError, UnicodeError):
+        own_addresses = ()
+    if any(address in network for address in own_addresses for network in denied_networks):
+        return
+    # `except` の外で送出し、元の例外(ホスト名を持ちうる)を `__context__` に連鎖させない。
+    if own_addresses:
+        raise ValueError(
+            "require_self_in_denied_networks: none of this host's addresses is in "
+            f"denied_networks; {_RECREATE_NETWORK_HINT}"
+        )
+    raise ValueError(
+        "require_self_in_denied_networks: the addresses of this host cannot be determined; "
+        f"{_RECREATE_NETWORK_HINT}"
+    )
+
+
+def fetch_own_addresses() -> tuple[IPv4Address | IPv6Address, ...]:
+    """このホストのループバック以外のアドレス。自分のホスト名を解決して得る。
+
+    コンテナでは、Docker が `/etc/hosts` に接続中のネットワークすべてのアドレスを書くので、外部に
+    問い合わせずに得られる(`python:3.12-slim` と Docker 20.10 で、2 ネットワークの接続を確認した)。
+    """
+    answers = socket.getaddrinfo(socket.gethostname(), None, type=socket.SOCK_STREAM)
+    addresses = (ip_address(answer[4][0]) for answer in answers)
+    return tuple(address for address in addresses if not address.is_loopback)
+
+
+def _check_readable_file(path: str) -> None:
+    try:
+        with open(path, "rb") as file:
+            file.read(1)
+    except OSError:
+        pass
+    else:
+        return
+    # `except` の外で送出し、元の例外(パスを持つ)を `__context__` に連鎖させない。
+    raise ValueError("ca_bundle_path must be a readable file")
 
 
 def _construct[T](section: str, build: Callable[[], T]) -> T:

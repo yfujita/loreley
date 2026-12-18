@@ -24,11 +24,14 @@ class DocumentMetadata:
 
     title: str
     mime_type: str
-    source_updated_at: datetime
+    source_updated_at: datetime | None
     path: str | None = None
     url: str | None = None
 
     def __post_init__(self) -> None:
+        # `None` はデータソースが更新日時を示さないこと(interface 4章)。値があるときだけ検査する。
+        if self.source_updated_at is None:
+            return
         # オフセットなしの日時は、Indexer がバッチ全体を 400 にする(K59)。
         if self.source_updated_at.utcoffset() is None:
             raise ValueError("source_updated_at must include a timezone offset")
@@ -49,3 +52,7 @@ class Completed:
     Python の反復の終わり(`StopIteration`)を完了に使わない。終端なしで途切れた列挙を、完了と
     区別するため(interface 3.3 の 1)。
     """
+
+    # 認証値を含みうるため範囲外にした URL の件数(interface 3.3 の 8)。観測のためだけで、列挙の
+    # 成否・削除を変えない。該当しない Connector(FS)は既定の 0 のまま。
+    secret_url_excluded_count: int = 0

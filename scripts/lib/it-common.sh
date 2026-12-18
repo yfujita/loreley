@@ -25,6 +25,9 @@ readonly MIN_MAX_MAP_COUNT=262144
 readonly EXIT_USAGE_OR_PREREQUISITE=1
 readonly EXIT_STARTUP_FAILED=10
 readonly EXIT_CLEANUP_FAILED=11
+# compose.yaml は内部ネットワークに固定のサブネットを与える。開発用のスタックと同じ値だと、停止しただけの
+# (`down` していない)開発用のネットワークと重なってテストのネットワークを作れないので、別の値にする。
+readonly IT_COMPOSE_SUBNET="10.231.48.0/24"
 
 # macOS の TMPDIR は "/" で終わるため、末尾の "/" を除いてから連結する。
 _it_tmp_base="${TMPDIR:-/tmp}"
@@ -505,6 +508,9 @@ wait_for_stack() {
 
 # ロック取得 → 事前確認 → 起動 → 待機 → pytest → 後始末。pytest の終了コードで exit する。
 run_integration_test() {
+  # シェルや deploy/compose/.env の値(開発用のスタックの範囲)は使わない。
+  export LORELEY_COMPOSE_SUBNET="$IT_COMPOSE_SUBNET"
+
   # trap を最初に登録する。ロックの取得・`up` の途中で失敗・中断しても、on_exit がフラグに応じて後始末する。
   trap on_exit EXIT
   trap 'exit 130' INT
