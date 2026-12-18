@@ -5,7 +5,7 @@
 - 状態: done
 - 現在工程: 全フェーズ完了(T1 まで)。PR-2 は PR #124(https://github.com/yfujita/loreley/pull/124)。マージはユーザーが行う
 - 最終更新: 2026-12-19
-- 最新作業記録: 0041-pr124-external-review.md
+- 最新作業記録: 0042-fix-flaky-crawler-it.md
 
 ## 現在の状況
 
