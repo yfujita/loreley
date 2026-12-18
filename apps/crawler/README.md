@@ -399,7 +399,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 ## 11. Web Connector
 
-`connector_type` が `web` のデータソースは、起点の URL からリンクをたどって、範囲内の HTML・テキスト・Markdown・PDF を取り込む。設計の正本は `docs/v0.x/system-design/crawler/connector/connector-web-v0.x.md`(版番号が最大のもの。以下 web)。
+`connector_type` が `web` のデータソースは、起点の URL からリンクをたどって、範囲内の HTML・テキスト・Markdown・PDF を取り込む。設計の正本は `docs/v0.x/system-design/crawler/connector/connector-web-v0.x.md`(版番号が最大のもの。以下 web。v0.5 は v0.4 への追補なので、2 つを組で読み、食い違う箇所は v0.5 を正とする)。
 
 - 対象は、**認証なしでアクセスできる HTTP・HTTPS のサイト**だけ。JavaScript は実行しない
 - データソースを登録できる人は、信頼できる人に限る。Crawler から届くホストに、登録した人が接続させられる(11.6 の最初の項目)

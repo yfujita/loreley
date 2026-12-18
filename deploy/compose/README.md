@@ -150,7 +150,7 @@ services:
 
 ### Docker Desktop の `host.docker.internal`(既知の制約)
 
-Docker Desktop(Mac・Windows)では、コンテナから `host.docker.internal` などの名前でホストに接続でき、ホストの `127.0.0.1` にだけ公開したポート(OpenSearch `9200`、Indexer `8000`、web `8090` 経由の認証のない Admin API)にも届く。**固定の拒否範囲でも、上のサブネットでも防げない**。Loreley はこれをコードでは防いでいない。データソースを登録できる人は信頼する前提である。
+Docker Desktop(Mac・Windows)では、コンテナから `host.docker.internal` などの名前でホストに接続でき、ホストの `127.0.0.1` にだけ公開したポートにも届く。OpenSearch `9200`、Indexer `8000`、web `8090` 経由の認証のない Admin API が該当しうる(実測したのは OpenSearch とテスト用のサーバで、Indexer と Admin API は未確認)。**固定の拒否範囲でも、上のサブネットでも防げない**。Loreley はこれをコードでは防いでいない。データソースを登録できる人は信頼する前提である。
 
 狭めたい場合は、上の例のように、ホストへの経路の範囲を拒否に足せる。範囲は Docker Desktop の版や設定で変わるので、解決されるアドレスを確かめて指定する。
 
