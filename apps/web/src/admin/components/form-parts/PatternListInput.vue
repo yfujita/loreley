@@ -6,8 +6,8 @@
 // - 行と配列の添字は 1 対 1(空の行も自動では除かない。サーバーの添字エラー `include_patterns[2]` を該当の行に出すため)
 // - 入力欄で Enter はフォームを送信せず、下に新しい行を追加して移る(入力が空のときは何もしない)
 // - 追加・削除のあとのフォーカス: 新しい行 / 次の行(なければ前の行・追加ボタン)。結果は `role="status"` で通知する
-// - 追加ボタンはマウスで押してもフォーカスを奪わない(`mousedown` の既定動作を止める)。押した時点で入力欄の検証が走ると、
-//   出たエラーがボタンを下げて、クリックが効かなくなるため。検証は、新しい行へフォーカスが移るときに走る
+// - 追加・削除ボタンはマウスで押してもフォーカスを奪わない(`mousedown` の既定動作を止める)。押した時点で入力欄の検証が走ると、
+//   出たエラーがボタンを下げて、クリックが効かなくなるため。検証は、その行からフォーカスが外れたときに走る
 // - 件数と上限: 「N / 最大 件」。上限に達したら追加ボタンを `aria-disabled`(フォーカスできるまま、押しても何も起きない)
 // - フォーカスが外れたときの検証は入力欄だけ。行を追加しただけで何も入力せず Tab で離れたときは、空の行のエラーを出さない
 //   (一度でも入力があった行を空にして離れたとき、または送信時(`showAllErrors`)から出す)
@@ -191,6 +191,9 @@ function addRow(): void {
 
 function removeRow(index: number): void {
   if (props.disabled) return
+  // 消す行にフォーカスがあるときは、先に外す。行を消した後に `blur` が発火すると、繰り上がった次の行を「触れた」ことにする
+  const removedInput = document.getElementById(rowInputId(index))
+  if (removedInput !== null && removedInput === document.activeElement) removedInput.blur()
   const next = [...patterns.value]
   next.splice(index, 1)
   const nextKeys = [...rowKeys.value]
@@ -325,6 +328,7 @@ function onPaste(event: ClipboardEvent, index: number): void {
             :disabled="disabled"
             :aria-label="`${rowLabel(index)}を削除`"
             :data-testid="`${testid}-remove-${index}`"
+            @mousedown.prevent
             @click="removeRow(index)"
           >
             <v-icon :icon="mdiDeleteOutline" size="20" />

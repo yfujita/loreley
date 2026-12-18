@@ -151,6 +151,7 @@ const descriptionHelp = isCreate
   : 'どんな文書が入っているか、何に使うかを書けます。空にして保存すると未設定になります。改行できます。'
 
 const disabled = computed(() => form.isDeleting.value)
+// 種別のセレクトも使う: 送信中に切り替えると、送った種別の失敗が、切り替えた先のフォームに出る
 const submitDisabled = computed(() => form.isSubmitting.value || form.isDeleting.value)
 const cancelTo = computed(() =>
   isCreate
@@ -257,7 +258,7 @@ function onResend(): void {
               v-model="values.connectorType"
               :items="connectorTypeItems"
               hide-details
-              :disabled="disabled"
+              :disabled="submitDisabled"
               :error="invalid"
               :aria-describedby="describedBy"
               data-testid="source-form-connector-type"

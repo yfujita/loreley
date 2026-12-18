@@ -550,6 +550,18 @@ describe('S3 登録: 送信中・送信後の画面の状態', () => {
     expect(router.currentRoute.value.fullPath).toBe('/sources')
   })
 
+  // 切り替えられると、前の種別の失敗(固定文・エラー要約)が、切り替えた先のフォームに出る
+  it('送信中は種別を切り替えられない。応答が来たら、また切り替えられる', async () => {
+    const { wrapper, release } = await submitHeld()
+    const select = () => wrapper.findComponent({ name: 'VSelect' })
+    expect(select().props('disabled')).toBe(true)
+
+    release(fieldErrorsResponse([{ field: 'ttl_days', reason: 'range' }]) as never)
+    await flushPromises()
+
+    expect(select().props('disabled')).toBe(false)
+  })
+
   it('S2 への移動が失敗(ガードで中止)したら、同じ画面に残り、再び送れる', async () => {
     const { wrapper, router, release } = await submitHeld()
     router.beforeEach((to) => to.name !== 'source-detail')

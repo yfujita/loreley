@@ -32,7 +32,8 @@ export const WEB_NUMBER_MESSAGES = {
 
 // Crawler の「空白・制御文字」(Python の `str.isspace()` と一般カテゴリ Cc)と同じ範囲。
 const WHITESPACE_OR_CONTROL = /[\p{White_Space}\p{Cc}]/u
-const HTTP_SCHEME = /^https?:\/\//i
+// Crawler はホストより前の `\` を `/` と読むので、画面も受け付ける(送る値は変えない)
+const HTTP_SCHEME = /^https?:[/\\]{2}/i
 
 /** 1 行の URL の検証。前後の空白は送るときに除くので、除いた値を調べる。エラー文を返す(問題がなければ null)。 */
 export function validateUrl(value: string): string | null {

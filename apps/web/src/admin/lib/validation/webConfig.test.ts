@@ -15,6 +15,9 @@ describe('validateUrl(画面はサーバーより緩くする。sources v0.4 2.3
     'https://wiki.example/#a',
     'https://localhost/?token=x',
     'https://日本語.example/',
+    // Crawler は `\` を `/` と読むので、API で登録できる。画面で拒むと、編集画面で保存し直せなくなる
+    String.raw`https:\\wiki.example\docs`,
+    String.raw`https:/\wiki.example/docs/`,
   ])('%s は通す', (url) => {
     expect(validateUrl(url)).toBeNull()
   })

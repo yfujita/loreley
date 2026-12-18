@@ -183,6 +183,44 @@ test.describe('S3 Web サイトの登録', () => {
     })
   })
 
+  // 貼り付けた行は、まだ離れていないのでエラーが出ていない(削除ボタンを押した時点でエラーが出ると、ボタンが下がる)
+  async function pasteTwoInvalidStartUrls(page: Page) {
+    await input(page, 'start-urls-0').click()
+    await input(page, 'start-urls-0').evaluate((element) => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text', 'ftp://wiki.example/a/\nftp://wiki.example/b/')
+      element.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+      )
+    })
+    await expect(input(page, 'start-urls-1')).toHaveValue('ftp://wiki.example/b/')
+    await input(page, 'start-urls-0').click()
+    await expect(page.locator('#source-form-start-urls-0-error')).toHaveCount(0)
+  }
+
+  test('入力にエラーがある行から、下の行の削除ボタンを 1 回のクリックで押せる', async ({
+    page,
+  }) => {
+    await openWebCreate(page)
+    await pasteTwoInvalidStartUrls(page)
+
+    await page.getByTestId('source-form-start-urls-remove-1').click()
+
+    await expect(input(page, 'start-urls-1')).toHaveCount(0)
+    await expect(input(page, 'start-urls-0')).toBeFocused()
+  })
+
+  test('入力中の行を削除しても、繰り上がった行を「触れた」ことにしない', async ({ page }) => {
+    await openWebCreate(page)
+    await pasteTwoInvalidStartUrls(page)
+
+    await page.getByTestId('source-form-start-urls-remove-0').click()
+
+    await expect(input(page, 'start-urls-0')).toHaveValue('ftp://wiki.example/b/')
+    await expect(input(page, 'start-urls-0')).toBeFocused()
+    await expect(page.locator('#source-form-start-urls-0-error')).toHaveCount(0)
+  })
+
   // フォーカスが外れて出るエラーがボタンを下げると、押した位置からボタンが動いて 1 回目のクリックが効かない(実ブラウザでしか分からない)
   test('入力にエラーがある状態でも、「URL を追加」は 1 回のクリックで行を足す。キーボードでも足せる', async ({
     page,
