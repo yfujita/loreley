@@ -13,6 +13,9 @@ Crawler の単体テストは、OpenSearch・Indexer・ファイルシステム�
 - compose で起動した Crawler が、実 OpenSearch に接続して起動時の回復を終え、`healthy` になること
 - 主要フロー(設定の登録 → クロール起動 → 列挙・取得 → Indexer へのバッチ登録・終了通知 → 削除結果の確認)が、実 Indexer との間で通り、件数照合(`enumerated_count == n_seen + e_missing`)が成立すること
 - 2 回目のクロールでの TTL 削除、ソース削除ジョブ、原本サイズ超過、ロックの実体、メンテナンスフラグ
+- Web Connector: テスト用の HTTP サーバに対する登録・クロール・検索、列挙が不完全なときに削除しないこと、範囲外・内部サービスに接続しないこと、認証値が残らないこと、取り消しと期限(「Web Connector のテスト」を参照)
+
+Web のテストは外部のサイトに接続しない。
 
 ## 前提
 
@@ -21,7 +24,8 @@ Crawler の単体テストは、OpenSearch・Indexer・ファイルシステム�
 | Docker | Docker と docker compose v2(確認した版: Docker 20.10.13、compose v2.3.3)。デーモンが起動していること |
 | uv | 必要(確認した版: uv 0.13.8)。`tests/integration/crawler/uv.lock` で依存を固定している。依存を変えたら、`tests/integration/crawler` で `uv lock` を実行して更新する |
 | メモリ | Docker に**約 4GB 以上**を推奨。OpenSearch + Indexer + Crawler を約 3.84GiB の VM で同時に起動して、全件成功した(使用量は測定していない)。ほかの重いコンテナを同時に動かさない |
-| ポート | ホストの `9200`(OpenSearch)・`8000`(Indexer)・`8001`(Crawler)が空いていること。すべて `127.0.0.1` だけに publish する。**スクリプトは 3 つのポートと、テストの接続先 URL(`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`・`LORELEY_IT_CRAWLER_URL`)をこの 3 つのポート(`127.0.0.1`)に固定**し、`deploy/compose/.env` やシェルに残った環境変数の値では変えられない(別の環境に書き込まないため)。pytest を直接実行して別のポートにしたときだけ、この 3 つの環境変数でテストの接続先を合わせる |
+| ポート | ホストの `9200`(OpenSearch)・`8000`(Indexer)・`8001`(Crawler)・`8002`(Web のテスト用の HTTP サーバ)が空いていること。すべて `127.0.0.1` だけに publish する。**スクリプトは 4 つのポートと、テストの接続先 URL(`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`・`LORELEY_IT_CRAWLER_URL`・`LORELEY_IT_WEB_SITE_URL`)をこの 4 つのポート(`127.0.0.1`)に固定**し、`deploy/compose/.env` やシェルに残った環境変数の値では変えられない(別の環境に書き込まないため)。pytest を直接実行して別のポートにしたときだけ、この 4 つの環境変数でテストの接続先を合わせる |
+| サブネット | 既定のネットワークのサブネットは、スクリプトが `10.231.48.0/24` に固定する(`scripts/lib/it-common.sh`。開発用のスタックの既定 `10.231.47.0/24` と分けて、`down` していない開発用のネットワークと重ならないようにするため)。この範囲がほかの Docker ネットワークと重なると起動に失敗する |
 | 索引名 | スクリプトは `LORELEY_JOBS_INDEX_NAME`・`LORELEY_SOURCES_INDEX_NAME` を既定値(`loreley-jobs`・`loreley-sources`)に固定する。手動で起動して索引名を変えたときは、**同じ環境変数を pytest にも渡す**(テストは同じ変数を読む。未指定は既定値) |
 | ネットワーク | 初回は、ベースイメージ・OpenSearch のイメージ・Python の依存を取得する |
 
@@ -43,9 +47,9 @@ scripts/run-crawler-integration-test.sh -k oversize      # 名前に oversize �
 ```
 
 - `--keep` と `-h` 以外の引数は、そのまま pytest に渡る。**絞り込みには `-k` を使う**(「シナリオ ID でテストを選べない」を参照)
-- スクリプトは `docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration/crawler/compose.test.yaml up -d --build opensearch opensearch-init indexer crawler` で起動する。**`up --wait` は使わず**、3 秒間隔で状態を確認して、`opensearch`・`indexer`・`crawler` が healthy、`opensearch-init` が Exited(0) になるのを待つ(compose v2.3.3 では `--wait` が戻らないため。`deploy/compose/README.md` を参照)
+- スクリプトは `docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration/crawler/compose.test.yaml up -d --build opensearch opensearch-init indexer crawler web-site` で起動する。**`up --wait` は使わず**、3 秒間隔で状態を確認して、`opensearch`・`indexer`・`crawler`・`web-site` が healthy、`opensearch-init` が Exited(0) になるのを待つ(compose v2.3.3 では `--wait` が戻らないため。`deploy/compose/README.md` を参照)
 - 異常終了したときは、`docker compose ps -a` と各サービスのログの末尾 100 行を表示してから、後始末する
-- 排他ロックを取ったあと、起動前に次のどれかに当てはまると、原因と対処を出して**何も消さず終了コード 1 で中止**する(スタックにも、ボリュームにも、`data/` にも触れない): (1) `loreley-it` の前回のコンテナの残り(停止中を含む)、(2) 名前付きボリュームの残り、(3) 空でない `data/`、(4) ホストのポート 9200・8000・8001 の使用中(使っている Docker コンテナと `lsof` の結果を表示する。止めはしない)。`docker ps -a`・`docker volume ls` が失敗して残りを確認できないとき、`data/` の内容を一覧できないとき(権限など。存在しないことと区別する)も、安全側に倒して中止する。終了時の `down -v` と `data/` の削除が、前回 `docker compose down`(`-v` なし)で止めただけのボリュームや、利用者が `data/` に置いたファイルを消さないため
+- 排他ロックを取ったあと、起動前に次のどれかに当てはまると、原因と対処を出して**何も消さず終了コード 1 で中止**する(スタックにも、ボリュームにも、`data/` にも触れない): (1) `loreley-it` の前回のコンテナの残り(停止中を含む)、(2) 名前付きボリュームの残り、(3) 空でない `data/`、(4) ホストのポート 9200・8000・8001・8002 の使用中(使っている Docker コンテナと `lsof` の結果を表示する。止めはしない)。`docker ps -a`・`docker volume ls` が失敗して残りを確認できないとき、`data/` の内容を一覧できないとき(権限など。存在しないことと区別する)も、安全側に倒して中止する。終了時の `down -v` と `data/` の削除が、前回 `docker compose down`(`-v` なし)で止めただけのボリュームや、利用者が `data/` に置いたファイルを消さないため
 - 別の結合テストが実行中のときも、排他ロックで中止する(後述の「結合テスト同士は同時に実行できない」)
 
 #### 終了コード
@@ -65,7 +69,7 @@ scripts/run-crawler-integration-test.sh -k oversize      # 名前に oversize �
 | --- | --- | --- |
 | `LORELEY_IT_WAIT_TIMEOUT_SECS` | `300` | 起動後の待機の上限(秒)。1 以上の整数 |
 
-`OPENSEARCH_VERSION`・`OPENSEARCH_HEAP_SIZE`・`CRAWLER_LOG_LEVEL` などの compose の変数は、そのまま compose に渡る(`deploy/compose/.env.example`)。ただしホスト側ポート・テストの接続先 URL(`LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER}_URL`)・`CRAWLER_DOCUMENTS_DIR` はスクリプトが固定する。あわせて、Crawler と api に同じ変数から渡る `LORELEY_CRON_TIMEZONE=UTC`・`LORELEY_ADMITTING_LOCK_GRACE_SECONDS=60`(compose の既定値)も固定し、シェルや `deploy/compose/.env` の値に左右されないようにしている(この Crawler の IT に、この 2 変数を使うテストはない)。
+`OPENSEARCH_VERSION`・`OPENSEARCH_HEAP_SIZE`・`CRAWLER_LOG_LEVEL` などの compose の変数は、そのまま compose に渡る(`deploy/compose/.env.example`)。ただしホスト側ポート・テストの接続先 URL(`LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,WEB_SITE}_URL`)・`CRAWLER_DOCUMENTS_DIR`・`LORELEY_COMPOSE_SUBNET` はスクリプトが固定する。あわせて、Crawler と api に同じ変数から渡る `LORELEY_CRON_TIMEZONE=UTC`・`LORELEY_ADMITTING_LOCK_GRACE_SECONDS=60`(compose の既定値)も固定し、シェルや `deploy/compose/.env` の値に左右されないようにしている(この Crawler の IT に、この 2 変数を使うテストはない)。
 
 ### 手動で実行する(スタックを起動して pytest を直接実行する)
 
@@ -75,12 +79,13 @@ scripts/run-crawler-integration-test.sh -k oversize      # 名前に oversize �
 # 1. 検索対象のディレクトリを作る(Docker に作らせると root 所有になりうる。想定。未確認)
 mkdir -p tests/integration/crawler/data && chmod 755 tests/integration/crawler/data
 
-# 2. 起動(`--wait` は使わない。CRAWLER_DOCUMENTS_DIR は絶対パスで渡す)
-CRAWLER_DOCUMENTS_DIR="$PWD/tests/integration/crawler/data" \
+# 2. 起動(`--wait` は使わない。CRAWLER_DOCUMENTS_DIR は絶対パスで渡す。サブネットは、開発用のスタックの
+#    ネットワークが残っていても重ならない値にする)
+CRAWLER_DOCUMENTS_DIR="$PWD/tests/integration/crawler/data" LORELEY_COMPOSE_SUBNET=10.231.48.0/24 \
   docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration/crawler/compose.test.yaml \
-  up -d --build opensearch opensearch-init indexer crawler
+  up -d --build opensearch opensearch-init indexer crawler web-site
 
-# 3. opensearch・indexer・crawler が healthy になるまで待つ(opensearch-init は Exited (0) になる)。
+# 3. opensearch・indexer・crawler・web-site が healthy になるまで待つ(opensearch-init は Exited (0) になる)。
 #    crawler が healthy になる前に pytest を始めると、疎通確認で中止される(終了コード 2)。
 #    crawler は起動時の回復が終わるまで接続できない(healthcheck の start_period は 180 秒)
 docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration/crawler/compose.test.yaml ps
@@ -117,7 +122,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【fake では確認できず実機で確認する点】がある。表の「設計書」は、期待値の根拠にした章(arch = `crawler-architecture-v0.6.md`、api = `crawler-api-v0.6.md`、FS = `connector/connector-file-system-v0.3.md`、Indexer arch = `indexer-architecture-v0.11.md`)。全部で 17 テスト。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【fake では確認できず実機で確認する点】がある。表の「設計書」は、期待値の根拠にした章(arch = `crawler-architecture-v0.6.md`、api = `crawler-api-v0.6.md`、FS = `connector/connector-file-system-v0.3.md`、Indexer arch = `indexer-architecture-v0.11.md`)。この表は FileSystem Connector の分で、17 テスト。Web Connector のテストは次の節(docstring の項目は、テストごとに必要なものを書く)。
 
 | ID | ファイル | テスト関数 | 何を確認するか | 設計書 |
 | --- | --- | --- | --- | --- |
@@ -148,6 +153,45 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 - **スクリプトにファイルやノード ID(`ファイル::テスト名`)をパス引数で渡しても、絞られず全テストが走る**(既定のコマンドの末尾に `tests/integration/crawler` があるため)。ノード ID で指定したいときは、「手動で実行する」の手順で pytest を直接実行する
 - 収集だけ確認したいときは、スクリプトを使わず `uv run --project tests/integration/crawler pytest tests/integration/crawler --collect-only -q` を実行する(`--collect-only` では疎通確認のフィクスチャが走らないため、スタックは不要のはず。Crawler の IT では未確認)
 
+## Web Connector のテスト
+
+設計書は `connector-web-v0.4.md`(以下 web)。「ケース」は web 13.4 の番号。23 テスト(パラメータ違いを 1 件ずつ数える)で、ケース 19(FileSystem の回帰)は上の 17 テスト。
+
+| ID | ケース | ファイル・テスト関数 | 何を確認するか |
+| --- | --- | --- | --- |
+| CIT-60 | 1 | `test_60_web_indexing.py::test_web_documents_of_each_type_are_indexed_and_searchable` | HTML・テキスト・Markdown・PDF が索引され、検索できる。`external_id`・`url`・`title`・`source_updated_at` |
+| CIT-61 | 2・3 | 同 `::test_recrawl_without_changes_is_unchanged_with_and_without_last_modified` | 再クロールで重複せず `unchanged`。`Last-Modified` のないページは `source_updated_at` の項目がないまま `unchanged`。Search API が null で返すことは api の結合テスト(`test_80_search.py`) |
+| CIT-62 | 4 | 同 `::test_updated_pages_are_updated_and_disappeared_pages_are_deleted_after_the_ttl` | 更新は `updated`。404 になったページ・リンクされなくなったページは、期限の後に削除 |
+| CIT-63 | 12 | 同 `::test_session_ids_in_every_link_are_removed_and_the_recrawl_does_not_duplicate` | 全リンクのセッション ID を除いて列挙し、`external_id` と要求に入らず、再クロールで増えない |
+| CIT-64 | 13 | 同 `::test_url_variants_that_normalize_or_redirect_together_become_one_document` | `%7E` と `~`・ホストの大文字・既定のポート・`docs` → `docs/` は 1 件。リダイレクトのない `other` と `other/` は別 |
+| CIT-65 | 15 | 同 `::test_japanese_encodings_are_converted_and_an_undeclared_euc_jp_page_fails_to_extract` | Shift_JIS(`<meta>` の宣言・HTTP の `charset`)は正しい本文。宣言のない EUC-JP は `extract_failed` |
+| CIT-70 | 5 | `test_61_web_enumeration.py::test_transient_failures_during_the_enumeration_are_retried` | 503 を 1 回・途中の切断を 1 回は、リトライで `succeeded` |
+| CIT-71 | 6 | 同 `::test_a_persistent_failure_fails_the_job_and_deletes_nothing`(3 件) | 503 が続く・範囲内の 403・タイムアウトは `failed` で、削除しない |
+| CIT-72 | 7 | 同 `::test_retry_after_of_a_429_is_waited_before_the_next_request` | `Retry-After` の秒数を待つ |
+| CIT-73 | 9 | 同 `::test_a_redirect_out_of_scope_or_in_a_loop_fails_the_job_and_deletes_nothing`(2 件) | 範囲外への転送・ループは `failed` で、削除しない |
+| CIT-74 | 10 | 同 `::test_pages_disallowed_by_robots_txt_are_not_requested` / `::test_an_unavailable_robots_txt_fails_the_job_and_deletes_nothing` | 拒否は要求せず `succeeded`。robots.txt の 503 は `failed` で、削除しない |
+| CIT-75 | 14 | 同 `::test_reaching_max_pages_fails_the_job_and_deletes_nothing` | `max_pages` に達すると `failed` で、削除しない |
+| CIT-76 | 18 | 同 `::test_headers_sent_one_byte_at_a_time_are_cut_at_the_request_deadline` | 終わらないヘッダを送る応答が、期限(10 秒)+ 1 秒以内に切れる(Linux の `shutdown`。回帰) |
+| CIT-80 | 8 | `test_62_web_boundaries.py::test_links_out_of_scope_are_never_requested` | 範囲外のパス・別のホストに要求しない |
+| CIT-81 | 11 | 同 `::test_urls_with_credentials_are_not_requested_nor_recorded` | 認証値が要求・索引・ジョブ記録・ログに出ない。`secret_urls_excluded` の件数 |
+| CIT-82 | 16 | 同 `::test_internal_services_of_the_compose_network_are_refused`(2 件) | `opensearch`・`indexer` を起点にすると `source_access_denied` |
+| CIT-83 | 17 | 同 `::test_a_crawl_of_slow_and_missing_pages_is_cancelled_during_the_enumeration` / `::test_a_crawl_is_cancelled_during_the_fetch_stage_without_skip_records` | 列挙中・取得中の取り消しが 15 秒以内に `cancelled`。スキップ記録が増えない |
+
+「削除しない」の確認は、全文書の `last_seen_at` を 2 時間前にしてから、失敗するクロールを実行する(期限内の文書は、誤って完了しても削除されないため)。期限が過ぎれば削除されることは CIT-62 が確かめる。
+
+### テスト用の HTTP サーバと元データ
+
+- `web-site/server.py`(Python の標準ライブラリだけ。基盤イメージは Crawler と同じ)。`compose.test.yaml` の `web-site` サービス
+- **サイトの中身は固定のファイルを持たない**。各テストが `PUT /_control/pages` でページと応答(状態コード・ヘッダ・本文・遅延・途中の切断・終わらないヘッダ・セッション ID の置き換え)を定義する。元データはテストのコードにある(`web_support.py` の `html_page`・`text_page`・`respond`・`redirect`)。PDF だけは `samples/sample.pdf`
+- 1 つのページに複数の応答を定義すると、要求のたびに順に返し、最後を繰り返す(「1 回目だけ 503」など)
+- ページは `http://web-site/<source_id>/` の下に置く。`other-site`(範囲外のホスト)と `robots-site`(robots.txt を定義するホスト)は同じサーバの別名。robots.txt はホストの単位なので、使うテストが毎回定義する
+- サーバは受けた要求を記録する(`GET /_control/requests?contains=<語>`)。「要求していない」ことはこの記録で確かめる
+- Web のソースの `request_interval_seconds` は下限の 0.5。Crawler の待ちと期限は `compose.test.yaml` で短くしてある(期限 10 秒、受信 3 秒、バックオフ 0.1〜1 秒)
+
+### ネットワーク
+
+`web-site` は OpenSearch・Indexer と別のネットワーク(`web-site`)に置き、Crawler だけを両方につなぐ。既定のネットワークのサブネットは、`deploy/compose/compose.yaml` が Crawler の `LORELEY_CRAWLER_WEB_DENIED_NETWORKS` にも渡すので、Web のソースから OpenSearch・Indexer には接続できない。
+
 ## 未実施(スコープ外)
 
 次は、このテストでは確認していない主なもの。**未実施・未確認の完全な一覧は [crawler-integration.md](../../../docs/v0.x/test-results/crawler-integration.md) の 6 章、項目別の判定の正本は同 4.3**(用語は同じで、未実施=テストを作っていない、未確認=実機で見ていない)。
@@ -156,7 +200,8 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 - 10,001 件超の全件走査、`create` の並行時の原子性、スレッド安全性
 - 運用系: 起動時の回復、`docker stop` の所要時間、ロック解放 API・取り消し API、定期起動
 - ソース削除ジョブ起動時のメンテナンス 409、メンテナンスフラグを `enabled: false` で下ろす手順
-- 実 NFS/SMB、Web Connector
+- 実 NFS/SMB
+- Web Connector の HTTPS(社内 CA の指定を含む)、社内 CA・名前解決の差し替え、`X-Robots-Tag`・`<meta name="robots">`、ログイン画面への転送(これらは Crawler の単体テストで確かめる)
 
 ## テスト設計上の注意
 
@@ -166,7 +211,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 - **メンテナンスフラグは必ず削除する**: CIT-50 は `try/finally` で削除し、削除を確認する。残ると、すべてのクロール起動が 409 になり、Indexer の削除判断も止まる
 - **検証は Crawler の応答だけで済ませない**: OpenSearch を直接読む(検索系は `_refresh` してから `_count`・`_search`)。待ちは、間隔と上限を明示したポーリングで、`sleep` に頼らない
 - **実機が設計と違ったとき**: テストを実機に合わせて変えず、発見事項として扱う(設計書の改版はユーザー判断)
-- `connector_type` は `file_system`(`filesystem` は 400)
+- `connector_type` は `file_system`(`filesystem` は 400)か `web`
 
 ## メンテナンスフラグが残ったときの復旧
 
@@ -206,8 +251,10 @@ docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration
 | パス | 内容 |
 | --- | --- |
 | `pyproject.toml` / `uv.lock` | テスト専用の依存(`pytest`・`httpx`。dev に `ruff`)。Crawler・Indexer の依存とは分けている。`uv.lock` で固定している |
-| `compose.test.yaml` | Crawler のテスト用の上書き(原本上限、ポーリング間隔、healthcheck の間隔)。`deploy/compose` には混ぜない。Indexer 用の `tests/integration/indexer/compose.test.yaml` とは別で、重ねない |
+| `compose.test.yaml` | Crawler のテスト用の上書き(原本上限、ポーリング間隔、healthcheck の間隔、テスト用の HTTP サーバとそのネットワーク、Web Connector の待ちと期限)。`deploy/compose` には混ぜない。Indexer 用の `tests/integration/indexer/compose.test.yaml` とは別で、重ねない |
 | `conftest.py` | フィクスチャと、起動済みのスタックへの疎通確認・メンテナンスフラグの残りの確認 |
+| `web_support.py` | Web のテストの共通部品(テスト用の HTTP サーバの操作、Web のソースの登録、失敗するクロールの確認、Crawler のログの取得) |
+| `web-site/` | テスト用の HTTP サーバ(`server.py`・`Dockerfile`) |
 | `support.py` | Crawler の API クライアント、OpenSearch の検証ヘルパ、`document_id` の独立実装(Crawler・Indexer のコードは import しない)、ジョブの完了待ち、検索対象ディレクトリ(`SourceDirectory`) |
 | `test_*.py` | シナリオ別のテスト(上の表) |
 | `samples/` | 固定のサンプル文書 |

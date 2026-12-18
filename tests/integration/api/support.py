@@ -1053,8 +1053,9 @@ class SyntheticDocument:
     """Indexer が書く検索インデックスの文書(`build_source`)と同じ形の、合成文書 1 件。
 
     `content=None` は `extract_failed`(本文・本文ハッシュ・要約を書かない)。
-    `source_updated_at=None` は項目を書かない(Indexer は必ず書くが、欠落の文書を作って並びの末尾を
-    確かめる)。`external_id` は `document_id` の元(`SourceDirectory` では `root` からの相対パス)。
+    `source_updated_at=None` は項目を書かない(Indexer も、更新日時がない文書には書かない。欠落の
+    文書を作って並びの末尾を確かめる)。
+    `external_id` は `document_id` の元(`SourceDirectory` では `root` からの相対パス)。
     """
 
     external_id: str
