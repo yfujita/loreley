@@ -142,3 +142,108 @@ test('データソースを S3 で登録し、S4 で説明と cron を編集す�
     await expect(row).toContainText('未実行')
   })
 })
+
+/** EP-02 の `connector_config`(画面とは独立に読む)。反映待ちがあるので、期待値になるまで待つ。 */
+async function waitForSavedConfig(
+  adminApi: AdminApi,
+  sourceId: string,
+  expected: Record<string, unknown>,
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        if ((await adminApi.fetchSourceStatus(sourceId)) !== 200) return null
+        const detail = await adminApi.fetchSource(sourceId)
+        return { connectorType: detail.connector_type, config: detail.connector_config }
+      },
+      { timeout: READ_LAG_TIMEOUT_MS, intervals: POLL_INTERVALS_MS },
+    )
+    .toEqual({ connectorType: 'web', config: expected })
+}
+
+test('Web サイトのデータソースを S3 で登録すると、7 項目が保存され、S4 に同じ値が復元される', async ({
+  page,
+  adminApi,
+}) => {
+  const sourceId = uniqueSourceId('web')
+  // 登録と保存だけでクロールはしないので、サイトは要らない(Crawler は登録時に接続しない)。cron も空にする。
+  const registered = {
+    start_urls: ['https://wiki.example/docs/index.html', 'https://wiki.example/guide/'],
+    include_prefixes: ['https://wiki.example/docs/', 'https://wiki.example/guide/'],
+    exclude_prefixes: ['https://wiki.example/docs/archive/'],
+    login_url_prefixes: ['https://sso.example/login'],
+    request_interval_seconds: 2.5,
+    max_pages: 500,
+    obey_robots: false,
+  }
+  const lists = [
+    ['start-urls', registered.start_urls],
+    ['include-prefixes', registered.include_prefixes],
+    ['exclude-prefixes', registered.exclude_prefixes],
+    ['login-url-prefixes', registered.login_url_prefixes],
+  ] as const
+  const input = (id: string) => page.locator(`#source-form-${id}`)
+  const openDetails = () =>
+    page
+      .getByTestId('source-form-config-details')
+      .getByRole('button', { name: /詳細な取得設定/ })
+      .click()
+  const robotsSwitch = page.getByRole('switch', { name: 'robots.txt に従う' })
+
+  await test.step('S3 で種別「Web サイト」を選び、7 項目を入力して登録する', async () => {
+    await page.goto('sources/new')
+    await page.getByLabel('識別子(source_id)').fill(sourceId)
+    await page.getByTestId('source-form-connector-type').click()
+    await page.getByRole('option', { name: 'Web サイト' }).click()
+    await openDetails()
+    for (const [list, urls] of lists) {
+      for (const [index, url] of urls.entries()) {
+        // `start_urls` だけは、空の 1 行が最初からある
+        if (list !== 'start-urls' || index > 0) {
+          await page.getByTestId(`source-form-${list}-add`).click()
+        }
+        await input(`${list}-${index}`).fill(url)
+      }
+    }
+    await input('request-interval-seconds').fill(String(registered.request_interval_seconds))
+    await input('max-pages').fill(String(registered.max_pages))
+    await robotsSwitch.click()
+    await page.getByLabel('TTL').fill('30')
+    await page.getByLabel('削除の割合しきい値').fill('20')
+    await page.getByLabel('最小件数').fill('10')
+
+    await page.getByRole('button', { name: '登録', exact: true }).click()
+
+    await expect(page).toHaveURL(new RegExp(`/admin/sources/${sourceId}$`))
+    await expect(snackbar(page)).toContainText('データソースを登録しました')
+
+    await waitForSavedConfig(adminApi, sourceId, registered)
+    await page.reload()
+    await expect(settingValue(page, '種別')).toHaveText('Web サイト')
+    await expect(settingValue(page, '起点の URL')).toContainText(registered.start_urls[0] ?? '')
+    await expect(settingValue(page, 'ページ数の上限')).toHaveText('500 ページ')
+    await expect(settingValue(page, 'robots.txt に従う')).toContainText('いいえ')
+  })
+
+  await test.step('S4 に 7 項目が復元され、上限を変えて保存すると、ほかの項目は変わらない', async () => {
+    await page.getByRole('button', { name: '編集' }).click()
+    await expect(page).toHaveURL(new RegExp(`/admin/sources/${sourceId}/edit$`))
+    await expect(input('connector-type')).toHaveValue('Web サイト')
+    for (const [list, urls] of lists) {
+      for (const [index, url] of urls.entries()) {
+        await expect(input(`${list}-${index}`)).toHaveValue(url)
+      }
+      await expect(input(`${list}-${urls.length}`)).toHaveCount(0)
+    }
+    await expect(input('request-interval-seconds')).toHaveValue('2.5')
+    await expect(input('max-pages')).toHaveValue('500')
+    await expect(robotsSwitch).not.toBeChecked()
+
+    await input('max-pages').fill('600')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+
+    await expect(page).toHaveURL(new RegExp(`/admin/sources/${sourceId}$`))
+    await expect(snackbar(page)).toContainText('設定を保存しました')
+    await waitForSavedConfig(adminApi, sourceId, { ...registered, max_pages: 600 })
+  })
+})

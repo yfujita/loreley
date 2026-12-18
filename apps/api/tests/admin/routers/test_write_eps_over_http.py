@@ -127,6 +127,64 @@ def test_an_update_sends_one_put_to_the_encoded_path_without_the_id_in_the_body(
     assert body["description"] is None
 
 
+# `web` の取得設定。Admin API が解釈・正規化すると変わる値(大文字のスキーム、既定のポート、
+# 空の一覧、小数の間隔、`false`)を含める。
+WEB_CONNECTOR_CONFIG: dict[str, Any] = {
+    "start_urls": ["HTTPS://Wiki.Example:443/docs/%7e/index.html", "https://wiki.example/guide/"],
+    "include_prefixes": [],
+    "exclude_prefixes": ["https://wiki.example/docs/archive/"],
+    "login_url_prefixes": ["https://sso.example/login"],
+    "request_interval_seconds": 2.5,
+    "max_pages": 50000,
+    "obey_robots": False,
+}
+
+
+def test_a_web_registration_relays_the_connector_type_and_config_unchanged(
+    client: TestClient, server: LocalHttpServer
+) -> None:
+    server.set_default_reply(
+        json_reply(
+            201,
+            crawler_source_body(connector_type="web", connector_config=WEB_CONNECTOR_CONFIG),
+        )
+    )
+
+    response = client.post(
+        SOURCES,
+        json=register_body(connector_type="web", connector_config=WEB_CONNECTOR_CONFIG),
+    )
+
+    assert response.status_code == 201
+    [received] = server.requests
+    body = json.loads(received.body)
+    assert body["connector_type"] == "web"
+    assert body["connector_config"] == WEB_CONNECTOR_CONFIG
+    assert response.json()["connector_type"] == "web"
+    assert response.json()["connector_config"] == WEB_CONNECTOR_CONFIG
+
+
+def test_a_web_update_relays_the_config_unchanged(
+    client: TestClient, server: LocalHttpServer
+) -> None:
+    server.set_default_reply(
+        json_reply(
+            200,
+            crawler_source_body(connector_type="web", connector_config=WEB_CONNECTOR_CONFIG),
+        )
+    )
+
+    response = client.put(
+        f"{SOURCES}/docs-share", json=update_body(connector_config=WEB_CONNECTOR_CONFIG)
+    )
+
+    assert response.status_code == 200
+    [received] = server.requests
+    assert json.loads(received.body)["connector_config"] == WEB_CONNECTOR_CONFIG
+    assert response.json()["connector_type"] == "web"
+    assert response.json()["connector_config"] == WEB_CONNECTOR_CONFIG
+
+
 def test_a_delete_job_sends_one_post_without_a_body(
     client: TestClient, server: LocalHttpServer
 ) -> None:
