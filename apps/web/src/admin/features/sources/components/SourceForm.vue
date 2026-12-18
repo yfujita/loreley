@@ -112,7 +112,11 @@ watch(hasAdvancedError, (hasError) => {
 const summary = useTemplateRef<InstanceType<typeof ErrorSummary>>('summary')
 const alerts = useTemplateRef<InstanceType<typeof SourceFormAlerts>>('alerts')
 
-watch(form.summaryVersion, () => void nextTick(() => summary.value?.focus()))
+watch(form.summaryVersion, () => {
+  // 利用者が閉じた折りたたみにエラーが残ったまま送信すると、`hasAdvancedError` は変化しないので、ここでも開く
+  if (hasAdvancedError.value) advancedOpen.value = true
+  void nextTick(() => summary.value?.focus())
+})
 watch(form.alertVersion, () => void nextTick(() => alerts.value?.focusAlert()))
 
 function onSummarySelect(item: ErrorSummaryItem): void {

@@ -921,6 +921,33 @@ describe('S3 登録: 種別「Web サイト」(sources v0.4 2.3)', () => {
     ).toHaveLength(7)
   })
 
+  it('起点を入力しても、登録済みの文書への影響の注意は出さない(S4 だけの注意)', async () => {
+    const { wrapper } = await openWeb()
+
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+
+    expect(wrapper.find('[data-testid="source-form-web-change-warning"]').exists()).toBe(false)
+  })
+
+  it('起点の行をすべて削除すると空の文言を出し、エラーは送信するまで出さない', async () => {
+    const { wrapper } = await openWeb()
+    await fillCommon(wrapper)
+    const listError = '#source-form-start-urls-list-error'
+
+    await wrapper.get('[data-testid="source-form-start-urls-remove-0"]').trigger('click')
+
+    expect(wrapper.get('[data-testid="source-form-start-urls"]').text()).toContain(
+      '起点の URL がありません。1 件以上必要です。',
+    )
+    expect(wrapper.find(listError).exists()).toBe(false)
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(wrapper.get(listError).text()).toBe('起点の URL を 1 件以上入力してください')
+    expect(posts()).toHaveLength(0)
+  })
+
   it('詳細の中のエラーで送ると、折りたたみを開く。種別を切り替えるとエラー要約は消える', async () => {
     const { wrapper } = await openWeb()
     await fillCommon(wrapper)
@@ -940,6 +967,46 @@ describe('S3 登録: 種別「Web サイト」(sources v0.4 2.3)', () => {
     expect(wrapper.find('[data-testid="s3-error-summary"]').exists()).toBe(false)
     // 前の種別の送信を理由に、まだ触れていない項目のエラーを出さない
     expect(wrapper.get('#source-form-root').attributes('aria-invalid')).toBeUndefined()
+  })
+
+  it('詳細を閉じて中にエラーを残したまま、もう一度送ると、折りたたみを開く', async () => {
+    const { wrapper } = await openWeb()
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+    await fill(wrapper, 'source-form-max-pages', '0')
+    await submit(wrapper)
+    await flushPromises()
+    await disclosure(wrapper).trigger('click')
+    expect(disclosure(wrapper).attributes('aria-expanded')).toBe('false')
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(disclosure(wrapper).attributes('aria-expanded')).toBe('true')
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('詳細を閉じたあとの送信に、サーバーが詳細の中のエラーを返しても、折りたたみを開く', async () => {
+    const { wrapper } = await openWeb()
+    stub.routes({
+      'GET /meta': jsonResponse(meta.normal()),
+      [POST]: fieldErrorsResponse(
+        [{ field: 'connector_config.max_pages', reason: 'config_invalid', detail: '範囲外' }],
+        'config_invalid',
+      ),
+    })
+    await fillCommon(wrapper)
+    await fill(wrapper, 'source-form-start-urls-0', 'https://a.example/')
+    await submit(wrapper)
+    await flushPromises()
+    await disclosure(wrapper).trigger('click')
+    expect(disclosure(wrapper).attributes('aria-expanded')).toBe('false')
+
+    await submit(wrapper)
+    await flushPromises()
+
+    expect(disclosure(wrapper).attributes('aria-expanded')).toBe('true')
+    expect(posts()).toHaveLength(2)
   })
 
   it('種別を切り替えると、前の種別の取得設定に由来するアラートを閉じる', async () => {

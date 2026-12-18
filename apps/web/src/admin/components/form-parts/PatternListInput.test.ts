@@ -359,7 +359,7 @@ describe('PatternListInput: URL の一覧の指定(sources v0.4 2.3.2)', () => {
     addLabel: 'URL を追加',
     placeholder: '例: https://wiki.example/docs/',
     byteNotice: { max: 2048, threshold: 1600 },
-    trimsWhitespace: true,
+    holdsUrls: true,
   }
 
   it('「必須」はグループの名前に含め、追加ボタンの文言とプレースホルダーを指定できる', async () => {
@@ -382,6 +382,16 @@ describe('PatternListInput: URL の一覧の指定(sources v0.4 2.3.2)', () => {
     await flushPromises()
 
     expect(model.value).toEqual(['a', 'https://a.example/'])
+  })
+
+  it('入力欄は URL 向けのキーボードにし、先頭を大文字にしない(パターンの一覧には指定しない)', async () => {
+    const urls = await mountList([''], URL_PROPS)
+    const patterns = await mountList([''])
+
+    expect(input(urls.wrapper, 0).attributes('inputmode')).toBe('url')
+    expect(input(urls.wrapper, 0).attributes('autocapitalize')).toBe('off')
+    expect(input(patterns.wrapper, 0).attributes('inputmode')).toBeUndefined()
+    expect(input(patterns.wrapper, 0).attributes('autocapitalize')).toBeUndefined()
   })
 
   it('1,600 バイトを超えた行にだけ「n / 2,048 バイト」', async () => {

@@ -183,6 +183,31 @@ test.describe('S3 Web サイトの登録', () => {
     })
   })
 
+  // フォーカスが外れて出るエラーがボタンを下げると、押した位置からボタンが動いて 1 回目のクリックが効かない(実ブラウザでしか分からない)
+  test('入力にエラーがある状態でも、「URL を追加」は 1 回のクリックで行を足す。キーボードでも足せる', async ({
+    page,
+  }) => {
+    await openWebCreate(page)
+    const addButton = page.getByTestId('source-form-start-urls-add')
+    await input(page, 'start-urls-0').fill('ftp://wiki.example/docs/')
+    await expect(page.locator('#source-form-start-urls-0-error')).toHaveCount(0)
+
+    await addButton.click()
+
+    await expect(input(page, 'start-urls-1')).toBeFocused()
+    await expect(page.locator('#source-form-start-urls-0-error')).toBeVisible()
+    await expect(page.locator('#source-form-start-urls-1-error')).toHaveCount(0)
+
+    await input(page, 'start-urls-1').fill('ftp://wiki.example/guide/')
+    await page.keyboard.press('Tab')
+    await expect(page.locator('#source-form-start-urls-1-error')).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(addButton).toBeFocused()
+    await page.keyboard.press('Enter')
+
+    await expect(input(page, 'start-urls-2')).toBeFocused()
+  })
+
   test('画面の検証: 起点の空欄・スキーム・数値の範囲は送らずに出し、要約のリンクは閉じた詳細を開いて移る', async ({
     page,
   }) => {

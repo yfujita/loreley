@@ -4,6 +4,7 @@ import {
   FILE_SYSTEM_CONFIG,
   sourceDetail,
   sourceDetails,
+  WEB_CONFIG,
 } from '../../../../../tests/support/admin/fixtures/sources'
 
 import { buildSourceSettingsRows, PATTERN_PREVIEW_COUNT, type SettingRow } from './settingsView'
@@ -237,7 +238,15 @@ describe('buildSourceSettingsRows: web の取得設定(sources v0.4 1.4)', () =>
       '最小件数',
     ])
     expect(byKey(rows, 'connectorType')).toMatchObject({ text: 'Web サイト' })
-    expect(byKey(rows, 'startUrls')).toMatchObject({ kind: 'patterns', count: 2 })
+    // ラベルと値の対応(一覧の取り違えは、件数だけでは分からない)
+    const previewOf = (key: string) => {
+      const value = byKey(rows, key)
+      return value?.kind === 'patterns' ? value.preview : undefined
+    }
+    expect(previewOf('startUrls')).toEqual(WEB_CONFIG.start_urls)
+    expect(previewOf('includePrefixes')).toEqual(WEB_CONFIG.include_prefixes)
+    expect(previewOf('excludePrefixes')).toEqual(WEB_CONFIG.exclude_prefixes)
+    expect(previewOf('loginUrlPrefixes')).toEqual(WEB_CONFIG.login_url_prefixes)
     expect(byKey(rows, 'requestIntervalSeconds')).toMatchObject({ text: '2.5 秒', suffix: null })
     expect(byKey(rows, 'maxPages')).toMatchObject({ text: '50,000 ページ', suffix: null })
     expect(byKey(rows, 'obeyRobots')).toMatchObject({

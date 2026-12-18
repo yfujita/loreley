@@ -61,7 +61,7 @@ const unitId = (testid: string) => `${testid}-unit`
     :max="WEB_FIELDS.startUrls.maxItems"
     :empty-text="WEB_FIELDS.startUrls.emptyText"
     :byte-notice="URL_BYTE_NOTICE"
-    trims-whitespace
+    holds-urls
     :list-error="form.listDisplay('startUrls').list"
     :client-row-errors="form.listDisplay('startUrls').clientRows"
     :server-row-errors="form.listDisplay('startUrls').serverRows"
@@ -93,7 +93,7 @@ const unitId = (testid: string) => `${testid}-unit`
         :max="WEB_FIELDS[list].maxItems"
         :empty-text="WEB_FIELDS[list].emptyText"
         :byte-notice="URL_BYTE_NOTICE"
-        trims-whitespace
+        holds-urls
         :list-error="form.listDisplay(list).list"
         :client-row-errors="form.listDisplay(list).clientRows"
         :server-row-errors="form.listDisplay(list).serverRows"

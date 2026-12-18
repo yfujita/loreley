@@ -6,10 +6,12 @@
 // - 行と配列の添字は 1 対 1(空の行も自動では除かない。サーバーの添字エラー `include_patterns[2]` を該当の行に出すため)
 // - 入力欄で Enter はフォームを送信せず、下に新しい行を追加して移る(入力が空のときは何もしない)
 // - 追加・削除のあとのフォーカス: 新しい行 / 次の行(なければ前の行・追加ボタン)。結果は `role="status"` で通知する
+// - 追加ボタンはマウスで押してもフォーカスを奪わない(`mousedown` の既定動作を止める)。押した時点で入力欄の検証が走ると、
+//   出たエラーがボタンを下げて、クリックが効かなくなるため。検証は、新しい行へフォーカスが移るときに走る
 // - 件数と上限: 「N / 最大 件」。上限に達したら追加ボタンを `aria-disabled`(フォーカスできるまま、押しても何も起きない)
 // - フォーカスが外れたときの検証は入力欄だけ。行を追加しただけで何も入力せず Tab で離れたときは、空の行のエラーを出さない
 //   (一度でも入力があった行を空にして離れたとき、または送信時(`showAllErrors`)から出す)
-// - 前後の空白は注意(エラーにしない)。`trimsWhitespace` のときは注意を出さず、フォーカスが外れたときに除く
+// - 前後の空白は注意(エラーにしない)。`holdsUrls` のときは注意を出さず、フォーカスが外れたときに除く
 // - `byteNotice.threshold` バイトを超えた行の下に「n / {max} バイト」
 // - 入力欄の `aria-describedby` は、バイト数・注記・エラーの id を、表示が変わるたびにまとめて組み立て直す
 import { computed, nextTick, ref, watch } from 'vue'
@@ -57,8 +59,8 @@ const props = withDefaults(
     placeholder?: string
     /** 1 行のバイト数の上限と、件数の下に「n / 上限 バイト」を出し始める値 */
     byteNotice?: { max: number; threshold: number }
-    /** 前後の空白を除く値(URL)。省略時は、空白も値の一部 */
-    trimsWhitespace?: boolean
+    /** 値が URL の一覧: 前後の空白を除き、URL 向けのキーボードを出す。省略時は、空白も値の一部 */
+    holdsUrls?: boolean
   }>(),
   {
     help: undefined,
@@ -66,7 +68,7 @@ const props = withDefaults(
     addLabel: 'パターンを追加',
     placeholder: undefined,
     byteNotice: () => ({ max: MAX_PATTERN_BYTES, threshold: PATTERN_BYTES_NOTICE_THRESHOLD }),
-    trimsWhitespace: false,
+    holdsUrls: false,
     emphasis: null,
     listError: undefined,
     clientRowErrors: () => ({}),
@@ -132,7 +134,7 @@ function showsByteCount(value: string): boolean {
 }
 
 function showsWhitespaceWarning(value: string): boolean {
-  return !props.trimsWhitespace && hasSurroundingWhitespace(value)
+  return !props.holdsUrls && hasSurroundingWhitespace(value)
 }
 
 /** 行の入力欄の `aria-describedby`。バイト数・前後の空白の注記・エラーのうち、いま表示しているものだけを結ぶ。 */
@@ -216,7 +218,7 @@ function onBlur(index: number): void {
   const key = rowKeys.value[index]
   if (key === undefined) return
   const value = patterns.value[index] ?? ''
-  if (props.trimsWhitespace && value !== value.trim()) onInput(index, value.trim())
+  if (props.holdsUrls && value !== value.trim()) onInput(index, value.trim())
   // 追加しただけで何も入力していない行は、離れてもエラーを出さない
   if (value !== '' || filledKeys.has(key)) {
     touchedKeys.add(key)
@@ -302,6 +304,8 @@ function onPaste(event: ClipboardEvent, index: number): void {
             :model-value="pattern"
             autocomplete="off"
             spellcheck="false"
+            :inputmode="holdsUrls ? 'url' : undefined"
+            :autocapitalize="holdsUrls ? 'off' : undefined"
             hide-details
             :placeholder="placeholder"
             :disabled="disabled"
@@ -365,6 +369,7 @@ function onPaste(event: ClipboardEvent, index: number): void {
         :disabled="disabled"
         :aria-disabled="atLimit ? 'true' : undefined"
         :data-testid="addButtonId"
+        @mousedown.prevent
         @click="addRow"
       >
         {{ addLabel }}

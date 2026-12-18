@@ -247,3 +247,30 @@ test('Web サイトのデータソースを S3 で登録すると、7 項目が�
     await waitForSavedConfig(adminApi, sourceId, { ...registered, max_pages: 600 })
   })
 })
+
+test('Crawler が拒否した URL は、その行の下に画面の文言で出る', async ({ page }) => {
+  const input = (id: string) => page.locator(`#source-form-${id}`)
+
+  await page.goto('sources/new')
+  await page.getByLabel('識別子(source_id)').fill(uniqueSourceId('web-invalid'))
+  await page.getByTestId('source-form-connector-type').click()
+  await page.getByRole('option', { name: 'Web サイト' }).click()
+  await input('start-urls-0').fill('https://wiki.example/docs/')
+  await page
+    .getByTestId('source-form-config-details')
+    .getByRole('button', { name: /詳細な取得設定/ })
+    .click()
+  await page.getByTestId('source-form-exclude-prefixes-add').click()
+  // クエリを含むことは画面では検証しないので、Crawler まで送られる
+  await input('exclude-prefixes-0').fill('https://wiki.example/docs/?x=1')
+  await page.getByLabel('TTL').fill('30')
+  await page.getByLabel('削除の割合しきい値').fill('20')
+  await page.getByLabel('最小件数').fill('10')
+
+  await page.getByRole('button', { name: '登録', exact: true }).click()
+
+  await expect(input('exclude-prefixes-0-error')).toHaveText(
+    '「?」以降(クエリ)は指定できません。URL の先頭部分(パスまで)を入力してください',
+  )
+  await expect(page).toHaveURL(/\/admin\/sources\/new$/)
+})

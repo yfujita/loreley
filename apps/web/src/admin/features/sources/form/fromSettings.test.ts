@@ -11,6 +11,7 @@ import {
   sourceDetail,
   sourceDetails,
 } from '../../../../../tests/support/admin/fixtures/sources'
+import { CONNECTORS } from './connectors/registry'
 import { fromSettings, roundedNoticeText, UNREADABLE_FIELD_LABELS } from './fromSettings'
 import { toUpdateRequest } from './toRequest'
 
@@ -155,10 +156,68 @@ describe('fromSettings(EP-02 → S4 のフォームの値。E 7.3・7.6・7.7)',
       expect(fromSettings(sourceDetails.web(config))).toEqual({ kind: 'unreadable-config' })
     })
 
-    it('読み込んだ値をそのまま保存すると、取得設定は保存されている内容と一致する', () => {
-      const result = ok(fromSettings(sourceDetails.web()))
+    /** S4 を開いて何も編集せずに保存するときの取得設定(送信の直前の整形を含む)。 */
+    function resavedConfig(saved: Record<string, unknown>) {
+      const { values } = ok(fromSettings(sourceDetails.web(saved)))
+      CONNECTORS.web.trimInput(values.connectorConfigs)
+      return toUpdateRequest(values)?.connector_config
+    }
 
-      expect(toUpdateRequest(result.values)?.connector_config).toEqual(WEB_CONFIG)
+    const UNSORTED_URLS = ['https://b.example/', 'https://c.example/', 'https://a.example/']
+    const NON_CANONICAL_URL = 'HTTPS://Wiki.Example:443/docs/%7e/index.html'
+
+    // 画面は保存されている値を並べ替え・正規化・重複除去せず、既定に置き換えない
+    it.each<[string, Record<string, unknown>]>([
+      ['すべての項目が既定と違う', WEB_CONFIG],
+      [
+        'ソート順でない一覧',
+        {
+          ...WEB_CONFIG,
+          start_urls: UNSORTED_URLS,
+          include_prefixes: UNSORTED_URLS,
+          exclude_prefixes: UNSORTED_URLS,
+          login_url_prefixes: UNSORTED_URLS,
+        },
+      ],
+      [
+        '正規形でない URL',
+        {
+          ...WEB_CONFIG,
+          start_urls: [NON_CANONICAL_URL],
+          include_prefixes: [NON_CANONICAL_URL],
+          exclude_prefixes: [NON_CANONICAL_URL],
+          login_url_prefixes: [NON_CANONICAL_URL],
+        },
+      ],
+      [
+        '同じ URL が 2 件ある',
+        {
+          ...WEB_CONFIG,
+          start_urls: ['https://a.example/', 'https://a.example/'],
+          include_prefixes: ['https://a.example/', 'https://a.example/'],
+          exclude_prefixes: ['https://a.example/x/', 'https://a.example/x/'],
+          login_url_prefixes: ['https://sso.example/', 'https://sso.example/'],
+        },
+      ],
+      ['robots.txt に従わない', { ...WEB_CONFIG, obey_robots: false }],
+      [
+        '間隔と上限が範囲の端',
+        { ...WEB_CONFIG, request_interval_seconds: 0.5, max_pages: 100_000 },
+      ],
+    ])('%s: 開いてそのまま保存すると、保存されている内容と一致する', (_name, saved) => {
+      expect(resavedConfig(saved)).toEqual(saved)
+    })
+
+    it('起点の URL だけの設定を開いてそのまま保存すると、残りは既定値で送る', () => {
+      expect(resavedConfig({ start_urls: ['https://a.example/'] })).toEqual({
+        start_urls: ['https://a.example/'],
+        include_prefixes: [],
+        exclude_prefixes: [],
+        login_url_prefixes: [],
+        request_interval_seconds: 1,
+        max_pages: 10000,
+        obey_robots: true,
+      })
     })
   })
 

@@ -944,7 +944,8 @@ describe('S4 編集: web のデータソース(sources v0.4 2.3・2.5)', () => {
     const mounted = await openEdit(webDetail())
 
     expect(value(mounted, 'source-form-connector-type')).toBe('Web サイト')
-    expect(value(mounted, 'source-form-start-urls-1')).toBe('https://wiki.example/guide/')
+    expect(value(mounted, 'source-form-start-urls-0')).toBe(WEB_CONFIG.start_urls[0])
+    expect(value(mounted, 'source-form-start-urls-1')).toBe(WEB_CONFIG.start_urls[1])
     expect(value(mounted, 'source-form-exclude-prefixes-0')).toBe(
       'https://wiki.example/docs/archive/',
     )
@@ -972,7 +973,56 @@ describe('S4 編集: web のデータソース(sources v0.4 2.3・2.5)', () => {
       '起点や範囲の変更は、登録済みの文書に影響します',
     )
 
-    await fill(mounted.wrapper, 'source-form-start-urls-1', 'https://wiki.example/guide/')
+    await fill(mounted.wrapper, 'source-form-start-urls-1', WEB_CONFIG.start_urls[1] ?? '')
+    expect(mounted.wrapper.find(changeWarning).exists()).toBe(false)
+  })
+
+  it('削除中は、URL の行・追加ボタン・数値の欄・robots.txt のスイッチが無効で、変更の注意を出さない', async () => {
+    const mounted = await openEdit({
+      ...webDetail(),
+      status: 'deleting',
+    })
+
+    for (const testid of [
+      'source-form-start-urls-0',
+      'source-form-start-urls-1',
+      'source-form-include-prefixes-0',
+      'source-form-exclude-prefixes-0',
+      'source-form-login-url-prefixes-0',
+      'source-form-request-interval-seconds',
+      'source-form-max-pages',
+    ]) {
+      expect(mounted.wrapper.get(`#${testid}`).attributes('disabled')).toBeDefined()
+    }
+    for (const list of [
+      'start-urls',
+      'include-prefixes',
+      'exclude-prefixes',
+      'login-url-prefixes',
+    ]) {
+      for (const button of [`source-form-${list}-add`, `source-form-${list}-remove-0`]) {
+        expect(
+          mounted.wrapper.get(`[data-testid="${button}"]`).attributes('disabled'),
+        ).toBeDefined()
+      }
+    }
+    expect(
+      mounted.wrapper.get('[data-testid="source-form-obey-robots"] input').attributes('disabled'),
+    ).toBeDefined()
+    expect(mounted.wrapper.find(changeWarning).exists()).toBe(false)
+  })
+
+  it('起点を変えて保存したら削除中だった場合は、出していた変更の注意を消す', async () => {
+    const mounted = await openEdit(webDetail(), {
+      [PUT_A]: apiErrorResponse(409, 'source_deleting'),
+    })
+    await fill(mounted.wrapper, 'source-form-start-urls-0', 'https://wiki.example/manual/')
+    expect(mounted.wrapper.find(changeWarning).exists()).toBe(true)
+
+    await save(mounted)
+    await flushPromises()
+
+    expect(mounted.wrapper.find('[data-testid="s4-state-deleting"]').exists()).toBe(true)
     expect(mounted.wrapper.find(changeWarning).exists()).toBe(false)
   })
 })

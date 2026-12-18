@@ -22,10 +22,13 @@ export const FILE_SYSTEM_CONFIG = {
   include_hidden: false,
 }
 
-/** `web` の取得設定(すべて既定と違う値。`obey_robots` だけ既定)。 */
+/**
+ * `web` の取得設定(すべて既定と違う値。`obey_robots` だけ既定)。
+ * 画面が保存値を並べ替え・正規化しないことも確かめられるよう、一覧はソート順にせず、起点の 1 件は正規形でない表記にする。
+ */
 export const WEB_CONFIG = {
-  start_urls: ['https://wiki.example/docs/index.html', 'https://wiki.example/guide/'],
-  include_prefixes: ['https://wiki.example/docs/', 'https://wiki.example/guide/'],
+  start_urls: ['https://wiki.example/guide/', 'HTTPS://Wiki.Example:443/docs/%7e/index.html'],
+  include_prefixes: ['https://wiki.example/guide/', 'https://wiki.example/docs/'],
   exclude_prefixes: ['https://wiki.example/docs/archive/'],
   login_url_prefixes: ['https://sso.example/login'],
   request_interval_seconds: 2.5,
