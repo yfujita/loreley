@@ -207,6 +207,9 @@ def test_prefixes_with_a_session_id_are_rejected(item: str, url: str) -> None:
         f"{START}?token=x",
         f"{START}?page=1&X-Amz-Signature=x",
         f"{START}?t%6Fken=x",
+        # クエリは `;` でも区切る(`;` で区切るサーバに渡る認証値を見逃さない)
+        f"{START}?page=1;token=x",
+        f"{START}?page=1;t%6Fken=x",
         f"{ORIGIN}/a;password=x",
         f"{START}?token=a&jsessionid=b",  # 認証値を先に検査する
         f"{START};jsessionid=b?token=a",

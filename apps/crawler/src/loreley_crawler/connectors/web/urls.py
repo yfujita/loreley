@@ -216,14 +216,15 @@ def classify_parameter_name(name: str) -> ParameterKind:
 def extract_parameter_names(url: str) -> list[str]:
     """パスのパラメータ(`;名前=値`)とクエリの名前を、何も除かずに抽出する(3.2 の手順 3)。
 
-    ドットセグメントで消えるセグメントのパラメータも含む。`url` は `normalize_url` が受け付ける
-    ものを渡す(ホストが壊れた値は `ValueError` になりうる)。
+    ドットセグメントで消えるセグメントのパラメータも含む。クエリは `&` に加えて `;` でも区切る。
+    `;` で区切るサーバに渡る認証値を見逃さないためで、正規化(識別子)は `&` だけで区切る。
+    `url` は `normalize_url` が受け付けるものを渡す(ホストが壊れた値は `ValueError` になりうる)。
     """
     parts = urlsplit(replace_backslashes(url))
     parameters = [
         parameter for segment in parts.path.split("/") for parameter in _split_segment(segment)[1]
     ]
-    parameters += _split_query(parts.query)
+    parameters += [piece for part in _split_query(parts.query) for piece in part.split(";")]
     return [_parameter_name(parameter) for parameter in parameters if parameter]
 
 

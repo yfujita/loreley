@@ -119,7 +119,7 @@ def test_range_and_config_checks_use_the_same_classification(
         ("https://wiki.example/a;v=1;w/b;x=2?q=1&r&&s=%3D", ["v", "w", "x", "q", "r", "s"]),
         ("https://wiki.example/docs/", []),
         ("https://wiki.example\\docs;token=x\\a", ["token"]),
-        ("https://wiki.example/a?q=x\\;token=y", ["q"]),
+        ("https://wiki.example/a?q=x\\;token=y", ["q", "token"]),
         ("https://wiki.example/a#;token=y", []),
     ],
 )
@@ -163,3 +163,32 @@ def test_credential_removed_by_dot_segments_is_in_range_at_runtime() -> None:
     assert normalized is not None
     assert normalized.url == "https://wiki.example/docs/index.html"
     assert find_exclusion(normalized.url, SCOPE) is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://wiki.example/x?page=1;token=secret",
+        "https://wiki.example/x?page=1&a=2;X-Amz-Signature=secret",
+    ],
+)
+def test_a_semicolon_in_the_query_separates_parameters_only_for_the_credential_check(
+    url: str,
+) -> None:
+    normalized = normalize_url(url)
+
+    assert has_credential_parameter(url)
+    assert normalized is not None
+    assert normalized.url == url  # 正規化(識別子)は変えない
+    assert has_credential_parameter(normalized.url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://wiki.example/x?page=1;key=a",  # `key` は認証値に含めない(CW-K-26)
+        "https://wiki.example/x?q=a%3Btoken=b",  # 符号化した `;` は区切りではない
+    ],
+)
+def test_a_semicolon_in_the_query_does_not_make_every_value_a_credential(url: str) -> None:
+    assert not has_credential_parameter(url)
