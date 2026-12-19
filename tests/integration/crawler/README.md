@@ -13,7 +13,7 @@ Crawler の単体テストは、OpenSearch・Indexer・ファイルシステム�
 - compose で起動した Crawler が、実 OpenSearch に接続して起動時の回復を終え、`healthy` になること
 - 主要フロー(設定の登録 → クロール起動 → 列挙・取得 → Indexer へのバッチ登録・終了通知 → 削除結果の確認)が、実 Indexer との間で通り、件数照合(`enumerated_count == n_seen + e_missing`)が成立すること
 - 2 回目のクロールでの TTL 削除、ソース削除ジョブ、原本サイズ超過、ロックの実体、メンテナンスフラグ
-- Web Connector: テスト用の HTTP サーバに対する登録・クロール・検索、列挙が不完全なときに削除しないこと、範囲外・内部サービスに接続しないこと、認証値が残らないこと、取り消しと期限(「Web Connector のテスト」を参照)
+- Web Connector: テスト用の HTTP サーバに対する登録・クロール・検索、列挙が不完全なときに削除しないこと、`max_pages` で打ち切ったクロールが完了して通常どおり削除を判断すること、範囲外・内部サービスに接続しないこと、認証値が残らないこと、取り消しと期限(「Web Connector のテスト」を参照)
 
 Web のテストは外部のサイトに接続しない。
 
@@ -155,7 +155,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 ## Web Connector のテスト
 
-設計書は `connector-web-v0.4.md`(以下 web)。「ケース」は web 13.4 の番号。23 テスト(パラメータ違いを 1 件ずつ数える)で、ケース 19(FileSystem の回帰)は上の 17 テスト。
+設計書は `connector-web-v0.4.md`(以下 web)。「ケース」は web 13.4 の番号(14a〜14d は、v0.4 のケース 14 を置き換えた `connector-web-v0.6.md` 13.4 の番号)。26 テスト(パラメータ違いを 1 件ずつ数える)で、ケース 19(FileSystem の回帰)は上の 17 テスト。
 
 | ID | ケース | ファイル・テスト関数 | 何を確認するか |
 | --- | --- | --- | --- |
@@ -170,7 +170,10 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 | CIT-72 | 7 | 同 `::test_retry_after_of_a_429_is_waited_before_the_next_request` | `Retry-After` の秒数を待つ |
 | CIT-73 | 9 | 同 `::test_a_redirect_out_of_scope_or_in_a_loop_fails_the_job_and_deletes_nothing`(2 件) | 範囲外への転送・ループは `failed` で、削除しない |
 | CIT-74 | 10 | 同 `::test_pages_disallowed_by_robots_txt_are_not_requested` / `::test_an_unavailable_robots_txt_fails_the_job_and_deletes_nothing` | 拒否は要求せず `succeeded`。robots.txt の 503 は `failed` で、削除しない |
-| CIT-75 | 14 | 同 `::test_reaching_max_pages_fails_the_job_and_deletes_nothing` | `max_pages` に達すると `failed` で、削除しない |
+| CIT-75 | 14a | 同 `::test_reaching_max_pages_completes_the_job_with_a_warning` | `max_pages` に達すると `succeeded` で、上限内の文書を検索でき、警告 `page_limit_reached` が残る |
+| CIT-75 | 14b | 同 `::test_a_page_with_far_more_links_than_max_pages_does_not_fail_the_job` | `max_pages` の 10 倍を超えるリンクがあっても `succeeded`(Issue #126 の再現) |
+| CIT-75 | 14c | 同 `::test_documents_beyond_max_pages_are_deleted_after_the_ttl` | 上限の外に出た文書は期限の後に削除され、上限内は残る。ちょうど `max_pages` ページのクロールには警告が出ない |
+| CIT-75 | 14d | 同 `::test_the_ratio_rule_stops_the_deletion_of_a_crawl_cut_at_max_pages` | 打ち切った回も、削除の割合が閾値を超えると `skipped_by_ratio` で削除しない |
 | CIT-76 | 18 | 同 `::test_headers_sent_one_byte_at_a_time_are_cut_at_the_request_deadline` | 終わらないヘッダを送る応答が、期限(10 秒)+ 1 秒以内に切れる(Linux の `shutdown`。回帰) |
 | CIT-80 | 8 | `test_62_web_boundaries.py::test_links_out_of_scope_are_never_requested` | 範囲外のパス・別のホストに要求しない |
 | CIT-81 | 11 | 同 `::test_urls_with_credentials_are_not_requested_nor_recorded` | 認証値が要求・索引・ジョブ記録・ログに出ない。`secret_urls_excluded` の件数 |
