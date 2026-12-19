@@ -2,24 +2,29 @@
 
 ## 基本情報
 
-- 状態: in_progress
-- 現在工程: V2(PR と CI)
+- 状態: done
+- 現在工程: 全フェーズ完了。PR #127 のマージ待ち(ユーザー)
 - 最終更新: 2026-12-19
-- 最新作業記録: 0013-v1-test-review.md
+- 最新作業記録: 0015-t1-task-review.md
 
 ## 現在の状況
 
-実装と 3 つのレビュー(コード・画面・テスト)が終わった。残る Critical / Important はない。PR を作って CI を確認する。ブランチは `feat/web-crawl-page-limit`(比較基準 `849c3ac`)。
+全フェーズが終わった。レビュー(コード・画面・テスト・タスク全体)の Critical / Important は解消した。PR #127(https://github.com/yfujita/loreley/pull/127)を作り、CI は成功した。
 
 ## 次のアクション
 
-1. PR の CI(`ci-result`)の成功を確認する
-2. T1(task-reviewer)→ ユーザーがマージ
+1. ユーザーが PR #127 をマージする
 
 ## 未解決事項
 
-- なし
+- 見つけた URL の保持のメモリに上限がない(ユーザーが案 C を選んだ)。実測していない
+- 追加した結合テストが、旧実装で失敗することは確かめていない
+- Admin View の画面レビューは API の応答を差し替えた確認で、実バックエンドとの通し確認はしていない
+- `docs/v0.x/test-results/crawler-integration.md` は更新していない
+- `admin-sources-detail-v0.4.html` のモックの説明文は古いまま(`sources-v0.6.md` に記載済み)
 
 ## ユーザー判断待ち
 
-- なし
+PR のマージを止めるものではない。
+
+- データソースの編集画面の注意に「`max_pages` を下げると、上限の外になった文書が削除されうる」を足すか(要件にないので、今は足していない)
