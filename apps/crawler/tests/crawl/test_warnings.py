@@ -167,7 +167,7 @@ def test_excluded_secret_urls_leave_a_warning_with_the_count_only() -> None:
         }
 
 
-def test_no_secret_url_warning_when_none_were_excluded() -> None:
+def test_no_warning_when_nothing_was_excluded_or_truncated() -> None:
     with crawl_env(
         items=[DocumentRef("a", "a"), Completed()], documents={"a": fetched_document(b"1")}
     ) as env:
@@ -185,6 +185,35 @@ def test_the_secret_url_warning_does_not_hide_the_zero_enumeration_warning() -> 
             "enumerated_zero_after_nonzero",
         ]
         assert body["status"] == "succeeded"
+
+
+# --- max_pages での打ち切り(CA-K-26・CA-P-81) ---
+
+
+def test_a_truncated_enumeration_leaves_a_warning_and_finishes_like_a_complete_one() -> None:
+    items = [DocumentRef("a", "a"), Completed(truncated_at_page_limit=2)]
+    with crawl_env(items=items, documents={"a": fetched_document(b"1")}) as env:
+        body = run_full(env)
+
+        assert body["warnings"] == [{"code": "page_limit_reached", "max_pages": 2}]
+        assert body["status"] == "succeeded"
+        assert finish_content(env) == {
+            "enumerated_count": 1,
+            "skipped_document_ids": [],
+            "oversize_document_ids": [],
+        }
+
+
+def test_the_page_limit_warning_comes_before_the_secret_url_warning() -> None:
+    completed = Completed(secret_url_excluded_count=3, truncated_at_page_limit=2)
+    items = [DocumentRef("a", "a"), completed]
+    with crawl_env(items=items, documents={"a": fetched_document(b"1")}) as env:
+        body = run_full(env)
+
+        assert body["warnings"] == [
+            {"code": "page_limit_reached", "max_pages": 2},
+            {"code": "secret_urls_excluded", "count": 3},
+        ]
 
 
 def test_no_secret_url_warning_when_the_enumeration_failed_before_completing() -> None:

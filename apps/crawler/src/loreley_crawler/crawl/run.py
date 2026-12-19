@@ -57,6 +57,7 @@ from loreley_crawler.crawl.warning_log import (
     ENUMERATED_ZERO_AFTER_NONZERO,
     FINISH_ID_LIST_OVER_THRESHOLD,
     INVALID_EXTERNAL_ID,
+    PAGE_LIMIT_REACHED,
     SECRET_URLS_EXCLUDED,
     WarningLog,
 )
@@ -361,6 +362,12 @@ class CrawlRun:
             ],
         )
 
+    def _warn_about_page_limit(self, completed: Completed) -> None:
+        """列挙が処理量の上限で打ち切られていれば、上限の値を警告に残す。"""
+        if completed.truncated_at_page_limit is None:
+            return
+        self._warnings.add(PAGE_LIMIT_REACHED, max_pages=completed.truncated_at_page_limit)
+
     def _warn_about_secret_urls(self, completed: Completed) -> None:
         """認証値を含みうるため範囲外にした URL があれば、件数だけを警告に残す(URL は載せない)。"""
         if completed.secret_url_excluded_count == 0:
@@ -426,6 +433,8 @@ class CrawlRun:
                     f"列挙した文書数が上限 {error.max_enumerated_documents} 件を超えた",
                 ) from None
             if isinstance(result, Completed):
+                # 打ち切りのほうが対処を要するので、警告の件数の上限に当たっても残るよう先に足す。
+                self._warn_about_page_limit(result)
                 self._warn_about_secret_urls(result)
                 return chunk, True
             if isinstance(result, InvalidExternalId):

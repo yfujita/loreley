@@ -390,6 +390,29 @@ def test_a_completed_whose_count_is_not_a_non_negative_int_is_an_internal_error(
         enumeration.next()
 
 
+@pytest.mark.parametrize("limit", [None, 1, 100_000])
+def test_the_page_limit_of_completed_is_returned_as_it_is(limit: int | None) -> None:
+    completed = Completed(truncated_at_page_limit=limit)
+    enumeration, _ = enumeration_of(completed)
+
+    assert enumeration.next() is completed
+
+
+@pytest.mark.parametrize("bad_limit", [0, -1, True, False, 1.0, "1"])
+def test_a_completed_whose_page_limit_is_not_a_positive_int_is_an_internal_error(
+    bad_limit: object,
+) -> None:
+    enumeration, _ = enumeration_of(Completed(truncated_at_page_limit=bad_limit))  # type: ignore[arg-type]
+
+    with pytest.raises(ConnectorError) as exc_info:
+        enumeration.next()
+
+    assert exc_info.value.category is ErrorCategory.CONNECTOR_INTERNAL_ERROR
+    assert exc_info.value.scope is ErrorScope.SOURCE
+    with pytest.raises(ConnectorError):  # 完了にならず、失敗が繰り返される
+        enumeration.next()
+
+
 def test_a_ref_whose_external_id_is_not_a_string_is_an_internal_error() -> None:
     enumeration, _ = enumeration_of(DocumentRef(external_id=None, locator="x"), Completed())  # type: ignore[arg-type]
 

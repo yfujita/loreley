@@ -441,7 +441,7 @@ def test_a_root_where_everything_is_out_of_scope_completes_with_no_documents(
 
 
 @pytest.mark.parametrize("file_names", [[], ["a.md", "docs/b.md"]])
-def test_the_excluded_secret_url_count_of_completed_is_always_zero(
+def test_completed_never_reports_excluded_secret_urls_or_truncation(
     tmp_path: Path, file_names: list[str]
 ) -> None:
     # FS 設計書 10章 #28(CFS-P-32)。認証値を含む URL という概念がない。
@@ -453,6 +453,7 @@ def test_the_excluded_secret_url_count_of_completed_is_always_zero(
     assert len(refs) == len(file_names)
     assert isinstance(terminal, Completed)
     assert terminal.secret_url_excluded_count == 0
+    assert terminal.truncated_at_page_limit is None
 
 
 # --- 列挙の終端と close ---
