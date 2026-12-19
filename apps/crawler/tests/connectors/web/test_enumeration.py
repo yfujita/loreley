@@ -811,6 +811,28 @@ def test_many_more_discovered_urls_than_max_pages_do_not_fail_the_enumeration() 
     assert paths_of(web, refs) == ["/", "/p0"]
 
 
+def test_urls_waiting_ahead_do_not_push_out_a_url_that_fits_within_max_pages() -> None:
+    # robots で拒否される URL が大量に先に並んでも、後から見つけた URL を捨てない。
+    links = [f"/private/{index}" for index in range(50)]
+    pages = {
+        "/robots.txt": robots("User-agent: *\nDisallow: /private\n"),
+        "/": html(*links, "/a"),
+        "/a": html(),
+    }
+    with site(pages) as web:
+        refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
+
+    assert terminal == Completed()
+    assert paths_of(web, refs) == ["/", "/a"]
+
+
+def test_a_truncated_completion_still_counts_the_urls_excluded_for_credentials() -> None:
+    with site({"/": html("/a", "/b?token=x"), "/a": html()}) as web:
+        _refs, terminal = drain(create_connector(web, max_pages=1).enumerate())
+
+    assert terminal == Completed(secret_url_excluded_count=1, truncated_at_page_limit=1)
+
+
 # `max_pages` に数える URL ごとの要求(`/a` は、frontier で待つ `/c` へ転送される)。
 REQUESTS_PER_COUNTED_URL = [["/"], ["/a", "/c"], ["/b"], ["/e"], ["/d"]]
 

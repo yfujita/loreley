@@ -216,6 +216,18 @@ def test_the_page_limit_warning_comes_before_the_secret_url_warning() -> None:
         ]
 
 
+def test_a_truncated_enumeration_of_nothing_still_warns_about_zero_enumeration() -> None:
+    with crawl_env(items=[Completed(truncated_at_page_limit=1)]) as env:
+        seed_previous(env, 5)
+
+        body = run_full(env)
+
+        assert [warning["code"] for warning in body["warnings"]] == [
+            "page_limit_reached",
+            "enumerated_zero_after_nonzero",
+        ]
+
+
 def test_no_secret_url_warning_when_the_enumeration_failed_before_completing() -> None:
     failure = ConnectorError.of(ErrorCategory.ENUMERATION_INCOMPLETE, "unreadable")
     with crawl_env(
