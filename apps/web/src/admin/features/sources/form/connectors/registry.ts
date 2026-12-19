@@ -15,6 +15,7 @@ import {
   emptyWebConfig,
   hasNonDefaultWebAdvancedConfig,
   hasScopeChanged,
+  isMaxPagesLowered,
   readWebConfig,
   toWebConnectorConfig,
   trimWebUrls,
@@ -120,7 +121,8 @@ export const CONNECTORS: Readonly<Record<ConnectorType, ConnectorDefinition>> = 
       return config === null ? null : { web: config }
     },
     trimInput: (configs) => trimWebUrls(configs.web),
-    affectsRegisteredDocuments: (saved, current) => hasScopeChanged(saved.web, current.web),
+    affectsRegisteredDocuments: (saved, current) =>
+      hasScopeChanged(saved.web, current.web) || isMaxPagesLowered(saved.web, current.web),
   },
 }
 

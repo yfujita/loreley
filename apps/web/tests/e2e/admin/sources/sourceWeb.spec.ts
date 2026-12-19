@@ -120,6 +120,26 @@ test.describe('S3 Web サイトの登録', () => {
     await expect(input(page, 'start-urls-0')).toHaveValue(START_URL)
   })
 
+  test('ページ数の上限の説明文: 打ち切って完了することと影響を出し、入力欄の説明に結ぶ', async ({
+    page,
+  }) => {
+    await openWebCreate(page)
+    await detailsToggle(page).click()
+
+    const help = page.locator('#source-form-max-pages-help')
+    await expect(help).toBeVisible()
+    await expect(help).toContainText(
+      '上限を超える分があると、上限で打ち切って完了し(失敗にはなりません)、ジョブの詳細に警告が出ます。',
+    )
+    await expect(help.locator('strong')).toHaveText(
+      '上限の外になったページは取り込まれません。そのうち以前に取り込んだ文書は、期限(TTL)を過ぎると削除されることがあります。',
+    )
+    await expect(input(page, 'max-pages')).toHaveAttribute(
+      'aria-describedby',
+      /source-form-max-pages-help/,
+    )
+  })
+
   test('起点の URL だけを入力して登録すると、残りの 6 項目は既定の値で送る', async ({ page }) => {
     const api = await openWebCreate(page)
     await fillCommonRequired(page)
@@ -483,10 +503,28 @@ test.describe('S2・S4 Web サイトの設定の表示と編集', () => {
 
     await input(page, 'start-urls-0').fill('https://wiki.example/manual/')
     await expect(changeWarning(page)).toContainText(
-      '起点や範囲の変更は、登録済みの文書に影響します',
+      '起点・範囲・上限の変更は、登録済みの文書に影響します',
     )
 
     await input(page, 'start-urls-0').fill(WEB_CONFIG.start_urls[0] ?? '')
     await expect(changeWarning(page)).toHaveCount(0)
+  })
+
+  test('ページ数の上限を下げると、登録済みの文書に影響する注意を出す。375px でもはみ出さない', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await openWebEdit(page)
+    await expect(input(page, 'max-pages')).toHaveValue('50000')
+
+    await input(page, 'max-pages').fill('500')
+
+    await expect(changeWarning(page)).toContainText(
+      'ページ数の上限を下げると、上限の外になった文書は同様に期限後に削除されることがあります。',
+    )
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBe(0)
   })
 })

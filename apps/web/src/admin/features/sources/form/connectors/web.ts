@@ -146,9 +146,12 @@ export const WEB_FIELDS = {
     label: 'ページ数の上限',
     unit: 'ページ',
     help: [
-      '1 回のクロールで取得する範囲内のページ数の上限です。1 以上 100,000 以下(既定: 10,000 ページ)。',
-      { strong: '上限に達すると、そのクロールは失敗し、その回の削除は行われません' },
-      '(それまでに登録された文書は残ります)。範囲を絞るか、上限を上げてください。',
+      '1 回のクロールで取得する範囲内のページ数の上限です。1 以上 100,000 以下(既定: 10,000 ページ)。上限を超える分があると、上限で打ち切って完了し(失敗にはなりません)、ジョブの詳細に警告が出ます。',
+      {
+        strong:
+          '上限の外になったページは取り込まれません。そのうち以前に取り込んだ文書は、期限(TTL)を過ぎると削除されることがあります。',
+      },
+      '必要なページを取り込むには、範囲を絞るか、上限を上げてください。',
     ],
     testid: 'source-form-max-pages',
   },
@@ -240,6 +243,16 @@ export function hasScopeChanged(saved: WebFormConfig, current: WebFormConfig): b
   return (['startUrls', 'includePrefixes', 'excludePrefixes'] as const).some(
     (list) => normalized(saved[list]) !== normalized(current[list]),
   )
+}
+
+/**
+ * 保存されている値より、ページ数の上限を下げたか(S4 の影響の注意。下げると、上限の外になった文書が
+ * 削除されうる)。数値として読めない入力の間は、下げたとみなさない。
+ */
+export function isMaxPagesLowered(saved: WebFormConfig, current: WebFormConfig): boolean {
+  const savedMaxPages = parseMaxPages(saved.maxPages)
+  const currentMaxPages = parseMaxPages(current.maxPages)
+  return savedMaxPages.ok && currentMaxPages.ok && currentMaxPages.value < savedMaxPages.value
 }
 
 /**

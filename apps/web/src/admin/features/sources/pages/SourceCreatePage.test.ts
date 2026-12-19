@@ -891,6 +891,18 @@ describe('S3 登録: 種別「Web サイト」(sources v0.4 2.3)', () => {
     )
   })
 
+  it('ページ数の上限の説明文: 打ち切って完了することと、上限の外の文書への影響(太字)を出す(sources v0.6 2.3.1)', async () => {
+    const { wrapper } = await openWeb()
+    const help = wrapper.get('#source-form-max-pages-help')
+
+    const impact =
+      '上限の外になったページは取り込まれません。そのうち以前に取り込んだ文書は、期限(TTL)を過ぎると削除されることがあります。'
+    expect(help.text()).toBe(
+      `1 回のクロールで取得する範囲内のページ数の上限です。1 以上 100,000 以下(既定: 10,000 ページ)。上限を超える分があると、上限で打ち切って完了し(失敗にはなりません)、ジョブの詳細に警告が出ます。${impact}必要なページを取り込むには、範囲を絞るか、上限を上げてください。`,
+    )
+    expect(help.findAll('strong').map((strong) => strong.text())).toEqual([impact])
+  })
+
   it('種別を戻しても、それぞれの種別で入力した値は残る', async () => {
     const { wrapper } = await openCreate()
 

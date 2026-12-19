@@ -17,6 +17,7 @@ FINISH_ID_LIST_OVER_THRESHOLD = "finish_id_list_over_threshold"
 FINISH_NOT_ACKNOWLEDGED = "finish_not_acknowledged"
 POLLING_ABORTED = "polling_aborted"
 SECRET_URLS_EXCLUDED = "secret_urls_excluded"
+PAGE_LIMIT_REACHED = "page_limit_reached"
 
 
 class WarningLog:

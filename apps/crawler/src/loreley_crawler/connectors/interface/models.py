@@ -56,3 +56,6 @@ class Completed:
     # 認証値を含みうるため範囲外にした URL の件数(interface 3.3 の 8)。観測のためだけで、列挙の
     # 成否・削除を変えない。該当しない Connector(FS)は既定の 0 のまま。
     secret_url_excluded_count: int = 0
+    # 管理者が指定した処理量の上限(Web の `max_pages`)で列挙を打ち切ったときの、上限の値
+    # (interface 3.3 の 2a・9)。打ち切らなかったときと、上限を持たない Connector(FS)は None。
+    truncated_at_page_limit: int | None = None

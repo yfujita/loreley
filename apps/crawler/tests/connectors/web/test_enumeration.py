@@ -23,6 +23,7 @@ from tests.connectors.web.site_support import (
     error_status,
     html,
     in_turn,
+    paths_of,
     redirect,
     reply,
     site,
@@ -72,11 +73,10 @@ def test_a_redirect_to_a_waiting_url_is_processed_as_that_url_and_not_requested_
 
 def test_max_pages_counts_the_requested_urls_and_not_the_redirect_stages() -> None:
     with site(REDIRECT_TO_PENDING) as web:
-        error = enumeration_failure(create_connector(web, max_pages=2))
+        refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
-    assert error.message.startswith("ページ数の上限に達した: ")
-    assert error.message.endswith("/page-c")
+    assert terminal == Completed(truncated_at_page_limit=2)
+    assert paths_of(web, refs) == ["/", "/page-b"]
     assert web.requested_paths == ["/", "/page-a", "/page-b"]
 
 
@@ -770,26 +770,162 @@ def test_a_ref_carries_the_normalized_final_url() -> None:
     assert refs[1] == DocumentRef(web.url("/~a"), web.url("/~a"), refs[1].size_hint)
 
 
-# --- 発見した URL の上限 ------------------------------------------------------------------------
+# --- max_pages での打ち切り(6.8) --------------------------------------------------------------
 
 
-def test_too_many_discovered_urls_fail_the_enumeration() -> None:
-    links = [f"/p{index}" for index in range(20)]
-    with site({"/": html(*links)}) as web:
-        error = enumeration_failure(create_connector(web, max_pages=2))
+def test_reaching_max_pages_completes_with_the_limit_and_stays_completed() -> None:
+    pages = {"/": html("/a", "/b"), "/a": html(), "/b": html()}
+    with site(pages) as web:
+        stream = create_connector(web, max_pages=2).enumerate()
+        refs, terminal = drain(stream)
+        again = stream.next()
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
-    assert error.message.startswith("発見した URL の数が上限に達した: ")
+    assert terminal == Completed(truncated_at_page_limit=2)
+    assert again is terminal
+    assert paths_of(web, refs) == ["/", "/a"]
+    assert web.requested_paths == ["/", "/a"]
 
 
-def test_the_discovered_url_limit_is_ten_times_max_pages() -> None:
-    # 起点を含めて 20 件(上限ちょうど)は通る。
-    links = [f"/p{index}" for index in range(19)]
-    pages = {"/": html(*links), **{link: html() for link in links}}
+@pytest.mark.parametrize(
+    "pages",
+    [
+        {"/": html("/a"), "/a": html("/")},
+        # 予算の外に残るのは、転送で処理済みになった URL だけ。
+        {"/": html("/a", "/b"), "/a": redirect("/b"), "/b": html()},
+    ],
+    ids=["exactly-max-pages", "only-processed-urls-left"],
+)
+def test_nothing_left_to_request_at_max_pages_is_a_normal_completion(pages) -> None:
+    with site(pages) as web:
+        _refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
+
+    assert terminal == Completed()
+
+
+def test_many_more_discovered_urls_than_max_pages_do_not_fail_the_enumeration() -> None:
+    links = [f"/p{index}" for index in range(50)]
+    with site({"/": html(*links), **{link: html() for link in links}}) as web:
+        refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
+
+    assert terminal == Completed(truncated_at_page_limit=2)
+    assert paths_of(web, refs) == ["/", "/p0"]
+
+
+def test_the_remembered_urls_are_released_when_the_enumeration_completes() -> None:
+    pages = {"/": html("/a", "/b"), "/a": html(), "/b": html()}
+    with site(pages) as web:
+        stream = create_connector(web, max_pages=2).enumerate()
+        _refs, terminal = drain(stream)
+
+        # 外からは観測できないので、内部の状態を見る。
+        assert not (stream._frontier or stream._discovered or stream._processed)
+        assert stream.next() == terminal
+
+
+def test_urls_waiting_ahead_do_not_push_out_a_url_that_fits_within_max_pages() -> None:
+    # robots で拒否される URL が大量に先に並んでも、後から見つけた URL を捨てない。
+    links = [f"/private/{index}" for index in range(50)]
+    pages = {
+        "/robots.txt": robots("User-agent: *\nDisallow: /private\n"),
+        "/": html(*links, "/a"),
+        "/a": html(),
+    }
+    with site(pages) as web:
+        refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
+
+    assert terminal == Completed()
+    assert paths_of(web, refs) == ["/", "/a"]
+
+
+def test_a_truncated_completion_still_counts_the_urls_excluded_for_credentials() -> None:
+    with site({"/": html("/a", "/b?token=x"), "/a": html()}) as web:
+        _refs, terminal = drain(create_connector(web, max_pages=1).enumerate())
+
+    assert terminal == Completed(secret_url_excluded_count=1, truncated_at_page_limit=1)
+
+
+# `max_pages` に数える URL ごとの要求(`/a` は、frontier で待つ `/c` へ転送される)。
+REQUESTS_PER_COUNTED_URL = [["/"], ["/a", "/c"], ["/b"], ["/e"], ["/d"]]
+
+
+@pytest.mark.parametrize("max_pages", range(1, len(REQUESTS_PER_COUNTED_URL) + 2))
+def test_max_pages_only_cuts_the_tail_of_the_requests(max_pages: int) -> None:
+    pages = {
+        "/robots.txt": robots("User-agent: *\nDisallow: /private\n"),
+        "/": html("/private/x", "/a", "/b", "/c"),
+        "/a": redirect("/c"),
+        "/b": html("/private/y", "/d"),
+        "/c": html("/e"),
+        "/d": html(),
+        "/e": html(),
+    }
+    with site(pages) as web:
+        _refs, terminal = drain(create_connector(web, max_pages=max_pages).enumerate())
+
+    expected = [path for paths in REQUESTS_PER_COUNTED_URL[:max_pages] for path in paths]
+    assert web.requested_paths == expected
+    is_truncated = max_pages < len(REQUESTS_PER_COUNTED_URL)
+    assert terminal == Completed(truncated_at_page_limit=max_pages if is_truncated else None)
+
+
+def test_start_urls_beyond_max_pages_are_left_without_reading_their_robots_txt() -> None:
+    with site({f"/s{index}": html() for index in range(1, 6)}) as web:
+        start_urls = [web.url("/s1"), web.url("/s2")]
+        start_urls += [web.url(f"/s{index}", host="other.test") for index in range(3, 6)]
+        connector = create_connector(web, start_urls=start_urls, max_pages=2)
+        refs, terminal = drain(connector.enumerate())
+
+    assert terminal == Completed(truncated_at_page_limit=2)
+    assert [ref.external_id for ref in refs] == start_urls[:2]
+    assert web.all_requested_paths == ["/robots.txt", "/s1", "/s2"]
+
+
+def test_no_robots_txt_is_requested_after_max_pages() -> None:
+    def robots_of(exchange) -> None:
+        is_other = exchange.request.headers["Host"].startswith("other.test")
+        status = "500 Internal Server Error" if is_other else "404 Not Found"
+        error_status(status)(exchange)
+
+    with site({"/robots.txt": robots_of}) as web:
+        web.pages["/"] = html(web.url("/x", host="other.test"))
+        include = [web.url("/"), web.url("/", host="other.test")]
+        connector = create_connector(web, include_prefixes=include, max_pages=1)
+        _refs, terminal = drain(connector.enumerate())
+
+    assert terminal == Completed(truncated_at_page_limit=1)
+    assert web.all_requested_paths == ["/robots.txt", "/"]
+
+
+def test_only_urls_robots_disallows_left_at_max_pages_still_counts_as_truncated() -> None:
+    # 予算を使い切った後は robots を判定しないので、表示は「上限に達した」側に倒れる。
+    pages = {
+        "/robots.txt": robots("User-agent: *\nDisallow: /private\n"),
+        "/": html("/a", "/private/x"),
+        "/a": html(),
+    }
+    with site(pages) as web:
+        _refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
+
+    assert terminal == Completed(truncated_at_page_limit=2)
+
+
+def test_a_page_within_max_pages_that_cannot_be_judged_still_fails_the_enumeration() -> None:
+    pages = {"/": html("/a", "/b"), "/a": error_status("500 Internal Server Error"), "/b": html()}
     with site(pages) as web:
         error = enumeration_failure(create_connector(web, max_pages=2))
 
-    assert error.message.startswith("ページ数の上限に達した: ")
+    assert error.category is C.ENUMERATION_INCOMPLETE
+
+
+@pytest.mark.parametrize(
+    ("max_pages", "logged"), [(1, "上限で打ち切り=max_pages=1"), (2, "上限で打ち切り=なし")]
+)
+def test_logs_whether_the_enumeration_was_truncated(max_pages: int, logged: str, caplog) -> None:
+    caplog.set_level(logging.INFO)
+    with site({"/": html("/a"), "/a": html()}) as web:
+        drain(create_connector(web, max_pages=max_pages).enumerate())
+
+    assert form_rule_log(caplog).endswith(logged)
 
 
 # --- 形の規則の件数(CW-P-61) -----------------------------------------------------------------

@@ -261,6 +261,11 @@ def test_completed_has_no_excluded_secret_urls_by_default() -> None:
     assert Completed(secret_url_excluded_count=3) != Completed()
 
 
+def test_completed_is_not_truncated_by_default() -> None:
+    assert Completed().truncated_at_page_limit is None
+    assert Completed(truncated_at_page_limit=1) != Completed()
+
+
 def test_completed_is_a_distinct_value_that_is_not_a_document_ref() -> None:
     assert Completed() == Completed()
     assert not isinstance(Completed(), DocumentRef)

@@ -1,8 +1,12 @@
-"""幅優先の列挙(Web 設計書 6.1・6.5。CW-P-14・20・61)。
+"""幅優先の列挙(Web 設計書 6.1・6.5・6.8。CW-P-14・61・82、CW-K-36)。
 
 `Completed` は「範囲内の到達できる文書を取りこぼさず返した」ことを表し、返さなかった文書は
 期限で削除される。判定できないものが 1 つでもあれば列挙を失敗にし、どんな例外で抜けた後も、
 続きから `Completed` に到達しないようにする。
+
+例外は、要求した URL の数が `max_pages` に達したときだけで、打ち切ったことを `Completed` に
+載せて返す。上限の外の文書が削除されうることは、許容されている(CW-K-39)。見つけた URL の数は
+上限にせず、保持にも上限を置かない(CW-K-41)。`Completed` に達したら、下の URL の状態は手放す。
 
 URL の状態(すべて正規化後の URL):
 - `discovered`: 見つけた URL。frontier は、そのうちまだ取り出していないもの
@@ -25,10 +29,8 @@ from loreley_crawler.connectors.web.classify import (
     Refusal,
     RequestFailure,
     RequestRefused,
-    discovered_limit_error,
     judge_enumeration_failure,
     judge_enumeration_status,
-    page_limit_error,
     unparsable_html_error,
 )
 from loreley_crawler.connectors.web.config import WebConfig
@@ -58,8 +60,6 @@ from loreley_crawler.connectors.web.urls import Exclusion, find_exclusion, link_
 
 logger = logging.getLogger("loreley_crawler.connectors.web")
 
-# 発見した URL の数の上限は `max_pages` の何倍か(frontier の膨張でメモリを使い切らないため)。
-_DISCOVERED_URLS_PER_PAGE = 10
 # 件数の重複を除くために覚える URL の数の上限(CW-P-61)。
 _MAX_REMEMBERED_URLS = 10_000
 _NOT_FOUND_STATUS_CODES = frozenset({404, 410})
@@ -169,6 +169,8 @@ class WebEnumerationStream(EnumerationStream):
         if isinstance(item, Completed):
             self._completed = item
             self._log_summary("Completed")
+            # この後は URL を処理しないので、残りの文書の取得の間は持ち続けない。
+            self._forget_urls()
         return item
 
     def close(self) -> None:
@@ -178,6 +180,9 @@ class WebEnumerationStream(EnumerationStream):
     def release(self) -> None:
         """覚えている URL を手放す。呼んだ後は、`close` するか `Connector` を閉じること。"""
         self._log_summary("closed")
+        self._forget_urls()
+
+    def _forget_urls(self) -> None:
         self._frontier.clear()
         self._discovered.clear()
         self._processed.clear()
@@ -186,17 +191,27 @@ class WebEnumerationStream(EnumerationStream):
         while True:
             raise_if_interrupted(self._interrupt)
             if not self._frontier:
-                return Completed(
-                    secret_url_excluded_count=self._summary.credential_excluded.counts.total()
-                )
-            document = self._visit(self._frontier.popleft())
+                return self._completion(truncated_at_page_limit=None)
+            url = self._frontier.popleft()
+            if url in self._processed:  # 別の URL の転送先として処理済み
+                continue
+            # 処理済みの URL は予算を使わないので、飛ばした後に判定する。robots の判定より前に
+            # 置くので、予算を使い切った後は robots.txt を新しく取得しない(取得の失敗で列挙を
+            # 失敗にしない)。
+            if self._summary.requested_urls >= self._max_pages:
+                return self._completion(truncated_at_page_limit=self._max_pages)
+            document = self._visit(url)
             if document is not None:
                 return document
 
+    def _completion(self, *, truncated_at_page_limit: int | None) -> Completed:
+        return Completed(
+            secret_url_excluded_count=self._summary.credential_excluded.counts.total(),
+            truncated_at_page_limit=truncated_at_page_limit,
+        )
+
     def _visit(self, url: str) -> DocumentRef | None:
-        """frontier から取り出した URL を処理し、文書なら返す。"""
-        if url in self._processed:  # 別の URL の転送先として処理済み
-            return None
+        """frontier から取り出した未処理の URL を処理し、文書なら返す。"""
         # 起点の表と範囲内のページの表は、転送の前の要求した URL で選ぶ。
         start_index = self._start_indexes.get(url)
         response = self._request(url, start_index)
@@ -204,12 +219,12 @@ class WebEnumerationStream(EnumerationStream):
             return None
 
         for passed in response.redirected_from:
-            self._discover(passed.url)
+            self._discovered.add(passed.url)
             self._processed.add(passed.url)
         final_url = response.target.url
         if final_url in self._processed:  # 結果は、先に処理したときに決まっている
             return None
-        self._discover(final_url)
+        self._discovered.add(final_url)
         self._processed.add(final_url)
         return self._judge(response, url, start_index)
 
@@ -219,7 +234,7 @@ class WebEnumerationStream(EnumerationStream):
         try:
             if not self._robots.is_allowed(url, retrier=self._retrier):
                 raise RequestRefused(Refusal.ROBOTS_DENIED)
-            self._count_requested_url(url)
+            self._summary.requested_urls += 1
             target = to_request_target(url)
             return self._retrier.run(
                 lambda: self._transport.request(
@@ -233,12 +248,6 @@ class WebEnumerationStream(EnumerationStream):
         judge_enumeration_failure(failure, url, start_index=start_index)
         self._summary.robots_excluded += 1
         return None
-
-    def _count_requested_url(self, url: str) -> None:
-        # 打ち切って完了にすると、上限の外の文書が削除されるので、失敗にする。
-        if self._summary.requested_urls >= self._max_pages:
-            raise page_limit_error(url)
-        self._summary.requested_urls += 1
 
     def _read_html_body(self, head: ResponseHead) -> BodyLimit | None:
         """列挙で本文を読むのは、リンクを抽出する HTML だけ(6.6)。"""
@@ -324,17 +333,12 @@ class WebEnumerationStream(EnumerationStream):
                 continue
             exclusion = find_exclusion(link.url, self._scope)
             if exclusion is None:
-                self._discover(link.url)
+                self._discovered.add(link.url)
                 self._frontier.append(link.url)
             elif exclusion is Exclusion.CREDENTIAL_PARAMETER:
                 self._summary.credential_excluded.add(link.url, exclusion)
             elif exclusion in _FORM_RULES:
                 self._summary.form_excluded.add(link.url, exclusion)
-
-    def _discover(self, url: str) -> None:
-        self._discovered.add(url)
-        if len(self._discovered) > self._max_pages * _DISCOVERED_URLS_PER_PAGE:
-            raise discovered_limit_error(url)
 
     def _log_summary(self, outcome: str) -> None:
         """終わり方(`Completed`・例外の型名・`closed`)によらず、1 回だけ出す。URL は出さない。"""
@@ -343,10 +347,12 @@ class WebEnumerationStream(EnumerationStream):
         self._is_summary_logged = True
         summary = self._summary
         form_counts = summary.form_excluded.counts
+        page_limit = None if self._completed is None else self._completed.truncated_at_page_limit
         logger.info(
             "列挙を終えた(%s): 要求した URL=%d 文書=%d robots で除外=%d 404・410=%d "
             "認証値で範囲外=%d セッション ID を除去=%d "
-            "長さで範囲外=%d セグメント数で範囲外=%d 繰り返しで範囲外=%d%s リトライ=%d",
+            "長さで範囲外=%d セグメント数で範囲外=%d 繰り返しで範囲外=%d%s リトライ=%d "
+            "上限で打ち切り=%s",
             outcome,
             summary.requested_urls,
             summary.documents,
@@ -359,4 +365,5 @@ class WebEnumerationStream(EnumerationStream):
             form_counts[Exclusion.REPEATED_SEGMENT],
             "(上限後は重複を含む)" if summary.form_excluded.includes_duplicates else "",
             self._retrier.retries_used,
+            "なし" if page_limit is None else f"max_pages={page_limit}",
         )

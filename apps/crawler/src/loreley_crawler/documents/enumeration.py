@@ -143,6 +143,7 @@ def _check_shape(item: object) -> None:
     """
     if isinstance(item, Completed):
         _check_secret_url_excluded_count(item.secret_url_excluded_count)
+        _check_truncated_at_page_limit(item.truncated_at_page_limit)
         return
     if not isinstance(item, DocumentRef):
         raise TypeError("enumeration must return DocumentRef or Completed")
@@ -154,6 +155,13 @@ def _check_secret_url_excluded_count(count: object) -> None:
     # `bool` は `int` の子クラスだが、件数として受け付けない。
     if type(count) is not int or count < 0:
         raise TypeError("secret_url_excluded_count of a Completed must be a non-negative int")
+
+
+def _check_truncated_at_page_limit(limit: object) -> None:
+    if limit is None:
+        return
+    if type(limit) is not int or limit < 1:
+        raise TypeError("truncated_at_page_limit of a Completed must be None or a positive int")
 
 
 def _digest_of_raw_external_id(raw_external_id: str) -> bytes:

@@ -961,19 +961,36 @@ describe('S4 編集: web のデータソース(sources v0.4 2.3・2.5)', () => {
     expect(expanded(mounted)).toBe('false')
   })
 
-  it('起点や範囲を変えると影響の注意を出し、元に戻すと消える。範囲以外の変更では出さない', async () => {
+  it('起点や範囲を変えると影響の注意を出し、元に戻すと消える。影響しない変更では出さない', async () => {
     const mounted = await openEdit(webDetail())
 
-    await fill(mounted.wrapper, 'source-form-max-pages', '100')
+    await fill(mounted.wrapper, 'source-form-request-interval-seconds', '5')
     expect(mounted.wrapper.find(changeWarning).exists()).toBe(false)
 
     await fill(mounted.wrapper, 'source-form-start-urls-1', 'https://wiki.example/handbook/')
     expect(mounted.wrapper.get(changeWarning).attributes('role')).toBe('status')
     expect(mounted.wrapper.get(changeWarning).text()).toContain(
-      '起点や範囲の変更は、登録済みの文書に影響します',
+      '起点・範囲・上限の変更は、登録済みの文書に影響します',
     )
 
     await fill(mounted.wrapper, 'source-form-start-urls-1', WEB_CONFIG.start_urls[1] ?? '')
+    expect(mounted.wrapper.find(changeWarning).exists()).toBe(false)
+  })
+
+  it('ページ数の上限は、保存値より下げたときだけ影響の注意を出す', async () => {
+    const mounted = await openEdit(webDetail({ ...WEB_CONFIG, max_pages: 500 }))
+
+    for (const unaffected of ['501', '500', '', 'abc']) {
+      await fill(mounted.wrapper, 'source-form-max-pages', unaffected)
+      expect(mounted.wrapper.find(changeWarning).exists()).toBe(false)
+    }
+
+    await fill(mounted.wrapper, 'source-form-max-pages', '499')
+    expect(mounted.wrapper.get(changeWarning).text()).toContain(
+      'ページ数の上限を下げると、上限の外になった文書は同様に期限後に削除されることがあります。',
+    )
+
+    await fill(mounted.wrapper, 'source-form-max-pages', '500')
     expect(mounted.wrapper.find(changeWarning).exists()).toBe(false)
   })
 
