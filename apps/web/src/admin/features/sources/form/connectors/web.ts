@@ -246,6 +246,16 @@ export function hasScopeChanged(saved: WebFormConfig, current: WebFormConfig): b
 }
 
 /**
+ * 保存されている値より、ページ数の上限を下げたか(S4 の影響の注意。下げると、上限の外になった文書が
+ * 削除されうる)。数値として読めない入力の間は、下げたとみなさない。
+ */
+export function isMaxPagesLowered(saved: WebFormConfig, current: WebFormConfig): boolean {
+  const savedMaxPages = parseMaxPages(saved.maxPages)
+  const currentMaxPages = parseMaxPages(current.maxPages)
+  return savedMaxPages.ok && currentMaxPages.ok && currentMaxPages.value < savedMaxPages.value
+}
+
+/**
  * リクエストの `connector_config`。7 項目を常に全部送る(空の一覧は `[]`。sources v0.4 2.5)。
  * 数値として送れない入力があれば null。
  */

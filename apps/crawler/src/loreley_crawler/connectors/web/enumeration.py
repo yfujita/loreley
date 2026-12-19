@@ -6,7 +6,7 @@
 
 例外は、要求した URL の数が `max_pages` に達したときだけで、打ち切ったことを `Completed` に
 載せて返す。上限の外の文書が削除されうることは、許容されている(CW-K-39)。見つけた URL の数は
-上限にせず、保持にも上限を置かない(CW-K-41)。
+上限にせず、保持にも上限を置かない(CW-K-41)。`Completed` に達したら、下の URL の状態は手放す。
 
 URL の状態(すべて正規化後の URL):
 - `discovered`: 見つけた URL。frontier は、そのうちまだ取り出していないもの
@@ -169,6 +169,8 @@ class WebEnumerationStream(EnumerationStream):
         if isinstance(item, Completed):
             self._completed = item
             self._log_summary("Completed")
+            # この後は URL を処理しないので、残りの文書の取得の間は持ち続けない。
+            self._forget_urls()
         return item
 
     def close(self) -> None:
@@ -178,6 +180,9 @@ class WebEnumerationStream(EnumerationStream):
     def release(self) -> None:
         """覚えている URL を手放す。呼んだ後は、`close` するか `Connector` を閉じること。"""
         self._log_summary("closed")
+        self._forget_urls()
+
+    def _forget_urls(self) -> None:
         self._frontier.clear()
         self._discovered.clear()
         self._processed.clear()

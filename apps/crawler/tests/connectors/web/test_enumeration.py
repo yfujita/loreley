@@ -811,6 +811,17 @@ def test_many_more_discovered_urls_than_max_pages_do_not_fail_the_enumeration() 
     assert paths_of(web, refs) == ["/", "/p0"]
 
 
+def test_the_remembered_urls_are_released_when_the_enumeration_completes() -> None:
+    pages = {"/": html("/a", "/b"), "/a": html(), "/b": html()}
+    with site(pages) as web:
+        stream = create_connector(web, max_pages=2).enumerate()
+        _refs, terminal = drain(stream)
+
+        # 外からは観測できないので、内部の状態を見る。
+        assert not (stream._frontier or stream._discovered or stream._processed)
+        assert stream.next() == terminal
+
+
 def test_urls_waiting_ahead_do_not_push_out_a_url_that_fits_within_max_pages() -> None:
     # robots で拒否される URL が大量に先に並んでも、後から見つけた URL を捨てない。
     links = [f"/private/{index}" for index in range(50)]

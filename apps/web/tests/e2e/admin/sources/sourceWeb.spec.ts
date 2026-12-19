@@ -503,10 +503,28 @@ test.describe('S2・S4 Web サイトの設定の表示と編集', () => {
 
     await input(page, 'start-urls-0').fill('https://wiki.example/manual/')
     await expect(changeWarning(page)).toContainText(
-      '起点や範囲の変更は、登録済みの文書に影響します',
+      '起点・範囲・上限の変更は、登録済みの文書に影響します',
     )
 
     await input(page, 'start-urls-0').fill(WEB_CONFIG.start_urls[0] ?? '')
     await expect(changeWarning(page)).toHaveCount(0)
+  })
+
+  test('ページ数の上限を下げると、登録済みの文書に影響する注意を出す。375px でもはみ出さない', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await openWebEdit(page)
+    await expect(input(page, 'max-pages')).toHaveValue('50000')
+
+    await input(page, 'max-pages').fill('500')
+
+    await expect(changeWarning(page)).toContainText(
+      'ページ数の上限を下げると、上限の外になった文書は同様に期限後に削除されることがあります。',
+    )
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBe(0)
   })
 })

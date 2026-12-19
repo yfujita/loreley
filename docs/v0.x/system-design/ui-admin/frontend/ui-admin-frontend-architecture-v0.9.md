@@ -7,6 +7,7 @@
 - 出典: タスク `20261219_complete_web_crawl_at_page_limit`(GitHub Issue #126)の要件定義 `agent_tasks/20261219_complete_web_crawl_at_page_limit/0000-requirements-definition.md`、Web Connector 設計書 `system-design/crawler/connector/connector-web-v0.6.md`(以下 Web v0.6)の 6.8.4・13.6、`system-design/crawler/crawler-architecture-v0.8.md` の 3.3.1、機能設計 `ui-admin-functions-v0.6.md` の 3.3。
 - **区分**: 上限に達したことをジョブの結果に記録し Admin View で分かるようにすることは**確定**(CW-K-40・CA-K-26)。警告のコード名 `page_limit_reached`・項目 `max_pages` も**確定**(CA-P-81。U2 で承認。2026-12-19)。見出し・詳細文は UI デザイン仕様が正本(本タスクの D2)。
 - **変更した節**: 5.7(J2 の警告)、12.6(FARC-U-12 の (2))。**API・ルーティング・状態管理・モジュールの置き場は変えない**(`features/jobs/catalogs/warningCatalog.ts` の `KNOWN_WARNINGS` に 1 行足すだけ。`ui-admin-frontend-module-structure-v0.11.md` は変えない)。新しい FARC の ID は足さない。
+- **S4 の影響の注意(同じ版での追記)**: 注意(`source-form-web-change-warning`)を、`max_pages` を保存値より下げたときにも出す。判定は `connectors/web.ts` の `isMaxPagesLowered` を足し、`CONNECTORS.web.affectsRegisteredDocuments` で `hasScopeChanged` と合わせる。見出し・本文は `ui-design/admin/sources-v0.6.md` の 2.5。`ui-admin-frontend-module-structure-v0.11.md` の 3.9 にある見出しと判定の記述は、本追記を優先する。
 
 ---
 
