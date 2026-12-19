@@ -286,6 +286,45 @@ test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('成功')
   })
 
+  test('警告 page_limit_reached: 上限つきの見出し+詳細+コード。値がなければ付けない。状態は成功のまま', async ({
+    page,
+  }) => {
+    await openJob(
+      page,
+      'job-warn',
+      crawl('job-warn', {
+        ...jobDetails.succeeded(),
+        warnings: [
+          { code: 'page_limit_reached', max_pages: 10000 },
+          { code: 'page_limit_reached' },
+        ],
+      }),
+    )
+
+    const warnings = page.getByTestId('j2-warnings')
+    await expect(
+      warnings.getByText('ページ数の上限(10,000 ページ)に達したため、列挙を打ち切りました', {
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(
+      warnings.getByText('ページ数の上限に達したため、列挙を打ち切りました', { exact: true }),
+    ).toBeVisible()
+    await expect(warnings).toContainText(
+      '期限(TTL)を過ぎると削除されることがあります。打ち切りはジョブの失敗ではありません。',
+    )
+    await expect(warnings.getByText('page_limit_reached', { exact: true })).toHaveCount(2)
+    await expect(warnings.getByText('未知の警告')).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('成功')
+  })
+
+  test('警告のない成功したジョブには、警告カードを出さない', async ({ page }) => {
+    await openJob(page, 'job-ok', crawl('job-ok', jobDetails.succeeded()))
+
+    await expect(page.getByTestId('j2-summary')).toBeVisible()
+    await expect(page.getByTestId('j2-warnings')).toHaveCount(0)
+  })
+
   for (const { name, base, nextAction } of [
     {
       name: '再実行できる',

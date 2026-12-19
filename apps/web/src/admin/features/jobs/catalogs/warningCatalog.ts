@@ -23,6 +23,12 @@ function countOf(raw: RawWarning, key: string): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+/** 正の整数でなければ null(見出しに値を書かない)。 */
+function positiveIntegerOf(raw: RawWarning, key: string): number | null {
+  const value = countOf(raw, key)
+  return value !== null && Number.isInteger(value) && value > 0 ? value : null
+}
+
 function examplesOf(raw: RawWarning): string[] {
   const examples = raw.examples
   if (!Array.isArray(examples)) return []
@@ -72,14 +78,25 @@ function enumeratedZeroAfterNonzero(raw: RawWarning): Omit<WarningItem, 'key' | 
 }
 
 function secretUrlsExcluded(raw: RawWarning): Omit<WarningItem, 'key' | 'code'> {
-  const count = countOf(raw, 'count')
-  const hasCount = count !== null && Number.isInteger(count) && count > 0
+  const count = positiveIntegerOf(raw, 'count')
   return {
-    title: hasCount
-      ? `認証値を含みうる URL を範囲外にしました(${formatCount(count)} 件)`
-      : '認証値を含みうる URL を範囲外にしました',
+    title:
+      count === null
+        ? '認証値を含みうる URL を範囲外にしました'
+        : `認証値を含みうる URL を範囲外にしました(${formatCount(count)} 件)`,
     detail:
       'token・password・signature などの名前のクエリを含む URL は、取得せず、索引にも登録していません。ジョブの状態や文書の削除には影響しません。必要なページが範囲外になっていないか、サイトの URL の形(クエリの名前)を確認してください。該当の URL は記録されません。',
+  }
+}
+
+function pageLimitReached(raw: RawWarning): Omit<WarningItem, 'key' | 'code'> {
+  const maxPages = positiveIntegerOf(raw, 'max_pages')
+  // 値は設定の上限で、取り込んだ文書の数ではない。件数と読み違えないように「上限」の直後に置く
+  const limit = maxPages === null ? '' : `(${formatCount(maxPages)} ページ)`
+  return {
+    title: `ページ数の上限${limit}に達したため、列挙を打ち切りました`,
+    detail:
+      '上限の外になったページは、今回は取り込んでいません。そのうち以前に取り込んだ文書は、期限(TTL)を過ぎると削除されることがあります。打ち切りはジョブの失敗ではありません。必要なページを取り込むには、データソースの設定で、巡回する範囲を絞る、「除外する URL」を足す、ページ数の上限を上げる、のいずれかを行ってください。',
   }
 }
 
@@ -117,6 +134,7 @@ const KNOWN_WARNINGS: Readonly<
   }),
   polling_aborted: pollingAborted,
   secret_urls_excluded: secretUrlsExcluded,
+  page_limit_reached: pageLimitReached,
 }
 
 /** 警告 1 件を `WarningList` の項目にする。未知のコードは見出しを「未知の警告」にして詳細は空(コードは補足に出す。見出しと重ねない)。 */

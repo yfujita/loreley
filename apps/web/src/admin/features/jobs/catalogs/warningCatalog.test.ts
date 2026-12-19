@@ -103,6 +103,44 @@ describe('describeWarning(jobs 2.7。警告コードは Crawler 設計の案 CA-
     })
   })
 
+  describe('page_limit_reached(jobs v0.4 2.7)', () => {
+    const title = 'ページ数の上限に達したため、列挙を打ち切りました'
+
+    it.each([
+      [1, 'ページ数の上限(1 ページ)に達したため、列挙を打ち切りました'],
+      [10_000, 'ページ数の上限(10,000 ページ)に達したため、列挙を打ち切りました'],
+      [1_234_567_890, 'ページ数の上限(1,234,567,890 ページ)に達したため、列挙を打ち切りました'],
+    ])('上限 %s は「上限」の直後に出す', (maxPages, expected) => {
+      expect(describeWarning({ code: 'page_limit_reached', max_pages: maxPages }, 0).title).toBe(
+        expected,
+      )
+    })
+
+    it.each([undefined, null, '100', 0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+      '上限が正の整数でない(%s)ときは、値を出さない',
+      (maxPages) => {
+        expect(describeWarning({ code: 'page_limit_reached', max_pages: maxPages }, 0).title).toBe(
+          title,
+        )
+      },
+    )
+
+    it('項目がなくても同じ詳細とコードを出し、リンクは置かない', () => {
+      const item = describeWarning({ code: 'page_limit_reached' }, 0)
+
+      expect(item).toEqual({
+        key: 'warning-0-page_limit_reached',
+        code: 'page_limit_reached',
+        title,
+        detail:
+          '上限の外になったページは、今回は取り込んでいません。そのうち以前に取り込んだ文書は、期限(TTL)を過ぎると削除されることがあります。打ち切りはジョブの失敗ではありません。必要なページを取り込むには、データソースの設定で、巡回する範囲を絞る、「除外する URL」を足す、ページ数の上限を上げる、のいずれかを行ってください。',
+      })
+      expect(describeWarning({ code: 'page_limit_reached', max_pages: 100 }, 0).detail).toBe(
+        item.detail,
+      )
+    })
+  })
+
   it('finish_id_list_over_threshold: 件数としきい値', () => {
     const item = describeWarning(
       { code: 'finish_id_list_over_threshold', count: 12000, threshold: 10000 },

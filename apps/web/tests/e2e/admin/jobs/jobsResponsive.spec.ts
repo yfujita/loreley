@@ -35,6 +35,7 @@ test.describe('J2・ダイアログのレスポンシブ(実ブラウザ)', () =
           count: 3,
           examples: [{ reason: 'bad', external_id: 'dummy/'.padEnd(120, 'y') }],
         },
+        { code: 'page_limit_reached', max_pages: 100000 },
       ],
       deletion: deletionOf({ confirmation: 'unconfirmed' }),
     })

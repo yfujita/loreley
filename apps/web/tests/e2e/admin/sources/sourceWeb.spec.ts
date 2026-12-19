@@ -120,6 +120,26 @@ test.describe('S3 Web サイトの登録', () => {
     await expect(input(page, 'start-urls-0')).toHaveValue(START_URL)
   })
 
+  test('ページ数の上限の説明文: 打ち切って完了することと影響を出し、入力欄の説明に結ぶ', async ({
+    page,
+  }) => {
+    await openWebCreate(page)
+    await detailsToggle(page).click()
+
+    const help = page.locator('#source-form-max-pages-help')
+    await expect(help).toBeVisible()
+    await expect(help).toContainText(
+      '上限を超える分があると、上限で打ち切って完了し(失敗にはなりません)、ジョブの詳細に警告が出ます。',
+    )
+    await expect(help.locator('strong')).toHaveText(
+      '上限の外になったページは取り込まれません。そのうち以前に取り込んだ文書は、期限(TTL)を過ぎると削除されることがあります。',
+    )
+    await expect(input(page, 'max-pages')).toHaveAttribute(
+      'aria-describedby',
+      /source-form-max-pages-help/,
+    )
+  })
+
   test('起点の URL だけを入力して登録すると、残りの 6 項目は既定の値で送る', async ({ page }) => {
     const api = await openWebCreate(page)
     await fillCommonRequired(page)
