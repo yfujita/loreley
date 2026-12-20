@@ -27,6 +27,8 @@
 参照する設計書の章:
     - search-api-v0.2.md 2.2〜2.7(用語・入力・エラー・null・数値)、3 章(SEP-01)、4 章(SEP-02)、5 章(SEP-03)
     - search-api-architecture-v0.2.md 4 章(クエリ)、5 章(ハイライト)、6 章(取得)、13.3・13.5〜13.7
+    - 日本語の全文検索の差分: search-api-v0.3.md 3.2・3.3a、search-api-architecture-v0.3.md 4 章・5 章・13 章
+      (日本語の確認ケースは test_81_search_japanese.py)
 
 扱うシナリオ: SIT-80〜SIT-96(各テストの docstring)
 """
@@ -56,28 +58,17 @@ from support import (
     expect_error,
     expect_json,
     format_instant,
+    hit_ids,
     observed,
     parse_instant,
     poll_until,
     register_source,
     run_crawl,
+    search_body,
     unique_id,
 )
 
-# SEP-01 の `items[]`・SEP-02・SEP-03 の応答のキー(search-api 3.4・4.2・5.2。項目は省略せず `null`)。
-SEARCH_ITEM_KEYS = {
-    "document_id",
-    "source_id",
-    "title",
-    "digest",
-    "summary",
-    "url",
-    "path",
-    "index_status",
-    "source_updated_at",
-    "score",
-}
-SEARCH_RESPONSE_KEYS = {"items", "total", "limit", "offset"}
+# SEP-02・SEP-03 の応答のキー(search-api 4.2・5.2。項目は省略せず `null`)。
 CONTENT_KEYS = {
     "document_id",
     "source_id",
@@ -113,19 +104,6 @@ ADMIN_SCALAR_KEYS = tuple(key for key in SEARCH_SCALAR_KEYS if key != "descripti
 # --- 共通の小さな部品 ---
 
 
-def search_body(search_api: SearchApi, **query: Any) -> dict[str, Any]:
-    """SEP-01 を呼び、200 の本文を返す(キーはすべて S 3.4 のとおりであることも確かめる)。"""
-    body = expect_json(search_api.search_documents(**query), 200)
-    assert set(body) == SEARCH_RESPONSE_KEYS, f"the SEP-01 body must have 4 keys: {set(body)}"
-    for item in body["items"]:
-        assert set(item) == SEARCH_ITEM_KEYS, f"an item must have the 10 keys: {set(item)}"
-    return dict(body)
-
-
-def hit_ids(body: dict[str, Any]) -> list[str]:
-    return [item["document_id"] for item in body["items"]]
-
-
 # 要求の目印の形(U+E000 または U+E001 の直後に 16 桁の小文字 16 進。SC 5.2)。
 REQUEST_MARK_PATTERN = re.compile(r"[\ue000\ue001][0-9a-f]{16}")
 
@@ -150,22 +128,25 @@ def test_keywords_are_anded_case_insensitive_and_never_treated_as_syntax(
     """【何を確認するか】(SIT-80)
     `q` の語がすべて(AND)含まれる文書だけが当たること、英字の大文字小文字を区別しないこと、`q` が構文を
     持たないプレーンテキストであること(`*`・`OR`・`field:value` が演算子にならない)、記号のみの `q` が
-    全件にならず 200・0 件になること。
+    全件にならないこと。英語の部分一致は、単語として一致する文書より下位になること。
 
     【前提と手順】
     前提: 専用の `source_id` に 4 件(`alpha beta` を両方含む 2 件・`alpha` だけ・`alphabet` を含む 1 件)。
     手順: `q=alpha beta`・`q=ALPHA`・`q=alpha`・`q=alpha*`・`q=alpha OR zzz`・`q=title:alpha`・`q=---`・`q=*` を送る。
 
     【期待する結果とその根拠】
-    - `alpha beta` は両方を含む 2 件だけ(AND。SC 4.4)。`ALPHA` と `alpha` は同じ結果(小文字化。SC 4.5)で、
-      `alphabet` は当たらない(前方一致にならない)。
-    - `alpha*`・`alpha OR zzz`・`title:alpha` は、記号が捨てられた語として扱われる(ワイルドカード・OR・
-      フィールド指定にならない)。`alpha*` は `alpha` と同じ結果、`alpha OR zzz` は `or`・`zzz` も必須なので
-      0 件、`title:alpha` は `title`・`alpha` が必須なので 0 件(SC 13.7)。
-    - `---`・`*` は解析後 0 語で、エラーにも全件にもならない 200・0 件(SAPI-P-35。SC 4.4)。
+    - `alpha beta` は両方を含む 2 件だけ(AND。SC 4.4)。`ALPHA` と `alpha` は同じ結果(`nfkc_cf`)。
+    - `alpha` は `alphabet` の文書にも当たる(`q` 全体の 2-gram のフレーズ。S 3.3a の英語の部分一致)が、
+      `alpha` の語を含む 3 件より下位(S 3.2 の 3 段)。
+    - `alpha*`・`alpha OR zzz`・`title:alpha` は、記号が演算子にならない。`alpha*` は語の `alpha` を持つ 3 件
+      (`*` はワイルドカードではないので `alphabet` に当たらず、`alpha*` の並びもない)。`alpha OR zzz` は
+      `or`・`zzz` も必須なので 0 件、`title:alpha` は `title` も必須なので 0 件(SC 13.7)。
+    - `---`・`*`・`!!!` は、その並びを含む文書がないので 200・0 件で、全件にならない(`*` はどちらの
+      アナライザでも語にならず、`---`・`!!!` は 2-gram を持つ。S 3.5)。並びを含む文書に当たることは
+      SIT-120(C15)で確かめる。
 
     【単体テストでは確認できず実機で確認する点】
-    実 OpenSearch の標準アナライザの語の切り方と、`must` の `cross_fields` + AND の実際の当たり方。
+    実 OpenSearch の kuromoji・2-gram のアナライザの語の切り方と、3 段のクエリの実際の当たり方。
     """
     with synthetic_documents.owned_source("and") as source_id:
         both_first, both_second, alpha_only, alphabet = synthetic_documents.write(
@@ -181,16 +162,18 @@ def test_keywords_are_anded_case_insensitive_and_never_treated_as_syntax(
         def ids_of(q: str) -> set[str]:
             return set(hit_ids(search_body(search_api, q=q, source_ids=[source_id])))
 
+        word_matches = {both_first, both_second, alpha_only}
         assert ids_of("alpha beta") == {both_first, both_second}, "AND: both words are required"
-        assert ids_of("ALPHA") == ids_of("alpha") == {both_first, both_second, alpha_only}
-        assert alphabet not in ids_of("alpha"), "a word must not match as a prefix"
-        assert ids_of("alpha*") == ids_of("alpha"), "* must not act as a wildcard"
+        assert ids_of("ALPHA") == ids_of("alpha") == word_matches | {alphabet}
+        ranked = hit_ids(search_body(search_api, q="alpha", source_ids=[source_id]))
+        assert ranked[-1] == alphabet, f"a partial match must rank below the word matches: {ranked}"
+        assert ids_of("alpha*") == word_matches, "* must not act as a wildcard"
         assert ids_of("alpha OR zzz") == set(), "OR must not act as an operator"
         assert ids_of("title:alpha") == set(), "field:value must not select a field"
         for symbols_only in ("---", "*", "!!!"):
             empty = search_body(search_api, q=symbols_only, source_ids=[source_id])
             assert (empty["items"], empty["total"]) == ([], 0), (
-                f"a symbols-only q must give 0 hits, not all documents: {empty}"
+                f"a symbols-only q must not return all documents: {empty}"
             )
 
 
@@ -231,31 +214,35 @@ def test_a_word_in_the_title_and_another_in_the_summary_still_match_as_one_query
         assert ids_of("手順") == {doc_x, doc_z}
 
 
-def test_a_phrase_in_order_ranks_above_scattered_characters(
+def test_a_phrase_ranks_above_scattered_words_and_another_word_is_not_a_hit(
     search_api: SearchApi, synthetic_documents: SyntheticDocumentWriter
 ) -> None:
     """【何を確認するか】(SIT-82)
-    標準アナライザでは日本語が 1 文字ずつの語になるため、`東京都` が `京都` の文書にも(`東` が別の
-    位置にあれば)当たる(AND の限界)が、同じ語順で並ぶ `東京都` の文書がフレーズ加点で上位になること。
+    `東京都` が、単語の区切りが違う `京都` の文書には(`東` が別の位置にあっても)当たらないこと。`東京` と
+    `都` が離れた文書にも当たるが、同じ語順で並ぶ `東京都` の文書がフレーズの加点で上位になること。
 
     【前提と手順】
-    前提: 専用の `source_id` に 3 件。TOKYO(タイトル・本文に `東京都` が連続)、KYOTO_EAST(`京都` の文書で、
-    本文の別の位置に `東` がある)、KYOTO_ONLY(`東` を含まない `京都` の文書)。
+    前提: 専用の `source_id` に 4 件。TOKYO(タイトル・本文に `東京都` が連続)、SCATTERED(`東京` と `都` が
+    離れて現れる)、KYOTO_EAST(`京都` の文書で、本文の別の位置に `東` がある)、KYOTO_ONLY(`東` を
+    含まない `京都` の文書)。
     手順: `q=東京都`・`q=京都` を送る。
 
     【期待する結果とその根拠】
-    - `東京都` は TOKYO と KYOTO_EAST の 2 件(AND は文字単位。KYOTO_ONLY は `東` がないので当たらない)で、
-      TOKYO が先・`score` が大きい(フレーズ加点。SC 4.4・0004 B-6)。
-    - `京都` は 3 件すべて(`東京都` の中にも `京都` が連続しているため)。
+    - `東京都` は TOKYO と SCATTERED の 2 件(kuromoji の語 `東京`・`都` の AND。2-gram も `東京`・`京都` の
+      連続が必要。S 3.2)で、TOKYO が先・`score` が大きい(SC 4.4)。
+    - `京都` は TOKYO・KYOTO_EAST・KYOTO_ONLY の 3 件(`東京都` の中にも 2-gram の `京都` が連続している)。
+      SCATTERED は当たらない。
 
     【単体テストでは確認できず実機で確認する点】
-    実 OpenSearch での `should` のフレーズ句(`phrase`)の加点が、AND で当たった文書の並びを実際に変えること。
+    実 OpenSearch の kuromoji の区切りと、フレーズの句(`should`)の加点が、AND で当たった文書の並びを
+    実際に変えること。
     """
     with synthetic_documents.owned_source("phrase") as source_id:
-        tokyo, kyoto_east, kyoto_only = synthetic_documents.write(
+        tokyo, scattered, kyoto_east, kyoto_only = synthetic_documents.write(
             source_id,
             [
                 make_document("tokyo.txt", "東京都の案内", "東京都には多くの施設がある"),
+                make_document("scattered.txt", "東京の案内", "東京の施設は多い。都が運営している"),
                 make_document(
                     "kyoto-east.txt", "京都の案内", "京都には寺が多い。東の方角に山がある"
                 ),
@@ -264,8 +251,8 @@ def test_a_phrase_in_order_ranks_above_scattered_characters(
         )
 
         tokyo_result = search_body(search_api, q="東京都", source_ids=[source_id])
-        assert hit_ids(tokyo_result) == [tokyo, kyoto_east], (
-            f"AND matches both, the phrase ranks TOKYO first: {tokyo_result['items']}"
+        assert hit_ids(tokyo_result) == [tokyo, scattered], (
+            f"only TOKYO and SCATTERED match, the phrase ranks TOKYO first: {tokyo_result['items']}"
         )
         scores = [item["score"] for item in tokyo_result["items"]]
         assert scores[0] > scores[1] > 0, f"the phrase must add to the score: {scores}"
@@ -602,16 +589,27 @@ def test_digest_is_a_plain_string_taken_from_the_body_and_empty_without_a_body(
 
 # `digest` の 1 断片の最大長(S 2.7。契約の上限)。結合テストはアプリのコードを import しない。
 MAX_DIGEST_FRAGMENT_LENGTH = 300
-# 標準アナライザの 1 語の最大長。これより長い連続は、この長さごとの語に分かれる。
-TOKEN_MAX_LENGTH = 255
 UNBROKEN_RUN_LENGTH = 3000
+HEAD_INDEX = 0
 MIDDLE_INDEX = 1500
 TAIL_INDEX = 2900
-# 連続の中に 1 か所だけ置く、その連続の文字の並びに出てこない文字(当たりの位置を中央・末尾に置くため)。
-RARE_CHARACTERS = {
-    "kanji": ("\u9fa0", "\u9fa1"),
-    "hiragana": ("\u3093", "\u3092"),
-    "kanji_ext_b": ("\U0002a6d6", "\U0002a6d5"),
+# 連続の中の先頭・中央・末尾に 1 か所ずつ置き、そのまま `q` にする目印。どれも 2 字以上(1 文字は
+# 2-gram にならない)で、本文と同じ文字種の、連続の並びに現れない文字の組にする(本文のほかの位置に
+# 当たると、`digest` がそちらを中心にする)。kuromoji が 1 文字ずつの語に分けうる種類は、位置ごとに
+# 別の文字を使う。
+LONG_RUN_MARKERS = {
+    "kanji": ("\u9fa0\u9fa1", "\u9f9c\u9f9d", "\u9f98\u9f99"),
+    "hiragana": ("ぁぁ", "んん", "ゔゔ"),
+    "katakana": ("ァィ", "ゥヴ", "ォヮ"),
+    "ascii": ("qqjj", "kkxx", "vvww"),
+    "hex": ("0011", "aabb", "ccdd"),
+    "digits": ("3333", "5555", "7777"),
+    "fullwidth": ("ａａｂｂ", "ｃｃｄｄ", "ｅｅｆｆ"),  # noqa: RUF001
+    "kanji_ext_b": (
+        "\U0002a6d6\U0002a6d5",
+        "\U0002a6d4\U0002a6d3",
+        "\U0002a6d2\U0002a6d1",
+    ),
 }
 # 本文にある U+E000・U+E001 そのもの(要求の目印ではないので `digest` に残る。SC 5.4)。
 PUA_PAIR = "\ue000\ue001"
@@ -641,44 +639,31 @@ def long_runs() -> dict[str, str]:
 
 
 def with_planted(text: str, replacements: dict[int, str]) -> str:
-    """`text` の指定した位置の 1 文字を置き換える(長さは変えない)。"""
+    """`text` の指定した位置からを、置き換える文字列で上書きする(長さは変えない)。"""
     characters = list(text)
-    for index, character in replacements.items():
-        characters[index] = character
+    for index, replacement in replacements.items():
+        characters[index : index + len(replacement)] = replacement
     return "".join(characters)
 
 
 def long_run_documents() -> dict[str, tuple[str, dict[str, str | None]]]:
     """種類ごとの本文と、検索の `q`(キーワードなし、先頭・中央・末尾の当たり)。
 
-    1 文字が 1 語になる種類(漢字・ひらがな・4 バイトの漢字)は、先頭は最初の文字、中央・末尾は
-    本文に 1 か所だけ置いた珍しい文字を `q` にする。連続が 1 語になる種類(カタカナ・ASCII・16 進・数字・
-    全角英数)は、`TOKEN_MAX_LENGTH` ごとに語が分かれるので、その語(中央・末尾はその位置を含む語)を `q`
-    にする。どの `q` も、本文の中で最初に当たる位置の周りが `digest` に入る。
+    `q` は、本文の先頭・中央・末尾に置いた目印(`LONG_RUN_MARKERS`)。どれも本文に 1 回だけ現れるので、
+    当たりの位置が 1 か所に決まり、その周りが `digest` に入る。
     """
     documents: dict[str, tuple[str, dict[str, str | None]]] = {}
-    for kind, text in long_runs().items():
-        if kind in RARE_CHARACTERS:
-            middle, tail = RARE_CHARACTERS[kind]
-            text = with_planted(text, {MIDDLE_INDEX: middle, TAIL_INDEX: tail})
-            if kind == "kanji":
-                text = text[:PUA_INDEX] + PUA_PAIR + text[PUA_INDEX:]
-            queries: dict[str, str | None] = {
-                "no_keyword": None,
-                "head": text[0],
-                "middle": middle,
-                "tail": tail,
-            }
-        else:
-            middle_start = (MIDDLE_INDEX // TOKEN_MAX_LENGTH) * TOKEN_MAX_LENGTH
-            tail_start = (TAIL_INDEX // TOKEN_MAX_LENGTH) * TOKEN_MAX_LENGTH
-            queries = {
-                "no_keyword": None,
-                "head": text[:TOKEN_MAX_LENGTH],
-                "middle": text[middle_start : middle_start + TOKEN_MAX_LENGTH],
-                "tail": text[tail_start : tail_start + TOKEN_MAX_LENGTH],
-            }
-        documents[kind] = (text, queries)
+    for kind, run in long_runs().items():
+        head, middle, tail = LONG_RUN_MARKERS[kind]
+        text = with_planted(run, {HEAD_INDEX: head, MIDDLE_INDEX: middle, TAIL_INDEX: tail})
+        if kind == "kanji":
+            text = text[:PUA_INDEX] + PUA_PAIR + text[PUA_INDEX:]
+        for marker in (head, middle, tail):
+            assert text.count(marker) == 1, f"{kind}: {marker!r} must appear only once"
+        documents[kind] = (
+            text,
+            {"no_keyword": None, "head": head, "middle": middle, "tail": tail},
+        )
     return documents
 
 
@@ -692,10 +677,10 @@ def test_digest_with_a_long_unbroken_run_is_cut_to_the_maximum_around_the_hit(
     連続した部分文字列)こと。
 
     【前提と手順】
-    前提: 専用の `source_id` に、種類ごとの連続を本文にした文書(小さな文書)。1 文字が 1 語になる種類は、
-    中央・末尾の当たりに使う珍しい文字を 1 か所ずつ置く。漢字の本文の中央付近には、U+E000・U+E001 の
-    文字そのものを置く。
-    手順: 種類ごとに、キーワードなしと、先頭・中央・末尾に当たる `q` で検索する(`long_run_documents`)。
+    前提: 専用の `source_id` に、種類ごとの連続を本文にした文書(小さな文書)。先頭・中央・末尾に、本文の
+    ほかの位置に現れない目印(2〜4 字)を置く。漢字の本文の中央付近には、U+E000・U+E001 の文字そのものを
+    置く。
+    手順: 種類ごとに、キーワードなしと、先頭・中央・末尾の目印を `q` にして検索する(`long_run_documents`)。
 
     【期待する結果とその根拠】
     - どの検索も 200 で、対象の文書が当たり、`digest` の各断片が本文の連続した部分文字列で、300 コード
@@ -789,7 +774,7 @@ def test_source_includes_with_highlight_is_observed_directly_on_opensearch(
     """
     highlight = {
         "type": "unified",
-        "fields": {"content": {}},
+        "fields": {"content.kuromoji": {}},
         "fragment_size": 150,
         "number_of_fragments": 3,
         "no_match_size": 150,
@@ -825,7 +810,7 @@ def test_source_includes_with_highlight_is_observed_directly_on_opensearch(
                     "query": {
                         "bool": {
                             "filter": [{"term": {"source_id": source_id}}],
-                            "must": [{"match": {"content": "includesword"}}],
+                            "must": [{"match": {"content.kuromoji": "includesword"}}],
                         }
                     },
                     "_source": source_filter,
@@ -1363,49 +1348,86 @@ def distinct_characters(start: int, count: int, *, joiner: str = "") -> str:
     return "".join(chr(start + number) + joiner for number in range(count))
 
 
-def test_a_max_length_q_of_combining_marks_and_emoji_is_observed_for_the_clause_limit(
+# `q` の上限(NFC 後のコードポイント数。S 2.7)。結合テストはアプリのコードを import しない。
+MAX_KEYWORD_LENGTH = 100
+# NFKC で 18 文字(空白で区切られた 4 語)に展開される文字。100 個で、本文のハイライトの 2-gram が
+# OpenSearch の `max_clause_count`(既定 1,024)を超える(既知の制限。S の SAPI-P-49)。
+EXPANDING_CHARACTER = "\ufdfa"
+
+
+def test_a_max_length_q_hits_its_document_and_only_the_known_input_gives_503(
     search_api: SearchApi, synthetic_documents: SyntheticDocumentWriter
 ) -> None:
-    """【何を確認するか】(SIT-94。SAA-U-6。観察)
-    NFC 後に 256 コードポイントちょうどの `q` で、結合文字・絵文字・空白区切りの語のように
-    1 コードポイントが語になる(または複数の語になりうる)入力が、OpenSearch の `max_clause_count`
-    (既定 1,024)に当たって 400 → api の 503 になるかを、実機の挙動として `[observed]` に記録する。
+    """【何を確認するか】(SIT-94。search-api-architecture 13.3 の「最大長」)
+    NFC 後に 100 コードポイントの `q` が、複数の語や gram に展開される入力でも、OpenSearch の
+    `max_clause_count`(既定 1,024)を超えずに、実 API(ハイライトつき)で 200 になり、その入力を本文に
+    含む文書が当たること。既知の制限の 100 個の `ﷺ` は、それを本文に含む文書があるとき 503
+    `unavailable` になること。101 コードポイントは 400。
 
     【前提と手順】
-    前提: 専用の `source_id` に 1 件。
-    手順: 次の `q`(どれも NFC 後に 256 コードポイント)を送る。(a) 異なる CJK 文字 256 個、(b) 異なる絵文字・記号 256 個
-    (U+1F300〜)、(c) 異なる CJK 文字に結合文字(U+3099)を付けた 128 組、(d) 異なる CJK 文字 128 語を空白で区切ったもの
-    (255 コードポイント)。
+    前提: 専用の `source_id` に、入力ごとに 1 件(本文にその入力を含む)。
+    手順: (a) 異なる漢字 100 字、(b) 100 個の `㍿`、(c) 結合文字(U+3099)つきの漢字 50 組、(d) 空白区切りの
+    1 文字の語 50 個(99 コードポイント)、(e) 異なる絵文字 100 個を、`source_ids` のフィルタつきで送る。
+    次に 100 個の `ﷺ` を、それを含む文書を書く前と後に送る。101 コードポイントの `q` を送る。
 
     【期待する結果とその根拠】
-    - assertion は、応答が 200 か 503 `unavailable`(`retryable=true`)であること(500・接続断でない)。
-      どちらになったか、所要時間、`total` を `[observed]` に出す(設計は値を定めていない)。
+    - (a)〜(e) は 200 で、その入力の文書が当たる(`q` 全体の連続が本文にある。S 3.2 の (B))。
+    - 100 個の `ﷺ` は、含む文書があるとき 503 `unavailable`・`retryable=true`(本文のハイライトが gram ごとに
+      展開されて上限を超える。SC 4.9)。制限が変わったら、このテストで気づける。含む文書がないときの
+      結果は記録する。
+    - 101 コードポイントは 400 `invalid_request`(`q`・`range`)。
+    - 所要時間は `[observed]` に記録する(合否なし)。OpenSearch の `max_clause_count` は既定のままなので、
+      設定値は検査しない。
+
+    【単体テストでは確認できず実機で確認する点】
+    実 OpenSearch のアナライザの展開と、rewrite 後の節の数の上限。
     """
-    variants = {
-        "cjk_256": distinct_characters(0x4E00, 256),
-        "emoji_256": distinct_characters(0x1F300, 256),
-        "cjk_with_combining_128": distinct_characters(0x4E00, 128, joiner="゙"),
-        "cjk_words_128": " ".join(distinct_characters(0x4E00, 128)),
+    inputs = {
+        "kanji_100": distinct_characters(0x4E00, 100),
+        "square_kabushikigaisha_100": "\u337f" * 100,
+        "kanji_with_combining_50": distinct_characters(0x5000, 50, joiner="\u3099"),
+        "one_char_words_50": " ".join(distinct_characters(0x6000, 50)),
+        "emoji_100": distinct_characters(0x1F300, 100),
     }
     with synthetic_documents.owned_source("clause") as source_id:
-        synthetic_documents.write(
-            source_id, [make_document("c.txt", "節の確認", "前置き。" + variants["cjk_256"])]
+        written = synthetic_documents.write(
+            source_id,
+            [make_document(f"{label}.txt", label, f"前置き。{q}") for label, q in inputs.items()],
         )
         results: dict[str, Any] = {}
-        for label, q in variants.items():
-            assert len(unicodedata.normalize("NFC", q).strip()) <= 256, f"{label} is too long"
+        for (label, q), document_id in zip(inputs.items(), written, strict=True):
+            assert len(unicodedata.normalize("NFC", q)) <= MAX_KEYWORD_LENGTH, label
             started = time.monotonic()
-            response = search_api.search_documents(q=q, source_ids=[source_id])
-            seconds = round(time.monotonic() - started, 3)
-            if response.status_code == 200:
-                results[label] = {"status": 200, "total": response.json()["total"], "secs": seconds}
-                continue
-            error = expect_error(response, 503, "unavailable", expected_retryable=True)
-            results[label] = {"status": 503, "code": error["code"], "secs": seconds}
-        observed(
-            "SIT-94 SAA-U-6 q at 256 code points",
-            {label: (len(q), results[label]) for label, q in variants.items()},
+            body = search_body(search_api, q=q, source_ids=[source_id])
+            results[label] = {
+                "code_points": len(q),
+                "total": body["total"],
+                "secs": round(time.monotonic() - started, 3),
+            }
+            assert document_id in hit_ids(body), f"{label}: its document must be a hit: {body}"
+
+        expanding = EXPANDING_CHARACTER * MAX_KEYWORD_LENGTH
+        without_document = search_api.search_documents(q=expanding, source_ids=[source_id])
+        synthetic_documents.write(
+            source_id, [make_document("expanding.txt", "expanding", f"前置き。{expanding}")]
         )
+        started = time.monotonic()
+        with_document = search_api.search_documents(q=expanding, source_ids=[source_id])
+        expect_error(with_document, 503, "unavailable", expected_retryable=True)
+        results["expanding_100"] = {
+            "status_without_a_matching_document": without_document.status_code,
+            "status_with_a_matching_document": with_document.status_code,
+            "secs": round(time.monotonic() - started, 3),
+        }
+
+        too_long = expect_error(
+            search_api.search_documents(q=inputs["kanji_100"] + "字", source_ids=[source_id]),
+            400,
+            "invalid_request",
+            expected_retryable=False,
+        )
+        assert too_long["details"]["errors"] == [{"field": "q", "reason": "range"}]
+        observed("SIT-94 q at the maximum length", results)
 
 
 def test_a_very_long_url_is_observed_on_the_api_directly(

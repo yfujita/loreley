@@ -601,6 +601,35 @@ class SearchApi:
         return self._client.get(f"{SEARCH_API_PREFIX}/sources")
 
 
+# SEP-01 の応答と `items[]` のキー(search-api 3.4。項目は省略せず `null`)。
+SEARCH_RESPONSE_KEYS = {"items", "total", "limit", "offset"}
+SEARCH_ITEM_KEYS = {
+    "document_id",
+    "source_id",
+    "title",
+    "digest",
+    "summary",
+    "url",
+    "path",
+    "index_status",
+    "source_updated_at",
+    "score",
+}
+
+
+def search_body(search_api: SearchApi, **query: Any) -> dict[str, Any]:
+    """SEP-01 を呼び、200 の本文を返す(キーはすべて S 3.4 のとおりであることも確かめる)。"""
+    body = expect_json(search_api.search_documents(**query), 200)
+    assert set(body) == SEARCH_RESPONSE_KEYS, f"the SEP-01 body must have 4 keys: {set(body)}"
+    for item in body["items"]:
+        assert set(item) == SEARCH_ITEM_KEYS, f"an item must have the 10 keys: {set(item)}"
+    return dict(body)
+
+
+def hit_ids(body: dict[str, Any]) -> list[str]:
+    return [item["document_id"] for item in body["items"]]
+
+
 # --- OpenSearch の直接検証 ---
 
 
@@ -659,6 +688,24 @@ class OpenSearchProbe:
         response = self._http.post(f"/{index}/_search", json=body)
         assert response.status_code == 200, f"search {index} failed: {response.text[:300]}"
         return dict(response.json())
+
+    def version(self) -> str:
+        """OpenSearch 本体の版(`GET /` の `version.number`)。"""
+        response = self._http.get("/")
+        assert response.status_code == 200, f"GET / failed: {response.text[:300]}"
+        return str(response.json()["version"]["number"])
+
+    def plugin_versions(self) -> dict[str, str]:
+        """入っているプラグインの名前 → 版(`_cat/plugins`。ノードが 1 つなので重複しない)。"""
+        response = self._http.get("/_cat/plugins", params={"format": "json"})
+        assert response.status_code == 200, f"_cat/plugins failed: {response.text[:300]}"
+        return {row["component"]: row["version"] for row in response.json()}
+
+    def analyze(self, index: str, field: str, text: str) -> list[str]:
+        """`field` のアナライザ(マッピングが参照するもの)で `text` を解析した語。"""
+        response = self._http.post(f"/{index}/_analyze", json={"field": field, "text": text})
+        assert response.status_code == 200, f"analyze {field} failed: {response.text[:300]}"
+        return [token["token"] for token in response.json()["tokens"]]
 
     def index_exists(self, index: str) -> bool:
         """索引があるか(`HEAD /{index}`)。EP-15 が拒否したメソッドの未到達の確認に使う。"""
@@ -1566,12 +1613,14 @@ HEAVY_TEXT_UTF8_BYTES = 5 * 1024 * 1024
 LONG_TEXT_KINDS = ("ja_prose", "ascii_prose", "ja_unbroken")
 POSITIONS = ("start", "middle", "end")
 # 種類ごとの、先頭・中央・末尾に 1 回ずつ置く当たりの語(種類をまたいで当たらないよう別の語にする)。
-# 句読点のない連続(`ja_unbroken`)の当たりは、本文と同じ文字種(漢字)の 1 文字にする: 別の文字種
+# 句読点のない連続(`ja_unbroken`)の当たりは、本文と同じ文字種(漢字)にする: 別の文字種
 # (英字など)を挟むと、そこが区切りになって断片が短くなり、最悪の形(本文全体が 1 断片)を作れない。
+# 2 字以上にする: 1 文字は 2-gram にならず、連続の中で kuromoji の語に切り出される保証もない。
+# どの字も本文の漢字の範囲(`_KANJI_POOL`)の外にある。
 LONG_TEXT_MARKERS = {
     "ja_prose": {"start": "zqjastartmark", "middle": "zqjamiddlemark", "end": "zqjaendmark"},
     "ascii_prose": {"start": "zqasstartmark", "middle": "zqasmiddlemark", "end": "zqasendmark"},
-    "ja_unbroken": {"start": "\u9fa0", "middle": "\u9f9c", "end": "\u9f98"},
+    "ja_unbroken": {"start": "\u9fa0\u9fa1", "middle": "\u9f9c\u9f9d", "end": "\u9f98\u9f99"},
 }
 _KANJI_POOL = [chr(0x4E00 + n) for n in range(1500)]
 # 日本語の文章は漢字約 5 割・ひらがな約 5 割(すべて UTF-8 で 3 バイト)。ひらがなから U+3095・U+3096

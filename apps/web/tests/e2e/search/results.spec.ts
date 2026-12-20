@@ -115,10 +115,10 @@ test('URL のデータソースが 51 件以上なら、先頭の 50 件で検�
 })
 
 test('URL のキーワードが長すぎるときは、検索せず入力欄にエラーを出す', async ({ page }) => {
-  const api = await openWith(page, `./?q=${'a'.repeat(257)}`, {})
+  const api = await openWith(page, `./?q=${'a'.repeat(101)}`, {})
 
   await expect(keywordInput(page)).toHaveAttribute('aria-invalid', 'true')
-  await expect(page.getByRole('search')).toContainText('いまは 257 文字')
+  await expect(page.getByRole('search')).toContainText('いまは 101 文字')
   await expect(page.getByRole('heading', { level: 2 })).toHaveCount(0)
   expect(api.requests.documents).toHaveLength(0)
 })

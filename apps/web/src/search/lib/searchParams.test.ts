@@ -50,7 +50,7 @@ describe('readConditions: q', () => {
   })
 
   it('長すぎるキーワードは印を付け、URL から消さない', () => {
-    const keyword = 'a'.repeat(257)
+    const keyword = 'a'.repeat(101)
     const result = readConditions({ q: keyword })
 
     expect(result.conditions).toEqual(conditionsOf({ keyword, isKeywordTooLong: true }))
@@ -214,7 +214,7 @@ describe('viewOf', () => {
     ['条件なし', {}, 'idle'],
     ['キーワードだけ', { q: '経費' }, 'results'],
     ['データソースだけ', { source: 'a' }, 'results'],
-    ['長すぎるキーワード', { q: 'a'.repeat(257) }, 'results'],
+    ['長すぎるキーワード', { q: 'a'.repeat(101) }, 'results'],
     ['形式違いの source だけ', { source: ['-a', 'a b'] }, 'idle'],
     ['空白だけの q', { q: '  ' }, 'idle'],
     ['page だけ', { page: '3' }, 'idle'],

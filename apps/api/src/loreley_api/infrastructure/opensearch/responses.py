@@ -127,14 +127,17 @@ def parse_counted_search(response: object) -> CountedSearch:
     return CountedSearch(parsed.total, parsed.hits, parsed.aggregations)
 
 
-def parse_scored_search(response: object) -> ScoredPage:
+def parse_scored_search(response: object, *, highlight_field: str) -> ScoredPage:
     """Search API の検索(`track_total_hits: true`)の応答。`_score`・`highlight` を保持する。
 
+    `highlight_field` は、要求の本文でハイライトの対象にしたフィールド(応答の `highlight` のキー)。
     検証は `parse_counted_search` と同じ(`timed_out`・`_shards`・`hits.total` が `relation: eq`)。
     `sort` の値は読まない(応答に出さない)。
     """
     hits_section = as_mapping(_complete_search_body(response).get("hits"))
-    hits = tuple(_parse_scored_hit(hit) for hit in as_list(hits_section.get("hits")))
+    hits = tuple(
+        _parse_scored_hit(hit, highlight_field) for hit in as_list(hits_section.get("hits"))
+    )
     if "total" not in hits_section:
         raise ResponseShapeError("total is missing")
     return ScoredPage(total=_parse_total(hits_section["total"]), hits=hits)
@@ -220,14 +223,14 @@ def _parse_hit(hit: object) -> StoredRecord:
     )
 
 
-def _parse_scored_hit(hit: object) -> ScoredHit:
+def _parse_scored_hit(hit: object, highlight_field: str) -> ScoredHit:
     hit_mapping = as_mapping(hit)
     source = hit_mapping.get("_source")
     return ScoredHit(
         document_id=as_str(hit_mapping.get("_id")),
         source=as_mapping(source) if source is not None else {},
         score=_parse_score(hit_mapping.get("_score")),
-        highlight=_parse_highlight_fragments(hit_mapping.get("highlight")),
+        highlight=_parse_highlight_fragments(hit_mapping.get("highlight"), highlight_field),
     )
 
 
@@ -241,15 +244,15 @@ def _parse_score(score: object) -> float | None:
     return float(score)
 
 
-def _parse_highlight_fragments(highlight: object) -> tuple[str, ...]:
-    """`highlight.content` の文字列の配列。読めない値は、部分的に使わず空にする(SC 5.4)。
+def _parse_highlight_fragments(highlight: object, field: str) -> tuple[str, ...]:
+    """`highlight` の `field` の文字列の配列。読めない値は、部分的に使わず空にする(SC 5.4)。
 
     `highlight` は本文の補助情報で、`extract_failed` の文書や `no_match_size` のないときは欠落する。
     形の異常で検索全体を失敗にしない。
     """
     if not isinstance(highlight, Mapping):
         return ()
-    fragments = highlight.get("content")
+    fragments = highlight.get(field)
     if not isinstance(fragments, list) or not all(isinstance(item, str) for item in fragments):
         return ()
     return tuple(fragments)

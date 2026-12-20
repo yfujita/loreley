@@ -175,7 +175,7 @@ def test_all_the_parameters_omitted_is_a_keywordless_list_of_the_first_ten(
 
 # --- 400: S 3.6 の対応表の全行 ---
 
-LONG_Q = "あ" * 257
+LONG_Q = "あ" * 101
 SOURCE_ID_MAX_COUNT_PLUS_ONE = [("source_ids", f"s{i}") for i in range(51)]
 
 # (リクエストのクエリ, 期待する errors[])。表の上から下の行ごとに 1 件以上。
@@ -242,7 +242,7 @@ def test_every_row_of_the_validation_table_is_a_400_and_nothing_reaches_opensear
 @pytest.mark.parametrize(
     "query",
     [
-        [("q", "あ" * 256)],
+        [("q", "あ" * 100)],
         [("source_ids", f"s{i}") for i in range(50)],
         [("limit", "100"), ("offset", "9900")],
         [("limit", "1"), ("offset", "9999")],

@@ -616,9 +616,11 @@ class _InMemoryDocumentsReader:
     def __init__(self, store: _Store) -> None:
         self._store = store
         self.requested_bodies: list[Mapping[str, object]] = []
+        self.requested_highlight_fields: list[str] = []
 
-    def search(self, body: Mapping[str, object]) -> Result[ScoredPage]:
+    def search(self, body: Mapping[str, object], *, highlight_field: str) -> Result[ScoredPage]:
         self.requested_bodies.append(copy.deepcopy(dict(body)))
+        self.requested_highlight_fields.append(highlight_field)
         intercepted = self._store.behavior.enter("documents.search")
         if intercepted is not None:
             return intercepted.value

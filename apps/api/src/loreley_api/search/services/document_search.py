@@ -1,6 +1,7 @@
 """SEP-01 検索(SC 4.1。SD' 4.5・5.1)。"""
 
 from collections.abc import Callable
+from functools import partial
 
 from loreley_api.common.concurrency import CATEGORY_SEARCH, BlockingRunner
 from loreley_api.common.results import Failed
@@ -14,6 +15,7 @@ from loreley_api.search.base.models import (
 )
 from loreley_api.search.derivation.document_view import read_search_hit
 from loreley_api.search.query.builder import build_search_body
+from loreley_api.search.query.highlight import HIGHLIGHT_FIELD
 from loreley_api.search.services.unreadable_log import log_unreadable_document
 
 
@@ -39,7 +41,8 @@ class DocumentSearchService:
         # 目印が残る)。インスタンスには持たない(同時の要求の間で共有しない)。
         marks = self._new_marks()
         body = build_search_body(criteria, marks)
-        result = await self._runner.run(CATEGORY_SEARCH, self._documents.search, body)
+        search = partial(self._documents.search, highlight_field=HIGHLIGHT_FIELD)
+        result = await self._runner.run(CATEGORY_SEARCH, search, body)
         if isinstance(result, Failed):
             raise SearchUnavailableError()
 

@@ -216,11 +216,14 @@ def indexed_documents(opensearch: OpenSearchProbe, source_id: str) -> dict[str, 
 
 
 def search_phrase(opensearch: OpenSearchProbe, source_id: str, phrase: str) -> list[str]:
-    """本文に語順どおり `phrase` を含む文書の `external_id`(日本語の確認用)。"""
+    """本文に語順どおり `phrase` を含む文書の `external_id`(日本語の確認用)。
+
+    語順どおりの部分文字列は、2-gram のサブフィールド(`content.bi`)のフレーズで探す。
+    """
     query = {
         "bool": {
             "filter": [{"term": {"source_id": source_id}}],
-            "must": [{"match_phrase": {"content": phrase}}],
+            "must": [{"match_phrase": {"content.bi": phrase}}],
         }
     }
     return sorted(hit["_source"]["external_id"] for hit in opensearch.search(SEARCH_INDEX, query))

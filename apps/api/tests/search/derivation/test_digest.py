@@ -267,6 +267,17 @@ def test_a_hit_of_zero_length_is_in_the_middle() -> None:
     assert cut(mark_range(plain, 500, 0)) == plain[500 - N // 2 : 500 - N // 2 + N]
 
 
+def test_an_empty_mark_pair_before_a_later_hit_decides_the_window() -> None:
+    """ICU 正規化で展開される文字の直前に、当たりの長さが 0 の組が出ることがある(SC 5.4)。"""
+    plain = body_of(2_000)
+    fragment = (
+        f"{plain[:500]}{MARKS.start}{MARKS.end}{plain[500:1_500]}"
+        f"{MARKS.start}{plain[1_500:1_505]}{MARKS.end}{plain[1_505:]}"
+    )
+
+    assert cut(fragment) == plain[500 - N // 2 : 500 - N // 2 + N]
+
+
 def test_only_the_first_hit_decides_the_window_and_a_later_hit_may_be_outside() -> None:
     plain = body_of(2_000)
     fragment = (

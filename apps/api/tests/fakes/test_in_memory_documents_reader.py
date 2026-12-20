@@ -4,6 +4,8 @@ from loreley_api.common.results import Ok
 from loreley_api.infrastructure.opensearch import ScoredHit, ScoredPage, StoredRecord
 from tests.fakes.in_memory_readers import SEARCH_UNAVAILABLE, InMemoryReaders
 
+HIGHLIGHT_FIELD = "content.kuromoji"
+
 
 def test_search_returns_the_refreshed_documents_in_id_order_without_the_content() -> None:
     readers = InMemoryReaders()
@@ -12,7 +14,7 @@ def test_search_returns_the_refreshed_documents_in_id_order_without_the_content(
     readers.refresh_search()
     readers.put_document("d3", source_id="s", title="after refresh")  # 検索には見えない
 
-    result = readers.documents.search({"from": 0, "size": 10})
+    result = readers.documents.search({"from": 0, "size": 10}, highlight_field=HIGHLIGHT_FIELD)
 
     assert result == Ok(
         ScoredPage(
@@ -31,7 +33,7 @@ def test_search_cuts_the_window_given_by_from_and_size_and_keeps_the_total() -> 
         readers.put_document(f"d{number}", source_id="s")
     readers.refresh_search()
 
-    result = readers.documents.search({"from": 1, "size": 2})
+    result = readers.documents.search({"from": 1, "size": 2}, highlight_field=HIGHLIGHT_FIELD)
 
     assert isinstance(result, Ok)
     assert result.value.total == 5
@@ -43,7 +45,7 @@ def test_search_records_the_bodies_and_can_be_scripted() -> None:
     body = {"query": {"match_all": {}}, "size": 1}
     readers.behavior.inject("documents.search", SEARCH_UNAVAILABLE)
 
-    assert readers.documents.search(body) == SEARCH_UNAVAILABLE
+    assert readers.documents.search(body, highlight_field=HIGHLIGHT_FIELD) == SEARCH_UNAVAILABLE
     assert readers.documents.requested_bodies == [body]
     assert len(readers.behavior.calls_of("documents.search")) == 1
 

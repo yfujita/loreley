@@ -195,6 +195,17 @@ async def test_the_search_is_one_read_in_the_search_category(
     assert len(readers.behavior.calls) == 1
 
 
+@pytest.mark.parametrize("keyword", [None, "経費"])
+async def test_the_fragments_are_read_from_the_field_that_the_body_highlights(
+    readers: InMemoryReaders, service: DocumentSearchService, keyword: str | None
+) -> None:
+    """キーが食い違うと、`digest` が黙って `[]` になる(SAA-P-40)。"""
+    await service.search(search_criteria(keyword=keyword))
+
+    [body] = readers.documents.requested_bodies
+    assert list(body["highlight"]["fields"]) == readers.documents.requested_highlight_fields
+
+
 # --- ハイライトの目印(SC 5.2) ---
 
 

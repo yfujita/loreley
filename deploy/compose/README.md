@@ -14,20 +14,21 @@ OpenSearch・Indexer・Crawler・api・web を起動する compose 構成(MVP)�
 
 | サービス | 役割 | ホストへの公開 |
 | --- | --- | --- |
-| `opensearch` | 検索インデックスと Store 層のバックエンド(単一ノード、セキュリティ無効) | `127.0.0.1:9200` |
+| `opensearch` | 検索インデックスと Store 層のバックエンド(単一ノード、セキュリティ無効)。公式イメージに日本語解析のプラグインを加えた独自イメージ `loreley-opensearch` を `infra/opensearch/Dockerfile` からビルドする | `127.0.0.1:9200` |
 | `opensearch-init` | インデックス(`loreley-documents-000001` とエイリアス `loreley-documents`、`loreley-deletions`、`loreley-jobs`、`loreley-sources`)を作る使い捨てコンテナ。冪等。作成後は終了する | なし |
 | `indexer` | `apps/indexer` をビルドして起動。`opensearch` が healthy で、`opensearch-init` が正常終了してから起動する | `127.0.0.1:8000` |
 | `crawler` | `apps/crawler` をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了、`indexer` が healthy になってから起動する。検索対象のディレクトリを `:ro` で mount する(後述の「`crawler` サービス」) | なし(設計書どおり。結合テストの上書き `tests/integration/crawler/compose.test.yaml` だけが `127.0.0.1:8001` に publish する。後述「ループバックのみ公開する理由」) |
 | `api` | `apps/api`(Admin API)をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了してから起動する。`crawler`・`indexer`・`web` は待たない(後述の「`api` サービス」)。**認証がない** | なし(内部ネットワークの `api:8080` だけ。`web` が `/api/` で中継する。結合テストの上書き `tests/integration/api/compose.test.yaml` だけが `127.0.0.1:8080` に publish する) |
 | `web` | `apps/web` をビルドして起動(Nginx。Search View(`/search/`)と Admin View(`/admin/`)の静的配信と、`/api/` の `api` への中継)。`api` が healthy になってから起動する(後述の「`web` サービス」)。**`/api/` を通じて認証なしの破壊的操作ができる** | `127.0.0.1:8090`(コンテナ内は 80 固定) |
 
-スキーマと init スクリプトは `infra/opensearch/` にある。
+スキーマ、init スクリプト、`opensearch` の Dockerfile は `infra/opensearch/` にある。
 
 ## 前提
 
 - Docker と docker compose v2(確認した版: Docker 20.10.13、compose v2.3.3。`up --wait` は使わない。後述)
 - Docker に割り当てるメモリは **4GB 以上を推奨**。OpenSearch の JVM ヒープは既定 512m(最大 512MiB を実測で確認)で、Docker VM のメモリが約 4GB の環境を想定している。確認環境(約 3.8GiB)でのアイドル時の使用メモリは、OpenSearch 約 855MiB、Indexer 約 56MiB(OpenSearch 2.19.7 での測定。Crawler と 3.9.0 の使用量は測定していない)。OpenSearch・Indexer・Crawler を同時に起動して、Crawler の結合テストは全件成功した。ほかの重いコンテナを同時に動かさない
 - ホストのポート `9200`(OpenSearch)・`8000`(Indexer)・`8090`(web)が空いていること(`.env` で変えられる)。Crawler と api はホストに公開しない(結合テストの実行時だけ、Crawler は `8001`、api は `8080`)
+- `opensearch` のイメージのビルドには、`artifacts.opensearch.org` への接続が必要(プラグインを取得する)。実行時は不要
 - `web` のイメージのビルドには、npm レジストリへの接続が必要(Node のビルドステージで `npm ci` を実行する)。実行時の `web` は外部と通信しない
 - **未確認**(Mac でのみ実施):
   - Linux の `vm.max_map_count`。262144 未満だと OpenSearch が起動しない場合がある。必要なら `sysctl -w vm.max_map_count=262144`(Docker Desktop(Mac)では必要なかった)。`scripts/run-indexer-integration-test.sh` は、Linux で値が低いと警告を出す(この警告も未確認)
@@ -44,7 +45,7 @@ cp .env.example .env
 
 | 変数 | 既定 | 説明 |
 | --- | --- | --- |
-| `OPENSEARCH_VERSION` | `3.9.0` | OpenSearch のイメージのタグ |
+| `OPENSEARCH_VERSION` | `3.9.0` | OpenSearch の版。ベースの公式イメージのタグ、プラグインの版、独自イメージのタグ(`loreley-opensearch:<版>`)に使う |
 | `OPENSEARCH_HEAP_SIZE` | `512m` | JVM ヒープ(`-Xms` と `-Xmx` の両方に使う) |
 | `OPENSEARCH_HOST_PORT` | `9200` | OpenSearch のホスト側ポート |
 | `INDEXER_HOST_PORT` | `8000` | Indexer のホスト側ポート |
@@ -87,12 +88,26 @@ docker compose down -v                # 停止してデータ(名前付きボリ
 
 - **`up --wait` は使わない**: compose v2.3.3 では、全サービスが Healthy / Exited(0) になったあとも `up -d --wait` が戻らない(2 回再現。原因の特定はしていない)。起動済みのスタックに対して `--wait` なしの `up -d` を再実行すると 3 秒で戻った(クリーン起動では次の「起動の所要時間」のとおり時間がかかる)。`up -d` は、`opensearch` が healthy になり `opensearch-init` が正常終了するのを待ってから `indexer` を起動し、`indexer` が healthy になってから `crawler` を起動する。起動完了は `docker compose ps` で確認する。`--wait-timeout` もこの版には無い。待機つきで起動したいときは、`docker compose ps` を一定間隔で確認する形にする(`scripts/run-indexer-integration-test.sh` が実装している)
 - **起動の所要時間**(1 回の実測。目安。実装担当の報告による。ログは保存していない): クリーンな状態からイメージのビルドを含めた `up -d --build` が初回約 90 秒、そのあと healthy になるまで約 20 秒(いずれも OpenSearch 2.19.7 での値。3.9.0 は後述の「OpenSearch のバージョン固定方針」)。ビルドのキャッシュがあれば短い
+- **日本語の全文検索に対応する前の版から更新するとき**: 後述の「日本語の全文検索に対応する前の版からの更新」の手順でデータを作り直す
 - **初期化**: インデックスは `opensearch-init` が起動のたびに確認し、無いものだけ作る(冪等)。既存のインデックスは変更しない。再実行すると、すべて `skip` と表示して終了する(確認済み)。検索インデックスは、エイリアス `loreley-documents` の有無で判定する。再インデックスでエイリアスを `-000002` に付け替えて `-000001` を削除した状態でも、空の `-000001` は作り直さない(その状態を模擬して確認済み)
 - **マッピングを変えたいとき**: `infra/opensearch/schema/*.json` を直しても、既存のインデックスは、`loreley-jobs` を除いて変わらない(init は既存を変更しない。検索インデックスと `loreley-deletions`・`loreley-sources` は `dynamic: strict` なので、定義にない項目を書くと拒否される)。`loreley-jobs` だけは、init が起動のたびに `jobs.json` の項目のうち不足しているものを `PUT _mapping` で足す(拡張前に作ったボリュームでも、Crawler が使う `record_type`・`status` などで検索できる。型が違う項目は 400 で init が失敗して止まる。実機で確認済み)。足した項目は、すでに入っている文書を再索引しない(ジョブ記録は Crawler が更新のたびに書き直す)。ほかのインデックスは、開発用のデータを消してよいなら、`docker compose down -v` でボリュームごと消して、`up -d` で作り直す。**データを残したまま変える手順(再インデックス)は、本タスクでは未確認**(対象外。設計は `apps/indexer/README.md` 8 章と arch 11 章)
 - **クロール中に Indexer を再起動・停止しない**: Crawler の Indexer 呼び出しの再試行は待ち合計が約 3 秒で、Indexer の再起動(停止から受付再開まで約 4〜5 秒)より短いため、クロール中の再起動・停止でジョブが約 3〜5 秒後に `failed`(`indexer_unavailable`)になる(実測。1 台の開発用 Mac)。失敗したらクロールを再実行する。Indexer 専用の再試行設定は #71 で扱う
 - **全体を `down` → `up -d` したときの所要時間(OpenSearch 3.9.0・ヒープ 512m・Docker VM は CPU 2。3 回の実測。上の 1 回の目安とは別の測定)**: `up -d` が返るまで 74〜83 秒(OpenSearch の JVM 起動が支配的で、サービスごとの healthy の時刻は測っていない。この間に OpenSearch・Indexer が healthy になっている)、全サービスが healthy まで 89〜99 秒。OpenSearch の healthcheck の許容(最大 180 秒)に対し、`up -d` が返るまでの時間でも約 2.2 倍の余裕がある。Crawler・web は `up -d` が返った後、interval の分(最大 15 秒)遅れて healthy になる
 - **停止**: Indexer は SIGTERM を受けると `Shutting down` → `Application shutdown complete` と出して、1 秒で終了コード 0 で止まる(`stop_grace_period` は 30 秒)
 - 結合テストなど、開発用スタックと分けたい場合は `-p <プロジェクト名>` を付ける(ボリュームも別になる)。結合テストは `scripts/run-indexer-integration-test.sh`(`opensearch opensearch-init indexer` だけを起動)と `scripts/run-crawler-integration-test.sh`(`crawler` も起動)が `-p loreley-it` で起動して実行し、終わると `down -v` で消す。Admin API の結合テスト(`scripts/run-api-integration-test.sh`)は、`opensearch opensearch-init indexer crawler api web` を同じプロジェクト名で起動する(`web` のビルドに npm レジストリへの接続が要る。`web` は `127.0.0.1:8090` に publish されるので、このポートも空いている必要がある)。**3 つのスクリプトはプロジェクト名とホストのポート(9200・8000)が同じため、同時には実行できない**。開発用のスタックに向けて結合テストを実行しない(テストはデータを削除しない)
+
+### 日本語の全文検索に対応する前の版からの更新
+
+検索インデックスの定義(アナライザとサブフィールド)が変わったので、**データを作り直す**。
+
+```sh
+docker compose down -v          # ボリュームごと削除する
+docker compose up -d --build    # 起動し直す。opensearch-init が新しい定義で索引を作る
+```
+
+- `down -v` は `opensearch-data` ボリュームを消す。検索インデックスに加えて、**データソース設定(`loreley-sources`)・ジョブ履歴(`loreley-jobs`)・削除結果(`loreley-deletions`)も消える**。起動後に、データソースを登録し直して再クロールする。開発環境向けの手順で、データを残したまま移行する手順はない(リリース前のため)
+- 作り直さずに起動すると、`opensearch-init` はエイリアス `loreley-documents` があるので索引を作り直さない。旧い定義の索引に新しいクエリを送ることになり、**キーワード検索がエラーにならず 0 件になる**。起動時にこの状態を検出する仕組みはない
+- コードを以前の版に戻しても、作成済みの索引の定義は戻らない。戻すときも `down -v` で作り直す
 
 ## `crawler` サービス
 
@@ -201,9 +216,12 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 
 ## OpenSearch のバージョン固定方針
 
-- イメージは `opensearchproject/opensearch:3.9.0`。パッチまでのタグで固定し、`latest` は使わない(取得のたびに変わらないため、再現できる)。ダイジェストは固定しない(タグの固定で足りると判断した)
+- `opensearch` のイメージは、`opensearchproject/opensearch:3.9.0` に `analysis-kuromoji` と `analysis-icu` を加えた `loreley-opensearch:3.9.0`(`infra/opensearch/Dockerfile`。公式イメージと取り違えないように名前を分ける)。`opensearch-init` は HTTP で索引を作るだけなので、公式イメージのまま使う
+- ベースの公式イメージは、パッチまでのタグで固定し、`latest` は使わない(取得のたびに変わらないため、再現できる)。ダイジェストは固定しない(タグの固定で足りると判断した)
+- 本体とプラグインの版は一致が必要。Dockerfile はプラグインを名前で指定して導入するので、本体と同じ版が取得され、版は `OPENSEARCH_VERSION` の 1 か所で決まる。版を変えたら `docker compose up -d --build` でビルドし直す
+- Indexer・Crawler・api の結合テストも、この独自イメージを使う(各 `compose.test.yaml` が `compose.yaml` に重ねるため)
 - 3.9.0 を選んだ理由: 2026-11-13 時点で Docker Hub にある最新の版のため。Indexer が使う opensearch-py は 3.2.0(PyPI の最新)。この組み合わせで結合テストが通ることを確認した。以前の既定は 2.19.7(2.19 は maintenance 系列で、opensearch-py 3.2.0 の CI が検証対象とする系列)で、同じ結合テストが通っていた
-- バージョンは `.env` の `OPENSEARCH_VERSION` で変えられる。上げるときは、結合テスト(`tests/integration/indexer`)を通してから使う
+- バージョンは `.env` の `OPENSEARCH_VERSION` で変えられる。上げるときは、結合テスト(`tests/integration/indexer`・`crawler`・`api`)を通してから使う。索引の作り直しが要るかも確認する
 - 確認した実体(参考): `opensearchproject/opensearch:3.9.0`(ダイジェスト `sha256:3b55f6b6249cfdb92b52ee59adc8a266203ba9ef9f5d82544fad6f1af2f3609e`、build_hash `4ee42a94`、Lucene 10.5.1、JDK 25.0.4.1)。単一ノード・セキュリティプラグイン無効(`DISABLE_SECURITY_PLUGIN`)で起動し、Indexer が接続して起動時の整理まで完了し、結合テスト 40 件が通ることを確認した(結果は [indexer-integration.md](../../docs/v0.x/test-results/indexer-integration.md))
 - 3.9.0 は、ヒープ 512m の環境で起動に 1〜2 分かかった(1 回の測定の目安。2.19.7 より遅い)。ヘルスチェックの `start_period` は 60 秒のまま(猶予は 60 秒 + 10 秒 × 12 回)で、結合テストは 3.9.0 で 2 回成功した。ただし初回の 1 回は、`opensearch` が unhealthy になって起動に失敗した(原因は未特定)。環境が遅く、この猶予を超える場合は、`compose.yaml` の `start_period` を延ばす
 - 2.19.7 と 3.9.0 以外のバージョンは未確認
@@ -225,6 +243,11 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 - 事象: compose v2.3.3 で、全サービスが `Healthy` / `Exited(0)` になったあとも、コマンドが戻らない(2 回再現)
 - 対処: `--wait` を付けずに `docker compose up -d` を使い、`docker compose ps` で opensearch・indexer が healthy になるのを確認する。すでに待ち続けている場合は、そのコマンドを中断してよい(実機では、中断したあともスタックは起動したままだった。`ps` で確認する。なお、`timeout` 相当で docker CLI だけを止めると、compose のプロセスが残ることがあった)
 - 原因は特定していない(`opensearch-init` のような終了済みの使い捨てサービスを待ち続けている可能性があるが、未確認)。新しい compose では直っている可能性があるが、未確認
+
+### `opensearch` のビルドが失敗する(想定。未確認)
+
+- 想定: `docker compose up -d --build` の `opensearch` のビルドで、`opensearch-plugin install` が `artifacts.opensearch.org` に接続できず失敗する
+- 対処(案): ネットワーク(プロキシなど)を確認して、ビルドをやり直す。オフラインでの導入手順は用意していない
 
 ### ポートが衝突する
 

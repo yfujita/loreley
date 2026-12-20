@@ -1,6 +1,6 @@
 """`q` の処理(S 2.4。SC 4.6・13.1・13.7)。
 
-順序は、(1) 前後の空白を除く → (2) NFC → (3) 空ならキーワードなし → (4) 256 コードポイントの判定。
+順序は、(1) 前後の空白を除く → (2) NFC → (3) 空ならキーワードなし → (4) 100 コードポイントの判定。
 全角文字・結合文字・絵文字は、見た目で取り違えないよう、Unicode の名前(`\\N{...}`)で書く。
 """
 
@@ -56,7 +56,7 @@ def test_the_surrounding_whitespace_is_removed_and_the_inner_whitespace_is_kept(
 
 
 def test_nfd_is_normalized_to_nfc() -> None:
-    """標準アナライザは正規化をせず、NFC の索引に NFD の `q` は当たらない(V-8d)。"""
+    """`q` は NFC にそろえてから長さを数える(アナライザの正規化とは別に、API の契約)。"""
     assert normalize_keyword(GA_NFD).text == GA_NFC
     assert (
         normalize_keyword("e\N{COMBINING ACUTE ACCENT}").text
@@ -132,17 +132,17 @@ def test_a_dsl_like_q_is_kept_as_it_is_so_that_it_becomes_plain_words(raw: str) 
     assert result.too_long is False
 
 
-def test_the_length_limit_is_256_code_points() -> None:
-    assert normalize_keyword("a" * 256).too_long is False
-    assert normalize_keyword("a" * 257).too_long is True
+def test_the_length_limit_is_100_code_points() -> None:
+    assert normalize_keyword("a" * 100).too_long is False
+    assert normalize_keyword("a" * 101).too_long is True
 
 
 def test_the_length_is_counted_in_code_points_not_in_utf_16_units_or_bytes() -> None:
     """絵文字は UTF-16 では 2 単位・UTF-8 では 4 バイトだが、1 コードポイントと数える。"""
-    assert normalize_keyword(GRINNING_FACE * 256).too_long is False
-    assert normalize_keyword(GRINNING_FACE * 257).too_long is True
-    assert normalize_keyword("経" * 256).too_long is False
-    assert normalize_keyword("経" * 257).too_long is True
+    assert normalize_keyword(GRINNING_FACE * 100).too_long is False
+    assert normalize_keyword(GRINNING_FACE * 101).too_long is True
+    assert normalize_keyword("経" * 100).too_long is False
+    assert normalize_keyword("経" * 101).too_long is True
 
 
 def test_combining_marks_and_emoji_sequences_are_counted_per_code_point() -> None:
@@ -153,39 +153,39 @@ def test_combining_marks_and_emoji_sequences_are_counted_per_code_point() -> Non
     combining = "x\N{COMBINING ACUTE ACCENT}\N{COMBINING CIRCUMFLEX ACCENT}\N{COMBINING TILDE}"
 
     assert len(family) == 5
-    assert normalize_keyword(family * 51).too_long is False  # 255
-    assert normalize_keyword(family * 52).too_long is True  # 260
+    assert normalize_keyword(family * 20).too_long is False  # 100
+    assert normalize_keyword(family * 21).too_long is True  # 105
     assert len(unicodedata.normalize("NFC", combining)) == 4
-    assert normalize_keyword(combining * 64).too_long is False  # 256
-    assert normalize_keyword(combining * 64 + "a").too_long is True  # 257
+    assert normalize_keyword(combining * 25).too_long is False  # 100
+    assert normalize_keyword(combining * 25 + "a").too_long is True  # 101
 
 
 def test_the_length_is_judged_after_nfc() -> None:
     """NFC で短くなる入力(結合文字が合成される)は、NFC の後で判定する。"""
-    nfd_400 = GA_NFD * 200  # 400 コードポイント。NFC なら 200
-    assert len(nfd_400) == 400
+    nfd_160 = GA_NFD * 80  # 160 コードポイント。NFC なら 80
+    assert len(nfd_160) == 160
 
-    result = normalize_keyword(nfd_400)
+    result = normalize_keyword(nfd_160)
 
     assert result.too_long is False
-    assert result.text == GA_NFC * 200
+    assert result.text == GA_NFC * 80
 
 
 def test_the_boundary_is_judged_on_the_nfc_string() -> None:
-    """NFC の後で 256 なら通り、257 なら超過(NFD で書いても同じ)。"""
-    assert normalize_keyword(GA_NFD * 256).too_long is False
-    assert normalize_keyword(GA_NFD * 257).too_long is True
-    assert normalize_keyword(GA_NFD * 256).text == GA_NFC * 256
+    """NFC の後で 100 なら通り、101 なら超過(NFD で書いても同じ)。"""
+    assert normalize_keyword(GA_NFD * 100).too_long is False
+    assert normalize_keyword(GA_NFD * 101).too_long is True
+    assert normalize_keyword(GA_NFD * 100).text == GA_NFC * 100
 
 
 def test_the_length_is_judged_after_the_surrounding_whitespace_is_removed() -> None:
     """前後の空白は数えない(空白を除いてから判定する)。"""
-    assert normalize_keyword(IDEOGRAPHIC_SPACE * 10 + "a" * 256 + " " * 10).too_long is False
-    assert normalize_keyword(IDEOGRAPHIC_SPACE * 10 + "a" * 257 + " " * 10).too_long is True
+    assert normalize_keyword(IDEOGRAPHIC_SPACE * 10 + "a" * 100 + " " * 10).too_long is False
+    assert normalize_keyword(IDEOGRAPHIC_SPACE * 10 + "a" * 101 + " " * 10).too_long is True
 
 
 def test_too_long_keeps_the_normalized_text() -> None:
-    result = normalize_keyword("a" * 300)
+    result = normalize_keyword("a" * 150)
 
     assert result.too_long is True
-    assert result.text == "a" * 300
+    assert result.text == "a" * 150

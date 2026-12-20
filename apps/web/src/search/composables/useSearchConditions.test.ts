@@ -8,7 +8,7 @@ import { useSearchConditions } from './useSearchConditions'
 
 const OVER_LIMIT_SOURCES = Array.from({ length: 51 }, (_, i) => `s${String(i).padStart(2, '0')}`)
 const overLimitPath = `/?${OVER_LIMIT_SOURCES.map((id) => `source=${id}`).join('&')}`
-const TOO_LONG = 'あ'.repeat(257)
+const TOO_LONG = 'あ'.repeat(101)
 
 async function mountAt(initialPath: string) {
   const refetchSearch = vi.fn()

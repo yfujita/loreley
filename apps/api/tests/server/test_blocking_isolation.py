@@ -183,12 +183,12 @@ class BlockingDocumentsReader:
         with self._lock:
             return self._num_entered
 
-    def search(self, body: Mapping[str, object]) -> Result[ScoredPage]:
+    def search(self, body: Mapping[str, object], *, highlight_field: str) -> Result[ScoredPage]:
         with self._lock:
             self._num_entered += 1
         # 取りこぼしても、テストが固まらないよう期限を付ける(通常は `release` で戻る)。
         self.release.wait(timeout=WAIT_LIMIT_SECONDS)
-        return self._delegate.search(body)
+        return self._delegate.search(body, highlight_field=highlight_field)
 
     def get(self, document_id: str, fields: Sequence[str]) -> Result[StoredRecord | None]:
         return self._delegate.get(document_id, fields)

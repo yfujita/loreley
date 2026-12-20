@@ -42,7 +42,7 @@ Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`d
 リポジトリのルートで、スクリプトを実行する。スタックの起動、起動の待機、pytest、後始末(`down -v` と `data/` の削除)までを行う。
 
 ```sh
-scripts/run-api-integration-test.sh                  # 全件(142 テスト。Admin 41 + Search 16 + 基盤の確認 85。5 MiB 級・実測の 19 テストは既定で skip)
+scripts/run-api-integration-test.sh                  # 全件(187 テスト。Admin 41 + Search 61 + 基盤の確認 85。5 MiB 級・実測の 19 テストは既定で skip)
 scripts/run-api-integration-test.sh --keep           # 終了後もスタックと data/ を残す(デバッグ用)
 scripts/run-api-integration-test.sh -k test_30       # 1 ファイルだけ(ファイル名の語で絞る)
 scripts/run-api-integration-test.sh -k "test_30 or test_40"   # 複数ファイル
@@ -144,7 +144,7 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 41 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 16 テスト(`test_80_search.py`)。合計 57 テスト。スタックに接続しない基盤の確認(`test_05_guards.py`。78 テスト。下の「基盤の確認」)があり、通常の全件は 135 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 41 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 61 テスト(`test_80_search.py` の 16 テストと、`test_81_search_japanese.py` の 45 テスト)。合計 102 テスト。スタックに接続しない基盤の確認(`test_05_guards.py`。85 テスト。下の「基盤の確認」)があり、通常の全件は 187 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
 
 | ID | ファイル | EP | 何を確認するか |
 | --- | --- | --- | --- |
@@ -179,28 +179,44 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 | AIT-92 | `test_90_component_failures.py` | 全 | OpenSearch 停止: 読み取りの EP と EP-15 は 503 `unavailable`(EP-15 の `message` は固定文で、送ったパスを載せない)、EP-13 の `opensearch` が `abnormal`、EP-14 と `/healthz` は 200、EP-06 は 503。復旧後に 4 サービスが healthy になり、読み取り・EP-15 とクロールが戻る。**Search の 3 エンドポイントも停止中は 503 `unavailable`・`retryable=true`、復旧後は正常に応答する**(合成文書は再起動後も残る) |
 | AIT-93 | `test_90_component_failures.py` | 全 | web 停止: EP-13 の `web` だけが `abnormal`(`reason` は `connection_refused` か `name_not_resolved`。実測値を `[observed]` で記録)、他は `normal`。EP-01・09・12・14 と `/healthz` は 200。復旧後に EP-13 の 5 つが `normal` に戻る |
 
-### Search API のシナリオ(SIT。`test_80_search.py`)
+### Search API のシナリオ(SIT。`test_80_search.py`・`test_81_search_japanese.py`)
 
 SEP-01 は `GET /api/search/v1/documents`、SEP-02 は `GET /api/search/v1/documents/{document_id}`、SEP-03 は `GET /api/search/v1/sources`(設計は `docs/v0.x/system-design/api/search/`)。合成文書(`SyntheticDocumentWriter`。「合成文書の安全条件」)を使うシナリオは、テストごとに `it-search-` で始まる専用の `source_id` を作る。期待値は検索結果から導かず、文書を作ったテストの側(`document_id` の独立実装・書いた日付)と OpenSearch の直読みで決める。
 
 | ID | 対象 | 何を確認するか |
 | --- | --- | --- |
-| SIT-80 | SEP-01 | AND(`alpha beta` は両方を含む文書だけ)、大文字小文字を区別しない、`alphabet` に前方一致しない、`*`・`OR`・`field:value` が演算子にならない、記号のみの `q`(`---`・`*`・`!!!`)が全件でなく 200・0 件 |
+| SIT-80 | SEP-01 | AND(`alpha beta` は両方を含む文書だけ)、大文字小文字を区別しない、部分一致(`alpha` → `alphabet`)は単語として一致する文書より下位、`*`・`OR`・`field:value` が演算子にならない(`alpha*` は `alphabet` に当たらない)、記号のみの `q`(`---`・`*`・`!!!`)は、その並びを含む文書がなければ全件でなく 200・0 件 |
 | SIT-81 | SEP-01 | `経理 手順`(`経理` がタイトルだけ、`手順` が要約だけ)が `cross_fields` + AND で 1 件に当たる。`経理`・`手順` の単独の当たり |
-| SIT-82 | SEP-01 | `東京都` が `京都`(`東` が別の位置にある文書)にも当たるが、`東京都` の文書がフレーズ加点で上位(`score` が大きい)。`東` のない `京都` の文書は当たらない |
+| SIT-82 | SEP-01 | `東京都` は `京都` の文書(`東` が別の位置にあっても)に当たらない。`東京` と `都` が離れた文書には当たり、`東京都` が連続する文書がフレーズ加点で上位(`score` が大きい)。`京都` は `東京都` の文書にも当たる |
 | SIT-83 | SEP-01 | キーワードなしの並びが `source_updated_at` 降順 → 同日時は `document_id` 昇順 → 日付なしは末尾(その中も `document_id` 昇順)。`score` は `null`、ページをまたいでも重複・取りこぼしがない |
 | SIT-84 | SEP-01 | `source_ids` の絞り込み(複数は OR・繰り返しの形)、存在しない ID は 200・0 件、`offset` が `total` 以上は 200・`items=[]` |
 | SIT-85 | SEP-01 | 合成文書 10,001 件(Bulk)で `total` が 10,001(キーワードあり・なし)、`offset + limit` = 10,000 は 200(末尾の位置の文書が計算どおり)、10,001 は 400 `invalid_request`(`offset`・`range`)。Bulk・検索・削除の所要時間を `[observed]` |
 | SIT-86 | SEP-01 | `digest` が強調の印・要求の目印のないプレーンな本文の断片(`<script>`・`&amp;` が元のまま。本文自体の U+E000・U+E001 は残る。4 バイトの絵文字が割れない)、当たりが本文にないときは本文の先頭、`extract_failed` は `[]`(`summary` も `null`)、キーワードなしでも本文の先頭 |
-| SIT-87 | SEP-01 | 句読点・語区切りのない長い連続(漢字・ひらがな・カタカナ・空白なし ASCII・16 進・数字・全角英数・4 バイトの漢字。各 3,000 コードポイント)で、`digest` の各断片が 300 コードポイント以下で本文の部分文字列、キーワードあり(先頭・中央・末尾の当たり)は当たりの語が断片に入る(当たり位置を保つ)、キーワードなしは本文の先頭 300、本文自体の U+E000・U+E001 が残り、応答が壊れない。断片の長さを `[observed]` |
+| SIT-87 | SEP-01 | 句読点・語区切りのない長い連続(漢字・ひらがな・カタカナ・空白なし ASCII・16 進・数字・全角英数・4 バイトの漢字。各 3,000 コードポイント)で、`digest` の各断片が 300 コードポイント以下で本文の部分文字列、キーワードあり(先頭・中央・末尾に置いた、本文のほかの位置に現れない 2〜4 字の目印を `q` にする)は目印が断片に入る(当たり位置を保つ)、キーワードなしは本文の先頭 300、本文自体の U+E000・U+E001 が残り、応答が壊れない。断片の長さを `[observed]` |
 | SIT-88 | OpenSearch 直接 | SAA-U-7: `_source.includes` と `highlight` の併用を、`excludes` と並べて `[observed]`(assertion は 200・1 件だけ) |
 | SIT-89 | SEP-02 | 全文・範囲(`offset`・`max_length`)・`next_offset` でのページ連結が、絵文字・結合文字を含む本文でコードポイント単位。150,000 コードポイントの本文を `max_length=100000` で 2 回に分けて取得、`max_length=100001` は 400 |
 | SIT-90 | SEP-02 | `offset` が本文の長さ以上(int64 の最大を含む)は 200・`content=""`、int64 超は 400。空の本文、`extract_failed`(`content`・`total_length` が `null`)、`truncated=true` は範囲外の `offset` でも索引の値のまま |
 | SIT-91 | SEP-02 | 存在しない・削除済みの `document_id` は 404 `document_not_found`、大文字・63 桁・65 桁・16 進以外は 400 `invalid_request`(`document_id`・`format`) |
 | SIT-92 | SEP-03・EP-01 | SEP-03 の全行(`document_count`・`last_crawl`・`last_completed_at`・`connector_type`・`description`・`status`)が OpenSearch の直読みから独立に計算した値と一致し、Admin の EP-01 の共通の項目とも一致する。`extract_failed` を含む全文書を数える。行は `source_id` の昇順 |
 | SIT-93 | SEP-01・02(実パイプライン) | スモーク 1 本: 実 Crawler・実 Indexer で索引した文書を検索・取得できる。NFD のファイル名が `title`・`path`・`external_id` とも NFC で索引され、NFC の `q` も NFD の `q` も当たる(SAPI-U-13・SAA-U-3)。`document_id` が独立実装と一致 |
-| SIT-94 | SEP-01 | SAA-U-6: NFC 後に 256 コードポイントの `q`(異なる CJK 256 個・絵文字 256 個・CJK + 結合文字 128 組・CJK 128 語の空白区切り)の挙動を `[observed]`(assertion は 200 か 503 `unavailable`・`retryable=true`) |
+| SIT-94 | SEP-01 | 最大長(NFC 後 100 コードポイント)の `q`(異なる漢字 100 字・`㍿` 100 個・結合文字つきの漢字 50 組・空白区切りの 1 文字の語 50 個・絵文字 100 個)が 200 で、それを本文に含む文書が当たる。既知の制限の `ﷺ` 100 個は、含む文書があるとき 503 `unavailable`。101 コードポイントは 400(`q`・`range`)。所要時間を `[observed]` |
 | SIT-95 | SEP-01 | SAA-U-8: api に直接送った長い URL(`source_ids` 50 件 × 256 文字、未知のパラメータ名を 8・20・60 KiB)の挙動を `[observed]`(assertion は HTTP の応答があり 500 でない) |
+
+### 日本語の全文検索のシナリオ(SIT-120〜128。`test_81_search_japanese.py`)
+
+確認ケースの正本は `search-api-architecture-v0.3.md` 13.3。文書は `test_80_search.py` と同じく合成文書を書く。
+
+| ID | 対象 | 何を確認するか |
+| --- | --- | --- |
+| SIT-120 | SEP-01 | 確認ケース(C1〜C16・C18〜C21)を 1 つずつ: 単語の一致(`東京都` は「京都の観光」に当たらない)、部分一致、1 文字の語・記号の違い、活用形、全角半角・大小文字、日英混在、0 語。設計が挙動を定めていない入力は `[observed]` |
+| SIT-121 | SEP-01 | 語がタイトルと本文に分かれた文書が当たる(フィールドをまたぐ AND)。NFD のタイトルに NFC の `q` が当たる |
+| SIT-122 | SEP-01・OpenSearch 直接 | 条件をそろえた文書が、kuromoji のフレーズ > kuromoji の AND > 2-gram のフレーズの順に並ぶ(短文・型番・長文の 3 組) |
+| SIT-123 | SEP-01 | 2-gram だけで当たった文書の `digest` が、本文の後ろのほうの当たりを含む。タイトルだけで当たった文書は本文の先頭 |
+| SIT-124 | SEP-01 | 半角カナ・全角英数・`㍿` を含む本文の `digest` が、原文の表記のまま当たりを含む |
+| SIT-125 | OpenSearch 直接 | 索引のアナライザ(`_analyze`)が、設計書(Schema v0.12 4.1)のとおりの語・gram を作る。`analysis-kuromoji`・`analysis-icu` が本体と同じ版で入っている(JA-4) |
+| SIT-126 | SEP-01・OpenSearch 直接 | 複合語を含むフレーズ(`は関西国際空港を利用`)が kuromoji のフレーズで当たる |
+| SIT-127 | SEP-01・OpenSearch 直接 | 改行で分かれた語は語の AND で当たり、2-gram のフレーズ(空白・改行まで区別する)では当たらない |
+| SIT-128 | SEP-01・OpenSearch 直接 | kuromoji のフレーズ(段 1)だけの差(2 文書とも kuromoji の AND に当たり、2-gram のフレーズには当たらない)で、順位とスコアが決まる |
 
 ### 基盤の確認(`test_05_guards.py`。85 テスト。スタックに接続しない)
 
@@ -219,7 +235,7 @@ SIT・AIT のシナリオではない。`docker` と OpenSearch への HTTP(`htt
 
 | ID | ファイル | 何を確認するか |
 | --- | --- | --- |
-| SIT-100 | `test_85_search_long_text.py`(9 テスト) | 約 5 MiB の本文 3 件(日本語の文章・英語の文章・漢字だけの連続。各本文は先頭・中央・末尾に、その本文だけの当たりの語を持つ)の、先頭・中央・末尾の語をキーワード検索(ハイライトあり)で見つけられる(種類 3 × 位置 3)。200 で `total`=1・項目は 10 個、`digest` が強調の印のない本文の断片(本文の部分文字列)で、300 コードポイント以下、当たりの語を含む。断片の長さ・応答サイズは `[observed]` |
+| SIT-100 | `test_85_search_long_text.py`(9 テスト) | 約 5 MiB の本文 3 件(日本語の文章・英語の文章・漢字だけの連続。各本文は先頭・中央・末尾に、その本文だけの当たりの語を持つ。漢字だけの連続の語は漢字 2 文字)の、先頭・中央・末尾の語をキーワード検索(ハイライトあり)で見つけられる(種類 3 × 位置 3)。200 で `total`=1・項目は 10 個、`digest` が強調の印のない本文の断片(本文の部分文字列)で、300 コードポイント以下、当たりの語を含む。断片の長さ・応答サイズは `[observed]` |
 | SIT-101 | `test_85_search_long_text.py` | キーワードなし(`source_ids` だけ)の検索(ハイライトあり)が、5 MiB 級の 3 件に成功し、`digest` の先頭の断片が本文の先頭(各断片は 300 コードポイント以下。漢字だけの連続は本文の先頭 300) |
 | SIT-102 | `test_85_search_long_text.py`(3 テスト) | 取得(SEP-02)の既定・範囲・ページ送り(`max_length=100000`)・末尾が、コードポイント単位で欠けず、全ページを連結すると投入した本文と一致する。`total_length`・`next_offset`・`truncated` が S のとおり |
 | SIT-110 | `test_86_search_measurements.py` | 実測: Search 負荷なしの Admin(EP-01)・`/healthz`・Search の基準の応答時間 |
@@ -313,7 +329,7 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 - 入れ子のマウント・`root_path`(BAPI-U-2)、AAPI-U-7(Crawler が書いたスキップ記録の `existence`)、`summary_pending`(LLM 要約の実装後)
 - EP-07 の、終了通知の送信前の実行中取消(`cancel_after_finish_notice=false`。登録途中は `partial=true`)、ソース削除でのスキップ記録の削除(AIT-60)
 - EP-15 の、OpenSearch の認証・TLS を有効にした環境での動作と、権限を絞った OpenSearch ユーザーでの 403(`status` に入ること)(この IT の OpenSearch は認証なし・HTTP)
-- Search の、search-api-architecture 13.5(ログに `q`・`source_ids`・`document_id` が出ない)と 13.7 の一部(`ー`・半角カナ・全角空白のみ・257 コードポイントの `q`)は、api の単体テストで確認し、**結合テストでは確認していない**
+- Search の、search-api-architecture 13.5(ログに `q`・`source_ids`・`document_id` が出ない)と 13.7 の一部(全角空白のみの `q`)は、api の単体テストで確認し、**結合テストでは確認していない**(`ー`・半角カナは SIT-120、101 コードポイントの 400 は SIT-94 で確認する)
 
 ## ファイル構成
 

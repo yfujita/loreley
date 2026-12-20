@@ -378,11 +378,16 @@ class OpenSearchProbe:
     ) -> list[dict[str, Any]]:
         """`source_id` の文書のうち、本文(`content`)が `text` に一致するものを検索する。
 
-        `phrase=True` なら語順どおりの連なり(match_phrase)、そうでなければ語の一致(match)。
-        日本語は、アナライザなしの標準トークナイザで 1 文字ずつに分かれるため、
-        `phrase=True` で探す。
+        `phrase=True` なら語順どおりの部分文字列を、2-gram のサブフィールド(`content.bi`)の
+        フレーズで探す。そうでなければ語の一致を、kuromoji のサブフィールド
+        (`content.kuromoji`)で探す。
+        部分文字列は 2 文字以上で指定する(1 文字は 2-gram にならない)。
         """
-        clause = {"match_phrase" if phrase else "match": {"content": text}}
+        clause = (
+            {"match_phrase": {"content.bi": text}}
+            if phrase
+            else {"match": {"content.kuromoji": text}}
+        )
         query = {"bool": {"filter": [{"term": {"source_id": source_id}}], "must": [clause]}}
         return self.search(SEARCH_INDEX, query)
 

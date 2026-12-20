@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { mountSearch } from '../../../tests/support/search/mount'
 import SearchForm from './SearchForm.vue'
 
-const TOO_LONG = 'あ'.repeat(257)
-const AT_LIMIT = 'あ'.repeat(256)
+const TOO_LONG = 'あ'.repeat(101)
+const AT_LIMIT = 'あ'.repeat(100)
 
 async function mountForm(props: { keyword?: string; isKeywordTooLong?: boolean } = {}) {
   const { wrapper } = await mountSearch(SearchForm, {
@@ -57,7 +57,7 @@ describe('SearchForm', () => {
     await clickSearch(wrapper)
 
     expect(errorOf(wrapper).text()).toBe(
-      'キーワードは 256 文字以内で入力してください(いまは 257 文字)。',
+      'キーワードは 100 文字以内で入力してください(いまは 101 文字)。',
     )
     const input = inputOf(wrapper)
     expect(input.attributes('aria-invalid')).toBe('true')
@@ -70,7 +70,7 @@ describe('SearchForm', () => {
     await clickSearch(wrapper)
 
     await inputOf(wrapper).setValue(`${TOO_LONG}いう`)
-    expect(errorOf(wrapper).text()).toContain('いまは 259 文字')
+    expect(errorOf(wrapper).text()).toContain('いまは 103 文字')
 
     await inputOf(wrapper).setValue(AT_LIMIT)
     expect(errorOf(wrapper).exists()).toBe(false)
@@ -83,7 +83,7 @@ describe('SearchForm', () => {
   it('URL から来た長すぎるキーワードは、実行しなくてもエラーを出す', async () => {
     const wrapper = await mountForm({ keyword: TOO_LONG, isKeywordTooLong: true })
 
-    expect(errorOf(wrapper).text()).toContain('いまは 257 文字')
+    expect(errorOf(wrapper).text()).toContain('いまは 101 文字')
   })
 
   it('URL のキーワードが変わったときは、入力欄とエラーを合わせる', async () => {

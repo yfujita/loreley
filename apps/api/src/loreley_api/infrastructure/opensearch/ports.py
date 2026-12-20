@@ -144,8 +144,8 @@ class ScoredHit:
     source: Source
     # `sort` が `_score` を含まないとき、OpenSearch は `null` を返す。
     score: float | None
-    # `highlight.content` の断片。`highlight`・`content` が無い、または文字列の配列として読めない
-    # ときは空(`digest` が `[]` になる。SC 5.4)。
+    # ハイライトの対象フィールドの断片。`highlight`・そのキーが無い、または文字列の配列として
+    # 読めないときは空(`digest` が `[]` になる。SC 5.4)。
     highlight: tuple[str, ...]
 
 
@@ -174,8 +174,11 @@ class SourcesReader(Protocol):
 class DocumentsReader(Protocol):
     """Search API の文書の読み取り(検索インデックスのエイリアス)。クエリの意味は知らない。"""
 
-    def search(self, body: Mapping[str, object]) -> Result[ScoredPage]:
-        """SR-1: 渡された本文を実行する。`timed_out`・`_shards`・`hits.total` の検証つき。"""
+    def search(self, body: Mapping[str, object], *, highlight_field: str) -> Result[ScoredPage]:
+        """SR-1: 渡された本文を実行する。`timed_out`・`_shards`・`hits.total` の検証つき。
+
+        `highlight_field` は、ヒットの断片を読むフィールド(本文のハイライトの対象)。
+        """
         ...
 
     def get(self, document_id: str, fields: Sequence[str]) -> Result[StoredRecord | None]:

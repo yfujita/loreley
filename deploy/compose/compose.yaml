@@ -79,7 +79,13 @@ services:
     # バージョンは .env の OPENSEARCH_VERSION で変える。既定はパッチまで固定した 3.9.0。
     # `latest` は、取得のたびにバージョンが変わり再現できないため使わない。
     # 3.9.0 は、opensearch-py 3.2.0(Indexer の依存)との組み合わせで、結合テストが通ることを確認した版。
-    image: opensearchproject/opensearch:${OPENSEARCH_VERSION:-3.9.0}
+    # 公式イメージに日本語解析のプラグインを足してビルドする(infra/opensearch/Dockerfile)。
+    # 公式イメージと取り違えないように、イメージ名を分ける。
+    build:
+      context: ../../infra/opensearch
+      args:
+        OPENSEARCH_VERSION: ${OPENSEARCH_VERSION:-3.9.0}
+    image: loreley-opensearch:${OPENSEARCH_VERSION:-3.9.0}
     environment:
       # 単一ノード。クラスタ形成(discovery)を待たずに起動し、ブートストラップチェックも
       # 本番モードの強制対象にならない(MVP は単一ホスト・単一ノード)。
@@ -125,8 +131,8 @@ services:
 
   opensearch-init:
     # インデックスを一度だけ作る使い捨てコンテナ。Indexer はインデックスを作らないので、
-    # Indexer の起動前に完了させる。同じイメージを使うのは、curl と sh が入っていて追加の
-    # イメージ取得が要らないため。
+    # Indexer の起動前に完了させる。HTTP で作るだけで日本語解析のプラグインは要らないので、
+    # 公式イメージ(curl と sh が入っている)を使う。
     image: opensearchproject/opensearch:${OPENSEARCH_VERSION:-3.9.0}
     # イメージ既定の entrypoint は OpenSearch 本体を起動するので、init スクリプトに置き換える。
     # スクリプトは sh に渡して実行するため、mount した側の実行権限には依存しない。
