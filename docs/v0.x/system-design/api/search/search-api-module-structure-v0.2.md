@@ -1,9 +1,10 @@
 # Search API モジュール構成設計書 v0.2
 
 - 版: v0.2(`digest` の 1 断片の最大長を API 側で設ける改訂。ゲート3 回答済み(2026-12-06。回答の正本は作業記録 0018)。実装タスクで SAM-P(ゲート3で回答のなかった案)と SAPI-U・SAA-U・SAM-U を確認する。区分欄が正。実装タスクでの追加確認 SG3-29〜34(2026-12-07)の回答の正本は、実装タスクの作業記録 0022(SG3-29〜31)・0023(SG3-32〜34))
-- 更新日: 2026-12-07
+- 更新日: 2026-12-21(同一 v0.2 内の更新)
 - 前版: v0.1(`search-api-module-structure-v0.1.md`)
 - 改訂履歴(v0.2。2026-12-07): S v0.2 の SAPI-P-3(`digest` の 1 断片を最大 300 コードポイントに切る。SG3-29・30)と、SC v0.2 の 5.2・5.4(要求ごとの乱数つきの目印・1 断片の切り出し。SAA-P-34・P-35)の**置き場**を定めた。目印の型は `base/models.py`、目印を作る関数(乱数)は `services/highlight_marks.py`、最大長の定数は `base/constants.py` に置き、`query`・`derivation` は目印を引数で受ける純粋関数のままにする。応答モデルと OpenAPI に `digest` の `maxLength` を出さない(SG3-34)。依存規則(R-S1〜R-S5)・許可表・`main.py` は変えない。変えた箇所: 2.1(図の `derivation` の説明)・3.1・3.3(新設。v0.2 で変える実装)・4.2・4.4〜4.7・5.1・6 章(末尾の注)・7.1〜7.3・7.6(新設。v0.2 で変えるテスト)・10.1(SAM-F-12 の新設)・10.3(SAM-P-5・P-13・P-14 の更新、P-18・P-19 の新設)・10.4(SG3-29〜34 の注)・10.7(SAM-U-7 の新設)。
+- 同一 v0.2 内の更新(2026-12-21。タスク `20261220_add_japanese_full_text_search`。PR #132。新しい判断・ID はない): S v0.3・SC v0.3(日本語の全文検索)の実装に合わせた読み替えを足した。(1) 4.6 の `criteria` の「256 コードポイントの判定」は **100 コードポイント**に読み替える(S v0.3 の SAPI-K-26。数え方と 400 `field=q`・`reason=range` は変えない)。(2) 4.6 の拡張点の表の `max_clause_count` の静的テストの式(`len(SEARCH_FIELDS) × 256 + 1 < 1,024`)は廃止された。SC v0.3 の 4.9 の構造の固定のテストに読み替える(上限は既定の 1,024 のまま)。(3) ほかの置き場の変更(`query/fields.py` の段の表・サブフィールドの接尾辞、ハイライトの対象のフィールド、`DocumentsReader.search` の `highlight_field` 引数など)は SC v0.3 を正とする。変えた箇所: 4.6(短い注)。
 - 位置づけ: Search API(`api` コンテナの `search` パッケージ)の**モジュール・ディレクトリ・依存規則・DI・テストの配置**。契約は S(`search-api-v0.2.md`)、内部の設計(クエリ・ハイライト・取得・SEP-03 の導出・設定・並行性・障害時の動作)は SC(`search-api-architecture-v0.2.md`)が正本で、本書は**それを `apps/api` のどこにどう置くか**を決める。共通規約は `../api-base-design-v0.9.md`(以下 A。共通規約の本文は v0.8 と同じ)、構成の手本は `../admin/admin-api-module-structure-v0.4.md`(以下 AM)。MCP Server の接続方式・Tool の設計は含まない。
 - 改訂履歴(v0.1。2026-12-06。SG3-27 は 2026-12-07): 初版。S・SC と、作業記録 0000〜0020、`apps/api` の実装(10.1 に確認した範囲)を入力にした。確定(K)は 0000 §4 の制約だけで、ほかは案・実装で確認した事実・導出。ゲート3(0018)の回答を反映し、回答した項目の区分は「確定(ゲート3。0018 SG3-n)」(ID の接頭辞は変えない)。10.4 は旧仮番号 `C-n`・`N-n` と SG3-n の対応表。SAM-U-2 は取り下げ。
 - 出典の略記: 「0000〜0012」は、タスク `20261206_create_search_api_design_doc` の作業記録。S・SC の ID は `SAPI-*`・`SAA-*`・旧仮番号 `C-n`(SC 14.7)で引用する。実装タスク `20261207_implement_search_api` の作業記録は「実装タスクの作業記録 NNNN」と書く(番号が重なるため)。
@@ -335,12 +336,12 @@ create_app(
 ### 4.6 `search/criteria`・`query`・`derivation`(純粋関数。SAM-P-3・P-13)
 
 - **純粋**: 時計・I/O・乱数・環境変数・pydantic・HTTP の枠組みを使わない(AM R7 と同じ。6 章 R-S2)。時刻は引数で受ける(現状は使わない)。**ハイライトの目印も引数で受ける**(`HighlightMarks`。`base/models.py`)。乱数で目印を作るのは `services/highlight_marks.py` だけ(4.5)。
-- **`criteria`**: 値の規則(S 3.1・4.1・2.7 の契約の数値は `base/constants.py`)。`q` の処理は `normalize_keyword` の 1 関数(前後の空白除去 → NFC → 空ならキーワードなし → 256 コードポイントの判定。SC 4.6。確定(ゲート3。SG3-13))。違反は `FieldViolation` の列を持つ `InvalidCriteriaError` で表す(違反を**すべて**返す。S 2.4)。
+- **`criteria`**: 値の規則(S 3.1・4.1・2.7 の契約の数値は `base/constants.py`)。`q` の処理は `normalize_keyword` の 1 関数(前後の空白除去 → NFC → 空ならキーワードなし → 256 コードポイントの判定。SC 4.6。確定(ゲート3。SG3-13))(2026-12-21 注: 上限は 100 コードポイントに変わった。S v0.3 の SAPI-K-26)。違反は `FieldViolation` の列を持つ `InvalidCriteriaError` で表す(違反を**すべて**返す。S 2.4)。
 - **`query`**: SC 4.10 の 4 つの拡張点をそれぞれ 1 ファイルの定数・関数にする(**インターフェース・抽象クラスは作らない**。SAM-K-3)。
 
 | 拡張点(SC 4.10) | 置き場 | 足し方 |
 | --- | --- | --- |
-| フィールドと重みの定数表 | `query/fields.py` の `SEARCH_FIELDS` | 行を足す。`max_clause_count` の静的テスト(`len(SEARCH_FIELDS) × 256 + 1 < 1,024`)が再検証を促す |
+| フィールドと重みの定数表 | `query/fields.py` の `SEARCH_FIELDS` | 行を足す。`max_clause_count` の静的テスト(`len(SEARCH_FIELDS) × 256 + 1 < 1,024`)が再検証を促す(2026-12-21 注: この式は廃止され、SC v0.3 の 4.9 の構造の固定のテストに置き換わった。表の形も SC v0.3 の 4.3 が正) |
 | フィルタ句を作る関数の並び | `query/filters.py` の `FILTER_BUILDERS` | 関数を 1 つ足し、`criteria` に値の規則を足す(S 2.3 の予約名) |
 | 並び順を決める関数 | `query/sorting.py` の `sort_of` | `sort` パラメータを足すとき、この関数が入力で分岐する。末尾は常に `document_id` |
 | ハイライトの設定 | `query/highlight.py` | 数値の定数と、目印を受けて設定の辞書を返す関数 `highlight_settings(marks)`(SC 5.2) |
