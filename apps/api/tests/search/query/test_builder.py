@@ -12,22 +12,39 @@ from loreley_api.search.base.models import HighlightMarks
 from loreley_api.search.query.builder import build_search_body
 from tests.search.factories import HIGHLIGHT_MARKS, search_criteria
 
-HIGHLIGHT = {
-    "type": "unified",
-    "fields": {"content": {}},
-    "fragment_size": 150,
-    "number_of_fragments": 3,
-    "no_match_size": 150,
-    "pre_tags": [HIGHLIGHT_MARKS.start],
-    "post_tags": [HIGHLIGHT_MARKS.end],
-}
-FIELDS = ["title^3", "summary^2", "content"]
+KUROMOJI_FIELDS = ["title.kuromoji^3", "summary.kuromoji^2", "content.kuromoji"]
+BIGRAM_FIELDS = ["title.bi^3", "summary.bi^2", "content.bi"]
+
+
+def highlight_with(highlight_query: dict[str, object]) -> dict[str, object]:
+    return {
+        "type": "unified",
+        "fields": {"content.kuromoji": {"matched_fields": ["content.bi"]}},
+        "highlight_query": highlight_query,
+        "fragment_size": 150,
+        "number_of_fragments": 3,
+        "no_match_size": 150,
+        "pre_tags": [HIGHLIGHT_MARKS.start],
+        "post_tags": [HIGHLIGHT_MARKS.end],
+    }
+
+
+HIGHLIGHT_WITHOUT_KEYWORD = highlight_with({"match_none": {}})
+
+
+def clauses_of(body: dict[str, object]) -> tuple[dict, dict, dict]:
+    """キーワードありの本文の 3 つの句: kuromoji の AND・2-gram のフレーズ・kuromoji のフレーズ。"""
+    bool_query = body["query"]["bool"]
+    [either_match] = bool_query["must"]
+    all_words, bigram_phrase = either_match["bool"]["should"]
+    [phrase] = bool_query["should"]
+    return all_words["multi_match"], bigram_phrase["multi_match"], phrase["multi_match"]
 
 
 def test_the_body_with_a_keyword_is_the_first_shape_of_the_design() -> None:
-    """SC 4.2 のキーワードあり(`q=経費精算 手順`・`source_ids=docs-share`・`limit=10`)。"""
+    """SC 4.2 のキーワードあり(`q=A サーバー 障害`・`source_ids=docs-share`・`limit=10`)。"""
     body = build_search_body(
-        search_criteria(keyword="経費精算 手順", source_ids=("docs-share",), limit=10, offset=0),
+        search_criteria(keyword="A サーバー 障害", source_ids=("docs-share",), limit=10, offset=0),
         HIGHLIGHT_MARKS,
     )
 
@@ -37,20 +54,37 @@ def test_the_body_with_a_keyword_is_the_first_shape_of_the_design() -> None:
                 "filter": [{"terms": {"source_id": ["docs-share"]}}],
                 "must": [
                     {
-                        "multi_match": {
-                            "query": "経費精算 手順",
-                            "type": "cross_fields",
-                            "operator": "and",
-                            "fields": FIELDS,
+                        "bool": {
+                            "should": [
+                                {
+                                    "multi_match": {
+                                        "query": "A サーバー 障害",
+                                        "type": "cross_fields",
+                                        "operator": "and",
+                                        "fields": KUROMOJI_FIELDS,
+                                        "boost": 4,
+                                    }
+                                },
+                                {
+                                    "multi_match": {
+                                        "query": "A サーバー 障害",
+                                        "type": "phrase",
+                                        "fields": BIGRAM_FIELDS,
+                                        "boost": 2,
+                                    }
+                                },
+                            ],
+                            "minimum_should_match": 1,
                         }
                     }
                 ],
                 "should": [
                     {
                         "multi_match": {
-                            "query": "経費精算 手順",
+                            "query": "A サーバー 障害",
                             "type": "phrase",
-                            "fields": FIELDS,
+                            "fields": KUROMOJI_FIELDS,
+                            "boost": 8,
                         }
                     }
                 ],
@@ -61,7 +95,16 @@ def test_the_body_with_a_keyword_is_the_first_shape_of_the_design() -> None:
         "track_total_hits": True,
         "_source": {"excludes": ["content"]},
         "sort": [{"_score": "desc"}, {"document_id": {"order": "asc"}}],
-        "highlight": HIGHLIGHT,
+        "highlight": highlight_with(
+            {
+                "bool": {
+                    "should": [
+                        {"match": {"content.kuromoji": {"query": "A サーバー 障害"}}},
+                        {"match_phrase": {"content.bi": {"query": "A サーバー 障害"}}},
+                    ]
+                }
+            }
+        ),
     }
 
 
@@ -76,7 +119,7 @@ def test_the_body_without_a_keyword_is_the_second_shape_of_the_design() -> None:
         "track_total_hits": True,
         "_source": {"excludes": ["content"]},
         "sort": [{"source_updated_at": {"order": "desc"}}, {"document_id": {"order": "asc"}}],
-        "highlight": HIGHLIGHT,
+        "highlight": HIGHLIGHT_WITHOUT_KEYWORD,
     }
 
 
@@ -85,7 +128,7 @@ def test_neither_a_keyword_nor_source_ids_match_everything() -> None:
 
     assert body["query"] == {"match_all": {}}
     # ハイライト・並び・件数の指定は、キーワードの有無を問わず同じ。
-    assert body["highlight"] == HIGHLIGHT
+    assert body["highlight"] == HIGHLIGHT_WITHOUT_KEYWORD
     assert body["track_total_hits"] is True
 
 
@@ -98,7 +141,7 @@ def test_a_keyword_without_source_ids_has_no_filter() -> None:
 
 
 def test_must_is_present_exactly_when_there_is_a_keyword() -> None:
-    """`must` を外すと、`should` は必須でなくなり、記号のみの `q` が全件になる(SC 4.4)。"""
+    """`must` を外すと `should` は必須でなくなり、どちらにも当たらない `q` が全件になる(SC 4.4)。"""
     for source_ids in ((), ("a",)):
         with_keyword = build_search_body(
             search_criteria(keyword="---", source_ids=source_ids), HIGHLIGHT_MARKS
@@ -112,42 +155,53 @@ def test_must_is_present_exactly_when_there_is_a_keyword() -> None:
         assert "multi_match" not in str(without_keyword["query"])
 
 
-def test_the_must_requires_all_the_words_across_the_fields() -> None:
+def test_a_document_must_match_the_words_or_the_bigram_phrase() -> None:
+    """段 2・3 はヒット条件で、どちらか 1 つを必須にする。段 1 は加点だけ(SC 4.4)。"""
     body = build_search_body(search_criteria(keyword="経理 手順"), HIGHLIGHT_MARKS)
 
-    [must] = body["query"]["bool"]["must"]
-    assert must["multi_match"]["type"] == "cross_fields"
-    assert must["multi_match"]["operator"] == "and"
+    bool_query = body["query"]["bool"]
+    [either_match] = bool_query["must"]
+    assert either_match["bool"]["minimum_should_match"] == 1
+    assert "minimum_should_match" not in bool_query
+    all_words, bigram_phrase, phrase = clauses_of(body)
+    assert (all_words["type"], all_words["operator"]) == ("cross_fields", "and")
+    assert (bigram_phrase["type"], phrase["type"]) == ("phrase", "phrase")
+    assert "operator" not in bigram_phrase
+    assert "operator" not in phrase
 
 
-def test_the_should_adds_a_score_for_the_same_phrase_without_requiring_it() -> None:
-    body = build_search_body(search_criteria(keyword="東京都"), HIGHLIGHT_MARKS)
-
-    [should] = body["query"]["bool"]["should"]
-    assert should["multi_match"]["type"] == "phrase"
-    assert "operator" not in should["multi_match"]
-    assert "minimum_should_match" not in body["query"]["bool"]
-
-
-def test_must_and_should_use_the_same_field_table() -> None:
+def test_the_two_analyzers_are_never_mixed_in_one_clause() -> None:
+    """アナライザが違うフィールドを 1 つの `multi_match` に入れない(SC 4.3)。"""
     body = build_search_body(search_criteria(keyword="x"), HIGHLIGHT_MARKS)
+    all_words, bigram_phrase, phrase = clauses_of(body)
 
-    [must] = body["query"]["bool"]["must"]
-    [should] = body["query"]["bool"]["should"]
-    assert must["multi_match"]["fields"] == should["multi_match"]["fields"] == FIELDS
+    assert all_words["fields"] == phrase["fields"] == KUROMOJI_FIELDS
+    assert bigram_phrase["fields"] == BIGRAM_FIELDS
+
+
+@pytest.mark.parametrize(
+    "keyword",
+    ["猫", "A サーバー", "C++", "!!!", "東京\N{IDEOGRAPHIC SPACE}の\N{IDEOGRAPHIC SPACE}観光"],
+)
+def test_the_shape_of_the_query_does_not_depend_on_the_keyword(keyword: str) -> None:
+    """1 文字の語・記号・全角空白があっても、API は語に分けず、句を変えない(SAPI-K-27)。"""
+    body = build_search_body(search_criteria(keyword=keyword), HIGHLIGHT_MARKS)
+    reference = build_search_body(search_criteria(keyword="x"), HIGHLIGHT_MARKS)
+
+    for clause, reference_clause in zip(clauses_of(body), clauses_of(reference), strict=True):
+        assert clause == {**reference_clause, "query": keyword}
 
 
 @pytest.mark.parametrize("keyword", [None, "x", "---"])
 def test_the_options_that_the_design_rejects_are_never_set(keyword: str | None) -> None:
-    """全件になる `zero_terms_query`、逆効果の `highlight_query`、使わない機構(SC 4.2)。"""
+    """全件になる `zero_terms_query` と、使わない機構(SC 4.2)。"""
     text = json.dumps(
         build_search_body(search_criteria(keyword=keyword, source_ids=("a",)), HIGHLIGHT_MARKS)
     )
 
     for rejected in (
         "zero_terms_query",
-        "highlight_query",
-        "minimum_should_match",
+        "dis_max",
         "search_after",
         "scroll",
         "pit",
@@ -202,18 +256,16 @@ DSL_LIKE_KEYWORDS = [
 
 
 @pytest.mark.parametrize("keyword", DSL_LIKE_KEYWORDS)
-def test_a_dsl_like_keyword_stays_a_plain_query_string_of_the_multi_match(keyword: str) -> None:
+def test_a_dsl_like_keyword_stays_a_plain_query_string(keyword: str) -> None:
     body = build_search_body(search_criteria(keyword=keyword, source_ids=("a",)), HIGHLIGHT_MARKS)
 
     bool_query = body["query"]["bool"]
-    [must] = bool_query["must"]
-    [should] = bool_query["should"]
-    assert must["multi_match"]["query"] == keyword
-    assert should["multi_match"]["query"] == keyword
+    all_words, bigram_phrase, phrase = clauses_of(body)
+    assert all_words["query"] == bigram_phrase["query"] == phrase["query"] == keyword
     # 文字列のまま: 構造(キー)を増やさない。
     assert set(bool_query) == {"filter", "must", "should"}
-    assert set(must["multi_match"]) == {"query", "type", "operator", "fields"}
-    assert set(should["multi_match"]) == {"query", "type", "fields"}
+    assert set(all_words) == {"query", "type", "operator", "fields", "boost"}
+    assert set(bigram_phrase) == set(phrase) == {"query", "type", "fields", "boost"}
     assert set(body) == {
         "query",
         "from",
@@ -223,8 +275,8 @@ def test_a_dsl_like_keyword_stays_a_plain_query_string_of_the_multi_match(keywor
         "sort",
         "highlight",
     }
-    # キーワードが現れるのは、2 つの `query` の値だけ。
-    assert json.dumps(body, ensure_ascii=False).count(json.dumps(keyword, ensure_ascii=False)) == 2
+    # キーワードが現れるのは、検索の 3 句とハイライトの 2 句の `query` の値だけ。
+    assert json.dumps(body, ensure_ascii=False).count(json.dumps(keyword, ensure_ascii=False)) == 5
 
 
 def test_the_keyword_is_used_as_it_is_without_further_normalization() -> None:
@@ -233,7 +285,7 @@ def test_the_keyword_is_used_as_it_is_without_further_normalization() -> None:
 
     body = build_search_body(search_criteria(keyword=keyword), HIGHLIGHT_MARKS)
 
-    assert body["query"]["bool"]["must"][0]["multi_match"]["query"] == keyword
+    assert [clause["query"] for clause in clauses_of(body)] == [keyword] * 3
 
 
 def test_a_symbol_only_keyword_still_has_the_must() -> None:
@@ -246,32 +298,30 @@ def test_a_symbol_only_keyword_still_has_the_must() -> None:
 def test_each_call_returns_a_new_dictionary() -> None:
     """定数の辞書を共有しない(呼び出し側が変更しても、次の呼び出しに残らない)。"""
     criteria = search_criteria(keyword="x", source_ids=("a",))
+    expected = build_search_body(criteria, HIGHLIGHT_MARKS)
     first = build_search_body(criteria, HIGHLIGHT_MARKS)
 
-    first["highlight"]["fields"]["content"]["changed"] = True
+    first["highlight"]["fields"]["content.kuromoji"]["matched_fields"].append("changed")
     first["highlight"]["pre_tags"].append("<em>")
     first["_source"]["excludes"].append("title")
     first["sort"].append({"changed": "asc"})
-    first["query"]["bool"]["must"][0]["multi_match"]["fields"].append("changed")
+    for clause in clauses_of(first):
+        clause["fields"].append("changed")
     first["query"]["bool"]["filter"][0]["terms"]["source_id"].append("changed")
 
     second = build_search_body(criteria, HIGHLIGHT_MARKS)
-    assert second == build_search_body(criteria, HIGHLIGHT_MARKS)
-    assert second["highlight"] == HIGHLIGHT
-    assert second["_source"] == {"excludes": ["content"]}
-    assert second["query"]["bool"]["must"][0]["multi_match"]["fields"] == FIELDS
-    assert second["query"]["bool"]["filter"] == [{"terms": {"source_id": ["a"]}}]
+    assert second == expected
     assert second is not first
     assert second["query"] is not first["query"]
 
 
-def test_the_must_and_the_should_do_not_share_the_fields_list() -> None:
+def test_the_clauses_do_not_share_the_fields_list() -> None:
     body = build_search_body(search_criteria(keyword="x"), HIGHLIGHT_MARKS)
-    bool_query = body["query"]["bool"]
+    all_words, _, phrase = clauses_of(body)
 
-    bool_query["must"][0]["multi_match"]["fields"].append("changed")
+    all_words["fields"].append("changed")
 
-    assert bool_query["should"][0]["multi_match"]["fields"] == FIELDS
+    assert phrase["fields"] == KUROMOJI_FIELDS
 
 
 def test_the_body_is_json_serializable_with_non_ascii_text() -> None:

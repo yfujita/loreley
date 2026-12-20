@@ -20,12 +20,13 @@ class OpenSearchDocumentsReader:
         self._readonly = readonly
         self._search_index_alias = search_index_alias
 
-    def search(self, body: Mapping[str, object]) -> Result[ScoredPage]:
+    def search(self, body: Mapping[str, object], *, highlight_field: str) -> Result[ScoredPage]:
         return guarded_read(
             "documents.search",
             "search_index",
             lambda: parse_scored_search(
-                self._readonly.search(index=self._search_index_alias, body=body)
+                self._readonly.search(index=self._search_index_alias, body=body),
+                highlight_field=highlight_field,
             ),
         )
 

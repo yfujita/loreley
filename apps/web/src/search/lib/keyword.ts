@@ -1,7 +1,7 @@
 // キーワードの正規化と長さの判定(SFE 5.9)。API(`search/criteria/keyword.py`)と同じ順序・同じ数え方にする:
 // 前後の空白を除く → NFC → 空ならキーワードなし → コードポイントの数が上限を超えたら長すぎる。
 
-export const MAX_KEYWORD_LENGTH = 256
+export const MAX_KEYWORD_LENGTH = 100
 
 // Python の `str.isspace()` が真の文字(API の `str.strip()` が除く文字)。JavaScript の `trim()` は
 // U+001C〜U+001F・U+0085 を残し、U+FEFF を除くので使わない(使うと「未入力」の判定が API と食い違う)。

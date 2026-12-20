@@ -29,6 +29,9 @@ from tests.infrastructure.opensearch.sample_responses import (
     with_capped_total,
 )
 
+# 要求でハイライトの対象にしたフィールド(応答の `highlight` のキー)。
+HIGHLIGHT_FIELD = "content.kuromoji"
+
 
 def test_a_search_response_becomes_hits_and_a_total() -> None:
     response = search_response([hit("a", {"x": 1}), hit("b")], total=12_345)
@@ -264,13 +267,13 @@ def test_a_document_without_a_source_is_found_with_an_empty_source() -> None:
 def test_a_scored_search_keeps_the_score_and_the_highlight_of_each_hit() -> None:
     response = search_response(
         [
-            scored_hit("a", {"title": "t"}, score=2, highlight={"content": ["x", "y"]}),
+            scored_hit("a", {"title": "t"}, score=2, highlight={HIGHLIGHT_FIELD: ["x", "y"]}),
             scored_hit("b", score=None),
         ],
         total=12_345,
     )
 
-    assert parse_scored_search(response) == ScoredPage(
+    assert parse_scored_search(response, highlight_field=HIGHLIGHT_FIELD) == ScoredPage(
         total=12_345,  # 窓(10,000)を超えても正確
         hits=(
             ScoredHit("a", {"title": "t"}, score=2.0, highlight=("x", "y")),
@@ -285,7 +288,7 @@ def test_a_scored_search_does_not_read_the_sort_values() -> None:
         [scored_hit("a", {}, sort=[1.5, 1_700_000_000_000, "SENTINEL-SORT-VALUE"])], total=1
     )
 
-    [parsed_hit] = parse_scored_search(response).hits
+    [parsed_hit] = parse_scored_search(response, highlight_field=HIGHLIGHT_FIELD).hits
 
     assert parsed_hit == ScoredHit("a", {}, score=1.5, highlight=())
     assert "SENTINEL-SORT-VALUE" not in repr(parsed_hit)
@@ -293,9 +296,9 @@ def test_a_scored_search_does_not_read_the_sort_values() -> None:
 
 def test_the_highlight_content_is_kept_as_is_without_trimming_or_joining() -> None:
     fragments = [" leading and trailing ", "", "あ" * 1_500]
-    response = search_response([scored_hit("a", highlight={"content": fragments})], total=1)
+    response = search_response([scored_hit("a", highlight={HIGHLIGHT_FIELD: fragments})], total=1)
 
-    [parsed_hit] = parse_scored_search(response).hits
+    [parsed_hit] = parse_scored_search(response, highlight_field=HIGHLIGHT_FIELD).hits
 
     assert parsed_hit.highlight == tuple(fragments)
 
@@ -305,11 +308,13 @@ def test_the_highlight_content_is_kept_as_is_without_trimming_or_joining() -> No
     [
         None,  # `highlight` キーなし(`extract_failed`・`no_match_size` なし)
         {},
-        {"title": ["x"]},  # `content` 以外はハイライトの対象外
-        {"content": None},
-        {"content": "not an array"},
-        {"content": ["x", 1]},  # 一部が文字列でなければ、一部だけを使わず空にする
-        {"content": [None]},
+        {"title": ["x"]},  # 対象フィールド以外のキーは読まない
+        {"content": ["x"]},  # 親のフィールド名のキーも読まない(対象はサブフィールド)
+        {"content.bi": ["x"]},  # `matched_fields` の名前のキーは応答に現れない
+        {HIGHLIGHT_FIELD: None},
+        {HIGHLIGHT_FIELD: "not an array"},
+        {HIGHLIGHT_FIELD: ["x", 1]},  # 一部が文字列でなければ、一部だけを使わず空にする
+        {HIGHLIGHT_FIELD: [None]},
         "not an object",
         ["x"],
     ],
@@ -319,7 +324,7 @@ def test_an_unreadable_highlight_becomes_empty_instead_of_failing_the_search(
 ) -> None:
     response = search_response([scored_hit("a", highlight=highlight)], total=1)
 
-    [parsed_hit] = parse_scored_search(response).hits
+    [parsed_hit] = parse_scored_search(response, highlight_field=HIGHLIGHT_FIELD).hits
 
     assert parsed_hit.highlight == ()
 
@@ -329,7 +334,7 @@ def test_a_hit_whose_highlight_is_an_explicit_null_has_an_empty_highlight() -> N
     response = search_response([scored_hit("a")], total=1)
     response["hits"]["hits"][0]["highlight"] = None  # type: ignore[index]
 
-    [parsed_hit] = parse_scored_search(response).hits
+    [parsed_hit] = parse_scored_search(response, highlight_field=HIGHLIGHT_FIELD).hits
 
     assert parsed_hit.highlight == ()
 
@@ -337,25 +342,28 @@ def test_a_hit_whose_highlight_is_an_explicit_null_has_an_empty_highlight() -> N
 def test_a_hit_without_a_score_key_has_no_score() -> None:
     response = search_response([hit("a", {})], total=1)
 
-    assert parse_scored_search(response).hits[0].score is None
+    assert parse_scored_search(response, highlight_field=HIGHLIGHT_FIELD).hits[0].score is None
 
 
 @pytest.mark.parametrize("score", ["1.5", True, [1.5], {"value": 1}])
 def test_a_score_that_is_not_a_number_is_a_shape_error(score: object) -> None:
     with pytest.raises(ResponseShapeError):
-        parse_scored_search(search_response([scored_hit("a", score=score)], total=1))
+        parse_scored_search(
+            search_response([scored_hit("a", score=score)], total=1),
+            highlight_field=HIGHLIGHT_FIELD,
+        )
 
 
 def test_a_scored_search_without_a_total_is_a_shape_error() -> None:
     with pytest.raises(ResponseShapeError):
-        parse_scored_search(search_response([scored_hit("a")]))
+        parse_scored_search(search_response([scored_hit("a")]), highlight_field=HIGHLIGHT_FIELD)
 
 
 def test_a_scored_search_with_a_capped_total_is_a_shape_error() -> None:
     response = with_capped_total(search_response([scored_hit("a")], total=10_000))
 
     with pytest.raises(ResponseShapeError):
-        parse_scored_search(response)
+        parse_scored_search(response, highlight_field=HIGHLIGHT_FIELD)
 
 
 @pytest.mark.parametrize(
@@ -388,7 +396,7 @@ def test_a_scored_search_rejects_the_same_responses_as_a_counted_search(response
         parse_counted_search(response)
 
     with pytest.raises(type(counted.value)) as scored:
-        parse_scored_search(response)
+        parse_scored_search(response, highlight_field=HIGHLIGHT_FIELD)
 
     if isinstance(counted.value, PartialResponseError):
         assert scored.value.timed_out == counted.value.timed_out  # type: ignore[attr-defined]

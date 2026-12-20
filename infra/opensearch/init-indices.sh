@@ -155,6 +155,9 @@ add_alias_if_absent() {
 # 再インデックスで別のインデックス(-000002 など)へ切り替えて -000001 を削除したあとに、
 # 空の -000001 を毎回作り直さないため。エイリアスが無いときだけ「作成 → 付与」を行う。
 # 作成のあと付与の前に失敗しても、再実行ではインデックスが存在済みで skip され、付与だけが補われる。
+# search-index.json のアナライザは、kuromoji と ICU のプラグインがある OpenSearch(Dockerfile)でだけ作れる。
+# 作成済みの索引には、search-index.json の変更は反映されない。古いマッピングのまま検索すると、
+# エラーにならず 0 件になりうるので、開発環境は `docker compose down -v` で作り直す。
 if exists "/_alias/${SEARCH_INDEX_ALIAS}"; then
   echo "skip: alias already exists: ${SEARCH_INDEX_ALIAS}"
 else

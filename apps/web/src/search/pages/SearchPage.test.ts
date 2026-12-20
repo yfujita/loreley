@@ -14,7 +14,7 @@ import { mountSearch } from '../../../tests/support/search/mount'
 import SearchPage from './SearchPage.vue'
 
 const stub = useSearchFetchStub()
-const TOO_LONG = 'あ'.repeat(257)
+const TOO_LONG = 'あ'.repeat(101)
 
 function respondWithSources(sourcesResponder: Responder = jsonResponse(sources.list())): void {
   const documents = jsonResponse(searchResults.mixed())
@@ -129,7 +129,7 @@ describe('検索の実行', () => {
     const { wrapper } = await mountPage(`/?q=${TOO_LONG}`)
 
     expect(viewOf(wrapper)).toBe('results')
-    expect(wrapper.text()).toContain('いまは 257 文字')
+    expect(wrapper.text()).toContain('いまは 101 文字')
     expect(documentRequests()).toHaveLength(0)
   })
 })

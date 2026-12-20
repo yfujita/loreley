@@ -367,7 +367,7 @@ describe('回復の操作', () => {
     const { wrapper } = await mountPage('/?q=a')
 
     expect(wrapper.get('.search-form__error').text()).toBe(
-      'キーワードは 256 文字以内で入力してください。',
+      'キーワードは 100 文字以内で入力してください。',
     )
     expect(wrapper.get('input[type="search"]').attributes('aria-invalid')).toBe('true')
     expect(wrapper.find('h2').exists()).toBe(false)

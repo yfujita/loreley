@@ -89,8 +89,8 @@ describe('要求と key', () => {
   it.each<[string, UrlQuery]>([
     ['未入力', {}],
     ['未入力(page だけ)', { page: '2' }],
-    ['長すぎるキーワード', { q: 'あ'.repeat(257) }],
-    ['長すぎるキーワードとデータソース', { q: 'あ'.repeat(257), source: 'a' }],
+    ['長すぎるキーワード', { q: 'あ'.repeat(101) }],
+    ['長すぎるキーワードとデータソース', { q: 'あ'.repeat(101), source: 'a' }],
   ])('%sでは要求を送らない', async (_name, query) => {
     const { search } = await mountSearch(query)
 

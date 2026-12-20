@@ -25,7 +25,8 @@
     `digest` の 1 断片を 300 コードポイントに切る)。
 
 参照する設計書の章:
-    - search-api-architecture-v0.2.md 13.6(長文)・5(ハイライト)・6(取得)・10.1(429)
+    - search-api-architecture-v0.2.md 13.6(長文)・5(ハイライト)・6(取得)・10.1(429)、
+      search-api-architecture-v0.3.md 13.6(長文の索引化と、`q`・目印の作り方)
     - search-api-v0.2.md 3(SEP-01)・4(SEP-02)・6.4(R-1・R-2)
 
 扱うシナリオ: SIT-100〜SIT-102(各テストの docstring)
@@ -115,18 +116,20 @@ def heavy_corpus(synthetic_documents: SyntheticDocumentWriter) -> Iterator[Heavy
             {"code_points": len(text.content), "utf8_bytes": text.utf8_bytes},
         )
     with synthetic_documents.owned_source("heavy") as source_id:
-        written = synthetic_documents.write(
-            source_id,
-            [
-                SyntheticDocument(
-                    external_id=f"{kind}.txt",
-                    title=f"{kind} の長文",
-                    content=text.content,
-                    source_updated_at=datetime(2026, 12, 1 + index, tzinfo=UTC),
-                )
-                for index, (kind, text) in enumerate(texts.items())
-            ],
-        )
+        written: list[str] = []
+        write_seconds: dict[str, float] = {}
+        # 1 件ずつ書いて、本文の種類ごとの索引化の時間を記録する(search-api-architecture 13.6)。
+        for index, (kind, text) in enumerate(texts.items()):
+            document = SyntheticDocument(
+                external_id=f"{kind}.txt",
+                title=f"{kind} の長文",
+                content=text.content,
+                source_updated_at=datetime(2026, 12, 1 + index, tzinfo=UTC),
+            )
+            started = time.monotonic()
+            written += synthetic_documents.write(source_id, [document])
+            write_seconds[kind] = round(time.monotonic() - started, 2)
+        observed("5 MiB corpus write and refresh seconds", write_seconds)
         yield HeavyCorpus(
             source_id=source_id,
             documents={
@@ -195,7 +198,7 @@ def test_keyword_search_finds_a_marker_anywhere_in_a_5mib_body(
     【前提と手順】
     前提: 専用の `source_id` に、約 5 MiB の本文 3 件(日本語の文章・英語の文章・漢字だけの連続)。
     各本文は、先頭・中央・末尾に、その本文だけが持つ当たりの語を 1 回ずつ持つ(漢字だけの連続は
-    漢字 1 文字。support.py の `LONG_TEXT_MARKERS`)。
+    漢字 2 文字。support.py の `LONG_TEXT_MARKERS`)。
     手順: 位置ごとの当たりの語を `q`、`source_ids` を専用の 1 つにして SEP-01 を呼ぶ。
 
     【期待する結果とその根拠】

@@ -1,16 +1,20 @@
-"""検索フィールドの表と `_source` の絞り込み(SC 3.3・4.3・4.9)。"""
+"""検索フィールドと段の表、`_source` の絞り込み、節の数の前提(SC 3.3・4.3・4.9)。"""
 
-from loreley_api.search.base.constants import MAX_KEYWORD_LENGTH
+from loreley_api.search.query.builder import build_search_body
 from loreley_api.search.query.fields import (
+    BIGRAM,
+    BIGRAM_PHRASE,
     FETCH_SOURCE_INCLUDES,
+    KUROMOJI,
+    KUROMOJI_ALL_WORDS,
+    KUROMOJI_PHRASE,
     SEARCH_FIELDS,
     SEARCH_SOURCE_EXCLUDES,
     SearchField,
+    SearchStage,
     boosted_field_names,
 )
-
-# OpenSearch の `indices.query.bool.max_clause_count` の既定。許可リスト外で実行時には読めない。
-MAX_CLAUSE_COUNT = 1_024
+from tests.search.factories import HIGHLIGHT_MARKS, search_criteria
 
 
 def test_the_fields_and_the_weights_are_the_ones_of_the_design() -> None:
@@ -21,30 +25,54 @@ def test_the_fields_and_the_weights_are_the_ones_of_the_design() -> None:
     ]
 
 
-def test_the_boosted_names_omit_the_weight_of_one() -> None:
-    assert boosted_field_names() == ["title^3", "summary^2", "content"]
+def test_the_stages_are_the_ones_of_the_design() -> None:
+    assert (
+        SearchStage("kuromoji", "phrase", 8),
+        SearchStage("kuromoji", "cross_fields", 4, "and"),
+        SearchStage("bi", "phrase", 2),
+    ) == (KUROMOJI_PHRASE, KUROMOJI_ALL_WORDS, BIGRAM_PHRASE)
+
+
+def test_the_stages_are_boosted_in_the_order_of_the_design() -> None:
+    assert KUROMOJI_PHRASE.boost > KUROMOJI_ALL_WORDS.boost > BIGRAM_PHRASE.boost
+
+
+def test_the_boosted_names_are_sub_fields_and_omit_the_weight_of_one() -> None:
+    assert boosted_field_names(KUROMOJI) == [
+        "title.kuromoji^3",
+        "summary.kuromoji^2",
+        "content.kuromoji",
+    ]
+    assert boosted_field_names(BIGRAM) == ["title.bi^3", "summary.bi^2", "content.bi"]
 
 
 def test_the_boosted_names_are_a_new_list_every_time() -> None:
-    names = boosted_field_names()
+    names = boosted_field_names(BIGRAM)
     names.append("changed")
 
-    assert boosted_field_names() == ["title^3", "summary^2", "content"]
+    assert boosted_field_names(BIGRAM) == ["title.bi^3", "summary.bi^2", "content.bi"]
 
 
-def test_the_field_table_keeps_room_under_the_max_clause_count() -> None:
-    """`len(SEARCH_FIELDS) * 256 + 1 < 1,024`(SC 4.9)。フィールドを足すとここで落ちる。
+def test_the_clauses_that_grow_with_the_keyword_are_the_ones_that_were_measured() -> None:
+    """節の数(`indices.query.bool.max_clause_count`。既定 1,024)の前提を固定する(SC 4.9)。
 
-    節の数は「語数 * フィールド数」にほぼ比例する。実測では、3 フィールドで異なる文字が
-    341〜342 字を超えると 400 になった。フィールドを足す・アナライザを変えるときは、`q` の
-    最大長を再検証する(S 2.7)。
+    上限は実行時に読めず、節の数はアナライザの出力(NFKC の展開・語の分割・2-gram の数)で
+    決まるので、式では検査できない。この構造で `q` が 100 コードポイント以下なら、当たる文書を
+    置いた 2,041 通りの入力のうち `\N{ARABIC LIGATURE SALLALLAHOU ALAYHE WASALLAM}` x 100 の
+    1 通りだけが超える(本タスクの作業記録 0019 の実測。既知の制限)。段・フィールド・アナライザを
+    変えてこのテストが落ちたら、最大長の入力(SC 13.3)を当たる文書を置いた実機にハイライトつきで
+    送って測り直す。
     """
-    assert len(SEARCH_FIELDS) * MAX_KEYWORD_LENGTH + 1 < MAX_CLAUSE_COUNT
+    body = build_search_body(search_criteria(keyword="x"), HIGHLIGHT_MARKS)
+    bool_query = body["query"]["bool"]
+    [either_match] = bool_query["must"]
 
+    clauses = [*either_match["bool"]["should"], *bool_query["should"]]
+    shapes = [
+        (clause["multi_match"]["type"], len(clause["multi_match"]["fields"])) for clause in clauses
+    ]
 
-def test_one_more_field_would_break_the_static_check() -> None:
-    """検査が空振りしていない: 4 フィールドで 256 字は 1,025 になり、上限(1,024)に達する。"""
-    assert (len(SEARCH_FIELDS) + 1) * MAX_KEYWORD_LENGTH + 1 >= MAX_CLAUSE_COUNT
+    assert sorted(shapes) == [("cross_fields", 3), ("phrase", 3), ("phrase", 3)]
 
 
 def test_the_listing_does_not_read_the_body_text() -> None:

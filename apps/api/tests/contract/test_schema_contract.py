@@ -52,7 +52,8 @@ EXPECTED_FIELD_TYPES: dict[str, dict[str, str]] = {
         "document_id": "keyword",
         "last_seen_at": "date",
         "indexed_at": "date",
-        # Search API(SC 3.5・4.3): 検索・ハイライトの対象(`text`)と、キーワードなしの並び。
+        # Search API(SC 3.5・4.3): 検索・ハイライトの本文(`text`。解析はサブフィールドで行う)と、
+        # キーワードなしの並び。
         "title": "text",
         "summary": "text",
         "content": "text",
@@ -62,6 +63,44 @@ EXPECTED_FIELD_TYPES: dict[str, dict[str, str]] = {
 # `sort` に現れるが、マッピングの項目ではない擬似項目(`_score`)。Admin の本文は使わない。
 SORT_PSEUDO_FIELDS = frozenset({"_score"})
 EXPECTED_DYNAMIC = {"sources": "strict", "jobs": False, "search-index": "strict"}
+
+# 検索インデックスの全文検索の項目(search-index 4.2〜4.4)。親の項目は `_source` の正本で索引化せず、
+# 検索・ハイライトはサブフィールド(名前 → アナライザ)で行う。
+SEARCH_INDEX_TEXT_FIELDS = ("title", "summary", "content")
+SUB_FIELD_ANALYZERS = {"kuromoji": "ja_kuromoji_analyzer", "bi": "ja_bigram_analyzer"}
+# search-index 4.1・4.4。`ja_bigram` に `token_chars` はない(空白・記号も含めて 2-gram を作る)。
+EXPECTED_ANALYSIS = {
+    "char_filter": {
+        "ja_icu_normalizer": {"type": "icu_normalizer", "name": "nfkc_cf", "mode": "compose"}
+    },
+    "tokenizer": {
+        "ja_kuromoji": {
+            "type": "kuromoji_tokenizer",
+            "mode": "search",
+            "discard_compound_token": True,
+        },
+        "ja_bigram": {"type": "ngram", "min_gram": 2, "max_gram": 2},
+    },
+    "analyzer": {
+        "ja_kuromoji_analyzer": {
+            "type": "custom",
+            "char_filter": ["ja_icu_normalizer"],
+            "tokenizer": "ja_kuromoji",
+            "filter": [
+                "kuromoji_baseform",
+                "kuromoji_part_of_speech",
+                "ja_stop",
+                "kuromoji_stemmer",
+                "lowercase",
+            ],
+        },
+        "ja_bigram_analyzer": {
+            "type": "custom",
+            "char_filter": ["ja_icu_normalizer"],
+            "tokenizer": "ja_bigram",
+        },
+    },
+}
 
 COUNT_TARGETS: tuple[CountTarget, ...] = (
     "document_count",
@@ -289,12 +328,18 @@ def test_no_query_reads_the_body_text_or_the_summary() -> None:
 
 
 def collect_text_field_usages(node: object) -> dict[str, set[str]]:
-    """Search の本文で、全文検索・ハイライトに使う項目(役割 → 項目名の集合)。
+    """Search の本文で、全文検索・ハイライトに使う項目(役割 → 項目のパスの集合)。
 
     `multi_match.fields` の各要素は `title^3` のように重みの接尾辞を持つので、`^` 以降を除く。
-    `highlight.fields` は、辞書のキーが項目名。
+    `highlight.fields` は、辞書のキーが項目名で、値に `matched_fields` を持てる。`match`・
+    `match_phrase`(`highlight_query` の中を含む)は、辞書のキーが項目名。
     """
-    usages: dict[str, set[str]] = {"multi_match": set(), "highlight": set()}
+    usages: dict[str, set[str]] = {
+        "multi_match": set(),
+        "match": set(),
+        "highlight": set(),
+        "matched_fields": set(),
+    }
     _collect_text_fields(node, usages)
     return usages
 
@@ -309,16 +354,47 @@ def _collect_text_fields(node: object, usages: dict[str, set[str]]) -> None:
     for key, value in node.items():
         if key == "multi_match" and isinstance(value, dict):
             usages["multi_match"].update(str(field).split("^")[0] for field in value["fields"])
-        elif key == "highlight" and isinstance(value, dict):
+            continue
+        if key in {"match", "match_phrase"} and isinstance(value, dict):
+            usages["match"].update(value)
+            continue
+        if key == "highlight" and isinstance(value, dict):
             usages["highlight"].update(value["fields"])
-        else:
-            _collect_text_fields(value, usages)
+            for settings in value["fields"].values():
+                usages["matched_fields"].update(settings.get("matched_fields", []))
+        _collect_text_fields(value, usages)
 
 
 def mapped_property(index: str, field: str) -> Mapping[str, object]:
     properties = load_mappings(index)["properties"]
     assert isinstance(properties, dict)
     return properties[field]
+
+
+def mapped_sub_field(index: str, path: str) -> Mapping[str, object] | None:
+    """`<親>.<サブフィールド>` の定義。親の項目のパスや、定義にないサブフィールドは `None`。"""
+    parent, _, sub_field_name = path.partition(".")
+    sub_fields = mapped_property(index, parent).get("fields", {})
+    assert isinstance(sub_fields, dict)
+    return sub_fields.get(sub_field_name)
+
+
+@pytest.mark.parametrize("field", SEARCH_INDEX_TEXT_FIELDS)
+def test_a_text_field_of_the_search_index_is_analyzed_only_in_its_sub_fields(field: str) -> None:
+    assert mapped_property("search-index", field) == {
+        "type": "text",
+        "index": False,
+        "fields": {
+            name: {"type": "text", "analyzer": analyzer, "index_options": "offsets"}
+            for name, analyzer in SUB_FIELD_ANALYZERS.items()
+        },
+    }
+
+
+def test_the_search_index_defines_the_japanese_analyzers() -> None:
+    schema = json.loads((SCHEMA_DIR / "search-index.json").read_text(encoding="utf-8"))
+
+    assert schema["settings"]["analysis"] == EXPECTED_ANALYSIS
 
 
 def test_the_search_bodies_cover_both_shapes() -> None:
@@ -331,24 +407,30 @@ def test_the_search_bodies_cover_both_shapes() -> None:
     assert sum(1 for query in queries if "filter" in query.get("bool", {})) == 2
 
 
-def test_the_search_fields_and_the_highlight_fields_are_mapped_as_text_with_offsets() -> None:
-    multi_match_fields: set[str] = set()
+def test_the_search_bodies_search_the_declared_fields_and_highlight_one_field() -> None:
+    searched: set[str] = set()
     for body in search_bodies():
         usages = collect_text_field_usages(body)
-        multi_match_fields |= usages["multi_match"]
+        searched |= usages["multi_match"]
         # ハイライトはキーワードの有無を問わず付く(SC 5.3)。
         assert usages["highlight"] == {HIGHLIGHT_FIELD}
-        # unified ハイライタが本文を再解析しないための前提(SAPI-F-3)。
-        for field in usages["highlight"]:
-            assert mapped_property("search-index", field)["index_options"] == "offsets", field
 
-    # 空振りしていない(重みの接尾辞を除いた項目名が、`SEARCH_FIELDS` と一致する)。
-    assert multi_match_fields == {field.name for field in SEARCH_FIELDS}
-    for field in multi_match_fields | {HIGHLIGHT_FIELD}:
-        assert mapped_type("search-index", field) == "text", field
-        assert EXPECTED_FIELD_TYPES["search-index"][field] == "text", field
-        # 検索項目(title・summary・content)はすべて offsets を持つ(SC 13.2)。
-        assert mapped_property("search-index", field)["index_options"] == "offsets", field
+    # 空振りしていない(サブフィールド名を除いた項目名が、`SEARCH_FIELDS` と一致する)。
+    assert {path.split(".")[0] for path in searched} == {field.name for field in SEARCH_FIELDS}
+
+
+def test_the_paths_the_search_bodies_search_and_highlight_are_indexed_sub_fields() -> None:
+    paths: set[str] = set()
+    for body in search_bodies():
+        for role_paths in collect_text_field_usages(body).values():
+            paths |= role_paths
+
+    for path in paths:
+        definition = mapped_sub_field("search-index", path)
+        # `offsets` は、unified ハイライタが本文を再解析しないための前提(SAPI-F-3)。
+        assert definition is not None, path
+        assert definition["analyzer"] == SUB_FIELD_ANALYZERS[path.partition(".")[2]], path
+        assert definition["index_options"] == "offsets", path
 
 
 def test_the_search_bodies_filter_on_keyword_and_sort_on_keyword_or_date() -> None:
@@ -390,18 +472,35 @@ def test_the_sort_pseudo_field_filter_does_not_hide_a_mapped_field_in_a_sort() -
     assert mapped_type("search-index", "typo_field") is None
 
 
-def test_the_text_field_detector_strips_the_weight_and_reads_the_highlight_keys() -> None:
+def test_the_text_field_detector_reads_every_place_that_names_a_text_field() -> None:
     body = {
         "query": {
             "bool": {
-                "must": [{"multi_match": {"query": "x", "fields": ["a^3", "b^2", "c"]}}],
-                "should": [{"multi_match": {"query": "x", "fields": ["a^3"]}}],
+                "must": [{"multi_match": {"query": "x", "fields": ["a.k^3", "b^2", "c"]}}],
+                "should": [{"multi_match": {"query": "x", "fields": ["a.k^3"]}}],
             }
         },
-        "highlight": {"fields": {"d": {}}, "type": "unified"},
+        "highlight": {
+            "fields": {"d": {"matched_fields": ["e"]}},
+            "highlight_query": {
+                "bool": {"should": [{"match": {"f": "x"}}, {"match_phrase": {"g": "x"}}]}
+            },
+            "type": "unified",
+        },
     }
 
-    assert collect_text_field_usages(body) == {"multi_match": {"a", "b", "c"}, "highlight": {"d"}}
+    assert collect_text_field_usages(body) == {
+        "multi_match": {"a.k", "b", "c"},
+        "match": {"f", "g"},
+        "highlight": {"d"},
+        "matched_fields": {"e"},
+    }
+
+
+def test_only_a_declared_sub_field_is_resolved_as_a_sub_field() -> None:
+    assert mapped_sub_field("search-index", "content.bi") is not None
+    assert mapped_sub_field("search-index", "content") is None
+    assert mapped_sub_field("search-index", "content.typo") is None
 
 
 def test_admin_bodies_do_not_contain_the_search_only_pseudo_field_or_text_fields() -> None:
@@ -409,7 +508,7 @@ def test_admin_bodies_do_not_contain_the_search_only_pseudo_field_or_text_fields
     for bodies in bodies_by_index().values():
         for body in bodies:
             assert "highlight" not in body
-            assert collect_text_field_usages(body) == {"multi_match": set(), "highlight": set()}
+            assert not any(collect_text_field_usages(body).values())
             assert "_score" not in str(body.get("sort", ""))
 
 

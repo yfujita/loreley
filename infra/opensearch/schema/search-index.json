@@ -3,6 +3,28 @@
     "index": {
       "number_of_shards": 1,
       "number_of_replicas": 0
+    },
+    "analysis": {
+      "char_filter": {
+        "ja_icu_normalizer": { "type": "icu_normalizer", "name": "nfkc_cf", "mode": "compose" }
+      },
+      "tokenizer": {
+        "ja_kuromoji": { "type": "kuromoji_tokenizer", "mode": "search", "discard_compound_token": true },
+        "ja_bigram":   { "type": "ngram", "min_gram": 2, "max_gram": 2 }
+      },
+      "analyzer": {
+        "ja_kuromoji_analyzer": {
+          "type": "custom",
+          "char_filter": ["ja_icu_normalizer"],
+          "tokenizer": "ja_kuromoji",
+          "filter": ["kuromoji_baseform", "kuromoji_part_of_speech", "ja_stop", "kuromoji_stemmer", "lowercase"]
+        },
+        "ja_bigram_analyzer": {
+          "type": "custom",
+          "char_filter": ["ja_icu_normalizer"],
+          "tokenizer": "ja_bigram"
+        }
+      }
     }
   },
   "mappings": {
@@ -13,9 +35,27 @@
       "external_id":       { "type": "keyword" },
       "url":               { "type": "keyword", "index": false },
       "path":              { "type": "keyword", "index": false },
-      "title":             { "type": "text", "index_options": "offsets" },
-      "summary":           { "type": "text", "index_options": "offsets" },
-      "content":           { "type": "text", "index_options": "offsets" },
+      "title": {
+        "type": "text", "index": false,
+        "fields": {
+          "kuromoji": { "type": "text", "analyzer": "ja_kuromoji_analyzer", "index_options": "offsets" },
+          "bi":       { "type": "text", "analyzer": "ja_bigram_analyzer",   "index_options": "offsets" }
+        }
+      },
+      "summary": {
+        "type": "text", "index": false,
+        "fields": {
+          "kuromoji": { "type": "text", "analyzer": "ja_kuromoji_analyzer", "index_options": "offsets" },
+          "bi":       { "type": "text", "analyzer": "ja_bigram_analyzer",   "index_options": "offsets" }
+        }
+      },
+      "content": {
+        "type": "text", "index": false,
+        "fields": {
+          "kuromoji": { "type": "text", "analyzer": "ja_kuromoji_analyzer", "index_options": "offsets" },
+          "bi":       { "type": "text", "analyzer": "ja_bigram_analyzer",   "index_options": "offsets" }
+        }
+      },
       "mime_type":         { "type": "keyword" },
       "size":              { "type": "long" },
       "source_updated_at": { "type": "date" },

@@ -12,10 +12,10 @@ from loreley_api.search.base.models import HighlightMarks
 
 
 def digest_of(highlight: Sequence[str], marks: HighlightMarks) -> tuple[str, ...]:
-    """`highlight.content` の各断片を、並びと件数を変えずに 1 つの文字列にする。
+    """ハイライトの各断片を、並びと件数を変えずに 1 つの文字列にする。
 
     連結・trim・重複の除去をしない(空の断片も `""` のまま残す。SC 5.4)。`highlight` がない・
-    `content` がない・配列でないときの `[]` は、読み取りの層が空の列にして渡す。
+    対象フィールドのキーがない・配列でないときの `[]` は、読み取りの層が空の列にして渡す。
     """
     return tuple(cut_fragment(fragment, marks) for fragment in highlight)
 

@@ -32,6 +32,7 @@ from tests.infrastructure.opensearch.sample_responses import (
 from tests.secret_assertions import assert_secret_absent
 
 FAILED_TARGET = "search_index"
+HIGHLIGHT_FIELD = "content.kuromoji"
 FIELDS = ("source_id", "title", "content")
 SEARCH_BODY = {
     "query": {"match_all": {}},
@@ -62,7 +63,11 @@ def test_search_runs_the_given_body_against_the_alias_and_returns_the_scored_hit
         search_response(
             [
                 scored_hit(
-                    "d1", {"title": "t"}, score=3.25, highlight={"content": ["a", "b"]}, sort=[3.25]
+                    "d1",
+                    {"title": "t"},
+                    score=3.25,
+                    highlight={HIGHLIGHT_FIELD: ["a", "b"]},
+                    sort=[3.25],
                 ),
                 scored_hit("d2", {"title": "u"}, score=None),
             ],
@@ -70,7 +75,7 @@ def test_search_runs_the_given_body_against_the_alias_and_returns_the_scored_hit
         ),
     )
 
-    result = reader.search(SEARCH_BODY)
+    result = reader.search(SEARCH_BODY, highlight_field=HIGHLIGHT_FIELD)
 
     assert result == Ok(
         ScoredPage(
@@ -93,7 +98,7 @@ def test_search_does_not_build_or_change_the_query(
     body = {"anything": {"the": "caller sends"}}
     fake_client.script("search", search_response(total=0))
 
-    assert reader.search(body) == Ok(ScoredPage(total=0, hits=()))
+    assert reader.search(body, highlight_field=HIGHLIGHT_FIELD) == Ok(ScoredPage(total=0, hits=()))
     assert fake_client.requests[0].body == {"anything": {"the": "caller sends"}}
     assert body == {"anything": {"the": "caller sends"}}
 
@@ -134,7 +139,9 @@ def test_a_failed_or_malformed_search_is_failed_on_the_search_index_not_raised(
 ) -> None:
     fake_client.script("search", outcome)
 
-    assert reader.search(SEARCH_BODY) == Failed(expected_kind, FAILED_TARGET, expected_error)
+    assert reader.search(SEARCH_BODY, highlight_field=HIGHLIGHT_FIELD) == Failed(
+        expected_kind, FAILED_TARGET, expected_error
+    )
 
 
 def test_a_search_response_with_a_capped_total_is_failed(
@@ -145,7 +152,9 @@ def test_a_search_response_with_a_capped_total_is_failed(
     response["hits"]["total"]["relation"] = "gte"  # type: ignore[index]
     fake_client.script("search", response)
 
-    assert reader.search(SEARCH_BODY) == Failed("unavailable", FAILED_TARGET, "ResponseShapeError")
+    assert reader.search(SEARCH_BODY, highlight_field=HIGHLIGHT_FIELD) == Failed(
+        "unavailable", FAILED_TARGET, "ResponseShapeError"
+    )
 
 
 # --- 取得(SR-2) ---
@@ -244,7 +253,7 @@ def test_a_rejected_search_is_logged_with_the_error_type_and_operation_only(
     body = {"query": {"match": {"title": SENTINEL_QUERY}}}
 
     with caplog.at_level(logging.DEBUG):
-        result = reader.search(body)
+        result = reader.search(body, highlight_field=HIGHLIGHT_FIELD)
 
     assert result == Failed("unavailable", FAILED_TARGET, "RequestError")
     [record] = caplog.records
@@ -289,7 +298,9 @@ def test_a_failed_search_logs_no_query_and_no_document_id(
     fake_client.script("mget", mget_response({"_id": SENTINEL_DOCUMENT_ID, "error": {}}))
 
     with caplog.at_level(logging.DEBUG):
-        reader.search({"query": {"match": {"title": SENTINEL_QUERY}}})
+        reader.search(
+            {"query": {"match": {"title": SENTINEL_QUERY}}}, highlight_field=HIGHLIGHT_FIELD
+        )
         reader.get(SENTINEL_DOCUMENT_ID, FIELDS)
         reader.get(SENTINEL_DOCUMENT_ID, FIELDS)
 
@@ -336,7 +347,7 @@ def test_a_429_search_is_called_three_times_with_two_retries_and_then_fails() ->
         connection = create_read_connection(read_connection_to(server.url))
         reader = OpenSearchDocumentsReader(connection.client, search_index_alias="documents")
         try:
-            result = reader.search(SEARCH_BODY)
+            result = reader.search(SEARCH_BODY, highlight_field=HIGHLIGHT_FIELD)
         finally:
             connection.close()
 
@@ -367,7 +378,7 @@ def test_a_search_that_succeeds_after_a_429_is_ok_with_two_calls() -> None:
         connection = create_read_connection(read_connection_to(server.url))
         reader = OpenSearchDocumentsReader(connection.client, search_index_alias="documents")
         try:
-            result = reader.search(SEARCH_BODY)
+            result = reader.search(SEARCH_BODY, highlight_field=HIGHLIGHT_FIELD)
         finally:
             connection.close()
 
@@ -381,7 +392,7 @@ def test_a_400_search_is_not_retried() -> None:
         connection = create_read_connection(read_connection_to(server.url))
         reader = OpenSearchDocumentsReader(connection.client, search_index_alias="documents")
         try:
-            result = reader.search(SEARCH_BODY)
+            result = reader.search(SEARCH_BODY, highlight_field=HIGHLIGHT_FIELD)
         finally:
             connection.close()
 
@@ -427,7 +438,7 @@ def test_real_failures_at_debug_log_no_query_document_id_reason_or_password(
         connection = create_read_connection(read_connection_to(server.url))
         reader = OpenSearchDocumentsReader(connection.client, search_index_alias="documents")
         try:
-            search_result = reader.search(body)
+            search_result = reader.search(body, highlight_field=HIGHLIGHT_FIELD)
             get_result = reader.get(SENTINEL_DOCUMENT_ID, FIELDS)
         finally:
             connection.close()
@@ -449,7 +460,9 @@ def test_a_real_connection_failure_at_debug_logs_no_query_document_id_or_passwor
     reader = OpenSearchDocumentsReader(connection.client, search_index_alias="documents")
 
     try:
-        search_result = reader.search({"query": {"match": {"title": SENTINEL_QUERY}}})
+        search_result = reader.search(
+            {"query": {"match": {"title": SENTINEL_QUERY}}}, highlight_field=HIGHLIGHT_FIELD
+        )
         get_result = reader.get(SENTINEL_DOCUMENT_ID, FIELDS)
     finally:
         connection.close()

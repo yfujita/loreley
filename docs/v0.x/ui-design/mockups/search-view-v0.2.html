@@ -513,13 +513,13 @@ button,input{font:inherit;color:inherit}
 <!-- キーワードが長すぎる -->
 <div class="state" id="state-input-error">
   <h3>キーワードが長すぎる(送信前の検証・URL からの復元)</h3>
-  <p class="note">前後の空白を除き NFC にした後で 256 コードポイントを超えると送信しない。入力欄(ピル)に赤い枠(2px)、エラーの文は<b>上部バーの下</b>(検索欄の左端から 18px に揃える。検索欄は中央)に出す(<span class="mono">aria-invalid</span>・<span class="mono">aria-describedby</span>)。表示中の結果はそのまま残す(1 つ目)。まだ検索していない未入力のときは、検索欄の下に出す(2 つ目)。URL から来た場合も同じ表示で、検索しない。</p>
+  <p class="note">前後の空白を除き NFC にした後で 100 コードポイントを超えると送信しない。入力欄(ピル)に赤い枠(2px)、エラーの文は<b>上部バーの下</b>(検索欄の左端から 18px に揃える。検索欄は中央)に出す(<span class="mono">aria-invalid</span>・<span class="mono">aria-describedby</span>)。表示中の結果はそのまま残す(1 つ目)。まだ検索していない未入力のときは、検索欄の下に出す(2 つ目)。URL から来た場合も同じ表示で、検索しない。</p>
   <div class="app"><div class="qv" data-view="results">
     <header class="qh">
       <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
       <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
         <div class="kwwrap"><div class="pill pill--error"><label class="sr-only" for="kw-err">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-err" type="search" autocomplete="off" aria-invalid="true" aria-describedby="kw-err-msg" value="経費精算の手順について、申請書の作成から承認、振り込みまでの流れと、出張旅費の扱い、領収書を紛失したときの対応、月末の締め日を過ぎた申請の扱い、立替金の上限、部門ごとの承認者の決め方…(見本。実際は 301 文字)"><button class="btn btn--primary" type="submit">検索</button></div></div>
-        <p class="errmsg" id="kw-err-msg"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg><span>キーワードは 256 文字以内で入力してください(いまは 301 文字)。</span></p>
+        <p class="errmsg" id="kw-err-msg"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg><span>キーワードは 100 文字以内で入力してください(いまは 301 文字)。</span></p>
         <div class="filter" role="group" aria-labelledby="fl-err"><span class="flabel" id="fl-err">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
       </form>
     </header>
@@ -534,7 +534,7 @@ button,input{font:inherit;color:inherit}
       <div class="brand"><svg class="mk" aria-hidden="true"><use href="#i-logo"/></svg><span class="wm">Loreley</span><span class="sub">検索</span></div>
       <form class="search" role="search" aria-label="文書の検索" onsubmit="return false">
         <div class="kwwrap"><div class="pill pill--error"><label class="sr-only" for="kw-err2">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-err2" type="search" autocomplete="off" aria-invalid="true" aria-describedby="kw-err2-msg" value="経費精算の手順について、申請書の作成から承認、振り込みまでの流れと、…(見本。実際は 301 文字)"><button class="btn btn--primary" type="submit">検索</button></div></div>
-        <p class="errmsg" id="kw-err2-msg"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg><span>キーワードは 256 文字以内で入力してください(いまは 301 文字)。</span></p>
+        <p class="errmsg" id="kw-err2-msg"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg><span>キーワードは 100 文字以内で入力してください(いまは 301 文字)。</span></p>
         <div class="filter" role="group" aria-labelledby="fl-err2"><span class="flabel" id="fl-err2">データソース</span><span class="t2">すべて</span><button class="btn btn--outlined btn--sm" type="button" aria-haspopup="dialog" aria-expanded="false">データソースを選ぶ<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button></div>
       </form>
     </header>
@@ -1020,7 +1020,7 @@ button,input{font:inherit;color:inherit}
     <figure><figcaption>400(<span class="mono">offset</span>・<span class="mono">limit</span>・<span class="mono">unknown_field</span>)・404 <span class="mono">not_found</span>・405 など、その他の 4xx</figcaption>
       <div class="cell"><div class="stateblock stateblock--error" role="alert"><div class="ill ill--face"><img src="assets/search-view/mascot-face-pout.jpg" alt="" width="200" height="200"><span class="badge"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg></span></div><h3>予期しないエラーが発生しました</h3><p class="t2">条件を変えて検索し直すか、ページを開き直してください。</p><p class="cap t2">HTTP 400(invalid_request)</p></div></div></figure>
     <figure><figcaption>400 <span class="mono">invalid_request</span>(<span class="mono">q</span>。送信前の検証をすり抜けた)</figcaption>
-      <div class="cell" style="padding:16px"><div class="app" style="border:0"><div class="qv" data-view="results" style="--bar-h:0px"><div class="qh" style="display:block;padding:0"><div class="search" style="margin:0"><div class="kwwrap"><div class="pill pill--error"><label class="sr-only" for="kw-400">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-400" type="search" autocomplete="off" aria-invalid="true" aria-describedby="kw-400-msg" value="(見本)"><button class="btn btn--primary" type="submit">検索</button></div></div><p class="errmsg" id="kw-400-msg" style="margin-top:8px"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg><span>キーワードは 256 文字以内で入力してください。</span></p></div></div></div></div><p class="cap t2" style="margin-top:8px">結果の領域には何も出さない(入力欄のエラーだけ。この見本は検索欄だけを抜き出した)</p></div></figure>
+      <div class="cell" style="padding:16px"><div class="app" style="border:0"><div class="qv" data-view="results" style="--bar-h:0px"><div class="qh" style="display:block;padding:0"><div class="search" style="margin:0"><div class="kwwrap"><div class="pill pill--error"><label class="sr-only" for="kw-400">キーワード</label><svg class="ic pi" aria-hidden="true"><use href="#i-search"/></svg><input class="kwi" id="kw-400" type="search" autocomplete="off" aria-invalid="true" aria-describedby="kw-400-msg" value="(見本)"><button class="btn btn--primary" type="submit">検索</button></div></div><p class="errmsg" id="kw-400-msg" style="margin-top:8px"><svg class="ic" aria-hidden="true"><use href="#i-alert-c"/></svg><span>キーワードは 100 文字以内で入力してください。</span></p></div></div></div></div><p class="cap t2" style="margin-top:8px">結果の領域には何も出さない(入力欄のエラーだけ。この見本は検索欄だけを抜き出した)</p></div></figure>
   </div>
 </div>
 </section>

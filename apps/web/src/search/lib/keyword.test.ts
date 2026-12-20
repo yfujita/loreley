@@ -61,31 +61,31 @@ describe('normalizeKeyword: NFC', () => {
 })
 
 describe('normalizeKeyword: 長さ(コードポイント)', () => {
-  it('256 は通り、257 は長すぎる', () => {
-    expect(MAX_KEYWORD_LENGTH).toBe(256)
-    expect(normalizeKeyword('a'.repeat(256))).toMatchObject({
-      numCodePoints: 256,
+  it('100 は通り、101 は長すぎる', () => {
+    expect(MAX_KEYWORD_LENGTH).toBe(100)
+    expect(normalizeKeyword('a'.repeat(100))).toMatchObject({
+      numCodePoints: 100,
       isTooLong: false,
     })
-    expect(normalizeKeyword('a'.repeat(257))).toMatchObject({
-      text: 'a'.repeat(257),
-      numCodePoints: 257,
+    expect(normalizeKeyword('a'.repeat(101))).toMatchObject({
+      text: 'a'.repeat(101),
+      numCodePoints: 101,
       isTooLong: true,
     })
   })
 
   it('サロゲートペアは 1 文字に数える', () => {
-    expect(normalizeKeyword('😀'.repeat(256))).toMatchObject({
-      numCodePoints: 256,
+    expect(normalizeKeyword('😀'.repeat(100))).toMatchObject({
+      numCodePoints: 100,
       isTooLong: false,
     })
-    expect(normalizeKeyword('😀'.repeat(257)).isTooLong).toBe(true)
+    expect(normalizeKeyword('😀'.repeat(101)).isTooLong).toBe(true)
   })
 
   it('前後の空白を除き、NFC にした後で数える', () => {
-    expect(normalizeKeyword(`  ${'a'.repeat(256)}\u3000`).isTooLong).toBe(false)
-    expect(normalizeKeyword('か\u3099'.repeat(256))).toMatchObject({
-      numCodePoints: 256,
+    expect(normalizeKeyword(`  ${'a'.repeat(100)}\u3000`).isTooLong).toBe(false)
+    expect(normalizeKeyword('か\u3099'.repeat(100))).toMatchObject({
+      numCodePoints: 100,
       isTooLong: false,
     })
   })

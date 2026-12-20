@@ -64,10 +64,10 @@ NFC_GA = "\N{HIRAGANA LETTER GA}"
 @pytest.mark.parametrize(
     "q",
     [
-        NFD_GA * 200,  # 生の長さ 400・NFC の後 200
-        NFD_GA * 256,  # 生の長さ 512・NFC の後 256(上限ちょうど)
-        "a" * 256,
-        " " * 10 + "a" * 256 + " " * 10,  # 空白を除いた後で 256
+        NFD_GA * 80,  # 生の長さ 160・NFC の後 80
+        NFD_GA * 100,  # 生の長さ 200・NFC の後 100(上限ちょうど)
+        "a" * 100,
+        " " * 10 + "a" * 100 + " " * 10,  # 空白を除いた後で 100
     ],
 )
 def test_the_length_of_q_is_judged_after_trimming_and_nfc(q: str) -> None:
@@ -75,11 +75,11 @@ def test_the_length_of_q_is_judged_after_trimming_and_nfc(q: str) -> None:
 
 
 def test_the_keyword_of_nfd_input_is_the_composed_text() -> None:
-    assert read(q=NFD_GA * 200).keyword == NFC_GA * 200
+    assert read(q=NFD_GA * 80).keyword == NFC_GA * 80
 
 
 def test_q_over_the_limit_after_nfc_is_a_range_violation() -> None:
-    assert violations_of(q=NFD_GA * 257) == [("q", "range")]
+    assert violations_of(q=NFD_GA * 101) == [("q", "range")]
 
 
 @pytest.mark.parametrize(
@@ -113,7 +113,7 @@ def test_fifty_source_ids_are_accepted_even_if_they_repeat() -> None:
         ({"unknown_fields": ("sort",)}, [("sort", "unknown_field")]),
         ({"unknown_fields": ("mime_types",)}, [("mime_types", "unknown_field")]),
         ({"unknown_fields": ("source_ids[]",)}, [("source_ids[]", "unknown_field")]),
-        ({"q": "a" * 257}, [("q", "range")]),
+        ({"q": "a" * 101}, [("q", "range")]),
         ({"source_ids": ("Docs Share",)}, [("source_ids[0]", "format")]),
         ({"source_ids": ("ok", "")}, [("source_ids[1]", "format")]),
         ({"source_ids": ("a,b",)}, [("source_ids[0]", "format")]),
@@ -221,7 +221,7 @@ def test_limit_and_offset_violations_are_both_reported() -> None:
 
 
 def test_the_window_violation_comes_after_the_other_parameters_violations() -> None:
-    assert violations_of(q="a" * 257, source_ids=("A B",), limit="100", offset="9950") == [
+    assert violations_of(q="a" * 101, source_ids=("A B",), limit="100", offset="9950") == [
         ("q", "range"),
         ("source_ids[0]", "format"),
         ("offset", "range"),
@@ -233,7 +233,7 @@ def test_the_window_violation_comes_after_the_other_parameters_violations() -> N
 LIMIT_INPUTS = (None, "5", "abc", "", "0", "101", "-1", "9" * 30, "+1")
 OFFSET_INPUTS = (None, "0", "abc", "", "-1", "9990", "9999", "10000", "9" * 30, "1.5")
 SOURCE_IDS_INPUTS = ((), ("a",), ("A B",), ("a",) * 51, ("A B",) * 51)
-Q_INPUTS = (None, "x", "a" * 257)
+Q_INPUTS = (None, "x", "a" * 101)
 
 
 def test_type_and_range_never_appear_together_for_the_same_parameter() -> None:

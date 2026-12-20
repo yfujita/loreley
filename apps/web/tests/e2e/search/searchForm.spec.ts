@@ -78,12 +78,12 @@ test('長すぎるキーワードは、エラーを出して検索しない', as
   const api = await mockAll(page)
   await page.goto('./')
 
-  await keywordInput(page).fill('あ'.repeat(257))
+  await keywordInput(page).fill('あ'.repeat(101))
   await searchButton(page).click()
 
   await expect(keywordInput(page)).toHaveAttribute('aria-invalid', 'true')
   await expect(keywordInput(page)).toHaveAccessibleDescription(
-    'キーワードは 256 文字以内で入力してください(いまは 257 文字)。',
+    'キーワードは 100 文字以内で入力してください(いまは 101 文字)。',
   )
   await expect(page).toHaveURL(E2E_SEARCH_BASE_URL)
   expect(api.requests.documents).toHaveLength(0)

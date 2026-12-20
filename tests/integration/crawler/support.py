@@ -246,7 +246,7 @@ class OpenSearchProbe:
         query = {
             "bool": {
                 "filter": [{"term": {"source_id": source_id}}],
-                "must": [{"match": {"content": text}}],
+                "must": [{"match": {"content.kuromoji": text}}],
             }
         }
         return self.search(SEARCH_INDEX, query)
