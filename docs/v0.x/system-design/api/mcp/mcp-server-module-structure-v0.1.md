@@ -78,10 +78,11 @@ apps/mcp/
 | 変更箇所 | 内容 |
 | --- | --- |
 | `COMPONENTS`・`_COMPONENT_GROUP` | `mcp` を足す。`python (mcp)`・`it (mcp)` のジョブが増える。`COMPONENTS` 全体を使う規則(`deploy/compose/`・`scripts/lib/`・`infra/opensearch/`・`apps/indexer/`)にも自動で入る |
+| `.github/scripts/ci_result.py` の `COMPONENTS` | `mcp` を足す。品質ゲートは、ここにない名前を含むコンポーネントの一覧を想定外として拒否するため(事実。`ci_result.py` のコンポーネント一覧の検証) |
 | `apps/mcp/.*`(新しい規則) | `python (mcp)` と `it (mcp)`。OpenAPI・E2E・`admin-real-backend` には影響しない |
 | `apps/api/.*` | `it (mcp)` を足す(Search API の契約のずれを見つけるため) |
 | `apps/crawler/.*` | 足さない。`mcp` は Crawler の動作に依存しない(結合テストが Crawler を使う場合は見直す。MCP-U-4) |
-| 同時に直すもの | `.github/scripts/test_ci_changes.py`、ルート `README.md` の「CI」の表と「3 種」の記述 |
+| 同時に直すもの | `.github/scripts/test_ci_changes.py`・`test_ci_result.py`、ルート `README.md` の「CI」の表と「3 種」の記述 |
 
 規則を足すまでは、`apps/mcp/` の変更はどの規則にも当たらず全件実行になる(事実。`ci_changes.py` の `classify_path`)。検査が漏れることはないが、`COMPONENTS` に足さない限り `mcp` 自身のテストは実行されないので、最初の実装 PR に含める。
 

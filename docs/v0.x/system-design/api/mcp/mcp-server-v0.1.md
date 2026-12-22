@@ -106,11 +106,11 @@ ID は 3 文書で通し番号(P-1〜 本書、P-20〜 MA、P-40〜 MM)。「000
 | --- | --- | --- |
 | `search_documents` | 収まる件数だけを先頭から返す | `size_limited=true` と、返さなかった先頭の位置を指す `next_offset` |
 | `list_sources` | 同上 | 同上。`total` で全件数も分かる |
-| `get_document` | 返さずエラー(`max_length` を小さくする案内) | 5 章のエラー文 |
+| `get_document` | 返さずエラー。本文を短くすれば収まるときは `max_length` を小さくする案内、本文以外の項目だけで超えるときは再試行しない案内 | 5 章のエラー文 |
 
 - 一覧の 2 Tool は、1 件ずつが独立していて途中で区切っても意味が壊れず、`next_offset` で続きを正確に示せるので分割にする。すべてエラーにする案は、呼び直しが必ず 1 回増え、どの `limit` なら収まるかをエージェントが推測することになるので採らない。
 - `size_limited` は、大きさのために件数を減らしたときだけ `true`(確定(G1)。MCP-P-5)。`next_offset` だけでは、`limit` どおりに返した場合と区別できないため。
-- `get_document` は `max_length` ≤ 10,000 で通常は収まる。超えるのは、引用符・改行などエスケープされる文字が半分以上を占めるような本文だけなので、簡単なエラーにする。
+- `get_document` は `max_length` ≤ 10,000 で通常は収まる。超えるのは、引用符・改行などエスケープされる文字が半分以上を占めるような本文か、`title`・`url`・`path` が極端に長い文書である(Indexer はこの 3 項目の長さを制限しない。事実。`apps/indexer/src/loreley_indexer/api/schemas.py`)。後者は `max_length` を下げても解消しないので区別する。判定は、`content` を先頭の 1 文字(`max_length` の最小値)に切り詰めた結果が 16,000 文字を超えるかで行う(`content` が `null` ならそのまま測る)。超えれば後者のエラー、超えなければ前者のエラーにする。
 - **1 件だけで上限を超えるとき**(要約の長さに上限がないため理論上ありうる。HO-80): 一覧の Tool はエラーにし、次の位置(`offset + 1`)から続けるよう案内する。
 
 ### 3.1 `next_offset` の計算
@@ -184,12 +184,13 @@ MCP 仕様は出力のサニタイズを MUST とするが、方法を定めて�
 | 503 `unavailable`、接続失敗、時間切れ | `The search service could not complete the request. You may retry once after a few seconds. If it fails again, do not keep retrying;` に続けて、`search_documents` は `try a different query or tell the user.`、ほかの 2 Tool は `tell the user.` |
 | 回数制限(MA 4.3) | `Too many calls in a short time. Wait a few seconds before calling again.` |
 | パスとクエリが長すぎる(2.1) | `Invalid arguments: query or source_ids is too long. Use at most 100 characters for query and fewer source_ids.` |
-| 結果が大きすぎる(`get_document`) | `The result is too large. Call again with a smaller max_length.` |
+| 結果が大きすぎる(`get_document`。本文を短くすれば収まる) | `The result is too large. Call again with a smaller max_length.` |
+| 本文以外の項目だけで大きすぎる(`get_document`。3 章) | `The document's metadata is too large to return. Do not retry; tell the user.` |
 | 1 件だけで大きすぎる(一覧) | `The item at offset <n> is too large to return. Continue with offset=<n+1>.` |
 | 上記以外(500、想定外のステータス、JSON でない応答、応答の形の不一致、MCP の不具合) | `The search service returned an unexpected error. Do not retry; tell the user.` |
 | 引数の型・MCP 固有の上限・`document_id` の形式の違反 | SDK の検証エラー |
 
-- 400 の引数名は `details.errors[].field` を Tool の引数名に直す(`q` → `query`。ほかは同じ名前)。`reason` はそのまま。案内は、`query`+`range` に `Use at most 100 characters.`、`offset`+`range` に `offset + limit must be 10000 or less.`、それ以外は付けない。
+- 400 の引数名は `details.errors[].field` を Tool の引数名に直す(`q` → `query`。ほかは同じ名前)。`reason` はそのまま。案内は、`query`+`range` に `Use at most 100 characters.`、`search_documents` の `offset`+`range` に `offset + limit must be 10000 or less.`、それ以外は付けない(`get_document` には `limit` がないため、この案内は出さない)。
 - エラー文には、入力値・URL・例外の文字列を入れない(SDK の検証エラーは除く。呼び出し元に自分の入力が返るだけなので許容する。ログは MA 7.1)。
 - **503 の再試行を 1 回に限る案内**: 入力が原因の失敗(`q` の展開による節数の超過。Issue #131)も 503・`retryable=true` で返る。MCP からは一時的な障害と区別できないので、`retryable` をそのまま伝えず、繰り返しを止める文にする。
 
