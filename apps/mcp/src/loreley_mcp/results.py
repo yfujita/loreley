@@ -129,8 +129,13 @@ def _fit_items[ItemT, ResultT: (SearchDocumentsResult, ListSourcesResult)](
     return largest_fitting
 
 
+def to_compact_json(result: BaseModel) -> str:
+    """応答の大きさを数える基準の表現(M 3 章)。"""
+    return json.dumps(result.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":"))
+
+
 def _fits(result: BaseModel) -> bool:
-    text = json.dumps(result.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":"))
+    text = to_compact_json(result)
     num_supplementary = sum(ord(char) > 0xFFFF for char in text)
     return len(text) + num_supplementary * (SUPPLEMENTARY_WEIGHT - 1) <= MAX_RESULT_WEIGHT
 
