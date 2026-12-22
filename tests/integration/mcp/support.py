@@ -236,7 +236,6 @@ class SyntheticData:
 
     def create_source(self, label: str, *, description: str, connector_config: dict) -> str:
         source_id = f"{SOURCE_ID_PREFIX}{label}-{uuid.uuid4().hex[:8]}"
-        self._source_ids.append(source_id)
         response = self._http.put(
             f"/{SOURCES_INDEX}/_create/{source_id}",
             params={"refresh": "true"},
@@ -249,6 +248,8 @@ class SyntheticData:
             },
         )
         assert response.status_code == 201, response.text
+        # 作成できたものだけを後片付けの対象にする(衝突した他者のデータを消さない)。
+        self._source_ids.append(source_id)
         return source_id
 
     def write_documents(self, source_id: str, documents: Sequence[SyntheticDocument]) -> list[str]:

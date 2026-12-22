@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     # カンマ区切り。リスト型にすると pydantic-settings が JSON として読むので、文字列で受ける。
     allowed_origins: str = ""
 
+    @field_validator("host")
+    @classmethod
+    def _validate_host(cls, value: str) -> str:
+        """空の値は全インターフェースでの待ち受けになるので拒否する(認証がないため)。"""
+        if not value.strip():
+            raise _invalid("host_empty")
+        return value
+
     @field_validator("search_api_url")
     @classmethod
     def _validate_search_api_url(cls, value: str) -> str:

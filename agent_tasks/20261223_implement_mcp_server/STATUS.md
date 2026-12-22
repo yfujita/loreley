@@ -5,7 +5,7 @@
 - 状態: done
 - 現在工程: 完了(PR #141 のマージはユーザー)
 - 最終更新: 2026-12-23
-- 最新作業記録: 0017-approve-remaining.md
+- 最新作業記録: 0018-external-review-fixes.md
 
 ## 現在の状況
 
@@ -17,6 +17,7 @@ P1〜P11 を実施した。レビューの指摘対応、ユーザーの対話�
 
 ## 未解決事項
 
+- `apps/api`・`apps/crawler` の `host` 設定が空の値を拒否するかは未確認(0018。範囲外)
 - #131 は MCP の実装後に対応する(本タスクのスコープ外)
 - HO-102 の (3)(`admin-api-module-structure` の同居前提の記述)は次の改訂で直す
 - `deploy/compose/README.md`・`apps/api/README.md` に古い版の設計書への参照が残る(範囲外)

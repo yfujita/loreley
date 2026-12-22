@@ -80,6 +80,14 @@ def test_an_invalid_search_api_url_fails_without_showing_the_value(
     assert raised.value.__context__ is None
 
 
+@pytest.mark.parametrize("host", ["", " ", "\t"])
+def test_an_empty_host_fails(monkeypatch: pytest.MonkeyPatch, host: str) -> None:
+    monkeypatch.setenv("LORELEY_MCP_HOST", host)
+
+    with pytest.raises(ConfigError, match="host: host_empty"):
+        load_config()
+
+
 @pytest.mark.parametrize(
     "origins",
     [

@@ -213,7 +213,7 @@ SDK の `TransportSecuritySettings` を、`enable_dns_rebinding_protection=True`
 
 | 変数 | 既定 | 内容 |
 | --- | --- | --- |
-| `LORELEY_MCP_HOST` | `127.0.0.1` | 待ち受け。イメージでは `0.0.0.0` にする |
+| `LORELEY_MCP_HOST` | `127.0.0.1` | 待ち受け。イメージでは `0.0.0.0` にする。空・空白だけの値は起動失敗(全インターフェースでの待ち受けになるため) |
 | `LORELEY_MCP_PORT` | `8003` | 待ち受けのポート |
 | `LORELEY_MCP_LOG_LEVEL` | `INFO` | `api` と同じ 4 段階 |
 | `LORELEY_MCP_SEARCH_API_URL` | なし(必須) | compose では `http://api:8080` |
