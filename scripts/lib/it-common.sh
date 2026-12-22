@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# 結合テスト(IT)の実行スクリプト(scripts/run-{api,crawler,indexer}-integration-test.sh)の共通処理。
+# 結合テスト(IT)の実行スクリプト(scripts/run-{api,crawler,indexer,mcp}-integration-test.sh)の共通処理。
 # 各スクリプトから `source` して使う。読み込んだだけでは何も実行しない(定数・関数の定義だけ。set もしない)。
 #
 # 呼び出し側が `run_integration_test` を呼ぶ前に用意するもの:

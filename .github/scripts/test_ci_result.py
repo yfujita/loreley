@@ -7,7 +7,7 @@ from pathlib import Path
 
 import ci_result
 
-ALL_COMPONENTS_JSON = '["indexer","crawler","api"]'
+ALL_COMPONENTS_JSON = '["indexer","crawler","api","mcp"]'
 
 
 def make_outputs(

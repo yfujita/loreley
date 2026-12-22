@@ -83,8 +83,13 @@ class ClassifyPathTest(unittest.TestCase):
     def test_api(self) -> None:
         self.assertEqual(
             select("apps/api/src/x.py"),
-            expected(python=["api"], openapi=True, it=["api"], admin_real_backend=True),
+            expected(python=["api"], openapi=True, it=["api", "mcp"], admin_real_backend=True),
         )
+
+    def test_mcp(self) -> None:
+        for path in ["apps/mcp/src/x.py", "apps/mcp/README.md", "apps/mcp/Dockerfile"]:
+            with self.subTest(path=path):
+                self.assertEqual(select(path), expected(python=["mcp"], it=["mcp"]))
 
     def test_web_source(self) -> None:
         self.assertEqual(select("apps/web/src/x.ts"), WEB_SOURCE_SELECTION)
@@ -112,7 +117,7 @@ class ClassifyPathTest(unittest.TestCase):
     def test_component_readme_is_not_excluded_by_extension(self) -> None:
         self.assertEqual(
             select("apps/api/README.md"),
-            expected(python=["api"], openapi=True, it=["api"], admin_real_backend=True),
+            expected(python=["api"], openapi=True, it=["api", "mcp"], admin_real_backend=True),
         )
         self.assertEqual(
             select("apps/crawler/README.md"),
@@ -257,7 +262,7 @@ class DecideFromPathsTest(unittest.TestCase):
             expected(
                 python=["crawler", "api"],
                 openapi=True,
-                it=["crawler", "api"],
+                it=["crawler", "api", "mcp"],
                 admin_real_backend=True,
             ),
         )
@@ -482,8 +487,8 @@ class FormatOutputsTest(unittest.TestCase):
 
     def test_all(self) -> None:
         outputs = ci_changes.format_outputs(Decision(RUN_ALL, "全件"))
-        self.assertEqual(outputs["python_components"], '["indexer","crawler","api"]')
-        self.assertEqual(outputs["it_components"], '["indexer","crawler","api"]')
+        self.assertEqual(outputs["python_components"], '["indexer","crawler","api","mcp"]')
+        self.assertEqual(outputs["it_components"], '["indexer","crawler","api","mcp"]')
         self.assertEqual(outputs["all"], "true")
         self.assertEqual(outputs["ci_scripts"], "true")
         self.assertEqual(outputs["admin_real_backend"], "true")
@@ -555,7 +560,7 @@ class MainTest(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ci_changes.main(env), 0)
             lines = output_path.read_text(encoding="utf-8").splitlines()
-        self.assertIn('python_components=["indexer","crawler","api"]', lines)
+        self.assertIn('python_components=["indexer","crawler","api","mcp"]', lines)
         self.assertIn("web=true", lines)
         self.assertIn("admin_real_backend=true", lines)
         self.assertIn("all=true", lines)
@@ -668,7 +673,7 @@ class GitDiffPathsTest(unittest.TestCase):
         # 変更前のパスを数えるので、docs への移動でも api のテストが選ばれる。
         self.assertEqual(
             ci_changes.decide_from_paths(paths).selection,
-            expected(python=["api"], openapi=True, it=["api"], admin_real_backend=True),
+            expected(python=["api"], openapi=True, it=["api", "mcp"], admin_real_backend=True),
         )
 
     def test_three_dot_range_uses_merge_base(self) -> None:

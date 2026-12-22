@@ -35,7 +35,7 @@ EXPECTED_JOBS = (
     "admin-real-backend",
 )
 
-COMPONENTS = frozenset({"indexer", "crawler", "api"})
+COMPONENTS = frozenset({"indexer", "crawler", "api", "mcp"})
 KNOWN_RESULTS = frozenset({"success", "failure", "cancelled", "skipped"})
 
 # e2e-report ジョブの出力のうち、flaky の件数を入れる名前。出力がなければ表示を省く。

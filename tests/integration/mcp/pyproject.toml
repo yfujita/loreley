@@ -1,0 +1,39 @@
+[project]
+name = "loreley-mcp-integration-tests"
+version = "0.1.0"
+description = "Loreley MCP Server の結合テスト(compose で起動した実 OpenSearch・実 api・実 mcp に対して実行する)"
+# 上限を付けるのは、uv が選ぶ Python が環境で変わらないようにするため(結合テストの再現性)。
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "httpx2>=2.16,<3",
+    "mcp>=2.4,<3",
+    "pytest>=8.3",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8",
+]
+
+[tool.uv]
+# テストだけのプロジェクトなので、パッケージとしてビルド・インストールしない。
+package = false
+# cryptography 49 以降は Intel Mac 向けの wheel がないため、そのプラットフォームだけ 48 系にする。
+constraint-dependencies = ["cryptography<49 ; sys_platform == 'darwin' and platform_machine == 'x86_64'"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# `support.py` を、テストと同じディレクトリのモジュール(first-party)として扱う。
+src = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# テストの docstring は日本語で書く。全角文字は幅 2 と数えられるので、行の長さの検査を対象外にする。
+"test_*.py" = ["E501"]
