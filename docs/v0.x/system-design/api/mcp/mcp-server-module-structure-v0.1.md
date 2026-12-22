@@ -1,10 +1,11 @@
 # MCP Server モジュール構成設計書 v0.1
 
 - 版: v0.1(初版)
-- 更新日: 2026-12-22
+- 更新日: 2026-12-23
 - 前版: なし
+- 改訂(2026-12-23): 4 章の手順 5(例外が持つ情報)と手順 7(失敗の記録)を、MA v0.2 の 7.1 に合わせた
 - 状態: 設計済み・未実装。設計判断はすべてユーザーが承認した(区分は 6 章)
-- 位置づけ: MCP Server のコードの置き場・モジュール分割・依存の規則・テストと CI の配置。Tool の契約は `mcp-server-v0.1.md`(以下 M)、構成・安全性・運用は `mcp-server-architecture-v0.1.md`(以下 MA)。区分・ID の凡例は M の 0 章。ファイル名・関数名は設計上の名前で、実装時に変えてよい(依存の向きと責務は変えない)
+- 位置づけ: MCP Server のコードの置き場・モジュール分割・依存の規則・テストと CI の配置。Tool の契約は `mcp-server-v0.2.md`(以下 M)、構成・安全性・運用は `mcp-server-architecture-v0.2.md`(以下 MA)。区分・ID の凡例は M の 0 章。ファイル名・関数名は設計上の名前で、実装時に変えてよい(依存の向きと責務は変えない)
 
 ## 1. コードの置き場(確定(G1)。MCP-P-40)
 
@@ -27,9 +28,9 @@ apps/mcp/
 ├── src/loreley_mcp/
 │   ├── main.py            設定の読み込み・ログ設定・組み立て・uvicorn の起動
 │   ├── config.py          環境変数(MA 6 章)と検証
-│   ├── logging_setup.py   ログの形式と、外部ロガーの固定・例外の文字列の除去(MA 7.1)
-│   ├── server.py          MCPServer の生成、Tool の登録、Host・Origin の検証、/healthz、lifespan
-│   ├── access_log.py      最も外側の ASGI の層。要求ごとのログと、想定外の例外の吸収。main が server のアプリを包む
+│   ├── logging_setup.py   ログの形式と、外部ロガーの固定(MA 7.1)
+│   ├── server.py          MCPServer のサブクラス(未知の引数の拒否。M 2.1)と生成、Tool の登録、Host・Origin の検証、/healthz、lifespan
+│   ├── access_log.py      最も外側の ASGI の層。要求ごとのログと、想定外の例外の記録(内容とトレースバックつき)と吸収。main が server のアプリを包む
 │   ├── limits.py          同時数と回数の制限(MA 4.3)
 │   ├── tools.py           3 Tool の処理。引数の変換 → 呼び出し → 応答の組み立て
 │   ├── descriptions.py    Description と instructions の文面(M 6 章)
@@ -39,7 +40,7 @@ apps/mcp/
 └── tests/                 src と同じ並びの単体テスト + architecture/(依存の規則)
 ```
 
-直接の依存は `mcp`・`httpx2`・`anyio`・`pydantic`・`pydantic-settings`・`starlette`・`uvicorn`(範囲は調査 B 3.6)。FastAPI は使わない。Python・ruff・pytest の設定は `apps/api` に揃える。
+直接の依存は `mcp`・`httpx2`・`anyio`・`pydantic`・`pydantic-settings`・`starlette`・`uvicorn`(範囲は調査 B 3.6)。FastAPI は使わない。Python・ruff・pytest の設定は `apps/api` に揃える。間接の依存の `cryptography` は、`pyproject.toml` の `[tool.uv]` の `constraint-dependencies` で、Intel Mac だけ `<49` にする。49 以降は Intel Mac 用の wheel がなく、`uv sync` が失敗するため(事実。タスク `20261223_implement_mcp_server` の作業記録 0005)。
 
 ## 3. 依存の規則
 
@@ -62,11 +63,11 @@ apps/mcp/
 
 1. `main` が設定を検証し、ログを設定し、`server` でアプリを作り、`access_log` で包んで起動する。
 2. `server` の lifespan が、`search_api` の生成関数でクライアントを、`limits` で制限を 1 つずつ作り、終了時に閉じる。
-3. SDK が Host・Origin と引数の型を検証し、`tools` の関数を呼ぶ。
+3. SDK が Host・Origin を検証する。`server` の `call_tool` の上書きが未知の引数を拒否し、SDK が引数の型を検証して(整数は型変換を許す。M 2.1)、`tools` の関数を呼ぶ。
 4. `tools` は回数の制限を確かめ、全体の期限(40 秒)の中で同時数の枠を取り、`search_api` の関数を 1 回呼ぶ。
-5. `search_api` は成功なら型のある応答を、失敗なら分類(400・404・利用不可・長さ超過(16 KiB。送らない)・想定外)を持つ例外を返す。HTTP の詳細は外に出さない。
+5. `search_api` は成功なら型のある応答を、失敗なら分類(400・404・利用不可・長さ超過(16 KiB。送らない)・想定外)を持つ例外を返す。例外は分類に加えて、ステータスと原因の例外を持つ。クライアントには HTTP の詳細を出さない。
 6. `results` が返す項目を選び(M 4.2。検索結果は 5 項目)、制御文字などを置換し、上限に合わせて応答を組み立てる。失敗は `errors` がエラー文に変え、`tools` が `ToolError` で返す。
-7. `tools` が Tool 名・分類・所要時間・文字数を 1 行記録する(引数は渡さない)。
+7. `tools` が Tool 名・分類・所要時間・文字数を 1 行記録する(引数は渡さない)。失敗は ERROR でメッセージとトレースバックを記録する(MA 7.1)。
 
 `search_api` は組み立てるときに注入し、テストでは `httpx2` のモックの transport に差し替える。
 
