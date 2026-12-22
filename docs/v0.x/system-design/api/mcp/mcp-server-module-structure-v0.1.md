@@ -4,7 +4,8 @@
 - 更新日: 2026-12-23
 - 前版: なし
 - 改訂(2026-12-23): 4 章の手順 5(例外が持つ情報)と手順 7(失敗の記録)を、MA v0.2 の 7.1 に合わせた
-- 状態: 設計済み・未実装。設計判断はすべてユーザーが承認した(区分は 6 章)
+- 改訂(2026-12-23。実装への追従): 実装に合わせて、2 章(`results`・`search_api` の責務)・3 章(`main` の `starlette`)・4 章の手順 5・6・5 章(結合テストのデータ)を直した
+- 状態: 実装済み(実機確認前)。設計判断はすべてユーザーが承認した(区分は 6 章)。実装に合わせて直した箇所は、実装で確認した事実
 - 位置づけ: MCP Server のコードの置き場・モジュール分割・依存の規則・テストと CI の配置。Tool の契約は `mcp-server-v0.2.md`(以下 M)、構成・安全性・運用は `mcp-server-architecture-v0.2.md`(以下 MA)。区分・ID の凡例は M の 0 章。ファイル名・関数名は設計上の名前で、実装時に変えてよい(依存の向きと責務は変えない)
 
 ## 1. コードの置き場(確定(G1)。MCP-P-40)
@@ -34,9 +35,9 @@ apps/mcp/
 │   ├── limits.py          同時数と回数の制限(MA 4.3)
 │   ├── tools.py           3 Tool の処理。引数の変換 → 呼び出し → 応答の組み立て
 │   ├── descriptions.py    Description と instructions の文面(M 6 章)
-│   ├── results.py         Tool の応答の型、制御文字などの置換、応答の上限と next_offset(M 3・4 章)
+│   ├── results.py         一覧の Tool の応答の型、制御文字などの置換、応答の上限と next_offset、上限の超過の例外(M 3・4 章)
 │   ├── errors.py          失敗の分類 → エラー文(M 5 章)
-│   └── search_api.py      Search API のクライアント(固定の GET 3 本)とその生成・終了、応答の型、失敗の分類
+│   └── search_api.py      Search API のクライアント(固定の GET 3 本)とその生成・終了、応答の型(返す項目の限定を兼ねる)、失敗の分類
 └── tests/                 src と同じ並びの単体テスト + architecture/(依存の規則)
 ```
 
@@ -46,7 +47,7 @@ apps/mcp/
 
 | モジュール | import してよい内部モジュール | 外部ライブラリ |
 | --- | --- | --- |
-| `main` | すべて | `uvicorn` |
+| `main` | すべて | `uvicorn`・`starlette`(型だけ) |
 | `server` | `tools`・`descriptions`・`limits`・`search_api`・`config`(型) | `mcp`・`starlette` |
 | `tools` | `results`・`errors`・`limits`・`search_api` | `mcp`(`ToolError` と型だけ)・`anyio`(全体の期限)・`pydantic` |
 | `results`・`errors` | `search_api`(型だけ) | `pydantic`(`results` だけ) |
@@ -65,15 +66,15 @@ apps/mcp/
 2. `server` の lifespan が、`search_api` の生成関数でクライアントを、`limits` で制限を 1 つずつ作り、終了時に閉じる。
 3. SDK が Host・Origin を検証する。`server` の `call_tool` の上書きが未知の引数を拒否し、SDK が引数の型を検証して(整数は型変換を許す。M 2.1)、`tools` の関数を呼ぶ。
 4. `tools` は回数の制限を確かめ、全体の期限(40 秒)の中で同時数の枠を取り、`search_api` の関数を 1 回呼ぶ。
-5. `search_api` は成功なら型のある応答を、失敗なら分類(400・404・利用不可・長さ超過(16 KiB。送らない)・想定外)を持つ例外を返す。例外は分類に加えて、ステータスと原因の例外を持つ。クライアントには HTTP の詳細を出さない。
-6. `results` が返す項目を選び(M 4.2。検索結果は 5 項目)、制御文字などを置換し、上限に合わせて応答を組み立てる。失敗は `errors` がエラー文に変え、`tools` が `ToolError` で返す。
+5. `search_api` は成功なら型のある応答を、失敗なら分類(400・404・利用不可・長さ超過(16 KiB。送らない)・想定外)を持つ例外を返す。応答の型は MCP が返す項目だけを宣言し、ほかの項目は読み捨てる(M 4.2。検索結果は 5 項目)。400・404 の分類には `code` も使う(M 5 章)。例外は分類に加えて、ステータス、400 の `details` の項目、原因の例外を持つ。クライアントには HTTP の詳細を出さない。
+6. `results` が制御文字などを置換し、続きの位置などの項目を足し、上限に合わせて応答を組み立てる。上限を超えて返せないときは、`results` の例外にする。失敗は `errors` がエラー文に変え、`tools` が `ToolError` で返す。
 7. `tools` が Tool 名・分類・所要時間・文字数を 1 行記録する(引数は渡さない)。失敗は ERROR でメッセージとトレースバックを記録する(MA 7.1)。
 
 `search_api` は組み立てるときに注入し、テストでは `httpx2` のモックの transport に差し替える。
 
 ## 5. テストと CI(確定(最終承認)。MCP-P-42)
 
-- 単体テストは `apps/mcp/tests/`、結合テストは `tests/integration/mcp/` と `scripts/run-mcp-integration-test.sh`(既存の `scripts/lib/it-common.sh` を使う。ホスト側ポート 8003 を固定する)。
+- 単体テストは `apps/mcp/tests/`、結合テストは `tests/integration/mcp/` と `scripts/run-mcp-integration-test.sh`(既存の `scripts/lib/it-common.sh` を使う。ホスト側ポート 8003 を固定する)。起動するのは `opensearch`・`opensearch-init`・`api`・`mcp` だけで、文書はテストが OpenSearch に直接書く(MCP-U-4)。
 - 変更検知(正本は `.github/scripts/ci_changes.py`)への影響:
 
 | 変更箇所 | 内容 |
@@ -82,10 +83,10 @@ apps/mcp/
 | `.github/scripts/ci_result.py` の `COMPONENTS` | `mcp` を足す。品質ゲートは、ここにない名前を含むコンポーネントの一覧を想定外として拒否するため(事実。`ci_result.py` のコンポーネント一覧の検証) |
 | `apps/mcp/.*`(新しい規則) | `python (mcp)` と `it (mcp)`。OpenAPI・E2E・`admin-real-backend` には影響しない |
 | `apps/api/.*` | `it (mcp)` を足す(Search API の契約のずれを見つけるため) |
-| `apps/crawler/.*` | 足さない。`mcp` は Crawler の動作に依存しない(結合テストが Crawler を使う場合は見直す。MCP-U-4) |
+| `apps/crawler/.*` | 足さない。`mcp` は Crawler の動作に依存せず、結合テストも Crawler を使わない |
 | 同時に直すもの | `.github/scripts/test_ci_changes.py`・`test_ci_result.py`、ルート `README.md` の「CI」の表と「3 種」の記述 |
 
-規則を足すまでは、`apps/mcp/` の変更はどの規則にも当たらず全件実行になる(事実。`ci_changes.py` の `classify_path`)。検査が漏れることはないが、`COMPONENTS` に足さない限り `mcp` 自身のテストは実行されないので、最初の実装 PR に含める。
+`COMPONENTS` に足さない限り `mcp` 自身のテストは実行されないので、最初の実装 PR に含める。
 
 ## 6. 確認状況
 

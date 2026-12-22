@@ -9,7 +9,7 @@ import も検査する。
 3 つのモジュール(`infrastructure.opensearch` など。R6)が単位。`admin`・`search` 直下のファイル
 (`app.py` など)は、それぞれ `admin`・`search`。
 
-機能パッケージ(`health`・`admin`・`search`、将来の `mcp`)は `FEATURE_PACKAGES` に足す。足すと
+機能パッケージ(`health`・`admin`・`search`)は `FEATURE_PACKAGES` に足す。足すと
 許可表に行ができ、`main` だけがその入口を import できる。機能パッケージどうしと `server` は、
 機能パッケージを import できない(R2・R3)。
 
@@ -80,7 +80,7 @@ def search_module(name: str) -> str:
     return f"{SEARCH}.{name}"
 
 
-# R-S1: HTTP に依存しない `search` の 5 モジュール。MCP が同じサービスを使える境界で、
+# R-S1: HTTP に依存しない `search` の 5 モジュール。業務の処理を HTTP の層から分ける境界で、
 # `fastapi`・`starlette`・`common.http` を import しない。`routers`・`schemas`・直下(`app` など)
 # は HTTP の層なので対象外。
 SEARCH_MODULES_WITHOUT_HTTP: frozenset[str] = frozenset(

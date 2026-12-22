@@ -3,7 +3,7 @@
 - 版: v0.4(**差分版**。v0.3 に対する変更だけを書く。記載のない事項・節・ID は `search-api-v0.3.md`、そこにもなければ `search-api-v0.2.md` のまま。読む順は v0.2 → v0.3 → v0.4)
 - 更新日: 2026-12-22
 - 前版: `search-api-v0.3.md`(変更しない)
-- 状態: 設計文書だけの改訂。改訂の範囲はユーザーが承認した(2026-12-22。タスク `20261222_design_mcp_server` の作業記録 0007 の 12・13)。MCP Server は設計済み・未実装
+- 状態: 設計文書だけの改訂。改訂の範囲はユーザーが承認した(2026-12-22。タスク `20261222_design_mcp_server` の作業記録 0007 の 12・13)。MCP Server は実装済み(実機確認前)
 - 改訂の要点:
   1. 非信頼のテキストとして扱う項目(SAPI-P-44)に **`url`・`path`** を足す(GitHub Issue #111)。
   2. MCP Server は `api` とは別のコンテナで、**Search API を HTTP で呼ぶ**(サービス層は使わない)。MCP Tool との対応表を、MCP Server の設計に合わせる。
@@ -15,8 +15,8 @@
 
 | 略称 | 文書 |
 | --- | --- |
-| M | `../mcp/mcp-server-v0.1.md`(MCP Tool の契約の正本) |
-| MA | `../mcp/mcp-server-architecture-v0.1.md`(MCP Server の構成・接続方式・安全性) |
+| M | `../mcp/mcp-server-v0.2.md`(MCP Tool の契約の正本) |
+| MA | `../mcp/mcp-server-architecture-v0.2.md`(MCP Server の構成・接続方式・安全性) |
 | A | `../api-base-design-v0.10.md`(v0.9 から差し替え) |
 
 ## 1. API 一覧(v0.4 の差分)
@@ -62,7 +62,7 @@ Tool の引数・上限・返却項目・Description の正本は M で、本書
 
 | ID | 状態 |
 | --- | --- |
-| SAPI-U-8 | **一部解決**。Search API の `max_length` の既定・上限は変えず、MCP 側に固有の上限と応答全体の上限を設ける(M 2.3・3 章)。Claude Code の出力上限に収まるかの実測は、MCP Server の実装の冒頭で行う(MA 1.1 の MCP-V-6) |
+| SAPI-U-8 | **一部解決**。Search API の `max_length` の既定・上限は変えず、MCP 側に固有の上限と応答全体の上限を設ける(M 2.3・3 章)。Claude Code の出力上限(25,000 トークン)に収まることは、試験用の Tool による実測で確認した(2026-12-23。MA 1.1 の MCP-V-6) |
 | SAPI-U-15 | MCP の設計では変更を求めない(断片が抜粋であることを Description で伝える。M 4.2)。評価(別タスク)での検討は残る |
 | SAPI-U-16 | MCP の設計では、印も項目も足すことを求めない(同上)。将来拡張の候補として残る |
 | SAPI-U-18 | MCP の設計では、300 の変更を求めない(同上)。評価(別タスク)での検討は残る |

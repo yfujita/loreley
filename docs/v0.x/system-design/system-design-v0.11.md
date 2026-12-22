@@ -60,7 +60,7 @@ PD v0.4の項番を追跡できるよう、旧項番と本書の章の対応を�
 
 ### 本書v0.10からの変更点（要約）
 
-大方針は「**MCP Serverを`api`とは別のコンテナ（`mcp`）にし、Search API・MCPの古い仕様を、詳細設計書への参照に置き換える**」である。出典は、タスク`20261222_design_mcp_server`の0003（ユーザー指示）、0007（ユーザー承認。2026-12-22）、0010（最終承認と、検索結果の項目の指示。2026-12-22）。MCP Serverは設計済みで、未実装である。
+大方針は「**MCP Serverを`api`とは別のコンテナ（`mcp`）にし、Search API・MCPの古い仕様を、詳細設計書への参照に置き換える**」である。出典は、タスク`20261222_design_mcp_server`の0003（ユーザー指示）、0007（ユーザー承認。2026-12-22）、0010（最終承認と、検索結果の項目の指示。2026-12-22）。MCP Serverは実装済み（実機確認前）である。
 
 - **MCP Serverは独立したコンテナ**とし、Search APIをHTTPで呼ぶ。ホストには`127.0.0.1:8003`でpublishする（§5.3、§7.2、§7.3）。
 - **許可するOriginの既定を空にした**（本書v0.10のlocalhost系の許可をやめた。§6.2）。
@@ -970,8 +970,8 @@ PD v0.4 付録E.2。以下の操作は、すべてCrawlerが行う。
 | 対象 | 正本 | 実装 |
 | --- | --- | --- |
 | Search APIの仕様（パス、パラメータ、レスポンス、エラー、上限） | `search/search-api-v0.2.md`と差分版`v0.3`・`v0.4`（以下「Search API仕様書」） | 実装済み |
-| MCPのToolの仕様（引数、返却項目、応答の上限、エラー、Description） | `mcp/mcp-server-v0.1.md`（以下「MCP Server仕様書」） | 未実装 |
-| MCP Serverの構成、接続方式、安全性、運用 | `mcp/mcp-server-architecture-v0.1.md`（以下「MCP Serverアーキテクチャ設計書」） | 未実装 |
+| MCPのToolの仕様（引数、返却項目、応答の上限、エラー、Description） | `mcp/mcp-server-v0.2.md`（以下「MCP Server仕様書」） | 実装済み（実機確認前） |
+| MCP Serverの構成、接続方式、安全性、運用 | `mcp/mcp-server-architecture-v0.2.md`（以下「MCP Serverアーキテクチャ設計書」） | 実装済み（実機確認前） |
 
 ### 5.1 Search API
 
@@ -1122,7 +1122,7 @@ PD v0.4 3章。
 PD v0.4 7章を、本書v0.3でCrawler / Indexerの分離に合わせて改めた。本書v0.4で、`indexer`にDeletion Manager（削除の判断・実行）を加えた。
 
 - `api`：Search APIと、管理操作の窓口（Admin API。§14.4）
-- `mcp`：MCP Server。`api`のSearch APIだけをHTTPで呼ぶ。状態を持たず、ボリュームもマウントしない。`api`の起動（`service_healthy`）を待つ（設計済み・未実装。定義はMCP Serverアーキテクチャ設計書の7.3）
+- `mcp`：MCP Server。`api`のSearch APIだけをHTTPで呼ぶ。状態を持たず、ボリュームもマウントしない。`api`の起動（`service_healthy`）を待つ（実装済み・実機確認前。定義はMCP Serverアーキテクチャ設計書の7.3）
 - `crawler`：Crawler / Connector / 定期実行。ジョブ・ロック・リース・スキップ記録の管理。開始通知・終了通知の送信とStatus APIの確認
 - `indexer`：Indexer（抽出・正規化・登録・要約生成）と、内部モジュールDeletion Manager（削除の判断・実行、ソースごとの直列化、世代・削除結果の記録）。`loreley-deletions`に書く唯一のコンテナ。独立したコンテナにはしない
 - `opensearch`：検索基盤。MVPではStore層のバックエンドも兼ねる

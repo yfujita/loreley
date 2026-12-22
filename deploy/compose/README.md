@@ -1,14 +1,15 @@
 # deploy/compose
 
-OpenSearch・Indexer・Crawler・api・web を起動する compose 構成(MVP)。`compose.yaml` が `opensearch`・`opensearch-init`・`indexer`・`crawler`・`api`・`web` の 6 サービスを定義する。
+OpenSearch・Indexer・Crawler・api・web・mcp を起動する compose 構成(MVP)。`compose.yaml` が `opensearch`・`opensearch-init`・`indexer`・`crawler`・`api`・`web`・`mcp` の 7 サービスを定義する。
 
 > **確認状況**: 特記がない限り、次の環境で実機確認した事実だけを書いている。「未確認」「想定(未確認)」と書いた箇所は、実機で確認していない。
 >
 > - 確認環境: macOS(x86_64)、Docker 20.10.13(Docker Desktop。VM のメモリ約 3.8GiB、CPU 2)、docker compose v2.3.3
-> - 結合テスト(`tests/integration/indexer`・`tests/integration/crawler`・`tests/integration/api`)は、この構成を専用のプロジェクト名 `loreley-it` で起動して実行する。手順と結果は [tests/integration/indexer/README.md](../../tests/integration/indexer/README.md)・[tests/integration/crawler/README.md](../../tests/integration/crawler/README.md)・[tests/integration/api/README.md](../../tests/integration/api/README.md) を参照
+> - 結合テスト(`tests/integration/indexer`・`tests/integration/crawler`・`tests/integration/api`・`tests/integration/mcp`)は、この構成を専用のプロジェクト名 `loreley-it` で起動して実行する。手順と結果は [tests/integration/indexer/README.md](../../tests/integration/indexer/README.md)・[tests/integration/crawler/README.md](../../tests/integration/crawler/README.md)・[tests/integration/api/README.md](../../tests/integration/api/README.md)・[tests/integration/mcp/README.md](../../tests/integration/mcp/README.md) を参照
 > - `crawler` サービス(2026-11-16 に追加)の確認は、Crawler の結合テストの手動起動と一括スクリプトによる(結果は [crawler-integration.md](../../docs/v0.x/test-results/crawler-integration.md))。`docker compose up -d --build`(サービス名なし)を `.env` の設定なしで直接実行した確認は未実施
 > - `api` サービス(2026-11-25 に追加)の確認は、`docker compose config` による環境変数の展開と publish 先の確認、および Admin API の結合テストの一括スクリプトによる(結果は [admin-api-integration.md](../../docs/v0.x/test-results/admin-api-integration.md))。`docker compose up -d --build`(サービス名なし)を `api` を含めて直接実行した確認は未実施(結合テストのスクリプトは、サービス名を指定して起動する)
 > - `web` サービス(2026-11-26 に追加)の確認は、専用のプロジェクト名で `compose.yaml` だけを起動した実機確認(Nginx → 実 `api`)と、Admin API の結合テスト(`web` は実物を起動する)による。確認した内容は、`/admin/` の配信と SPA のフォールバック、`/api/` の中継(読み取り・書き込み)、`job_id` の `%2F`・`%2E` の保持、1 MiB 超の本文が `api` の JSON 400 になること、`api` 停止中の HTML の 502、`crawler` を `docker pause`(応答しない状態)にしたとき、約 60 秒で `api` の JSON 504(`crawler_response_lost`)が返ること(`stop` した場合は未確認)、`web` の停止・起動に伴う EP-13 の `web` の状態の変化
+> - `mcp` サービス(2026-12-23 に追加)の確認は、MCP Server の結合テストの一括スクリプトによる([tests/integration/mcp/README.md](../../tests/integration/mcp/README.md))。`docker compose up -d --build`(サービス名なし)を `mcp` を含めて直接実行した確認は未実施
 
 ## 構成
 
@@ -20,6 +21,7 @@ OpenSearch・Indexer・Crawler・api・web を起動する compose 構成(MVP)�
 | `crawler` | `apps/crawler` をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了、`indexer` が healthy になってから起動する。検索対象のディレクトリを `:ro` で mount する(後述の「`crawler` サービス」) | なし(設計書どおり。結合テストの上書き `tests/integration/crawler/compose.test.yaml` だけが `127.0.0.1:8001` に publish する。後述「ループバックのみ公開する理由」) |
 | `api` | `apps/api`(Admin API)をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了してから起動する。`crawler`・`indexer`・`web` は待たない(後述の「`api` サービス」)。**認証がない** | なし(内部ネットワークの `api:8080` だけ。`web` が `/api/` で中継する。結合テストの上書き `tests/integration/api/compose.test.yaml` だけが `127.0.0.1:8080` に publish する) |
 | `web` | `apps/web` をビルドして起動(Nginx。Search View(`/search/`)と Admin View(`/admin/`)の静的配信と、`/api/` の `api` への中継)。`api` が healthy になってから起動する(後述の「`web` サービス」)。**`/api/` を通じて認証なしの破壊的操作ができる** | `127.0.0.1:8090`(コンテナ内は 80 固定) |
+| `mcp` | `apps/mcp` をビルドして起動(AI エージェント向けの MCP Server。Search API を呼ぶ読み取り専用)。`api` が healthy になってから起動する(後述の「`mcp` サービス」)。**認証がない** | `127.0.0.1:8003`(コンテナ内は 8003 固定) |
 
 スキーマ、init スクリプト、`opensearch` の Dockerfile は `infra/opensearch/` にある。
 
@@ -27,7 +29,7 @@ OpenSearch・Indexer・Crawler・api・web を起動する compose 構成(MVP)�
 
 - Docker と docker compose v2(確認した版: Docker 20.10.13、compose v2.3.3。`up --wait` は使わない。後述)
 - Docker に割り当てるメモリは **4GB 以上を推奨**。OpenSearch の JVM ヒープは既定 512m(最大 512MiB を実測で確認)で、Docker VM のメモリが約 4GB の環境を想定している。確認環境(約 3.8GiB)でのアイドル時の使用メモリは、OpenSearch 約 855MiB、Indexer 約 56MiB(OpenSearch 2.19.7 での測定。Crawler と 3.9.0 の使用量は測定していない)。OpenSearch・Indexer・Crawler を同時に起動して、Crawler の結合テストは全件成功した。ほかの重いコンテナを同時に動かさない
-- ホストのポート `9203`(OpenSearch)・`8000`(Indexer)・`8090`(web)が空いていること(`.env` で変えられる)。Crawler と api はホストに公開しない(結合テストの実行時だけ、Crawler は `8001`、api は `8080`)
+- ホストのポート `9203`(OpenSearch)・`8000`(Indexer)・`8090`(web)・`8003`(mcp)が空いていること(`.env` で変えられる)。Crawler と api はホストに公開しない(結合テストの実行時だけ、Crawler は `8001`、api は `8080`)
 - `opensearch` のイメージのビルドには、`artifacts.opensearch.org` への接続が必要(プラグインを取得する)。実行時は不要
 - `web` のイメージのビルドには、npm レジストリへの接続が必要(Node のビルドステージで `npm ci` を実行する)。実行時の `web` は外部と通信しない
 - **未確認**(Mac でのみ実施):
@@ -54,6 +56,9 @@ cp .env.example .env
 | `LORELEY_COMPOSE_SUBNET` | `10.231.47.0/24` | 内部ネットワークの範囲(CIDR)。Crawler の Web Connector はこの範囲への接続を拒否する。変えるときは「内部ネットワークと Web Connector」の手順を行う |
 | `WEB_HOST_PORT` | `8090` | web のホスト側ポート(バインドは常に `127.0.0.1`)。api はホストに公開しないので、対応する変数はない |
 | `API_LOG_LEVEL` | `INFO` | api のログレベル |
+| `MCP_HOST_PORT` | `8003` | mcp のホスト側ポート(バインドは常に `127.0.0.1`)。変えたら、クライアントに登録した URL も変える |
+| `MCP_LOG_LEVEL` | `INFO` | mcp のログレベル |
+| `MCP_ALLOWED_ORIGINS` | 空 | mcp が許可する Origin(カンマ区切り。`http(s)://ホスト[:ポート]` か `http(s)://ホスト:*`)。空なら、Origin を送る要求をすべて 403 で拒否する。Claude Code は Origin を送らないので、空のままで使える |
 | `CRAWLER_DOCUMENTS_DIR` | `./documents` | Crawler が読む検索対象のディレクトリ(ホスト側のパス)。コンテナ内では `/data/documents` に読み取り専用で mount される。**注意点は「`crawler` サービス」を参照** |
 | `LORELEY_JOBS_INDEX_NAME` | `loreley-jobs` | `loreley-jobs` の索引名。`opensearch-init`・Indexer・Crawler・api に同じ値が渡る |
 | `LORELEY_SOURCES_INDEX_NAME` | `loreley-sources` | `loreley-sources` の索引名。`opensearch-init`・Crawler・api に同じ値が渡る。`LORELEY_JOBS_INDEX_NAME` とは別の名前にする |
@@ -70,17 +75,18 @@ cp .env.example .env
 `deploy/compose` で実行する。
 
 ```sh
-docker compose up -d --build          # 起動(`--wait` は使わない。後述)。crawler・api も起動する(`CRAWLER_DOCUMENTS_DIR` の既定 `./documents` が無ければ作られる。後述)
-docker compose ps                     # 状態の確認。opensearch・indexer・crawler・api・web が healthy になるまで待つ(opensearch-init は Exited (0) になる)
+docker compose up -d --build          # 起動(`--wait` は使わない。後述)。crawler・api・web・mcp も起動する(`CRAWLER_DOCUMENTS_DIR` の既定 `./documents` が無ければ作られる。後述)
+docker compose ps                     # 状態の確認。opensearch・indexer・crawler・api・web・mcp が healthy になるまで待つ(opensearch-init は Exited (0) になる)
 curl http://127.0.0.1:9203/_cluster/health
 curl http://127.0.0.1:8000/healthz
 curl -I http://127.0.0.1:8090/admin/  # web(Admin View)。200 が返る
+curl http://127.0.0.1:8003/healthz     # mcp。ok が返る(Search API の状態は見ない)
 # crawler と api はホストに公開しない。healthy は `docker compose ps` で確認する(crawler は起動時の回復が終わるまで接続できず、healthcheck の start_period は 180 秒)
 # api の /healthz は、コンテナ内から確認する(ホストの 8080 にはつながらない):
 docker compose exec api python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8080/healthz').read())"
 docker compose logs web api           # web・api のログ
 
-docker compose up -d --build opensearch opensearch-init indexer   # Indexer だけを起動する(crawler・api・web を起動しない)
+docker compose up -d --build opensearch opensearch-init indexer   # Indexer だけを起動する(crawler・api・web・mcp を起動しない)
 
 docker compose down                   # 停止(データは残る。以前の版から更新するときは、先にこれを実行する)
 docker compose down -v                # 停止してデータ(名前付きボリューム)も削除
@@ -94,7 +100,7 @@ docker compose down -v                # 停止してデータ(名前付きボリ
 - **クロール中に Indexer を再起動・停止しない**: Crawler の Indexer 呼び出しの再試行は待ち合計が約 3 秒で、Indexer の再起動(停止から受付再開まで約 4〜5 秒)より短いため、クロール中の再起動・停止でジョブが約 3〜5 秒後に `failed`(`indexer_unavailable`)になる(実測。1 台の開発用 Mac)。失敗したらクロールを再実行する。Indexer 専用の再試行設定は #71 で扱う
 - **全体を `down` → `up -d` したときの所要時間(OpenSearch 3.9.0・ヒープ 512m・Docker VM は CPU 2。3 回の実測。上の 1 回の目安とは別の測定)**: `up -d` が返るまで 74〜83 秒(OpenSearch の JVM 起動が支配的で、サービスごとの healthy の時刻は測っていない。この間に OpenSearch・Indexer が healthy になっている)、全サービスが healthy まで 89〜99 秒。OpenSearch の healthcheck の許容(最大 180 秒)に対し、`up -d` が返るまでの時間でも約 2.2 倍の余裕がある。Crawler・web は `up -d` が返った後、interval の分(最大 15 秒)遅れて healthy になる
 - **停止**: Indexer は SIGTERM を受けると `Shutting down` → `Application shutdown complete` と出して、1 秒で終了コード 0 で止まる(`stop_grace_period` は 30 秒)
-- 結合テストなど、開発用スタックと分けたい場合は `-p <プロジェクト名>` を付ける(ボリュームも別になる)。結合テストは `scripts/run-indexer-integration-test.sh`(`opensearch opensearch-init indexer` だけを起動)と `scripts/run-crawler-integration-test.sh`(`crawler` も起動)が `-p loreley-it` で起動して実行し、終わると `down -v` で消す。Admin API の結合テスト(`scripts/run-api-integration-test.sh`)は、`opensearch opensearch-init indexer crawler api web` を同じプロジェクト名で起動する(`web` のビルドに npm レジストリへの接続が要る。`web` は `127.0.0.1:8090` に publish されるので、このポートも空いている必要がある)。**3 つのスクリプトはプロジェクト名とホストのポート(9203・8000)が同じため、同時には実行できない**。開発用のスタックに向けて結合テストを実行しない(テストはデータを削除しない)
+- 結合テストなど、開発用スタックと分けたい場合は `-p <プロジェクト名>` を付ける(ボリュームも別になる)。結合テストは `scripts/run-indexer-integration-test.sh`(`opensearch opensearch-init indexer` だけを起動)と `scripts/run-crawler-integration-test.sh`(`crawler` も起動)が `-p loreley-it` で起動して実行し、終わると `down -v` で消す。Admin API の結合テスト(`scripts/run-api-integration-test.sh`)は、`opensearch opensearch-init indexer crawler api web` を同じプロジェクト名で起動する(`web` のビルドに npm レジストリへの接続が要る。`web` は `127.0.0.1:8090` に publish されるので、このポートも空いている必要がある)。MCP Server の結合テスト(`scripts/run-mcp-integration-test.sh`)は、`opensearch opensearch-init api mcp` だけを起動する(ポートは 9203・8003)。**4 つのスクリプトはプロジェクト名と OpenSearch のポート(9203)が同じため、同時には実行できない**。開発用のスタックに向けて結合テストを実行しない(テストはデータを削除しない)
 
 ### 日本語の全文検索に対応する前の版からの更新
 
@@ -201,6 +207,15 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 - **再起動**: `docker restart <web のコンテナ>`(実機で確認。`docker compose restart web` は未確認)。なお、compose v2.3.3 の `docker compose up -d --no-deps --force-recreate web` は、`--no-deps` を付けても `depends_on` の `api` を起動する(実機で確認)ので、手順に使わない
 - **イメージのビルド**: `apps/web/Dockerfile` が、Node のステージで `npm ci` → `npm run build`(`vue-tsc` → Admin と Search の `vite build`)を行い、`dist/` と `dist-search/` を Nginx のイメージにコピーする。**ビルドには npm レジストリへの接続が必要**。ベースイメージ(Node・Nginx)はタグとダイジェストで固定している(更新の運用は Dockerfile の冒頭のコメント)。型生成(`gen:api`)はビルドで行わない
 
+## `mcp` サービス
+
+- **役割**: AI エージェントに、文書の検索・本文の取得・データソースの一覧の 3 つの Tool を提供する。接続の手順と Tool の使い方は [apps/mcp/README.md](../../apps/mcp/README.md)
+- **接続先**: `http://api:8080` の Search API だけ。OpenSearch の接続情報は持たない
+- **起動順**: `api` が healthy になってから起動する。`api` は `mcp` を待たない。`restart: unless-stopped`
+- **healthcheck**: イメージの `HEALTHCHECK`(`GET /healthz`)をそのまま使う。`api` には接続しないので、`api` が止まっていても healthy のままで、Tool がエラーを返す。`api` が戻れば、`mcp` を再起動しなくても回復する(結合テストで確認済み)
+- **ログ**: 失敗のときはエラーの内容をそのまま出すので、文書の本文の一部・検索語・内部の URL が含まれることがある
+- **認証がない・公開範囲**: 次の「ループバックのみ公開する理由」を読むこと
+
 ## ループバックのみ公開する理由
 
 - Indexer API には認証・認可がない。`DELETE` でソースの文書を全削除することまで呼べる
@@ -209,7 +224,8 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 - そのため、ホストへの publish は `127.0.0.1`(同じホストからのみ)に限っている。`0.0.0.0`(全 NIC)への公開は、同じネットワークの誰でも削除などを実行できるようになるのでしない
 - api(Admin API)にも認証・認可がない。クロールの起動(強制削除モードを含む)、データソース削除ジョブの起動、取消、ロック解放、データソース設定の登録・更新まで呼べる。api はホストに公開せず、`web`(`127.0.0.1:8090` の `/api/`)が中継するので、**`web` が同じ操作の入口になる**。`web` を `127.0.0.1` 以外(社内ネットワークなど)へ公開すると、到達できる全員がこれらの破壊的操作を実行できる(HO-40)。データソース設定の `connector_config.root` には、Crawler のコンテナから見える任意のパスを指定できる(読めるのは、Crawler の `:ro` の mount と、コンテナ内で読める範囲)
 - **ブラウザ経由の書き込み要求への保護がない**(HO-41。設計書でリスクとして受け入れ済み): 同じホストで動くブラウザが悪意あるウェブページを開くと、そのページから `127.0.0.1:8090` の `/api/` への本文なしの POST(ソース削除ジョブの起動、クロールの起動、取消)を送られうる。DNS rebinding なら、ほかの API も対象になる。`Origin` 検査などの緩和は MVP では入れていない。信頼できる利用者だけが使う検証環境で、`web` を使うホストのブラウザで、信頼できないページを開かないこと。将来の認証の設計で再検討する
-- OpenSearch・Indexer・web のホスト側ポートは `.env` で変えられるが、バインド先は常に `127.0.0.1`。`ports` を `0.0.0.0` や、ホストを省いた書き方に変えない
+- mcp にも認証・認可がない。読み取り専用で、このポートから Admin API には届かないが、到達できる全員が索引の全文書を検索・取得できる
+- OpenSearch・Indexer・web・mcp のホスト側ポートは `.env` で変えられるが、バインド先は常に `127.0.0.1`。`ports` を `0.0.0.0` や、ホストを省いた書き方に変えない
 - **Crawler は、この compose ではホストに公開しない**(設計書 `crawler-architecture-v0.6.md` 10 章のとおり)。`127.0.0.1` への公開でも、認証・認可の代わりにならない。ホスト上の任意のプロセスが、FileSystem Connector の `connector_config.root` に `/data/documents` 以外のコンテナ内のパスを登録して、Crawler の実行ユーザーが読める(対象の拡張子の)ファイルを OpenSearch に索引できてしまうため。ホストの結合テスト(pytest)だけは、`tests/integration/crawler/compose.test.yaml` が `127.0.0.1:8001` に publish する(`CRAWLER_HOST_PORT` でホスト側のポート番号だけ変えられる)。Admin API(`api`)のように内部ネットワークから呼ぶ側は、サービス名(`http://crawler:8001`)で呼ぶので、Crawler の publish は不要(`api` はそうしている。`api` 自身もホストに公開せず、`web` が中継する)。将来は、Connector が許可するルートディレクトリを制限する仕組みが望ましい(未対応)
 - コンテナ間は、compose の内部ネットワークでサービス名(`http://opensearch:9200`)で通信する。ホストへの publish は、利用者がブラウザで `web` を開き、開発者が `curl` などで確認するためのもの
 - 他のホストから使う必要が出たら、認証付きのリバースプロキシなどを前に置く(MVP の対象外)
@@ -219,9 +235,9 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 - `opensearch` のイメージは、`opensearchproject/opensearch:3.9.0` に `analysis-kuromoji` と `analysis-icu` を加えた `loreley-opensearch:3.9.0`(`infra/opensearch/Dockerfile`。公式イメージと取り違えないように名前を分ける)。`opensearch-init` は HTTP で索引を作るだけなので、公式イメージのまま使う
 - ベースの公式イメージは、パッチまでのタグで固定し、`latest` は使わない(取得のたびに変わらないため、再現できる)。ダイジェストは固定しない(タグの固定で足りると判断した)
 - 本体とプラグインの版は一致が必要。Dockerfile はプラグインを名前で指定して導入するので、本体と同じ版が取得され、版は `OPENSEARCH_VERSION` の 1 か所で決まる。版を変えたら `docker compose up -d --build` でビルドし直す
-- Indexer・Crawler・api の結合テストも、この独自イメージを使う(各 `compose.test.yaml` が `compose.yaml` に重ねるため)
+- Indexer・Crawler・api・mcp の結合テストも、この独自イメージを使う(各 `compose.test.yaml` が `compose.yaml` に重ねるため)
 - 3.9.0 を選んだ理由: 2026-11-13 時点で Docker Hub にある最新の版のため。Indexer が使う opensearch-py は 3.2.0(PyPI の最新)。この組み合わせで結合テストが通ることを確認した。以前の既定は 2.19.7(2.19 は maintenance 系列で、opensearch-py 3.2.0 の CI が検証対象とする系列)で、同じ結合テストが通っていた
-- バージョンは `.env` の `OPENSEARCH_VERSION` で変えられる。上げるときは、結合テスト(`tests/integration/indexer`・`crawler`・`api`)を通してから使う。索引の作り直しが要るかも確認する
+- バージョンは `.env` の `OPENSEARCH_VERSION` で変えられる。上げるときは、結合テスト(`tests/integration/indexer`・`crawler`・`api`・`mcp`)を通してから使う。索引の作り直しが要るかも確認する
 - 確認した実体(参考): `opensearchproject/opensearch:3.9.0`(ダイジェスト `sha256:3b55f6b6249cfdb92b52ee59adc8a266203ba9ef9f5d82544fad6f1af2f3609e`、build_hash `4ee42a94`、Lucene 10.5.1、JDK 25.0.4.1)。単一ノード・セキュリティプラグイン無効(`DISABLE_SECURITY_PLUGIN`)で起動し、Indexer が接続して起動時の整理まで完了し、結合テスト 40 件が通ることを確認した(結果は [indexer-integration.md](../../docs/v0.x/test-results/indexer-integration.md))
 - 3.9.0 は、ヒープ 512m の環境で起動に 1〜2 分かかった(1 回の測定の目安。2.19.7 より遅い)。ヘルスチェックの `start_period` は 60 秒のまま(猶予は 60 秒 + 10 秒 × 12 回)で、結合テストは 3.9.0 で 2 回成功した。ただし初回の 1 回は、`opensearch` が unhealthy になって起動に失敗した(原因は未特定)。環境が遅く、この猶予を超える場合は、`compose.yaml` の `start_period` を延ばす
 - 2.19.7 と 3.9.0 以外のバージョンは未確認
@@ -253,7 +269,7 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 
 - 実機で確認したこと: OpenSearch のホスト側ポートを別のプロセスが使っているとき(以前の既定ポートで確認した)、`scripts/run-indexer-integration-test.sh` が事前確認で検出し、原因と対処を表示して終了コード 1 で中止する(スタックには触れない)。`scripts/run-crawler-integration-test.sh` も、8001 を塞いだ状態で同様に中止した(スクリプトの修正前の版での確認)。以前の既定ポートでの実測では、起動した OpenSearch に `fess_config.coordinator` という索引が現れた。**索引名から Fess が書き込んだと推定**している(書き込んだプロセスの特定は未確認)。OpenSearch のホスト側ポートを別のアプリが使う・接続している環境では、同様に索引が作られることがある(`loreley-*` には影響しなかった)
 - 想定(未確認): `docker compose up` を直接実行した場合は、`bind: address already in use` で `opensearch` または `indexer` の起動に失敗する
-- 対処(案): 使用中のプロセスを止める。または `.env` の `OPENSEARCH_HOST_PORT` / `INDEXER_HOST_PORT` / `WEB_HOST_PORT` を変える(結合テストのスクリプトは 9203・8000・8001・8080・8090 に固定するので、変えられない)
+- 対処(案): 使用中のプロセスを止める。または `.env` の `OPENSEARCH_HOST_PORT` / `INDEXER_HOST_PORT` / `WEB_HOST_PORT` / `MCP_HOST_PORT` を変える(結合テストのスクリプトは 9203・8000・8001・8080・8090・8003 に固定するので、変えられない)
 
 ### `/api/` が HTML の 502 になる(実機で確認)
 

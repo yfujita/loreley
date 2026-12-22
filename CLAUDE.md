@@ -11,7 +11,7 @@ MVPは単一ホスト・単一Crawler・単一Indexer・直列実行・認証な
 - **Crawler**(`crawler`): 社内ドキュメントソースを巡回して原本を取得する。ジョブ・ロック・リースの管理、Indexerへの開始・終了通知を行う
 - **Indexer**(`indexer`): 抽出・正規化・要約生成を行い、検索インデックスとStore層に登録する。削除の判断・実行(Deletion Manager)も担当する唯一のコンポーネント
 - **Search API / Admin API**(`api`): 検索・管理操作の窓口
-- **MCP Server**(`mcp`): AIエージェント向けインターフェース(Streamable HTTP)。Search API を HTTP で呼ぶ読み取り専用のアダプタ(設計済み・未実装)
+- **MCP Server**(`mcp`): AIエージェント向けインターフェース(Streamable HTTP)。Search API を HTTP で呼ぶ読み取り専用のアダプタ
 - **Web UI**(`web`): 利用者向けSearch Viewと管理者向けAdmin View
 - **OpenSearch**(`opensearch`): 検索インデックスと、Store層(設定・ジョブ・削除記録・抽出済みテキストなどのKVS)のバックエンドを兼ねる。Repositoryインターフェース経由のため将来差し替え可能
 

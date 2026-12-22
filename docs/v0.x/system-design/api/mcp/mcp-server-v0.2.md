@@ -4,7 +4,8 @@
 - 更新日: 2026-12-23
 - 前版: v0.1(`mcp-server-v0.1.md`。変更しない)
 - 改訂履歴(v0.2。2026-12-23): タスク `20261223_implement_mcp_server` の検証(作業記録 0005・0006)と、それを受けたユーザー判断 2 件を反映した。変えた箇所は、2.1(整数の型変換、未知の引数の拒否の方式)・2.3 と 3 章(基本多言語面の外の文字を 4 と数える)・4.1(確認済みの記載)・5 章(未知の引数のエラー文)・6 章(`get_document` の Description に 1 行)・8 章(MCP-K-8・MCP-K-9、MCP-P-4・5・8・10・11)。上限の値と、超えたときの扱いは変えていない
-- 状態: 設計済み・未実装。設計判断は、「導出」「案」と示した箇所を除いてユーザーが承認した(区分は 8 章)
+- 同一 v0.2 内の更新(2026-12-23。実装への追従): 実装(実装 0008・0009)に合わせて、2.1(省略できる引数の `null`)・5 章(エラー文の接頭辞、400・404 の分類、`details` のない 400、戻り値の変換の失敗)・8.2(MCP-P-10)を直した
+- 状態: 実装済み(実機確認前)。設計判断は、「導出」「案」と示した箇所を除いてユーザーが承認した(区分は 8 章)
 - 位置づけ: AI エージェント向けの MCP Server が提供する **3 つの Tool の契約の正本**(引数・返却項目・応答の上限・エラー・Description)。
   - 構成・接続方式・安全性・運用・テスト方針・持ち越し一覧は `mcp-server-architecture-v0.2.md`(以下 MA)
   - コードの構成は `mcp-server-module-structure-v0.1.md`(以下 MM)
@@ -22,7 +23,7 @@
 | 推測・導出 | 確かめていない推測、または他の事項からの導出 |
 | 未決(`MCP-U-n`)・検証必須(`MCP-V-n`) | 実装時に決める事項、実装の冒頭で確かめる事項(MA 1 章) |
 
-ID は 3 文書で通し番号(P-1〜 本書、P-20〜 MA、P-40〜 MM)。「0000」「0001」「0003」「0007」「0010」はタスク `20261222_design_mcp_server` の要件定義と作業記録、「調査 A」「調査 B」は同タスクの `research/mcp-spec-and-clients.md`・`research/python-sdk-integration.md`。「実装 0005」はタスク `20261223_implement_mcp_server` の作業記録 0005(MCP-V-1〜7 の実測)、「実装 0006」は同じく 0006(MCP-V-6 の再測定)。
+ID は 3 文書で通し番号(P-1〜 本書、P-20〜 MA、P-40〜 MM)。「0000」「0001」「0003」「0007」「0010」はタスク `20261222_design_mcp_server` の要件定義と作業記録、「調査 A」「調査 B」は同タスクの `research/mcp-spec-and-clients.md`・`research/python-sdk-integration.md`。「実装 0005」はタスク `20261223_implement_mcp_server` の作業記録 0005(MCP-V-1〜7 の実測)、「実装 0006」は同じく 0006(MCP-V-6 の再測定)、「実装 0007」〜「実装 0010」は同じく 0007〜0010(実装と結合テスト)。
 
 ## 1. 概要
 
@@ -51,7 +52,8 @@ ID は 3 文書で通し番号(P-1〜 本書、P-20〜 MA、P-40〜 MM)。「000
 | Search API | `q` の空白除去・NFC・長さ、`source_ids` の形式と件数、`offset` の範囲、`offset + limit`、`limit`・`max_length` の下限 | S 2.4・3.6・4.5 が正本。MCP で再実装すると仕様がずれる |
 
 - **採らなかった案**: (a) 全規則をスキーマにも書く → 規則が二重になる。(b) MCP で何も検査しない → 応答の上限とパスの保護ができない。
-- **整数の引数(`limit`・`offset`・`max_length`)は、SDK の型変換を許す**(確定。MCP-K-9)。`"3"`・`true`・`3.0` も受け付ける(事実。実装 0005)。入力スキーマの型は `integer` のままにする。上限・下限の検査と Search API への送信には、変換後の整数を使う(導出)。
+- **整数の引数(`limit`・`offset`・`max_length`)は、SDK の型変換を許す**(確定。MCP-K-9)。`"3"`・`true`・`3.0` も受け付ける(事実。実装 0005)。上限・下限の検査と Search API への送信には、変換後の整数を使う(導出)。
+- **省略できる引数の入力スキーマは、`null` も受ける**(事実。`apps/mcp/src/loreley_mcp/tools.py`)。整数(`search_documents` の `limit`・`offset`、`get_document` の `offset`・`max_length`)は `integer | null`、`source_ids` は `string[] | null` で、明示の `null` は省略と同じに扱う。`list_sources` の `offset` だけは `integer`(既定 0)で、`null` は受けない。
 - 未知の引数は黙って無視せずエラーにする。無視すると、存在しない絞り込み(`mime_types` など)が効いたとエージェントが誤解するため(S 2.4 と同じ考え方)。方式は、`MCPServer` のサブクラスで `call_tool` を上書きし、引数名が Tool の入力スキーマの `properties` になければ、SDK の検証の前に `ToolError` にする(MCP-V-7 で確認済み。実装 0005)。
 - Description には、エージェントが守るべき値(`query` 100 文字など)を案内として書く。判定には使わない。
 
@@ -211,9 +213,11 @@ MCP 仕様は出力のサニタイズを MUST とするが、方法を定めて�
 
 モデルが読んで次の行動を決められるように、業務上の失敗はすべて Tool の実行エラー(`isError: true`)で返す。JSON-RPC のエラーは、未知の Tool や要求の形式不正など SDK が返すものだけ。
 
+**クライアントに届く文には、SDK が先頭に `Error executing tool <Tool 名>: ` を付ける**(事実。SDK 2.4.0)。下の表はその後ろの文。未知の引数だけは、SDK の処理より前に拒否するので接頭辞が付かない。
+
 | 状況 | エラー文(英語の固定文) |
 | --- | --- |
-| Search API の 400 `invalid_request` | `Invalid arguments: <引数名> (<reason>), ...` と、下の項目別の案内 |
+| Search API の 400 `invalid_request` | `Invalid arguments: <引数名> (<reason>), ...` と、下の項目別の案内。`details` に項目がなければ `Invalid arguments.` だけ(文面は案) |
 | 404 `document_not_found` | `The document was not found. It may have been deleted. Search again to get a current document_id.` |
 | 503 `unavailable`、接続失敗、時間切れ | `The search service could not complete the request. You may retry once after a few seconds. If it fails again, do not keep retrying;` に続けて、`search_documents` は `try a different query or tell the user.`、ほかの 2 Tool は `tell the user.` |
 | 回数制限(MA 4.3) | `Too many calls in a short time. Wait a few seconds before calling again.` |
@@ -221,11 +225,13 @@ MCP 仕様は出力のサニタイズを MUST とするが、方法を定めて�
 | 結果が大きすぎる(`get_document`。本文を短くすれば収まる) | `The result is too large. Call again with a smaller max_length.` |
 | 本文以外の項目だけで大きすぎる(`get_document`。3 章) | `The document's metadata is too large to return. Do not retry; tell the user.` |
 | 1 件だけで大きすぎる(一覧) | `The item at offset <n> is too large to return. Continue with offset=<n+1>.` |
-| 上記以外(500、想定外のステータス、JSON でない応答、応答の形の不一致、MCP の不具合) | `The search service returned an unexpected error. Do not retry; tell the user.` |
+| 上記以外(500、想定外のステータス、上の `code` でない 400・404、JSON でない応答、応答の形の不一致、Tool の処理の中の不具合) | `The search service returned an unexpected error. Do not retry; tell the user.` |
+| SDK による戻り値の変換の失敗 | 固定文は付かず、`Error executing tool <Tool 名>` だけ(SDK に任せる) |
 | 未知の引数(2.1) | `Invalid arguments: unknown argument.`(文面は案) |
 | 引数の型・MCP 固有の上限・`document_id` の形式の違反 | SDK の検証エラー |
 
 - 400 の引数名は `details.errors[].field` を Tool の引数名に直す(`q` → `query`。ほかは同じ名前)。`reason` はそのまま。案内は、`query`+`range` に `Use at most 100 characters.`、`search_documents` の `offset`+`range` に `offset + limit must be 10000 or less.`、それ以外は付けない(`get_document` には `limit` がないため、この案内は出さない)。
+- 400・404 は `code` まで確かめる。`invalid_request` でない 400、`document_not_found` でない 404、本文を読めない 400・404 は、想定外のエラーにする。経路の誤りなどを、入力の誤りや文書の削除と伝えないため(案。実装済み)。
 - エラー文には、入力値・URL・例外の文字列を入れない(SDK の検証エラーは除く。呼び出し元に自分の入力が返るだけなので許容する。ログは MA 7.1)。未知の引数の名前も入れない(案)。
 - **503 の再試行を 1 回に限る案内**: 入力が原因の失敗(`q` の展開による節数の超過。Issue #131)も 503・`retryable=true` で返る。MCP からは一時的な障害と区別できないので、`retryable` をそのまま伝えず、繰り返しを止める文にする。
 
@@ -321,5 +327,5 @@ If next_offset is not null, there are more sources: call again with offset set t
 | MCP-P-7 | 応答の項目の意味は Search API と同じで、`next_offset` などを足す(検索結果の項目は MCP-K-7)。必要な情報は `structuredContent` に入れる。annotations | 確定(最終承認) | 1・4.1・4.2 |
 | MCP-P-8 | 値の規則と正規化の正本は Search API。MCP は型(整数の変換は MCP-K-9)・未知の引数・固有の上限・`document_id`・要求の長さ(16 KiB)だけを検査する | 確定(最終承認) | 2.1 |
 | MCP-P-9 | サニタイズは、項目の許可リスト・JSON の値としての返却・制御文字と Unicode タグと双方向の制御の置換 | 確定(G1-14) | 4.3 |
-| MCP-P-10 | 業務上の失敗は `isError`。503 は再試行 1 回までと案内する | 確定(G1-9)。未知の引数のエラー文は案 | 5 |
+| MCP-P-10 | 業務上の失敗は `isError`。503 は再試行 1 回までと案内する | 確定(G1-9)。未知の引数と `details` のない 400 のエラー文、400・404 を `code` で分けることは案 | 5 |
 | MCP-P-11 | Description・instructions は英語。必須の 3 点 | 確定(最終承認)。`get_document` に足した 1 行も確定(2026-12-23) | 6 |

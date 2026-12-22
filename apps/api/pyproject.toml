@@ -1,7 +1,7 @@
 [project]
 name = "loreley-api"
 version = "0.1.0"
-description = "Loreley API: Admin API・将来の Search API・MCP Server の共通の土台"
+description = "Loreley API: Admin API と Search API の共通の土台"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "anyio>=4.16,<5",
