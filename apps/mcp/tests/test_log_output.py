@@ -235,6 +235,22 @@ def test_a_failure_logs_its_cause_without_returning_it(
         assert hidden not in response
 
 
+def test_a_refused_connection_logs_its_cause_without_returning_the_host(
+    search_api_port: int, tmp_path: Path
+) -> None:
+    # 待ち受けのないポートに向ける。
+    env = {"LORELEY_MCP_SEARCH_API_URL": f"http://{HOST_MARKER}:{free_port()}"}
+
+    with running_server(search_api_port, tmp_path / "output.log", **env) as server:
+        response = server.call("list_sources", {})
+    output = server.output()
+
+    assert json.loads(response)["result"]["isError"] is True
+    assert "Traceback" in output
+    assert "ConnectError" in output
+    assert HOST_MARKER not in response
+
+
 def test_a_startup_failure_logs_its_cause(search_api_port: int, tmp_path: Path) -> None:
     env = server_environment(search_api_port, free_port(), TEST_FAIL_STARTUP="1")
 

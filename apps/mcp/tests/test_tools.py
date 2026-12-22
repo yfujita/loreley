@@ -11,9 +11,10 @@ import anyio
 import httpx2
 import pytest
 from mcp import Client
-from mcp.types import CallToolResult
+from mcp.types import CallToolResult, ServerCapabilities
+from pydantic import BaseModel
 
-from loreley_mcp import tools
+from loreley_mcp import errors, results, tools
 from loreley_mcp.config import McpConfig
 from loreley_mcp.limits import BURST_CALLS, MAX_CONCURRENT_CALLS, CallLimits
 from loreley_mcp.search_api import create_search_api_client
@@ -156,6 +157,18 @@ def test_the_instructions_mark_the_returned_text_as_untrusted(harness: Harness) 
         return client.instructions
 
     assert "untrusted reference data" in harness.run(scenario)
+
+
+def test_subscriptions_are_not_advertised(harness: Harness) -> None:
+    async def scenario(client: Client) -> ServerCapabilities:
+        # 購読の広告は仕様 2026-07-28 の能力にだけ現れる(`initialize` では常に false)。
+        assert client.protocol_version == "2026-07-28"
+        return client.server_capabilities
+
+    capabilities = harness.run(scenario)
+
+    assert capabilities.tools.list_changed is False
+    assert (capabilities.resources.subscribe, capabilities.resources.list_changed) == (False, False)
 
 
 # --- 引数の変換 -------------------------------------------------------------------
@@ -534,13 +547,14 @@ def test_too_many_calls_are_rejected_without_a_request(harness: Harness, backend
 def test_the_deadline_includes_waiting_for_a_slot(
     harness: Harness, backend: Backend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(tools, "TOOL_DEADLINE_SECONDS", 0.05)
     slot = harness.limits.concurrency_slot
 
     async def scenario(client: Client) -> tuple[CallToolResult, CallToolResult]:
         for _ in range(MAX_CONCURRENT_CALLS):
             await slot.acquire()
-        waiting = await client.call_tool("list_sources", {})
+        with monkeypatch.context() as short_deadline:
+            short_deadline.setattr(tools, "TOOL_DEADLINE_SECONDS", 0.05)
+            waiting = await client.call_tool("list_sources", {})
         for _ in range(MAX_CONCURRENT_CALLS):
             slot.release()
         return waiting, await client.call_tool("list_sources", {})
@@ -556,11 +570,14 @@ def test_the_deadline_includes_waiting_for_a_slot(
 def test_the_deadline_cancels_a_running_call_and_frees_its_slot(
     harness: Harness, backend: Backend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(tools, "TOOL_DEADLINE_SECONDS", 0.05)
     backend.hangs = True
 
     async def scenario(client: Client) -> tuple[list[CallToolResult], CallToolResult]:
-        stuck = [await client.call_tool("list_sources", {}) for _ in range(MAX_CONCURRENT_CALLS)]
+        with monkeypatch.context() as short_deadline:
+            short_deadline.setattr(tools, "TOOL_DEADLINE_SECONDS", 0.05)
+            stuck = [
+                await client.call_tool("list_sources", {}) for _ in range(MAX_CONCURRENT_CALLS)
+            ]
         backend.hangs = False
         return stuck, await client.call_tool("list_sources", {})
 
@@ -571,7 +588,16 @@ def test_the_deadline_cancels_a_running_call_and_frees_its_slot(
     assert harness.limits.concurrency_slot.value == MAX_CONCURRENT_CALLS
 
 
+def test_the_deadline_is_shorter_than_the_client_wait() -> None:
+    # Claude Code は応答開始を 60 秒待つ(MA 4.2)。
+    assert tools.TOOL_DEADLINE_SECONDS < 60
+
+
 # --- 呼び出しログ -----------------------------------------------------------------
+
+
+def logged_calls(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "loreley_mcp.tools"]
 
 
 def test_each_call_is_logged_without_its_arguments(
@@ -586,7 +612,7 @@ def test_each_call_is_logged_without_its_arguments(
 
     harness.run(scenario)
 
-    messages = [r.getMessage() for r in caplog.records if r.name == "loreley_mcp.tools"]
+    messages = logged_calls(caplog)
     assert [message.split()[:2] for message in messages] == [
         ["tool=search_documents", "result=ok"],
         ["tool=search_documents", "result=invalid_request"],
@@ -594,3 +620,42 @@ def test_each_call_is_logged_without_its_arguments(
     ]
     assert all("elapsed_ms=" in message and "chars=" in message for message in messages)
     assert "SENTINEL" not in json.dumps(messages)
+
+
+def test_the_logged_chars_are_the_length_of_the_returned_text(
+    harness: Harness, backend: Backend, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="loreley_mcp.tools")
+
+    async def scenario(client: Client) -> list[CallToolResult]:
+        succeeded = await client.call_tool("search_documents", {"query": "a"})
+        backend.response = api_error(404, "document_not_found")
+        failed = await client.call_tool("get_document", {"document_id": DOCUMENT_ID})
+        invalid = await client.call_tool("search_documents", {"query": "a", "limit": 99})
+        return [succeeded, failed, invalid]
+
+    succeeded, failed, invalid = harness.run(scenario)
+
+    compact = json.dumps(structured(succeeded), ensure_ascii=False, separators=(",", ":"))
+    assert error_text(failed).endswith(errors.DOCUMENT_NOT_FOUND.message)
+    assert [int(message.rsplit("chars=", 1)[1]) for message in logged_calls(caplog)] == [
+        len(compact),
+        # SDK が前に足す Tool 名の文は数えない。
+        len(errors.DOCUMENT_NOT_FOUND.message),
+        len(error_text(invalid)),
+    ]
+
+
+def test_an_output_conversion_failure_is_not_logged_as_an_invalid_request(
+    harness: Harness, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class BrokenOutput(BaseModel):
+        marker: str = "x"
+
+    caplog.set_level(logging.INFO, logger="loreley_mcp.tools")
+    monkeypatch.setattr(results, "build_list_sources_result", lambda *_, **__: BrokenOutput())
+
+    result = harness.call("list_sources")
+
+    assert result.is_error
+    assert [message.split()[1] for message in logged_calls(caplog)] == ["result=ok"]

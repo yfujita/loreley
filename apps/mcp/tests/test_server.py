@@ -43,8 +43,9 @@ def test_a_loopback_host_without_origin_is_accepted(client: TestClient, host: st
     assert response.json()["result"]["serverInfo"] == {"name": "loreley", "version": __version__}
 
 
-def test_an_unknown_host_is_rejected(client: TestClient) -> None:
-    assert post_initialize(client, Host="evil.example.test").status_code == 421
+@pytest.mark.parametrize("host", ["evil.example.test", "mcp:8003", "127.0.0.1.evil.test:8003"])
+def test_a_non_loopback_host_is_rejected(client: TestClient, host: str) -> None:
+    assert post_initialize(client, Host=host).status_code == 421
 
 
 @pytest.mark.parametrize("origin", ["http://evil.example.test", "http://localhost:3000"])

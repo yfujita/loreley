@@ -1,5 +1,7 @@
 import logging
+from unittest.mock import AsyncMock
 
+import anyio
 import pytest
 from starlette.testclient import TestClient
 from starlette.types import Receive, Scope, Send
@@ -43,6 +45,23 @@ def test_a_request_is_logged_without_an_unknown_path(
     assert record.levelno == level
     assert record.getMessage().startswith(f"GET {logged_path} 200 ")
     assert "SENTINEL" not in record.getMessage()
+
+
+def test_a_request_cancelled_before_the_response_is_logged_without_a_status(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def never_responding_app(scope: Scope, receive: Receive, send: Send) -> None:
+        await anyio.sleep_forever()
+
+    async def main() -> None:
+        scope = {"type": "http", "method": "POST", "path": "/mcp"}
+        # 期限が 0 なので、アプリの最初の待ちで取り消される。
+        with anyio.move_on_after(0):
+            await AccessLogMiddleware(never_responding_app)(scope, AsyncMock(), AsyncMock())
+
+    anyio.run(main)
+
+    assert "POST /mcp - " in caplog.text
 
 
 def test_an_unexpected_error_is_logged_with_its_traceback_and_becomes_500(

@@ -1,6 +1,6 @@
 """負荷の確認(MCP-U-3): Claude Code の並列呼び出し程度の同時呼び出しで、制限の値を観測する。
 
-合否にするのは、回数制限の効き方と回復だけ。件数・待ち時間・所要時間は `[observed]` で記録する
+合否にするのは、枠内の呼び出しがすべて成功することと、回数制限の効き方と回復。件数・待ち時間・所要時間は `[observed]` で記録する
 (`-rP` で結果ログに残る)。回数制限は HTTP 429 ではなく Tool の実行エラーで数える。
 """
 
@@ -157,12 +157,12 @@ def load_documents(synthetic_data: SyntheticData) -> None:
 
 
 @pytest.mark.parametrize("num_calls", [4, 10])
-def test_parallel_calls_within_the_burst_are_not_rate_limited(
+def test_parallel_calls_within_the_burst_all_succeed(
     corpus: Corpus, load_documents: None, num_calls: int
 ) -> None:
     outcomes = run_scenario(f"parallel-{num_calls}", num_calls, corpus)
 
-    assert outcomes["rate_limited"] == 0
+    assert outcomes["ok"] == num_calls
 
 
 def test_calls_beyond_the_burst_are_rejected_and_later_calls_recover(

@@ -1,4 +1,4 @@
-# ビルドコンテキスト(apps/api)から除くもの。Dockerfile は必要なファイル
+# ビルドコンテキスト(apps/mcp)から除くもの。Dockerfile は必要なファイル
 # (pyproject.toml、uv.lock、src)だけを COPY するが、コンテキストの転送を小さくし、
 # 手元のファイルが誤ってイメージに入らないようにする。
 

@@ -1,4 +1,4 @@
-"""Tool 呼び出しの同時数と回数の制限(MA 4.3)。値は仮値の定数で、状態はメモリにだけ持つ。"""
+"""Tool 呼び出しの同時数と回数の制限(MA 4.3)。値は定数で、状態はメモリにだけ持つ。"""
 
 import time
 from collections.abc import Callable

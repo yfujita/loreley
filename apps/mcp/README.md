@@ -13,7 +13,7 @@ Claude Code などの AI エージェントから、索引済みの社内文書�
 
 | 要求 | 応答 |
 | --- | --- |
-| Host が `127.0.0.1`・`localhost`・`[::1]`(ポート番号は問わない)以外 | 421 |
+| Host が `127.0.0.1`・`localhost`・`[::1]`(ポート番号は問わないが、省略は不可)以外 | 421 |
 | Origin が許可リスト(既定は空)にない | 403 |
 | Origin がない(Claude Code など) | 通す |
 
@@ -28,7 +28,7 @@ Claude Code などの AI エージェントから、索引済みの社内文書�
 
 3. 社内文書について質問する。例: 「経費精算の締め切りを社内文書で調べて」
 
-`localhost` が IPv6 に解決される環境があるので、`127.0.0.1` を使う。ポートを変えるときは `deploy/compose/.env` の `MCP_HOST_PORT` を変え、登録する URL も合わせる。
+`localhost` が IPv6 に解決される環境があるので、`127.0.0.1` を使う。ポートを変えるときは `deploy/compose/.env` の `MCP_HOST_PORT` を変え、登録する URL も合わせる。**80 は使えない**。クライアントが Host からポート番号を省くため、Host の検証に合わず、すべての要求が 421 になる。
 
 **確認したクライアント**: Claude Code 2.1.356、MCP Inspector 2.20.0(CLI の `--protocol-era legacy` と `modern`)。Docker Compose で起動した本実装で確かめた(2026-12-23)。ほかのクライアント・版は未確認。
 
@@ -38,7 +38,7 @@ Claude Code などの AI エージェントから、索引済みの社内文書�
 | --- | --- |
 | 接続できない | `docker compose ps` で `mcp` が healthy か。`curl http://127.0.0.1:8003/healthz` が `ok` を返すか |
 | Claude Code に「認証が必要」と出る | このサーバーに認証はない。Claude Code は 403 も認証の要求として扱うため、許可外の Origin への 403 がこう見えることがある(Claude Code の文書に基づく。実際の表示は未確認)。Claude Code 自身は Origin を送らないので、間に Origin を付けるものがないかを調べる |
-| 421 が返る | URL のホストが `127.0.0.1` か `localhost` か |
+| 421 が返る | URL のホストが `127.0.0.1` か `localhost` か。ホスト側のポートを 80 にしていないか(2 章) |
 | Tool が `The search service could not complete the request.` を返す | `api` か OpenSearch の異常。`/healthz` は Search API の状態を見ないので、`mcp` は healthy のままになる。`docker compose logs mcp api` を見る |
 
 ## 3. Tool

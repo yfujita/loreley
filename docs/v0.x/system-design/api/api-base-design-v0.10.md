@@ -136,7 +136,7 @@ ID 体系: 確定・案(承認済みの案を含む)・未決は `BAPI-K-n` / `B
 ### 2.1 構成
 
 ```text
-MCP クライアント ─HTTP─▶ mcp(MCP Server。別コンテナ。本書の対象外。MA。実装済み・実機確認前)
+MCP クライアント ─HTTP─▶ mcp(MCP Server。別コンテナ。本書の対象外。MA。実装済み。エージェントによる実機確認は実施済み。ユーザーの対話確認は未実施)
 mcp ─HTTP(/api/search/v1/ の GET だけ)─▶ api
 ブラウザ ─HTTP─▶ web(Nginx。api のホスト側の入口は web だけ。8章)
                    ├ /admin/…            Web UI(Vite のビルド成果物を配信。同一オリジン。CORS 不要)

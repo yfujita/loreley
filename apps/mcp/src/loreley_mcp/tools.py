@@ -12,7 +12,7 @@ from typing import Annotated, Any
 
 import anyio
 from mcp.server.mcpserver import Context
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from pydantic import BaseModel, Field, ValidationError
 
 from loreley_mcp import errors, results
@@ -108,7 +108,10 @@ async def call_checked[ResultT](
     try:
         return await call()
     except ToolError as error:
-        if isinstance(error.__cause__, ValidationError):
+        # `UnexpectedToolError`(戻り値の変換の失敗など)も原因が `ValidationError` になりうるが、
+        # 引数の誤りではない。原因は SDK が記録する。
+        is_unexpected = isinstance(error, UnexpectedToolError)
+        if not is_unexpected and isinstance(error.__cause__, ValidationError):
             _log_call(tool, Category.INVALID_REQUEST, started_at, len(str(error)))
         raise
 
