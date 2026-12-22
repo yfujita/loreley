@@ -13,7 +13,7 @@ Loreley は、社内ドキュメントを巡回して索引を作り、Web UI �
 - Docker と docker compose v2 が必要です。
 - Docker に割り当てるメモリは 4GB 以上を推奨します。
 - Linux では、`sysctl -w vm.max_map_count=262144` の実行が必要な場合があります。これは OpenSearch の要件です(Mac では不要でした)。
-- ホストのポート `9200`・`8000`・`8090` が空いている必要があります。
+- ホストのポート `9203`・`8000`・`8090` が空いている必要があります。
 - 初回のビルドでは、OpenSearch の日本語解析プラグインを `artifacts.opensearch.org` から取得するので、接続が必要です。
 
 ### 起動
@@ -105,7 +105,7 @@ Loreley は次の 5 つのサービスで構成されています。
 | `indexer` | 抽出と正規化を行い、検索インデックスに登録する。削除の判断と実行も担う | `127.0.0.1:8000` | [apps/indexer](apps/indexer/README.md) |
 | `api` | Admin API(管理画面向けの API) | なし(`web` が中継する) | [apps/api](apps/api/README.md) |
 | `web` | Search View(検索画面)と Admin View(管理画面)を配信し、`api` へのリクエストを中継する | `127.0.0.1:8090` | [apps/web](apps/web/README.md) |
-| `opensearch` | 検索インデックスと、設定・ジョブなどの保存先(日本語解析のプラグインを加えた独自イメージ) | `127.0.0.1:9200` | [deploy/compose](deploy/compose/README.md) |
+| `opensearch` | 検索インデックスと、設定・ジョブなどの保存先(日本語解析のプラグインを加えた独自イメージ) | `127.0.0.1:9203` | [deploy/compose](deploy/compose/README.md) |
 
 `crawler` と `indexer` は、メッセージブローカーを使わず、HTTP で直接通信します。設計書は [docs/v0.x/](docs/v0.x/) にあります。
 

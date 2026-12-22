@@ -82,7 +82,7 @@ Python 3.12 と [uv](https://docs.astral.sh/uv/) を使う。
 ```sh
 cd apps/api
 uv sync
-LORELEY_API_OPENSEARCH_URL=http://localhost:9200 \
+LORELEY_API_OPENSEARCH_URL=http://localhost:9203 \
 LORELEY_API_CRAWLER_URL=http://localhost:8001 \
 LORELEY_API_INDEXER_URL=http://localhost:8000 \
 LORELEY_API_WEB_URL=http://localhost:8090 \

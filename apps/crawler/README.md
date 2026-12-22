@@ -52,7 +52,7 @@ Python 3.12 と [uv](https://docs.astral.sh/uv/) を使う。必須の設定が 
 cd apps/crawler
 uv sync
 LORELEY_CRAWLER_OWNER=crawler-1 \
-LORELEY_CRAWLER_OPENSEARCH_URL=http://localhost:9200 \
+LORELEY_CRAWLER_OPENSEARCH_URL=http://localhost:9203 \
 LORELEY_CRAWLER_INDEXER_URL=http://localhost:8000 \
   uv run python -m loreley_crawler.main
 ```

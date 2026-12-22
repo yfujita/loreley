@@ -22,7 +22,7 @@
 #   文書の全削除、Crawler と api はクロール・ソース削除ジョブの起動、ロック解放、設定の登録・更新まで
 #   呼べる)、OpenSearch もセキュリティプラグインを無効にしている(認証・TLS なし)。
 #   そのため、ホストへの publish は必ず 127.0.0.1(ループバック)に限る。`0.0.0.0` を省いた
-#   `ports: "9200:9200"` のような書き方は、全 NIC に公開されるので使わない。
+#   `ports: "9203:9200"` のような書き方は、全 NIC に公開されるので使わない。
 #   コンテナ間はこのファイルが作る内部ネットワークで、サービス名(opensearch)で通信する。
 #   Crawler は設計書(crawler-architecture 10章)のとおり、ホストに公開しない(ports なし)。
 #   Crawler API は、FileSystem Connector の root にコンテナ内の任意のパスを登録でき、認証もないため。
@@ -114,7 +114,7 @@ services:
     ports:
       # ループバックのみ。ホスト側ポートは .env の OPENSEARCH_HOST_PORT で変えられるが、
       # バインドは常に 127.0.0.1。9600(Performance Analyzer)は使わないので publish しない。
-      - "127.0.0.1:${OPENSEARCH_HOST_PORT:-9200}:9200"
+      - "127.0.0.1:${OPENSEARCH_HOST_PORT:-9203}:9200"
     volumes:
       # インデックスと Store 層のデータ。`down` では残り、`down -v` で消える。
       - opensearch-data:/usr/share/opensearch/data

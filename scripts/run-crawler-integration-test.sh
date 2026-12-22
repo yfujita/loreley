@@ -23,7 +23,7 @@
 #                                   ただし、下の「固定する値」(ポート・索引名・cron のタイムゾーンなど)は上書きされる。
 #
 # 固定する値(テストが前提にする):
-#   ホスト側ポート 9200・8000・8001・8002、テストの接続先 URL(LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,WEB_SITE}_URL
+#   ホスト側ポート 9203・8000・8001・8002、テストの接続先 URL(LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,WEB_SITE}_URL
 #   を上のポートの 127.0.0.1 に)、索引名 4 つ(既定値)、LORELEY_CRON_TIMEZONE=UTC、
 #   LORELEY_ADMITTING_LOCK_GRACE_SECONDS=60、内部ネットワークのサブネット(scripts/lib/it-common.sh)。
 #
@@ -37,7 +37,7 @@
 #     (別の結合テストが実行中、または SIGKILL などで残った)は、何も消さず、保持者の PID・開始時刻・
 #     スクリプト名を表示して終了コード 1 で中止する。残ったロックは自動では解除しない。保持者が
 #     動いていないことを確かめてから、表示される手順(rm -rf)で手動で解除する。
-#   - ホスト側ポートは 9200(OpenSearch)・8000(Indexer)・8001(Crawler)・8002(Web Connector の巡回先の
+#   - ホスト側ポートは 9203(OpenSearch)・8000(Indexer)・8001(Crawler)・8002(Web Connector の巡回先の
 #     テスト用サーバ)で固定。テストがこの 4 つに接続する。
 #   - Crawler が読む文書は tests/integration/crawler/data に置く。Docker に root 所有で作らせないよう、
 #     起動前にこのスクリプトが作り、終了時に削除する(--keep のときは残す)。
@@ -54,11 +54,11 @@ fi
 # shellcheck source=lib/it-common.sh
 source "$it_common"
 
-readonly OPENSEARCH_PORT=9200
+readonly OPENSEARCH_PORT=9203
 readonly INDEXER_PORT=8000
 readonly CRAWLER_PORT=8001
 readonly WEB_SITE_PORT=8002
-# compose は deploy/compose/.env やシェルの環境変数でホスト側ポートを変えられる。テストは 9200・8000・8001 に
+# compose は deploy/compose/.env やシェルの環境変数でホスト側ポートを変えられる。テストは 9203・8000・8001 に
 # 接続するので、ここで固定する(シェルの環境変数は .env より優先される)。固定しないと、ポート確認は
 # 固定のポートを見るのに、スタックは別のポートで起動し、テストが「起動していません」と誤って中止する。
 export OPENSEARCH_HOST_PORT="$OPENSEARCH_PORT"

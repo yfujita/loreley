@@ -50,7 +50,7 @@ import httpx
 ADMIN_API_URL = os.environ.get("LORELEY_IT_API_URL", "http://127.0.0.1:8080")
 CRAWLER_URL = os.environ.get("LORELEY_IT_CRAWLER_URL", "http://127.0.0.1:8001")
 INDEXER_URL = os.environ.get("LORELEY_IT_INDEXER_URL", "http://127.0.0.1:8000")
-OPENSEARCH_URL = os.environ.get("LORELEY_IT_OPENSEARCH_URL", "http://127.0.0.1:9200")
+OPENSEARCH_URL = os.environ.get("LORELEY_IT_OPENSEARCH_URL", "http://127.0.0.1:9203")
 
 # Admin API のパスは、このプレフィックス配下(`/healthz` だけがルート直下)。
 ADMIN_API_PREFIX = "/api/admin/v1"

@@ -137,7 +137,7 @@ def test_opensearch_cluster_lists_the_four_loreley_indices(api: AdminApi) -> Non
     【期待する結果とその根拠】
     `loreley-documents-000001`(検索インデックスの実体)・`loreley-deletions`・`loreley-jobs`・
     `loreley-sources` が `indices[].name` に含まれる(B 7.1。`cat.indices` の `index`)。`truncated=false`、
-    `total_indices` は `indices[]` の件数に等しい(切り詰めがなければ一致。B 7.1)。9200 を共有する他の
+    `total_indices` は `indices[]` の件数に等しい(切り詰めがなければ一致。B 7.1)。9203 を共有する他の
     索引が混ざっても壊れないよう、4 つが含まれることだけを確認する(部分集合)。
 
     【単体テストでは確認できず実機で確認する点】

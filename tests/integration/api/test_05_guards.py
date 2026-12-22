@@ -39,7 +39,7 @@ from support import (
     verify_loreley_it_opensearch,
 )
 
-ALLOWED_URL = "http://127.0.0.1:9200"
+ALLOWED_URL = "http://127.0.0.1:9203"
 CONTAINER_ID = "0123456789ab"
 NODE_HOSTNAME = "0123456789ab"
 BACKING_INDEX = "loreley-documents-000001"
@@ -70,7 +70,7 @@ def container_description(
     project: str = COMPOSE_PROJECT_NAME,
     service: str = "opensearch",
     host_ip: str = "127.0.0.1",
-    host_port: str = "9200",
+    host_port: str = "9203",
     hostname: str = NODE_HOSTNAME,
 ) -> dict[str, Any]:
     return {
@@ -146,14 +146,14 @@ def test_docker_ps_is_narrowed_to_the_running_opensearch_of_the_it_project(
 @pytest.mark.parametrize(
     "url",
     [
-        "http://localhost:9200",
-        "http://[::1]:9200",
-        "http://10.0.0.5:9200",
-        "http://opensearch.example.com:9200",
-        "https://127.0.0.1:9200",
+        "http://localhost:9203",
+        "http://[::1]:9203",
+        "http://10.0.0.5:9203",
+        "http://opensearch.example.com:9203",
+        "https://127.0.0.1:9203",
         "http://127.0.0.1",
-        "ftp://127.0.0.1:9200",
-        "127.0.0.1:9200",
+        "ftp://127.0.0.1:9203",
+        "127.0.0.1:9203",
     ],
 )
 def test_a_url_other_than_http_127_0_0_1_with_a_port_is_refused_before_docker(
@@ -215,7 +215,8 @@ def test_a_container_with_other_compose_labels_is_refused(
 @pytest.mark.parametrize(
     ("url", "published"),
     [
-        pytest.param("http://127.0.0.1:9201", {"host_port": "9200"}, id="other-port"),
+        pytest.param("http://127.0.0.1:9201", {"host_port": "9203"}, id="other-port"),
+        pytest.param("http://127.0.0.1:9200", {"host_port": "9203"}, id="container-port"),
         pytest.param(ALLOWED_URL, {"host_ip": "0.0.0.0"}, id="other-host-ip"),
         pytest.param(ALLOWED_URL, {"host_port": "9300"}, id="published-elsewhere"),
     ],
@@ -245,7 +246,7 @@ def test_the_refusal_for_a_wrong_publish_shows_the_actual_publish_list(
     with pytest.raises(SyntheticWriteRefusedError) as refused:
         verify_loreley_it_opensearch(ALLOWED_URL)
     message = str(refused.value)
-    assert "127.0.0.1:9200" in message
+    assert "127.0.0.1:9203" in message
     assert "'HostIp': '0.0.0.0'" in message
     assert "'HostPort': '9300'" in message
 

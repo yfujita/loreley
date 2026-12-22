@@ -25,15 +25,15 @@ Admin API の単体テストは、OpenSearch・Crawler・Indexer を fake やロ
 | Docker | Docker と docker compose v2(確認した版: compose v2.3.3)。デーモンが起動していること |
 | uv | 必要(確認した版: uv 0.13.8)。`tests/integration/api/uv.lock` で依存(`pytest`・`httpx`。dev に `ruff`)を固定している。依存を変えたら、`tests/integration/api` で `uv lock` を実行して更新する |
 | メモリ | Docker に**約 4GB 以上**を推奨(5 サービスが常駐する。`opensearch-init` は完了後に終了する)。この IT での Docker VM のメモリは**未記録**(既存の結合テストは約 3.8GiB で成功した)。ほかの重いコンテナを同時に動かさない。メモリ使用量は測定していない |
-| ポート | ホストの `9200`(OpenSearch)・`8000`(Indexer)・`8001`(Crawler)・`8080`(api)・`8090`(web)が空いていること。すべて `127.0.0.1` だけに publish する。テストが接続するのは `8090` を除く 4 つ。`8090` を固定するのは、compose のマージは `ports` を消せず、本番用の `compose.yaml` の `web` の publish が IT でも有効になるため(`api` の `8080` は `compose.test.yaml` だけが publish する)。**スクリプトは 5 つのポートと、テストの接続先 URL(`LORELEY_IT_*_URL`)を `8090` を除く 4 つに固定**し、`deploy/compose/.env` やシェルに残った環境変数の値では変えられない(別の環境に書き込まないため)。pytest を直接実行して別のポートにしたときだけ、`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`・`LORELEY_IT_CRAWLER_URL`・`LORELEY_IT_API_URL` でテストの接続先を合わせる |
+| ポート | ホストの `9203`(OpenSearch)・`8000`(Indexer)・`8001`(Crawler)・`8080`(api)・`8090`(web)が空いていること。すべて `127.0.0.1` だけに publish する。テストが接続するのは `8090` を除く 4 つ。`8090` を固定するのは、compose のマージは `ports` を消せず、本番用の `compose.yaml` の `web` の publish が IT でも有効になるため(`api` の `8080` は `compose.test.yaml` だけが publish する)。**スクリプトは 5 つのポートと、テストの接続先 URL(`LORELEY_IT_*_URL`)を `8090` を除く 4 つに固定**し、`deploy/compose/.env` やシェルに残った環境変数の値では変えられない(別の環境に書き込まないため)。pytest を直接実行して別のポートにしたときだけ、`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`・`LORELEY_IT_CRAWLER_URL`・`LORELEY_IT_API_URL` でテストの接続先を合わせる |
 | 索引名 | スクリプトは `LORELEY_JOBS_INDEX_NAME`・`LORELEY_SOURCES_INDEX_NAME`・`LORELEY_DELETIONS_INDEX_NAME`・`LORELEY_SEARCH_INDEX_ALIAS` を既定値(`loreley-jobs`・`loreley-sources`・`loreley-deletions`・`loreley-documents`)に固定する。手動で起動して索引名を変えたときは、**同じ環境変数を pytest にも渡す**(未指定は既定値) |
 | ネットワーク | 初回は、ベースイメージ・OpenSearch のイメージ・Python の依存・npm の依存を取得し、`apps/api`・`apps/crawler`・`apps/indexer`・`apps/web` をビルドする。**`web` は実物のビルド(`apps/web` の Docker ビルド。npm レジストリへの接続が要る)が前提**で、IT はフロントエンドのビルドに依存する |
 
 Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`deploy/compose/README.md` の前提を参照)。
 
-**Crawler・Indexer の結合テストと同時に実行できない**: 3 つの結合テストは、compose のプロジェクト名(`loreley-it`)とホストのポート(9200・8000。Crawler・api のテストは 8001 も、api のテストは 8080・8090 も)が同じため、同時には実行できない。排他ロックで同時実行を拒否する(「実行方法」の「結合テスト同士は同時に実行できない」)。テスト用の上書き(`compose.test.yaml`)もそれぞれ別で、重ねない。
+**Crawler・Indexer の結合テストと同時に実行できない**: 3 つの結合テストは、compose のプロジェクト名(`loreley-it`)とホストのポート(9203・8000。Crawler・api のテストは 8001 も、api のテストは 8080・8090 も)が同じため、同時には実行できない。排他ロックで同時実行を拒否する(「実行方法」の「結合テスト同士は同時に実行できない」)。テスト用の上書き(`compose.test.yaml`)もそれぞれ別で、重ねない。
 
-**ポート 9200 を別のアプリ(Fess など)が使っている場合**: スクリプトは事前確認で中止し、使用中の相手を表示する(止めはしない)。
+**ポート 9203 を別のアプリが使っている場合**: スクリプトは事前確認で中止し、使用中の相手を表示する(止めはしない)。
 
 ## 実行方法
 
@@ -85,7 +85,7 @@ scripts/run-api-integration-test.sh -k test_80       # Search API(SIT-80 以降)
 - `LORELEY_IT_ALLOW_COMPOSE_CONTROL=1`: 障害系の許可
 - `CRAWLER_DOCUMENTS_DIR`: `tests/integration/api/data` の絶対パス
 
-テストが読む環境変数(スクリプトが渡す。pytest を直接実行するときは自分で渡す): `LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,API}_URL`(接続先。既定は `http://127.0.0.1:{9200,8000,8001,8080}`)、索引名 4 つ、`CRAWLER_DOCUMENTS_DIR`(未指定は `tests/integration/api/data`)、`LORELEY_IT_ALLOW_COMPOSE_CONTROL`。Search のシナリオ(SIT)が足した環境変数は、上の `LORELEY_IT_SEARCH_HEAVY`・`LORELEY_IT_SEARCH_MEASURE` だけ(合成文書の書き込みは `LORELEY_IT_OPENSEARCH_URL` の接続先を、下の安全条件で確認してから使う)。
+テストが読む環境変数(スクリプトが渡す。pytest を直接実行するときは自分で渡す): `LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,API}_URL`(接続先。既定は `http://127.0.0.1:{9203,8000,8001,8080}`)、索引名 4 つ、`CRAWLER_DOCUMENTS_DIR`(未指定は `tests/integration/api/data`)、`LORELEY_IT_ALLOW_COMPOSE_CONTROL`。Search のシナリオ(SIT)が足した環境変数は、上の `LORELEY_IT_SEARCH_HEAVY`・`LORELEY_IT_SEARCH_MEASURE` だけ(合成文書の書き込みは `LORELEY_IT_OPENSEARCH_URL` の接続先を、下の安全条件で確認してから使う)。
 
 ### 手動で実行する(スタックを起動して pytest を直接実行する)
 
@@ -317,8 +317,8 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 
 - `tests/integration/api/data/` は、Crawler に `:ro` で mount する検索対象の文書の置き場(コンテナ内 `/data/documents`)。**`.gitignore` 済み**。テストは `data/<source_id>/` を作って文書を置き、テストの終了後に削除する(`support.py` の `SourceDirectory`)。ファイルは 0644、ディレクトリは 0755(Crawler は uid 10001 で動くため)
 - スクリプトは、起動前に `data/` を作って `chmod 755` し、終了時に `compose down -v --remove-orphans` のあとで削除する(使用中の mount 元を消さないため)。`compose down` が失敗したときは、コンテナが残っている可能性があるので `data/` を**削除せず**、手動で消すよう案内する。`--keep` のときはスタックと `data/` を残し、後始末のコマンドを表示する
-- **事前確認で中止する条件**(排他ロックを取ったあと。何も消さず終了コード 1。スタックにもボリュームにも `data/` にも触れない): (1) `loreley-it` のコンテナの残り(停止中を含む。`docker ps -a` が失敗して確認できないときも中止)、(2) `loreley-it` の名前付きボリュームの残り(`docker volume ls` が失敗して確認できないときも中止)、(3) 空でない `data/`(権限などで内容を確認できないときも中止)、(4) ホストのポート 9200・8000・8001・8080・8090 の使用中。終了時の `down -v` と `rm -rf` が、前回 `down`(`-v` なし)で止めただけのボリュームや、利用者が `data/` に置いたファイルを消さないため。ポートの使用中は、使っている Docker コンテナと `lsof` の結果を表示する(止めはしない)
-- メンテナンスフラグが残ったとき(`loreley-jobs` の `maintenance` 文書。中断した実行の後)は、次の実行が conftest で終了コード 2 になる。スタックごと作り直す(`down -v --remove-orphans`)か、`curl -X DELETE http://127.0.0.1:9200/loreley-jobs/_doc/maintenance` で消す。この IT のテスト自身はメンテナンスフラグを書かないので、通常は残らない
+- **事前確認で中止する条件**(排他ロックを取ったあと。何も消さず終了コード 1。スタックにもボリュームにも `data/` にも触れない): (1) `loreley-it` のコンテナの残り(停止中を含む。`docker ps -a` が失敗して確認できないときも中止)、(2) `loreley-it` の名前付きボリュームの残り(`docker volume ls` が失敗して確認できないときも中止)、(3) 空でない `data/`(権限などで内容を確認できないときも中止)、(4) ホストのポート 9203・8000・8001・8080・8090 の使用中。終了時の `down -v` と `rm -rf` が、前回 `down`(`-v` なし)で止めただけのボリュームや、利用者が `data/` に置いたファイルを消さないため。ポートの使用中は、使っている Docker コンテナと `lsof` の結果を表示する(止めはしない)
+- メンテナンスフラグが残ったとき(`loreley-jobs` の `maintenance` 文書。中断した実行の後)は、次の実行が conftest で終了コード 2 になる。スタックごと作り直す(`down -v --remove-orphans`)か、`curl -X DELETE http://127.0.0.1:9203/loreley-jobs/_doc/maintenance` で消す。この IT のテスト自身はメンテナンスフラグを書かないので、通常は残らない
 
 ## 未実施(スコープ外)
 
