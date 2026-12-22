@@ -217,7 +217,7 @@ MCP 仕様は出力のサニタイズを MUST とするが、方法を定めて�
 
 | 状況 | エラー文(英語の固定文) |
 | --- | --- |
-| Search API の 400 `invalid_request` | `Invalid arguments: <引数名> (<reason>), ...` と、下の項目別の案内。`details` に項目がなければ `Invalid arguments.` だけ(文面は案) |
+| Search API の 400 `invalid_request` | `Invalid arguments: <引数名> (<reason>), ...` と、下の項目別の案内。`details` に項目がなければ `Invalid arguments.` だけ(文面は確定。2026-12-23) |
 | 404 `document_not_found` | `The document was not found. It may have been deleted. Search again to get a current document_id.` |
 | 503 `unavailable`、接続失敗、時間切れ | `The search service could not complete the request. You may retry once after a few seconds. If it fails again, do not keep retrying;` に続けて、`search_documents` は `try a different query or tell the user.`、ほかの 2 Tool は `tell the user.` |
 | 回数制限(MA 4.3) | `Too many calls in a short time. Wait a few seconds before calling again.` |
@@ -227,12 +227,12 @@ MCP 仕様は出力のサニタイズを MUST とするが、方法を定めて�
 | 1 件だけで大きすぎる(一覧) | `The item at offset <n> is too large to return. Continue with offset=<n+1>.` |
 | 上記以外(500、想定外のステータス、上の `code` でない 400・404、JSON でない応答、応答の形の不一致、Tool の処理の中の不具合) | `The search service returned an unexpected error. Do not retry; tell the user.` |
 | SDK による戻り値の変換の失敗 | 固定文は付かず、`Error executing tool <Tool 名>` だけ(SDK に任せる) |
-| 未知の引数(2.1) | `Invalid arguments: unknown argument.`(文面は案) |
+| 未知の引数(2.1) | `Invalid arguments: unknown argument.`(文面は確定。2026-12-23) |
 | 引数の型・MCP 固有の上限・`document_id` の形式の違反 | SDK の検証エラー |
 
 - 400 の引数名は `details.errors[].field` を Tool の引数名に直す(`q` → `query`。ほかは同じ名前)。`reason` はそのまま。案内は、`query`+`range` に `Use at most 100 characters.`、`search_documents` の `offset`+`range` に `offset + limit must be 10000 or less.`、それ以外は付けない(`get_document` には `limit` がないため、この案内は出さない)。
-- 400・404 は `code` まで確かめる。`invalid_request` でない 400、`document_not_found` でない 404、本文を読めない 400・404 は、想定外のエラーにする。経路の誤りなどを、入力の誤りや文書の削除と伝えないため(案。実装済み)。
-- エラー文には、入力値・URL・例外の文字列を入れない(SDK の検証エラーは除く。呼び出し元に自分の入力が返るだけなので許容する。ログは MA 7.1)。未知の引数の名前も入れない(案)。
+- 400・404 は `code` まで確かめる。`invalid_request` でない 400、`document_not_found` でない 404、本文を読めない 400・404 は、想定外のエラーにする。経路の誤りなどを、入力の誤りや文書の削除と伝えないため(確定。2026-12-23)。
+- エラー文には、入力値・URL・例外の文字列を入れない(SDK の検証エラーは除く。呼び出し元に自分の入力が返るだけなので許容する。ログは MA 7.1)。未知の引数の名前も入れない(確定。2026-12-23)。
 - **503 の再試行を 1 回に限る案内**: 入力が原因の失敗(`q` の展開による節数の超過。Issue #131)も 503・`retryable=true` で返る。MCP からは一時的な障害と区別できないので、`retryable` をそのまま伝えず、繰り返しを止める文にする。
 
 ## 6. Description と instructions(確定(最終承認)。MCP-P-11)
@@ -327,5 +327,5 @@ If next_offset is not null, there are more sources: call again with offset set t
 | MCP-P-7 | 応答の項目の意味は Search API と同じで、`next_offset` などを足す(検索結果の項目は MCP-K-7)。必要な情報は `structuredContent` に入れる。annotations | 確定(最終承認) | 1・4.1・4.2 |
 | MCP-P-8 | 値の規則と正規化の正本は Search API。MCP は型(整数の変換は MCP-K-9)・未知の引数・固有の上限・`document_id`・要求の長さ(16 KiB)だけを検査する | 確定(最終承認) | 2.1 |
 | MCP-P-9 | サニタイズは、項目の許可リスト・JSON の値としての返却・制御文字と Unicode タグと双方向の制御の置換 | 確定(G1-14) | 4.3 |
-| MCP-P-10 | 業務上の失敗は `isError`。503 は再試行 1 回までと案内する | 確定(G1-9)。未知の引数と `details` のない 400 のエラー文、400・404 を `code` で分けることは案 | 5 |
+| MCP-P-10 | 業務上の失敗は `isError`。503 は再試行 1 回までと案内する | 確定(G1-9)。未知の引数と `details` のない 400 のエラー文、400・404 を `code` で分けることは確定(2026-12-23) | 5 |
 | MCP-P-11 | Description・instructions は英語。必須の 3 点 | 確定(最終承認)。`get_document` に足した 1 行も確定(2026-12-23) | 6 |
