@@ -56,7 +56,7 @@ cp .env.example .env
 | `LORELEY_COMPOSE_SUBNET` | `10.231.47.0/24` | 内部ネットワークの範囲(CIDR)。Crawler の Web Connector はこの範囲への接続を拒否する。変えるときは「内部ネットワークと Web Connector」の手順を行う |
 | `WEB_HOST_PORT` | `8090` | web のホスト側ポート(バインドは常に `127.0.0.1`)。api はホストに公開しないので、対応する変数はない |
 | `API_LOG_LEVEL` | `INFO` | api のログレベル |
-| `MCP_HOST_PORT` | `8003` | mcp のホスト側ポート(バインドは常に `127.0.0.1`)。変えたら、クライアントに登録した URL も変える |
+| `MCP_HOST_PORT` | `8003` | mcp のホスト側ポート(バインドは常に `127.0.0.1`)。変えたら、クライアントに登録した URL も変える。80 は使えない(すべての要求が 421 になる) |
 | `MCP_LOG_LEVEL` | `INFO` | mcp のログレベル |
 | `MCP_ALLOWED_ORIGINS` | 空 | mcp が許可する Origin(カンマ区切り。`http(s)://ホスト[:ポート]` か `http(s)://ホスト:*`)。空なら、Origin を送る要求をすべて 403 で拒否する。Claude Code は Origin を送らないので、空のままで使える |
 | `CRAWLER_DOCUMENTS_DIR` | `./documents` | Crawler が読む検索対象のディレクトリ(ホスト側のパス)。コンテナ内では `/data/documents` に読み取り専用で mount される。**注意点は「`crawler` サービス」を参照** |
