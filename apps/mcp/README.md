@@ -30,7 +30,7 @@ Claude Code などの AI エージェントから、索引済みの社内文書�
 
 `localhost` が IPv6 に解決される環境があるので、`127.0.0.1` を使う。ポートを変えるときは `deploy/compose/.env` の `MCP_HOST_PORT` を変え、登録する URL も合わせる。
 
-**確認したクライアント**: Claude Code 2.1.356、MCP Inspector 2.20.0(CLI の `--protocol-era legacy` と `modern`)。本実装の前の試作サーバーで確かめた。ほかのクライアント・版は未確認。
+**確認したクライアント**: Claude Code 2.1.356、MCP Inspector 2.20.0(CLI の `--protocol-era legacy` と `modern`)。Docker Compose で起動した本実装で確かめた(2026-12-23)。ほかのクライアント・版は未確認。
 
 ### つながらないとき
 

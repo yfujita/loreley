@@ -9,7 +9,7 @@ OpenSearch・Indexer・Crawler・api・web・mcp を起動する compose 構成(
 > - `crawler` サービス(2026-11-16 に追加)の確認は、Crawler の結合テストの手動起動と一括スクリプトによる(結果は [crawler-integration.md](../../docs/v0.x/test-results/crawler-integration.md))。`docker compose up -d --build`(サービス名なし)を `.env` の設定なしで直接実行した確認は未実施
 > - `api` サービス(2026-11-25 に追加)の確認は、`docker compose config` による環境変数の展開と publish 先の確認、および Admin API の結合テストの一括スクリプトによる(結果は [admin-api-integration.md](../../docs/v0.x/test-results/admin-api-integration.md))。`docker compose up -d --build`(サービス名なし)を `api` を含めて直接実行した確認は未実施(結合テストのスクリプトは、サービス名を指定して起動する)
 > - `web` サービス(2026-11-26 に追加)の確認は、専用のプロジェクト名で `compose.yaml` だけを起動した実機確認(Nginx → 実 `api`)と、Admin API の結合テスト(`web` は実物を起動する)による。確認した内容は、`/admin/` の配信と SPA のフォールバック、`/api/` の中継(読み取り・書き込み)、`job_id` の `%2F`・`%2E` の保持、1 MiB 超の本文が `api` の JSON 400 になること、`api` 停止中の HTML の 502、`crawler` を `docker pause`(応答しない状態)にしたとき、約 60 秒で `api` の JSON 504(`crawler_response_lost`)が返ること(`stop` した場合は未確認)、`web` の停止・起動に伴う EP-13 の `web` の状態の変化
-> - `mcp` サービス(2026-12-23 に追加)の確認は、MCP Server の結合テストの一括スクリプトによる([tests/integration/mcp/README.md](../../tests/integration/mcp/README.md))。`docker compose up -d --build`(サービス名なし)を `mcp` を含めて直接実行した確認は未実施
+> - `mcp` サービス(2026-12-23 に追加)の確認は、MCP Server の結合テストの一括スクリプトによる([tests/integration/mcp/README.md](../../tests/integration/mcp/README.md))。`docker compose up -d --build`(サービス名なし)は、専用のプロジェクト名と `--env-file` を指定した起動で、`mcp` を含む各サービスが healthy になることを確認した(2026-12-23)
 
 ## 構成
 
