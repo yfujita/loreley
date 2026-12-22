@@ -19,7 +19,7 @@ Python 3.12 と [uv](https://docs.astral.sh/uv/) を使う。
 ```sh
 cd apps/indexer
 uv sync
-LORELEY_INDEXER_OPENSEARCH_URL=http://localhost:9200 uv run python -m loreley_indexer.main
+LORELEY_INDEXER_OPENSEARCH_URL=http://localhost:9203 uv run python -m loreley_indexer.main
 ```
 
 `python -m loreley_indexer.main` は単一プロセスで uvicorn を起動する(`--workers`・`--reload` は使わない)。既定の待ち受けは `127.0.0.1:8000`。

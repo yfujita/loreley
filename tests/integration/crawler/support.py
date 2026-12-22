@@ -32,7 +32,7 @@ import httpx
 # --- 接続先(compose が 127.0.0.1 だけに publish したポート。環境変数で上書きできる) ---
 CRAWLER_URL = os.environ.get("LORELEY_IT_CRAWLER_URL", "http://127.0.0.1:8001")
 INDEXER_URL = os.environ.get("LORELEY_IT_INDEXER_URL", "http://127.0.0.1:8000")
-OPENSEARCH_URL = os.environ.get("LORELEY_IT_OPENSEARCH_URL", "http://127.0.0.1:9200")
+OPENSEARCH_URL = os.environ.get("LORELEY_IT_OPENSEARCH_URL", "http://127.0.0.1:9203")
 
 # --- 索引名(検索インデックスはエイリアス。infra/opensearch の init が作る) ---
 # compose で変えられる 2 つ(`LORELEY_JOBS_INDEX_NAME`・`LORELEY_SOURCES_INDEX_NAME`)は、

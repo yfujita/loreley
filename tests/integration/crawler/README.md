@@ -24,14 +24,14 @@ Web のテストは外部のサイトに接続しない。
 | Docker | Docker と docker compose v2(確認した版: Docker 20.10.13、compose v2.3.3)。デーモンが起動していること |
 | uv | 必要(確認した版: uv 0.13.8)。`tests/integration/crawler/uv.lock` で依存を固定している。依存を変えたら、`tests/integration/crawler` で `uv lock` を実行して更新する |
 | メモリ | Docker に**約 4GB 以上**を推奨。OpenSearch + Indexer + Crawler を約 3.84GiB の VM で同時に起動して、全件成功した(使用量は測定していない)。ほかの重いコンテナを同時に動かさない |
-| ポート | ホストの `9200`(OpenSearch)・`8000`(Indexer)・`8001`(Crawler)・`8002`(Web のテスト用の HTTP サーバ)が空いていること。すべて `127.0.0.1` だけに publish する。**スクリプトは 4 つのポートと、テストの接続先 URL(`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`・`LORELEY_IT_CRAWLER_URL`・`LORELEY_IT_WEB_SITE_URL`)をこの 4 つのポート(`127.0.0.1`)に固定**し、`deploy/compose/.env` やシェルに残った環境変数の値では変えられない(別の環境に書き込まないため)。pytest を直接実行して別のポートにしたときだけ、この 4 つの環境変数でテストの接続先を合わせる |
+| ポート | ホストの `9203`(OpenSearch)・`8000`(Indexer)・`8001`(Crawler)・`8002`(Web のテスト用の HTTP サーバ)が空いていること。すべて `127.0.0.1` だけに publish する。**スクリプトは 4 つのポートと、テストの接続先 URL(`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`・`LORELEY_IT_CRAWLER_URL`・`LORELEY_IT_WEB_SITE_URL`)をこの 4 つのポート(`127.0.0.1`)に固定**し、`deploy/compose/.env` やシェルに残った環境変数の値では変えられない(別の環境に書き込まないため)。pytest を直接実行して別のポートにしたときだけ、この 4 つの環境変数でテストの接続先を合わせる |
 | サブネット | 既定のネットワークのサブネットは、スクリプトが `10.231.48.0/24` に固定する(`scripts/lib/it-common.sh`。開発用のスタックの既定 `10.231.47.0/24` と分けて、`down` していない開発用のネットワークと重ならないようにするため)。この範囲がほかの Docker ネットワークと重なると起動に失敗する |
 | 索引名 | スクリプトは `LORELEY_JOBS_INDEX_NAME`・`LORELEY_SOURCES_INDEX_NAME` を既定値(`loreley-jobs`・`loreley-sources`)に固定する。手動で起動して索引名を変えたときは、**同じ環境変数を pytest にも渡す**(テストは同じ変数を読む。未指定は既定値) |
 | ネットワーク | 初回は、ベースイメージ・OpenSearch のイメージ・Python の依存を取得する |
 
 Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`deploy/compose/README.md` の前提を参照)。
 
-**ポート 9200 を別のアプリが使っている・接続している場合**: スクリプトは事前確認で中止する(止めはしない)。また、実測では、起動した Loreley のテスト用 OpenSearch に `fess_config.coordinator` という索引が現れた。**索引名から Fess が書き込んだと推定**している(書き込んだプロセスの特定は未確認)。ホスト上の別アプリが `127.0.0.1:9200` に接続し続けていると、同様の索引が作られることがある(`loreley-*` には影響しなかった。`down -v` で消える)。
+**ホストの OpenSearch のポート(`9203`)を別のアプリが使っている・接続している場合**: スクリプトは事前確認で中止する(止めはしない)。また、以前の既定ポートでの実測では、起動した Loreley のテスト用 OpenSearch に `fess_config.coordinator` という索引が現れた。**索引名から Fess が書き込んだと推定**している(書き込んだプロセスの特定は未確認)。ホスト上の別アプリが `127.0.0.1:9203` に接続し続けていると、同様の索引が作られることがある(`loreley-*` には影響しなかった。`down -v` で消える)。
 
 ## 実行方法
 
@@ -49,7 +49,7 @@ scripts/run-crawler-integration-test.sh -k oversize      # 名前に oversize �
 - `--keep` と `-h` 以外の引数は、そのまま pytest に渡る。**絞り込みには `-k` を使う**(「シナリオ ID でテストを選べない」を参照)
 - スクリプトは `docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration/crawler/compose.test.yaml up -d --build opensearch opensearch-init indexer crawler web-site` で起動する。**`up --wait` は使わず**、3 秒間隔で状態を確認して、`opensearch`・`indexer`・`crawler`・`web-site` が healthy、`opensearch-init` が Exited(0) になるのを待つ(compose v2.3.3 では `--wait` が戻らないため。`deploy/compose/README.md` を参照)
 - 異常終了したときは、`docker compose ps -a` と各サービスのログの末尾 100 行を表示してから、後始末する
-- 排他ロックを取ったあと、起動前に次のどれかに当てはまると、原因と対処を出して**何も消さず終了コード 1 で中止**する(スタックにも、ボリュームにも、`data/` にも触れない): (1) `loreley-it` の前回のコンテナの残り(停止中を含む)、(2) 名前付きボリュームの残り、(3) 空でない `data/`、(4) ホストのポート 9200・8000・8001・8002 の使用中(使っている Docker コンテナと `lsof` の結果を表示する。止めはしない)。`docker ps -a`・`docker volume ls` が失敗して残りを確認できないとき、`data/` の内容を一覧できないとき(権限など。存在しないことと区別する)も、安全側に倒して中止する。終了時の `down -v` と `data/` の削除が、前回 `docker compose down`(`-v` なし)で止めただけのボリュームや、利用者が `data/` に置いたファイルを消さないため
+- 排他ロックを取ったあと、起動前に次のどれかに当てはまると、原因と対処を出して**何も消さず終了コード 1 で中止**する(スタックにも、ボリュームにも、`data/` にも触れない): (1) `loreley-it` の前回のコンテナの残り(停止中を含む)、(2) 名前付きボリュームの残り、(3) 空でない `data/`、(4) ホストのポート 9203・8000・8001・8002 の使用中(使っている Docker コンテナと `lsof` の結果を表示する。止めはしない)。`docker ps -a`・`docker volume ls` が失敗して残りを確認できないとき、`data/` の内容を一覧できないとき(権限など。存在しないことと区別する)も、安全側に倒して中止する。終了時の `down -v` と `data/` の削除が、前回 `docker compose down`(`-v` なし)で止めただけのボリュームや、利用者が `data/` に置いたファイルを消さないため
 - 別の結合テストが実行中のときも、排他ロックで中止する(後述の「結合テスト同士は同時に実行できない」)
 
 #### 終了コード
@@ -105,7 +105,7 @@ rm -rf tests/integration/crawler/data
 
 ### 結合テスト同士は同時に実行できない(排他ロック)
 
-Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の結合テスト(`scripts/run-api-integration-test.sh`)とは、**compose のプロジェクト名(`loreley-it`)とホストのポート(Indexer とは 9200・8000、api とは 9200・8000・8001)が同じ**ため、同時には実行できない(api は 8080 も使う)。3 本のスクリプトは**排他ロック**で同時実行を拒否する。どれかを終えてから、別の 1 本を実行する。
+Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の結合テスト(`scripts/run-api-integration-test.sh`)とは、**compose のプロジェクト名(`loreley-it`)とホストのポート(Indexer とは 9203・8000、api とは 9203・8000・8001)が同じ**ため、同時には実行できない(api は 8080 も使う)。3 本のスクリプトは**排他ロック**で同時実行を拒否する。どれかを終えてから、別の 1 本を実行する。
 
 - 後から起動した側は、**何も消さずに終了コード 1 で中止**し、ロックの保持者の PID・開始時刻・スクリプト名を表示する
 - ロックは `${TMPDIR:-/tmp}/loreley-it.lock`(ディレクトリ)。リポジトリの外に置くため、別の clone・worktree で起動した実行とも排他される。事前確認の直前に取り、通常終了・INT・TERM・`--keep` のときも終了時に解除する(`--help` と引数エラーでは作らない)。`--keep` で残したスタックはロックでは守られず、次の実行は事前確認(コンテナの残り)で中止する
@@ -222,7 +222,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 ```sh
 # 1. フラグだけ消す
-curl -X DELETE http://127.0.0.1:9200/loreley-jobs/_doc/maintenance
+curl -X DELETE http://127.0.0.1:9203/loreley-jobs/_doc/maintenance
 
 # 2. スタックごと作り直す(通常はこちら。スクリプトの後始末と同じ)
 docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration/crawler/compose.test.yaml down -v --remove-orphans

@@ -28,7 +28,7 @@
 #                                 ただし、下の「固定する値」(ポート・索引名)は上書きされる。
 #
 # 固定する値(テストが前提にする):
-#   ホスト側ポート 9200・8000、テストの接続先 URL(LORELEY_IT_{OPENSEARCH,INDEXER}_URL を上のポートの 127.0.0.1 に)、
+#   ホスト側ポート 9203・8000、テストの接続先 URL(LORELEY_IT_{OPENSEARCH,INDEXER}_URL を上のポートの 127.0.0.1 に)、
 #   削除記録・検索エイリアスの索引名(既定値)。
 #
 # 設計上の注意:
@@ -41,7 +41,7 @@
 #     (別の結合テストが実行中、または SIGKILL などで残った)は、何も消さず、保持者の PID・開始時刻・
 #     スクリプト名を表示して終了コード 1 で中止する。残ったロックは自動では解除しない。保持者が
 #     動いていないことを確かめてから、表示される手順(rm -rf)で手動で解除する。
-#   - ホスト側ポートは 9200(OpenSearch)と 8000(Indexer)で固定。テストがこの 2 つに接続する。
+#   - ホスト側ポートは 9203(OpenSearch)と 8000(Indexer)で固定。テストがこの 2 つに接続する。
 #   - 終了時の `down -v` が、利用者のデータを消さないよう、事前確認で loreley-it のコンテナ・
 #     名前付きボリュームのどちらかが残っていたら、何も消さずに中止する。
 set -euo pipefail
@@ -55,11 +55,11 @@ fi
 # shellcheck source=lib/it-common.sh
 source "$it_common"
 
-readonly OPENSEARCH_PORT=9200
+readonly OPENSEARCH_PORT=9203
 readonly INDEXER_PORT=8000
-# compose は deploy/compose/.env やシェルの環境変数でホスト側ポートを変えられる。テストは 9200・8000 に
+# compose は deploy/compose/.env やシェルの環境変数でホスト側ポートを変えられる。テストは 9203・8000 に
 # 接続するので、ここで固定する(シェルの環境変数は .env より優先される)。固定しないと、ポート確認は
-# 9200・8000 を見るのに、スタックは別のポートで起動し、テストが「起動していません」と誤って中止する。
+# 9203・8000 を見るのに、スタックは別のポートで起動し、テストが「起動していません」と誤って中止する。
 export OPENSEARCH_HOST_PORT="$OPENSEARCH_PORT"
 export INDEXER_HOST_PORT="$INDEXER_PORT"
 # テストの接続先も、compose が publish するポートに固定する。固定しないと、シェルに残った

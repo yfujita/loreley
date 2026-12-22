@@ -21,7 +21,7 @@ Indexer の単体テストは、OpenSearch を**インメモリの fake** に差
 | Docker | Docker と docker compose v2(確認した版: Docker 20.10.13、compose v2.3.3)。デーモンが起動していること |
 | uv | 必要(確認した版: uv 0.13.8)。`tests/integration/indexer/uv.lock` で依存を固定している。依存を変えたら、`tests/integration/indexer` で `uv lock` を実行して更新する |
 | メモリ | Docker に **約 4GB 以上**を推奨(OpenSearch のヒープ 512m の既定は、約 3.8GiB の VM で確認した)。ほかの重いコンテナを同時に動かさない |
-| ポート | ホストの `9200`(OpenSearch)と `8000`(Indexer)が空いていること。どちらも `127.0.0.1` だけに publish する |
+| ポート | ホストの `9203`(OpenSearch)と `8000`(Indexer)が空いていること。どちらも `127.0.0.1` だけに publish する |
 | ネットワーク | 初回は、ベースイメージ・OpenSearch のイメージ・Python の依存を取得する |
 
 Linux の `vm.max_map_count` と SELinux は未確認(`deploy/compose/README.md` の前提を参照)。
@@ -43,8 +43,8 @@ scripts/run-indexer-integration-test.sh -k deletion      # 名前に deletion �
 - `--keep` と `-h` 以外の引数は、そのまま pytest に渡る。**絞り込みには `-k` を使う**。ファイルやノード ID(`ファイル::テスト名`)をパス引数で渡しても、既定のコマンドの末尾に `tests/integration/indexer` があるため絞られず、全テストが走る(`LORELEY_IT_PYTEST_CMD` で既定のコマンドを置き換えたときは別)。ノード ID で 1 テストを指定したいときは、「手動で実行する」の手順で pytest を直接実行する
 - スクリプトは、`docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration/indexer/compose.test.yaml up -d --build` で起動する。**`up --wait` は使わず**、`docker compose ps` 相当の確認を 3 秒間隔で繰り返して、`opensearch`・`indexer` が healthy、`opensearch-init` が Exited(0) になるのを待つ(compose v2.3.3 では `--wait` が戻らないため。`deploy/compose/README.md` を参照)
 - 異常終了したときは、`docker compose ps -a` と各サービスのログの末尾 100 行を表示してから、後始末する
-- ホスト側のポートは、スクリプトが 9200・8000 に固定する(`deploy/compose/.env` で変えていても上書きする)。テストの接続先 URL(`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`)も、この 2 つの `127.0.0.1` に固定する(シェルに残った値は無視する。pytest を直接実行するときだけ、環境変数で変えられる)
-- 排他ロックを取ったあと、起動前に次のどれかに当てはまると、原因と対処を出して**何も消さず終了コード 1 で中止**する(スタックにもボリュームにも触れない): (1) `loreley-it` の前回のコンテナの残り(停止中を含む)、(2) 名前付きボリュームの残り、(3) ホストのポート 9200・8000 の使用中(使っている Docker コンテナと `lsof` の結果を表示する。止めはしない)。`docker ps -a`・`docker volume ls` が失敗して残りを確認できないときも、安全側に倒して中止する。終了時の `down -v` が、前回 `docker compose down`(`-v` なし)で止めただけのボリュームなど、利用者のデータを消さないため
+- ホスト側のポートは、スクリプトが 9203・8000 に固定する(`deploy/compose/.env` で変えていても上書きする)。テストの接続先 URL(`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`)も、この 2 つの `127.0.0.1` に固定する(シェルに残った値は無視する。pytest を直接実行するときだけ、環境変数で変えられる)
+- 排他ロックを取ったあと、起動前に次のどれかに当てはまると、原因と対処を出して**何も消さず終了コード 1 で中止**する(スタックにもボリュームにも触れない): (1) `loreley-it` の前回のコンテナの残り(停止中を含む)、(2) 名前付きボリュームの残り、(3) ホストのポート 9203・8000 の使用中(使っている Docker コンテナと `lsof` の結果を表示する。止めはしない)。`docker ps -a`・`docker volume ls` が失敗して残りを確認できないときも、安全側に倒して中止する。終了時の `down -v` が、前回 `docker compose down`(`-v` なし)で止めただけのボリュームなど、利用者のデータを消さないため
 - 別の結合テストが実行中のときも、排他ロックで中止する(後述の「結合テスト同士は同時に実行できない」)
 
 #### 終了コード
@@ -87,7 +87,7 @@ docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration
 ```
 
 - テストは `compose.test.yaml` の値(Indexer の原本上限 64 KiB、削除のバッチ・ページ 2 件、走査間隔 1 秒)を前提にしている。`deploy/compose/compose.yaml` だけで起動したスタックに向けて実行しない(IT-14・IT-31 などが前提を満たさず失敗する)
-- ホスト側のポートを `.env` で変えている場合は、テストの接続先を環境変数 `LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL` で合わせる(既定は `http://127.0.0.1:9200`・`http://127.0.0.1:8000`)。スクリプトを使う場合は、ポートも URL も固定されるので不要
+- ホスト側のポートを `.env` で変えている場合は、テストの接続先を環境変数 `LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL` で合わせる(既定は `http://127.0.0.1:9203`・`http://127.0.0.1:8000`)。スクリプトを使う場合は、ポートも URL も固定されるので不要
 - スタックが起動していないと、pytest は接続できなかった理由と起動手順を表示して、終了コード 2 で中止する
 
 ### 専用プロジェクトで実行し、開発用スタックと分ける
@@ -96,11 +96,11 @@ docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration
 
 - テストは、後始末として、作成したデータ(ソース・文書・記録)を**削除しない**(IT-41・IT-42 のように削除 API を確認するものを除く)。後始末はスタックごと `down -v` で消すことに任せている。**開発用のスタックに向けて実行しない**(テストのデータが残る)
 - IT-41 は、検索インデックスの `refresh_interval` を一時的に変更し、終了時に戻す(失敗しても戻す)
-- ホストの `9200`・`8000` を開発用スタックが使っていると、スクリプトは事前確認で中止し、使用中の相手を表示する(止めはしない)
+- ホストの `9203`・`8000` を開発用スタックが使っていると、スクリプトは事前確認で中止し、使用中の相手を表示する(止めはしない)
 
 ### 結合テスト同士は同時に実行できない(排他ロック)
 
-Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・api の結合テスト(`scripts/run-api-integration-test.sh`)とは、**プロジェクト名(`loreley-it`)とホストのポート(9200・8000)が同じ**ため、同時には実行できない。3 本のスクリプトは**排他ロック**で同時実行を拒否する。どれかを終えてから、別の 1 本を実行する。
+Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・api の結合テスト(`scripts/run-api-integration-test.sh`)とは、**プロジェクト名(`loreley-it`)とホストのポート(9203・8000)が同じ**ため、同時には実行できない。3 本のスクリプトは**排他ロック**で同時実行を拒否する。どれかを終えてから、別の 1 本を実行する。
 
 - 後から起動した側は、**何も消さずに終了コード 1 で中止**し、ロックの保持者の PID・開始時刻・スクリプト名を表示する
 - ロックは `${TMPDIR:-/tmp}/loreley-it.lock`(ディレクトリ)。リポジトリの外に置くため、別の clone・worktree で起動した実行とも排他される。事前確認の直前に取り、通常終了・INT・TERM・`--keep` のときも終了時に解除する(`--help` と引数エラーでは作らない)。`--keep` で残したスタックはロックでは守られず、次の実行は事前確認(コンテナの残り)で中止する

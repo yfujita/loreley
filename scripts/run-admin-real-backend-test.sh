@@ -28,7 +28,7 @@
 #                                   ただし、下の「固定する値」(ポート・索引名・cron のタイムゾーン)は上書きされる。
 #
 # 固定する値(テストが前提にする):
-#   ホスト側ポート 9200・8000・8001・8080・8090、索引名 4 つ(既定値)、LORELEY_CRON_TIMEZONE=Asia/Tokyo、
+#   ホスト側ポート 9203・8000・8001・8080・8090、索引名 4 つ(既定値)、LORELEY_CRON_TIMEZONE=Asia/Tokyo、
 #   Playwright の設定に渡す LORELEY_REAL_BACKEND_*(接続先 http://127.0.0.1:8090・文書の置き場所・
 #   cron のタイムゾーン・このスクリプトの PID)。
 #
@@ -53,7 +53,7 @@ fi
 # shellcheck source=lib/it-common.sh
 source "$it_common"
 
-readonly OPENSEARCH_PORT=9200
+readonly OPENSEARCH_PORT=9203
 readonly INDEXER_PORT=8000
 readonly CRAWLER_PORT=8001
 readonly API_PORT=8080
