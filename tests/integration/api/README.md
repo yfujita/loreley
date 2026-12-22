@@ -31,7 +31,7 @@ Admin API の単体テストは、OpenSearch・Crawler・Indexer を fake やロ
 
 Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`deploy/compose/README.md` の前提を参照)。
 
-**Crawler・Indexer の結合テストと同時に実行できない**: 3 つの結合テストは、compose のプロジェクト名(`loreley-it`)とホストのポート(9203・8000。Crawler・api のテストは 8001 も、api のテストは 8080・8090 も)が同じため、同時には実行できない。排他ロックで同時実行を拒否する(「実行方法」の「結合テスト同士は同時に実行できない」)。テスト用の上書き(`compose.test.yaml`)もそれぞれ別で、重ねない。
+**Crawler・Indexer・MCP の結合テストと同時に実行できない**: 4 つの結合テストは、compose のプロジェクト名(`loreley-it`)と OpenSearch のポート(9203)が同じため、同時には実行できない。排他ロックで同時実行を拒否する(「実行方法」の「結合テスト同士は同時に実行できない」)。テスト用の上書き(`compose.test.yaml`)もそれぞれ別で、重ねない。
 
 **ポート 9203 を別のアプリが使っている場合**: スクリプトは事前確認で中止し、使用中の相手を表示する(止めはしない)。
 
@@ -124,7 +124,7 @@ rm -rf tests/integration/api/data
 
 ### 結合テスト同士は同時に実行できない(排他ロック)
 
-Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)とは、**プロジェクト名(`loreley-it`)とホストのポートが同じ**ため、同時には実行できない。3 本のスクリプトは**排他ロック**で同時実行を拒否する。どれかを終えてから、別の 1 本を実行する。
+Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・MCP の結合テスト(`scripts/run-mcp-integration-test.sh`)とは、**プロジェクト名(`loreley-it`)と OpenSearch のポート(9203)が同じ**ため、同時には実行できない。4 本のスクリプトは**排他ロック**で同時実行を拒否する。どれかを終えてから、別の 1 本を実行する。
 
 - 後から起動した側は、**何も消さずに終了コード 1 で中止**し、ロックの保持者の PID・開始時刻・スクリプト名を表示する
 - ロックは `${TMPDIR:-/tmp}/loreley-it.lock`(ディレクトリ)。リポジトリの外に置くため、別の clone・worktree で起動した実行とも排他される。事前確認の直前に取り、通常終了・INT・TERM・`--keep` のときも終了時に解除する(`--help` と引数エラーでは作らない)。`--keep` で残したスタックはロックでは守られず、次の実行は事前確認(コンテナの残り)で中止する
@@ -343,4 +343,4 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 | `data/` | 実行中の検索対象の文書(実行時に作られ、終了時に削除される。`.gitignore` 済み) |
 | `results/` | スクリプトの実行ログ(`.gitignore` 済み) |
 
-このディレクトリの外の `scripts/lib/it-common.sh` は、3 本の実行スクリプト(`scripts/run-{api,crawler,indexer}-integration-test.sh`)の共通処理(排他ロック・事前確認・起動と待機・後始末)。
+このディレクトリの外の `scripts/lib/it-common.sh` は、4 本の実行スクリプト(`scripts/run-{api,crawler,indexer,mcp}-integration-test.sh`)の共通処理(排他ロック・事前確認・起動と待機・後始末)。

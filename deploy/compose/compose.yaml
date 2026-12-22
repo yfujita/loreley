@@ -1,4 +1,4 @@
-# Loreley の compose 構成(MVP: OpenSearch・Indexer・Crawler・api・web)。
+# Loreley の compose 構成(MVP: OpenSearch・Indexer・Crawler・api・web・mcp)。
 #
 # 起動(このディレクトリで実行。.env は任意。無くても既定値で動く):
 #   docker compose up -d --build
@@ -10,6 +10,7 @@
 #   docker compose up -d --build opensearch opensearch-init indexer
 #   api は opensearch と opensearch-init だけを待つ(crawler・indexer が落ちていても起動する)。
 #   web は api の healthy を待つ。api は web を待たない(web が落ちていても api は起動する)。
+#   mcp(MCP Server)も api の healthy を待つ。api は mcp を待たない。
 #   起動直後は、crawler・indexer・web が接続できるようになるまで、api の画面の状態は「異常」に見える(実測: Crawler・Indexer を `restart` したときは約 3〜4 秒で受付を再開し、Docker の healthy 表示は interval 15 秒の分だけ遅れて約 16 秒後。全体を起動した直後の見え方は未確認)。
 # 停止(データは残す): docker compose down
 # 停止(データも消す): docker compose down -v
@@ -32,6 +33,8 @@
 #   書き込みへの保護もない。api は本番用のこのファイルでは publish しない(ports なし)。内部ネットワークのサービス名(api:8080)で
 #   だけ到達できる。結合テストの pytest だけは、tests/integration/api/compose.test.yaml が
 #   ループバックに publish する。
+#   mcp は認証がないので、127.0.0.1 にだけ publish する(索引の全文書を検索・取得できる)。このポートから
+#   届くのは /mcp と /healthz だけで、Admin API には届かない。
 #
 # 上限・索引名の同値定義(重要):
 #   Crawler は起動時に、自分の上限値(原本 1 件・バッチ・last-seen の件数など)が Indexer の上限
@@ -279,6 +282,26 @@ services:
     # api の /healthz をホストから確認するときは、`docker compose exec api python -c ...`(README 参照)。
     restart: unless-stopped
     # 検索対象のディレクトリは mount しない(読み取り専用でも mount するのは crawler だけ)。
+    # healthcheck は、イメージの HEALTHCHECK(/healthz、start-period 10 秒)をそのまま使う。
+
+  mcp:
+    build: ../../apps/mcp
+    environment:
+      # Search API(api)だけを呼ぶ。OpenSearch の接続情報は持たない。
+      LORELEY_MCP_SEARCH_API_URL: http://api:8080
+      LORELEY_MCP_LOG_LEVEL: ${MCP_LOG_LEVEL:-INFO}
+      # 許可する Origin(カンマ区切り)。既定は空で、Origin のない要求(Claude Code など)だけが通る。
+      LORELEY_MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+    ports:
+      # ループバックのみ(ファイル冒頭の「公開範囲」を参照)。コンテナ内のポート(8003)は固定で、ホスト側
+      # だけ .env の MCP_HOST_PORT で変えられる。
+      - "127.0.0.1:${MCP_HOST_PORT:-8003}:8003"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    # アプリの停止の期限(10 秒)より長くし、強制終了の前に終了処理を済ませる。
+    stop_grace_period: 30s
     # healthcheck は、イメージの HEALTHCHECK(/healthz、start-period 10 秒)をそのまま使う。
 
   web:

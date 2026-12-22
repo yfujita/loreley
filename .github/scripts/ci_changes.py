@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 # 出力する JSON 配列の並び順もこの順にする。
-COMPONENTS = ("indexer", "crawler", "api")
+COMPONENTS = ("indexer", "crawler", "api", "mcp")
 
 # 変更検知をせず、常に全件を実行するイベント。
 FULL_RUN_EVENTS = frozenset({"schedule", "workflow_dispatch"})
@@ -96,7 +96,7 @@ def _it_of_matched_component(match: re.Match[str]) -> Selection:
     return Selection(it_components=frozenset({match["component"]}))
 
 
-_COMPONENT_GROUP = "(?P<component>indexer|crawler|api)"
+_COMPONENT_GROUP = "(?P<component>indexer|crawler|api|mcp)"
 
 # 上から順に当てはめ、最初に当たった規則を使う。順序が意味を持つ(優先 1 → 5)。
 RULES: tuple[Rule, ...] = (
@@ -124,14 +124,20 @@ RULES: tuple[Rule, ...] = (
             admin_real_backend=True,
         ),
     ),
+    # mcp の IT は、Search API との契約のずれを見つけるためにも実行する。
     _rule(
         r"apps/api/.*",
         Selection(
             python_components=frozenset({"api"}),
             openapi=True,
-            it_components=frozenset({"api"}),
+            it_components=frozenset({"api", "mcp"}),
             admin_real_backend=True,
         ),
+    ),
+    # mcp は Search API を呼ぶだけで、OpenAPI・E2E・実バックエンドのスモークには影響しない。
+    _rule(
+        r"apps/mcp/.*",
+        Selection(python_components=frozenset({"mcp"}), it_components=frozenset({"mcp"})),
     ),
     # スモークの spec と設定は、モック E2E・OpenAPI・api の IT に影響しない。
     # web の lint・format・型検査の対象なので、web の品質検査は要る。apps/web/.* より前に置く。

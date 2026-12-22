@@ -3,9 +3,9 @@
 | 項目 | 内容 |
 | --- | --- |
 | 版 | v0.25（ドラフト。GA時にv1.0とする） |
-| 更新日 | 2026-12-22 |
+| 更新日 | 2026-12-23（同一v0.25内の更新。v0.25の作成は2026-12-22） |
 | 前版 | [product-design-v0.24.md](./product-design-v0.24.md) |
-| 関連文書 | システムデザイン（`docs/v0.x/system-design/system-design-v0.11.md`。以下「システムデザイン §N」で参照する）。Web Connector詳細設計書（`docs/v0.x/system-design/crawler/connector/connector-web-v0.4.md`。`connector-web-v0.5.md`・`v0.6.md` の追補と組で読む。以下「Web Connector設計書」）。MCP Serverの設計書（`docs/v0.x/system-design/api/mcp/`。Toolの仕様は`mcp-server-v0.1.md`（以下「MCP Server仕様書」）、構成・接続・安全性は`mcp-server-architecture-v0.1.md`（以下「MCP Serverアーキテクチャ設計書」））。Search APIの仕様書（`docs/v0.x/system-design/api/search/search-api-v0.2.md`。`v0.3`・`v0.4`の差分版と組で読む。以下「Search API仕様書」） |
+| 関連文書 | システムデザイン（`docs/v0.x/system-design/system-design-v0.11.md`。以下「システムデザイン §N」で参照する）。Web Connector詳細設計書（`docs/v0.x/system-design/crawler/connector/connector-web-v0.4.md`。`connector-web-v0.5.md`・`v0.6.md` の追補と組で読む。以下「Web Connector設計書」）。MCP Serverの設計書（`docs/v0.x/system-design/api/mcp/`。Toolの仕様は`mcp-server-v0.2.md`（以下「MCP Server仕様書」）、構成・接続・安全性は`mcp-server-architecture-v0.2.md`（以下「MCP Serverアーキテクチャ設計書」））。Search APIの仕様書（`docs/v0.x/system-design/api/search/search-api-v0.2.md`。`v0.3`・`v0.4`の差分版と組で読む。以下「Search API仕様書」） |
 
 ## 改訂履歴
 
@@ -100,6 +100,7 @@
 - **v0.25**（2026-12-22）：MCP Serverの設計（設計済み・未実装）に合わせた。MCP Serverを、Search APIと同じコンテナに置く方針から、独立した別コンテナに置き、Search APIをHTTPで呼ぶ方針に改めた（**仕様の変更**。出典: タスク `20261222_design_mcp_server` の要件定義0000、作業記録0001・0003・0007・0010、GitHub Issue #135）。対象のMCPクライアントはClaude Codeとし、許可するOriginの既定を空にし、MCP Serverが不可視の制御文字を置換する例外を加えた。あわせて、Search APIの絞り込みの記述を、現行の仕様（データソースだけ）に合わせた。**これ以外の仕様は変えていない**。
   - **変えた節**：冒頭の表、1.4（Agent利用）、2章（「プロンプトインジェクション」の行）、3章（図の注記）、4章（表にMCP Serverの行を追加）、4.4、4.5、5.3（検索・取得の流れ）、6.1（MCPのOrigin検証）、6.2（OpenSearchの保護、プロンプトインジェクション）、7章（構成要素）、8.2（MCPクライアントの受け入れ基準と、Origin検証の参照先）、9.1（ユーザー確認済みの塊を追加し、承認待ちの表から「MCPとAPIとの同居」を外した）、9.2 #14（4.4に合わせた表現）、10章の旧用語対応表（SD参照を新版に）。
   - **変えていないもの**：Toolの種類、読み取り専用であること、Streamable HTTP、MVPで認証を実装しないこと、Origin検証をMVPに含めること。Toolの引数・応答の上限・エラー、呼び出し量の制限、タイムアウトなどの詳細はPDに書かず、MCP Serverの設計書を正とする。
+  - **同一v0.25内の更新**（2026-12-23。タスク `20261223_implement_mcp_server`）：MCP Serverの実装に合わせて、4章の表と4.5の実装状態、冒頭の関連文書のMCP Serverの設計書の版（v0.2）を直した。仕様は変えていない。
 
 ## 1. 目的とスコープ
 
@@ -213,7 +214,7 @@
 | Crawler | データソースの列挙と原本の取得、実行周期、ジョブ・設定のStore層への記録、存在確認の要請、列挙の完了の通知。削除の判断・実行はしない |
 | Indexer | 文書の登録・更新・削除を担当するコンポーネント。抽出・正規化、検索インデックスへの書き込み（本文・要約・処理状態の唯一の正本）、**削除の判断と実行**（割合ルールを含む）、削除結果の記録と保持（登録結果の保持場所・項目は9.2） |
 | Search API | 検索・文書取得の提供（読み取りのみ） |
-| MCP Server | AI Agent向けのMCPインターフェースの提供（読み取りのみ）。Search APIをHTTPで呼ぶアダプタで、独自の検索ロジックは持たない（4.5。設計済み・未実装） |
+| MCP Server | AI Agent向けのMCPインターフェースの提供（読み取りのみ）。Search APIをHTTPで呼ぶアダプタで、独自の検索ロジックは持たない（4.5。実装済み。エージェントによる実機確認と、ユーザーの対話確認は実施済み） |
 | Admin API | ジョブ状態と削除結果の表示（Store層から読み取りのみ）。検索インデックスとOpenSearchのクラスタ情報の読み取りと、OpenSearchへのGET・HEADの中継（OpenSearch画面のリクエスト送信。書き込みはしない。6.1）。クロールの起動などの操作はCrawlerに中継する |
 
 詳細な責務分担は → システムデザイン §14.2。MCP Serverは → MCP Serverアーキテクチャ設計書。
@@ -272,7 +273,7 @@ OpenSearchを使った共通の検索・文書取得インターフェースを�
 
 ### 4.5 MCP Server
 
-AI Agentが文書を検索・取得するためのMCPインターフェースを提供する。Search APIの機能を公開するアダプタであり、独自の検索ロジックは持たない。本版の時点で、設計済み・未実装である。
+AI Agentが文書を検索・取得するためのMCPインターフェースを提供する。Search APIの機能を公開するアダプタであり、独自の検索ロジックは持たない。実装済み（エージェントによる実機確認と、ユーザーの対話確認は実施済み）である。
 
 - Tool：`search_documents`、`get_document`、`list_sources`（仕様は → MCP Server仕様書）。`list_sources`は、データソースごとに、設定された説明（未設定のときは未設定として返す）を返す。Agentがデータソースにどんな文書が入っているかを知る手掛かりにする。
 - 通信方式はStreamable HTTP。Search APIとは別の独立したコンテナに置き、Search APIをHTTPで呼ぶ（v0.24までは、Search APIと同じコンテナに置くとしていた）。構成と公開の方法は → MCP Serverアーキテクチャ設計書 2章、4章。

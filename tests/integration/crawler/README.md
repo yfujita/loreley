@@ -105,14 +105,14 @@ rm -rf tests/integration/crawler/data
 
 ### 結合テスト同士は同時に実行できない(排他ロック)
 
-Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の結合テスト(`scripts/run-api-integration-test.sh`)とは、**compose のプロジェクト名(`loreley-it`)とホストのポート(Indexer とは 9203・8000、api とは 9203・8000・8001)が同じ**ため、同時には実行できない(api は 8080 も使う)。3 本のスクリプトは**排他ロック**で同時実行を拒否する。どれかを終えてから、別の 1 本を実行する。
+Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の結合テスト(`scripts/run-api-integration-test.sh`)・MCP の結合テスト(`scripts/run-mcp-integration-test.sh`)とは、**compose のプロジェクト名(`loreley-it`)と OpenSearch のポート(9203)が同じ**ため、同時には実行できない。4 本のスクリプトは**排他ロック**で同時実行を拒否する。どれかを終えてから、別の 1 本を実行する。
 
 - 後から起動した側は、**何も消さずに終了コード 1 で中止**し、ロックの保持者の PID・開始時刻・スクリプト名を表示する
 - ロックは `${TMPDIR:-/tmp}/loreley-it.lock`(ディレクトリ)。リポジトリの外に置くため、別の clone・worktree で起動した実行とも排他される。事前確認の直前に取り、通常終了・INT・TERM・`--keep` のときも終了時に解除する(`--help` と引数エラーでは作らない)。`--keep` で残したスタックはロックでは守られず、次の実行は事前確認(コンテナの残り)で中止する
 - **SIGKILL・電源断などで残ったロックは、自動では解除されない**。次の実行が終了コード 1 で中止し、保持者の PID と解除の手順を表示するので、`ps -p <PID>` で保持者が動いていないことを確かめてから、表示される手順(`rm -rf '<ロックのパス>'`)で手動で解除する
 - **実行中のロックを誤って手動で解除すると、排他が破れる**。別の実行がロックを取り直したあとに先発が終わると、先発は保持者の PID が自分と違うため、そのロックを消さずに警告を出すだけで終わる
 - 排他されないもの: `TMPDIR` が実行ごとに異なる環境(macOS の別ユーザーなど)から起動した実行、pytest や `docker compose` を手で直接実行した場合
-- テスト用の上書き(`compose.test.yaml`)も 3 本で別のファイルで、重ねない。Indexer 用のスクリプトは `crawler` を起動せず、テスト用の上書きの値(`MAX_RAW_BYTES` など)も違うので、他方のスタックに向けて実行しない
+- テスト用の上書き(`compose.test.yaml`)も 4 本で別のファイルで、重ねない。Indexer 用のスクリプトは `crawler` を起動せず、テスト用の上書きの値(`MAX_RAW_BYTES` など)も違うので、他方のスタックに向けて実行しない
 
 ## 結果の見方
 
@@ -264,4 +264,4 @@ docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration
 | `data/` | 実行中の検索対象の文書(実行時に作られ、終了時に削除される。`.gitignore` 済み) |
 | `results/` | スクリプトの実行ログ(`.gitignore` 済み) |
 
-このディレクトリの外の `scripts/lib/it-common.sh` は、3 本の実行スクリプト(`scripts/run-{api,crawler,indexer}-integration-test.sh`)の共通処理(排他ロック・事前確認・起動と待機・後始末)。
+このディレクトリの外の `scripts/lib/it-common.sh` は、4 本の実行スクリプト(`scripts/run-{api,crawler,indexer,mcp}-integration-test.sh`)の共通処理(排他ロック・事前確認・起動と待機・後始末)。

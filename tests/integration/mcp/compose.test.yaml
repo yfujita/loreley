@@ -1,0 +1,15 @@
+# MCP Server の結合テスト用の上書き。`deploy/compose/compose.yaml` の後ろに重ねて使う
+# (scripts/run-mcp-integration-test.sh)。
+#
+# `ports` は足さない: テストは、本番と同じ公開範囲(`mcp` は 127.0.0.1:8003、`api` は publish しない)を
+# 確かめる。OpenSearch の publish(127.0.0.1:9203。テストが合成文書を書く)は本番用のもの。
+
+services:
+  api:
+    healthcheck:
+      # test はイメージの HEALTHCHECK のものを使う。確認間隔だけ縮める(イメージは 15 秒)。
+      interval: 3s
+
+  mcp:
+    healthcheck:
+      interval: 3s

@@ -4,7 +4,7 @@
 
 Loreley は、社内ドキュメントを巡回して索引を作り、Web UI や AI エージェントから検索できるようにするサービスです。
 
-現在動くのは、ドキュメントの取り込み、管理画面(Admin View)での運用、検索画面(Search View)での検索です。MCP Server はまだ実装していません。
+現在動くのは、ドキュメントの取り込み、管理画面(Admin View)での運用、検索画面(Search View)での検索、AI エージェントからの検索(MCP Server)です。
 
 ## Quick Start
 
@@ -13,7 +13,7 @@ Loreley は、社内ドキュメントを巡回して索引を作り、Web UI �
 - Docker と docker compose v2 が必要です。
 - Docker に割り当てるメモリは 4GB 以上を推奨します。
 - Linux では、`sysctl -w vm.max_map_count=262144` の実行が必要な場合があります。これは OpenSearch の要件です(Mac では不要でした)。
-- ホストのポート `9203`・`8000`・`8090` が空いている必要があります。
+- ホストのポート `9203`・`8000`・`8090`・`8003` が空いている必要があります。
 - 初回のビルドでは、OpenSearch の日本語解析プラグインを `artifacts.opensearch.org` から取得するので、接続が必要です。
 
 ### 起動
@@ -32,7 +32,7 @@ cd deploy/compose
 CRAWLER_DOCUMENTS_DIR=$HOME/loreley-docs docker compose up -d --build
 ```
 
-最後に、`docker compose ps` で状態を確認します。`opensearch`・`indexer`・`crawler`・`api`・`web` の 5 つが healthy になれば起動完了です。初期化用の `opensearch-init` は、処理を終えると `Exited (0)` になります。healthy になるまで数分かかることがあります。
+最後に、`docker compose ps` で状態を確認します。`opensearch`・`indexer`・`crawler`・`api`・`web`・`mcp` の 6 つが healthy になれば起動完了です。初期化用の `opensearch-init` は、処理を終えると `Exited (0)` になります。healthy になるまで数分かかることがあります。
 
 ```sh
 docker compose ps
@@ -71,6 +71,16 @@ docker compose ps
 
 検索画面を開発するときは、開発サーバー(`npm run dev:search`)で起動できます。手順は [apps/web/README.md](apps/web/README.md) を参照してください。
 
+### AI エージェントから検索する(MCP)
+
+`docker compose up` で MCP Server(`mcp`)も起動し、`127.0.0.1:8003` で待ち受けます。Claude Code からは、次のコマンドで登録して使います。
+
+```sh
+claude mcp add --transport http loreley http://127.0.0.1:8003/mcp
+```
+
+登録すると、エージェントが文書の検索、本文の取得、データソースの一覧の取得をできるようになります。文書の中身は信頼できないデータなので、エージェントへの指示を装った文が含まれている可能性があります。使い方と注意は [apps/mcp/README.md](apps/mcp/README.md) を参照してください。
+
 ### 停止
 
 停止のコマンドは、起動と同じ `deploy/compose` ディレクトリで実行します。`down` だけならデータは残り、`-v` を付けるとデータも削除されます。
@@ -93,18 +103,19 @@ docker compose up -d --build    # 起動し直す(CRAWLER_DOCUMENTS_DIR は起�
 
 上記に当てはまらない場合でも、**以前の版から更新するときは、先に `docker compose down` を実行してから起動してください**(データは残ります)。compose の内部ネットワークの範囲が固定になったためです。`up` だけで更新すると、古いネットワークが使われ続け、Crawler が起動に失敗します。詳しくは [deploy/compose/README.md](deploy/compose/README.md#内部ネットワークと-web-connector) を参照してください。
 
-> **注意**: Admin View と各 API には認証がありません。ポートは `127.0.0.1` にだけ公開しているので、ホストの外には公開しないでください。
+> **注意**: Admin View、各 API、MCP Server には認証がありません。ポートは `127.0.0.1` にだけ公開しているので、ホストの外には公開しないでください。
 
 ## サービス構成
 
-Loreley は次の 5 つのサービスで構成されています。
+Loreley は次の 6 つのサービスで構成されています。
 
 | サービス | 役割 | ホストへの公開 | 詳細 |
 | --- | --- | --- | --- |
 | `crawler` | 社内ドキュメントを巡回して原本を取得する。ジョブとロックも管理する | なし | [apps/crawler](apps/crawler/README.md) |
 | `indexer` | 抽出と正規化を行い、検索インデックスに登録する。削除の判断と実行も担う | `127.0.0.1:8000` | [apps/indexer](apps/indexer/README.md) |
-| `api` | Admin API(管理画面向けの API) | なし(`web` が中継する) | [apps/api](apps/api/README.md) |
+| `api` | Admin API(管理画面向け)と Search API(検索向け) | なし(`web` が中継する) | [apps/api](apps/api/README.md) |
 | `web` | Search View(検索画面)と Admin View(管理画面)を配信し、`api` へのリクエストを中継する | `127.0.0.1:8090` | [apps/web](apps/web/README.md) |
+| `mcp` | AI エージェント向けの MCP Server。Search API を呼ぶ読み取り専用の窓口 | `127.0.0.1:8003` | [apps/mcp](apps/mcp/README.md) |
 | `opensearch` | 検索インデックスと、設定・ジョブなどの保存先(日本語解析のプラグインを加えた独自イメージ) | `127.0.0.1:9203` | [deploy/compose](deploy/compose/README.md) |
 
 `crawler` と `indexer` は、メッセージブローカーを使わず、HTTP で直接通信します。設計書は [docs/v0.x/](docs/v0.x/) にあります。
@@ -144,22 +155,23 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | --- | --- | --- |
 | 1 | `.github/**` | 全件(`ci-scripts` を含む) |
 | 2 | `apps/web/**/*.md` | `web` だけ。`apps/web` の Prettier は `.md` も検査するためです。E2E・IT・`admin-real-backend` は実行しません |
-| 3 | `apps/indexer/**` | `python (indexer)`、`it` の 3 種すべて、`admin-real-backend` |
+| 3 | `apps/indexer/**` | `python (indexer)`、`it` の 4 種すべて、`admin-real-backend` |
 | 3 | `apps/crawler/**` | `python (crawler)`、`it (crawler)`、`it (api)`、`admin-real-backend` |
-| 3 | `apps/api/**` | `python (api)`、`openapi`、`it (api)`、`admin-real-backend` |
+| 3 | `apps/api/**` | `python (api)`、`openapi`、`it (api)`、`it (mcp)`(Search API との契約のずれを見つけるため)、`admin-real-backend` |
+| 3 | `apps/mcp/**` | `python (mcp)`、`it (mcp)` |
 | 3 | `apps/web/tests/real-backend/**`(優先 2 に当たるものを除く。次の行より先に判定する) | `web`、`admin-real-backend`。モック E2E・`openapi`・IT は実行しません |
 | 3 | `apps/web/**`(優先 2 と上の行に当たるものを除く) | `web`、`openapi`、`e2e`(全件を 4 シャードで実行)と `e2e-report`、`it (api)`、`admin-real-backend` |
 | 3 | `tests/integration/<x>/**`(`samples/*.md` などのデータを含む) | `it (<x>)` |
 | 3 | `tests/integration/admin-real-backend/**` | `admin-real-backend` |
-| 3 | `deploy/compose/**` | `it` の 3 種すべて、`admin-real-backend` |
+| 3 | `deploy/compose/**` | `it` の 4 種すべて、`admin-real-backend` |
 | 3 | `scripts/run-<x>-integration-test.sh` | `it (<x>)` |
 | 3 | `scripts/run-admin-real-backend-test.sh` | `admin-real-backend` |
-| 3 | `scripts/lib/**` | `it` の 3 種すべて、`admin-real-backend`(スモークのスクリプトも `scripts/lib/it-common.sh` を使うため) |
-| 3 | `infra/opensearch/**` | `python (api)`(単体テストがスキーマを読むため)、`it` の 3 種すべて、`admin-real-backend` |
+| 3 | `scripts/lib/**` | `it` の 4 種すべて、`admin-real-backend`(スモークのスクリプトも `scripts/lib/it-common.sh` を使うため) |
+| 3 | `infra/opensearch/**` | `python (api)`(単体テストがスキーマを読むため)、`it` の 4 種すべて、`admin-real-backend` |
 | 4 | `docs/**`、`agent_tasks/**`、`.claude/**`、リポジトリ直下の `*.md`、`scripts/new-task.sh`、`scripts/archive_task.sh` | テストは実行しない。動くのは `changes` と `ci-result` だけで、`ci-result` は成功する |
 | 5 | 上のどれにも当てはまらないファイル(例: リポジトリ直下の `.gitignore` や `LICENSE` など `*.md` 以外のファイル、新しく作ったディレクトリ) | 全件。影響範囲を限定できないためです |
 
-- `<x>` は `indexer`・`crawler`・`api` のいずれかを表します。
+- `<x>` は `indexer`・`crawler`・`api`・`mcp` のいずれかを表します。
 - `apps/<x>/README.md` のように、コンポーネントの下にある `.md` ファイルも優先 3 に当たり、そのコンポーネントのテストを実行します。拡張子による除外はしていません。これは安全側に倒した仕様です。
 - ファイルをリネームした場合は、変更前と変更後の両方のパスを判定の対象にします。
 - 変更ファイルが 0 件の場合(空コミットなど)は、何も実行しません。一方、差分を取得できなかった場合は、0 件とは扱わず、判定の失敗として全件を実行します。
@@ -254,11 +266,11 @@ CI と同じ検査は、ローカルでも再現できます。コマンドの�
 
 | CI のジョブ | ローカルでの再現方法 |
 | --- | --- |
-| `python (<x>)` | `apps/<x>` で `uv sync --locked` を実行してから、`uv run ruff check`、`uv run ruff format --check`、`uv run pytest -rs` を実行する([indexer](apps/indexer/README.md)・[crawler](apps/crawler/README.md)・[api](apps/api/README.md))。crawler の Linux 専用テストを `LORELEY_REQUIRE_LINUX_NAMES=1` 付きで実行する手順は、[crawler の README](apps/crawler/README.md) にある |
+| `python (<x>)` | `apps/<x>` で `uv sync --locked` を実行してから、`uv run ruff check`、`uv run ruff format --check`、`uv run pytest -rs` を実行する([indexer](apps/indexer/README.md)・[crawler](apps/crawler/README.md)・[api](apps/api/README.md)・[mcp](apps/mcp/README.md))。crawler の Linux 専用テストを `LORELEY_REQUIRE_LINUX_NAMES=1` 付きで実行する手順は、[crawler の README](apps/crawler/README.md) にある |
 | `web`・`openapi` | `apps/web` で `npm run lint`・`format:check`・`build`・`test`・`gen:api:check` を実行する([web の README](apps/web/README.md) の「品質ゲートの実行順」) |
 | `e2e` | `apps/web` で `npx playwright test <範囲>` を実行する([web の README](apps/web/README.md) の「E2E の実行範囲」)。CI と同じリトライと blob にするときは `CI=1` を付ける(blob は `apps/web/blob-report/` に出力される) |
-| `it (<x>)` | `scripts/run-<x>-integration-test.sh` を実行する([indexer](tests/integration/indexer/README.md)・[crawler](tests/integration/crawler/README.md)・[api](tests/integration/api/README.md))。3 種は排他なので、同時には実行できない |
-| `admin-real-backend` | リポジトリのルートで `scripts/run-admin-real-backend-test.sh` を実行する([web の README](apps/web/README.md#実バックエンドのスモークテスト) の「実バックエンドのスモークテスト」)。`it` の 3 種とは排他なので、同時には実行できない |
+| `it (<x>)` | `scripts/run-<x>-integration-test.sh` を実行する([indexer](tests/integration/indexer/README.md)・[crawler](tests/integration/crawler/README.md)・[api](tests/integration/api/README.md)・[mcp](tests/integration/mcp/README.md))。4 種は排他なので、同時には実行できない |
+| `admin-real-backend` | リポジトリのルートで `scripts/run-admin-real-backend-test.sh` を実行する([web の README](apps/web/README.md#実バックエンドのスモークテスト) の「実バックエンドのスモークテスト」)。`it` の 4 種とは排他なので、同時には実行できない |
 | `ci-scripts` | `python3 -m unittest discover -s .github/scripts` を実行する |
 
 ### シャード数を変えるとき

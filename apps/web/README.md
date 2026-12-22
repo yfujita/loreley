@@ -179,7 +179,7 @@ scripts/run-admin-real-backend-test.sh --help              # 使い方・終了�
 ### ポートと排他
 
 - ホスト側ポート 9203・8000・8001・8080・8090 は固定。どれかが使用中なら、スクリプトは何も止めずに終了コード 1 で中止し、使用元(Docker コンテナ・`lsof` の結果)を表示する。止めてよいかは利用者が判断する。**他のコンテナは止めない**。開発用の compose スタック(`deploy/compose`)が動いていると、9203・8000・8090 が使用中になる
-- プロジェクト名 `loreley-it` と排他ロック `${TMPDIR:-/tmp}/loreley-it.lock` は、結合テスト(`scripts/run-{indexer,crawler,api}-integration-test.sh`)と共通。同時には実行できない。後から起動した側は、何も消さずに終了コード 1 で中止し、ロックの保持者を表示する。残ったロックの扱いは、[API の結合テストの README](../../tests/integration/api/README.md) の「結合テスト同士は同時に実行できない(排他ロック)」と同じ
+- プロジェクト名 `loreley-it` と排他ロック `${TMPDIR:-/tmp}/loreley-it.lock` は、結合テスト(`scripts/run-{indexer,crawler,api,mcp}-integration-test.sh`)と共通。同時には実行できない。後から起動した側は、何も消さずに終了コード 1 で中止し、ロックの保持者を表示する。残ったロックの扱いは、[API の結合テストの README](../../tests/integration/api/README.md) の「結合テスト同士は同時に実行できない(排他ロック)」と同じ
 - 前回の `loreley-it` のコンテナ・ボリュームや、空でない `tests/integration/admin-real-backend/data/` が残っているときも、何も消さずに中止する(終了時の `down -v` と `rm -rf` で利用者のデータを消さないため)
 
 ### 誤接続ガード(スクリプト経由でしか実行できない理由)
