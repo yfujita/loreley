@@ -380,7 +380,7 @@ MVP では、`mtime`・`size`・`extractor_version` によるスキップ判定�
     - `llm_api_key`: 任意。未設定なら `Authorization` を送らない。空白・制御文字・非 ASCII を含めば拒否する。
 - **リクエスト**: 本文は `model`・`messages`・`max_completion_tokens` だけとする。`max_completion_tokens` には推論トークンも含まれる。
 - **再試行**: クライアントは 1 回だけ送る。再試行と再走査は 7.2・7.4 のとおりワーカーが行う。直らない失敗では、再走査 1 回につき、文書ごとに最大 `summary_max_attempts` 回送信され、課金されうる(止めるには、要約を無効にして再起動する)。
-- **応答の読み込み**: 圧縮は受け付けず(`Accept-Encoding: identity` を送り、圧縮された応答は本文を読まない。2xx なら `PROVIDER_ERROR`)、本文が 2 MiB を超えたら打ち切る(コードの固定値。Indexer のメモリの保護のため)。
+- **応答の読み込み**: 圧縮は受け付けず(`Accept-Encoding: identity` を送り、圧縮された応答は本文を読まない。2xx なら `PROVIDER_ERROR`)、本文が 2 MiB を超えたら打ち切る(コードの固定値。Indexer のメモリの保護のため)。2xx の本文の読み取りには、`llm_timeout_seconds` を全体の期限としても使い、超えたら `TIMEOUT` とする(期限は本文が届くたびに確かめるので、最大で約 2 倍かかる。ヘッダーまでの時間は含まない)。
 - **応答と失敗の対応づけ**: 次の表のとおり(右の欄は `LlmFailureKind`)。失敗した文書は `pending` のまま残る(K64)。
 
   | 事象 | 結果 |
@@ -390,11 +390,12 @@ MVP では、`mtime`・`size`・`extractor_version` によるスキップ判定�
   | 上記以外の、HTTP ライブラリの例外。ホスト名・プロンプトを符号化できない(`UnicodeError`) | `PROVIDER_ERROR` |
   | 2xx 以外(3xx を含む)、応答サイズの上限超過、JSON 不正、`choices` なし | `PROVIDER_ERROR` |
   | `content` が null・空白のみ・文字列以外。`refusal` に null・空文字以外の値がある。`finish_reason=content_filter` | `PROVIDER_ERROR` |
+  | `content`・`model` に UTF-8 にできない文字(単独のサロゲート)がある | `PROVIDER_ERROR` |
   | `finish_reason=length` で本文が空 | `PROVIDER_ERROR`(出力の打ち切りと分かる固定文をログに出す) |
   | `finish_reason=length` で本文あり | 成功(本文を採用) |
 
 - **モデル識別子(`summary_model`)**: 応答の `model` が空でない文字列ならその値、欠落・null・空白のみなら設定値とする。それ以外の型は `PROVIDER_ERROR` とする。
-- **ログ**: LLM クライアントが出すのは、失敗の種別、HTTP ステータス、例外のクラス名、固定文と、2xx 以外の応答の `error.type`・`error.code` だけである。この 2 つは、残高不足とレート制限のような原因の区別のためで、`[a-z][a-z_]{0,63}` に全体一致する文字列だけを出し、それ以外は `-` にする(API キーや文章が混ざらないようにする)。エラー応答の本文は 64 KiB まで、全体で 5 秒を目安に読み(無応答のときは、最大で 5 秒 + タイムアウト)、読めなくても結果の対応づけは変えない。ワーカー側の既存のログは、これとは別に `document_id` と失敗の種別(または例外のクラス名)を出す。どちらも、API キー、プロンプト、本文、生成結果、応答の本文(上の 2 つの値を除く)、例外のメッセージは出さない。
+- **ログ**: LLM クライアントが出すのは、失敗の種別、HTTP ステータス、例外のクラス名、固定文と、2xx 以外の応答の `error.type`・`error.code` だけである。この 2 つは、残高不足とレート制限のような原因の区別のためで、クライアントが持つ既知の値の一覧にある文字列だけを出し、それ以外は `-` にする(接続先が返す文章・機密の語・API キーが混ざらないようにする)。一覧は `api_error`・`api_key_spend_limit_exceeded`・`context_length_exceeded`・`credit_balance_exhausted`・`insufficient_quota`・`invalid_prompt`・`invalid_request_error`・`model_not_found`・`not_found_error`・`organization_spend_limit_exceeded`・`organization_usage_limit_exceeded`・`project_spend_limit_exceeded`・`rate_limit_error`・`rate_limit_exceeded`・`server_is_overloaded`・`service_unavailable_error`・`slow_down`・`unsupported_parameter`。エラー応答の本文は 64 KiB まで、全体で 5 秒を目安に読み(無応答のときは、最大で 5 秒 + タイムアウト)、読めなくても結果の対応づけは変えない。ワーカー側の既存のログは、これとは別に `document_id` と失敗の種別(または例外のクラス名)を出す。どちらも、API キー、プロンプト、本文、生成結果、応答の本文(上の 2 つの値を除く)、例外のメッセージは出さない。
 - **停止時**: 実装で確認した事実である(コードは `documents/summarization/` の `worker.py`・`processor.py`・`service.py`、テストは `apps/indexer/tests/documents/summarization/test_stop_during_llm_call.py`、記録はタスク `20261223_implement_llm_summary` の作業記録 0005)。コードからの導出には「導出」と書く。
   - 停止要求の後は、各ワーカーがすでに始めている 1 回分の処理(依頼は最大 1 件)を除いて依頼を処理せず、失敗した LLM の呼び出しの再試行もしない。
   - ワーカーの終了を待つのは、スレッドごとに最大 10 秒である。応答待ちがそれより長ければ、スレッドの終了を待たずに次へ進む。次は削除ワーカーの停止(最大 10 秒)で、接続を閉じるのはその後である。
@@ -952,7 +953,7 @@ MVP の全件更新(4.3)の負荷が問題になったときに導入する設�
 | 設定 | 役割 | 上限 |
 | --- | --- | --- |
 | `llm_base_url`・`llm_api_key`・`llm_model` | LLM の接続先・API キー・モデル名(7.7。P43) | —(形式は 7.7) |
-| `llm_timeout_seconds` | LLM の HTTP のタイムアウト。接続・読み取りなどの段階ごとで、全体の期限ではない(7.7) | あり |
+| `llm_timeout_seconds` | LLM の HTTP のタイムアウト。接続・読み取りなどの段階ごと。2xx の応答の本文の読み取りには、全体の期限としても使う(7.7) | あり |
 | `llm_max_completion_tokens` | 1 回の生成の出力トークン数の上限。推論トークンを含む(7.7。P43) | あり |
 | `summary_input_max_chars` | LLM に渡す本文の、先頭からの文字数(7.4) | あり |
 | `summary_rescan_min_interval_seconds` | 再走査の間隔の下限(7.4)。書き戻しに成功すればこの値に戻る(0002 §4 の仮値の表にある設定。役割の記載だけをここに足した) | あり |

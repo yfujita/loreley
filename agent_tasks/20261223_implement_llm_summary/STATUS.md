@@ -4,14 +4,15 @@
 
 - 状態: done
 - 現在工程: 完了(PR #145 のマージ待ち)
-- 最終更新: 2026-12-24
-- 最新作業記録: `0012-task-review.md`
+- 最終更新: 2026-12-25
+- 最新作業記録: `0013-external-review-fixes.md`
 
 ## 現在の状況
 
 - 有効なプランは `0002-work-plan.md` + `0003-work-plan-revision.md`(後者が優先)。比較基準は `6448bf9`。
 - P1〜P4 完了(0004〜0007)。エラー原因のログ出力を追加した(0009)。ブランチ `feature/llm-summary`、PR #145(CI 成功)。
 - P5 完了(0010)。OpenAI `gpt-6-luna` で生成・再生成を確認。
+- PR #145 の外部レビュー(Important 1、Suggestion 2)に対応した(0013)。
 
 ## 次のアクション
 

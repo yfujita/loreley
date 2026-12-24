@@ -2,14 +2,13 @@
 
 SDK は使わない。再試行は呼び出し側(要約ワーカー)が行うため、1 回の `generate` で送るのは 1 回。
 R9: ログに出すのは、失敗の種別、HTTP ステータス、例外のクラス名、固定文と、エラー応答の
-`error.type`・`error.code`(短い識別子の形の値だけ)。例外のメッセージと応答の本文のほかの項目には、
-接続先や文書の内容が入りうる。
+`error.type`・`error.code`(`KNOWN_ERROR_LABELS` の値だけ)。例外のメッセージと
+応答の本文のほかの項目には、接続先や文書の内容が入りうる。
 """
 
 import json
 import logging
 import math
-import re
 import time
 from dataclasses import dataclass, field
 
@@ -31,8 +30,30 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_ERROR_BODY_BYTES = 64 * 1024
 # タイムアウトは読み取り 1 回ごとなので、少しずつ届くエラー本文でワーカーが止まらないようにする。
 ERROR_BODY_DEADLINE_SECONDS = 5.0
-# API キーや文章がログに混ざらないように、この形の値だけを出す。
-ERROR_LABEL_PATTERN = re.compile(r"[a-z][a-z_]{0,63}")
+# 文書の内容や API キーがログに混ざらないように、この値だけを出す。形の検査では、接続先が
+# 返した機密の語を区別できない。OpenAI と Ollama のエラーの値で、増やすときは出典を確かめる。
+KNOWN_ERROR_LABELS = frozenset(
+    {
+        "api_error",
+        "api_key_spend_limit_exceeded",
+        "context_length_exceeded",
+        "credit_balance_exhausted",
+        "insufficient_quota",
+        "invalid_prompt",
+        "invalid_request_error",
+        "model_not_found",
+        "not_found_error",
+        "organization_spend_limit_exceeded",
+        "organization_usage_limit_exceeded",
+        "project_spend_limit_exceeded",
+        "rate_limit_error",
+        "rate_limit_exceeded",
+        "server_is_overloaded",
+        "service_unavailable_error",
+        "slow_down",
+        "unsupported_parameter",
+    }
+)
 UNKNOWN_ERROR_LABEL = "-"
 INVALID_ENVIRONMENT_MESSAGE = (
     "invalid LLM client environment (check the proxy and certificate settings)"
@@ -48,7 +69,7 @@ class OpenAICompatibleConfig:
     base_url: str  # `/v1` まで含み、末尾の `/` はない
     model: str
     api_key: str | None = field(repr=False)  # None なら `Authorization` を送らない
-    timeout_seconds: float  # 接続・読み取りなどの段階ごと(全体の期限ではない)
+    timeout_seconds: float  # 接続・読み取りなどの段階ごと。2xx の本文は、全体の期限にも使う
     max_completion_tokens: int
 
 
@@ -91,7 +112,9 @@ class OpenAICompatibleLlmClient(LlmClient):
                 return _status_failure(response)
             if _is_compressed(response):
                 return _rejected_response("the response is compressed")
-            response_body = _read_up_to(response, MAX_RESPONSE_BYTES)
+            # 読み取りのタイムアウトは 1 回ごとなので、少しずつ届く本文は全体の期限で打ち切る。
+            deadline = time.monotonic() + self._config.timeout_seconds
+            response_body = _read_up_to(response, MAX_RESPONSE_BYTES, deadline=deadline)
             if response_body is None:
                 return _rejected_response("the response is too large")
         return self._parse_completion(response_body)
@@ -126,10 +149,21 @@ class OpenAICompatibleLlmClient(LlmClient):
 
         model = payload.get("model")
         if model is None or (isinstance(model, str) and not model.strip()):
-            return LlmCompletion(text=content, model=self._config.model)
+            model = self._config.model
         if not isinstance(model, str):
             return _rejected_response("the model name in the response is not a string")
+        if not (_is_utf8_encodable(content) and _is_utf8_encodable(model)):
+            return _rejected_response("the response has a surrogate character")
         return LlmCompletion(text=content, model=model)
+
+
+def _is_utf8_encodable(text: str) -> bool:
+    """`json.loads` は単独のサロゲート(`\\ud800` など)も受け付けるが、索引に書き戻せない。"""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _create_http_client(config: OpenAICompatibleConfig) -> httpx2.Client | None:
@@ -156,12 +190,17 @@ def _is_compressed(response: httpx2.Response) -> bool:
 def _read_up_to(
     response: httpx2.Response, max_bytes: int, *, deadline: float = math.inf
 ) -> bytes | None:
-    """本文を展開せずに読む。`max_bytes` か `deadline`(`time.monotonic()`)を超えたら None。"""
+    """本文を展開せずに読む。`max_bytes` を超えたら None。
+
+    `deadline`(`time.monotonic()`)を過ぎてから届いた分があれば `httpx2.ReadTimeout`。
+    """
     received = bytearray()
     for chunk in response.iter_raw():
         received += chunk
-        if len(received) > max_bytes or time.monotonic() > deadline:
+        if len(received) > max_bytes:
             return None
+        if time.monotonic() > deadline:
+            raise httpx2.ReadTimeout("the response body did not arrive in time")
     return bytes(received)
 
 
@@ -197,7 +236,7 @@ def _read_error_labels(response: httpx2.Response) -> tuple[str, str]:
 
 
 def _error_label(value: object) -> str:
-    if isinstance(value, str) and ERROR_LABEL_PATTERN.fullmatch(value):
+    if isinstance(value, str) and value in KNOWN_ERROR_LABELS:
         return value
     return UNKNOWN_ERROR_LABEL
 

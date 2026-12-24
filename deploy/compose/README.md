@@ -56,7 +56,7 @@ cp .env.example .env
 | `INDEXER_LLM_BASE_URL` | 空 | LLM の接続先(`/v1` まで)。有効時は必須 |
 | `INDEXER_LLM_API_KEY` | 空 | LLM の API キー(**秘密値**)。認証が不要なら空 |
 | `INDEXER_LLM_MODEL` | 空 | モデル名。有効時は必須 |
-| `INDEXER_LLM_TIMEOUT_SECONDS` | `60` | タイムアウト(秒。段階ごと。600 以下) |
+| `INDEXER_LLM_TIMEOUT_SECONDS` | `60` | タイムアウト(秒。段階ごと。応答の本文の読み取りは全体でもこの秒数まで。600 以下) |
 | `INDEXER_LLM_MAX_COMPLETION_TOKENS` | `4096` | 出力トークン数の上限(推論トークンを含む。128000 以下) |
 | `CRAWLER_LOG_LEVEL` | `INFO` | Crawler のログレベル |
 | `LORELEY_COMPOSE_SUBNET` | `10.231.47.0/24` | 内部ネットワークの範囲(CIDR)。Crawler の Web Connector はこの範囲への接続を拒否する。変えるときは「内部ネットワークと Web Connector」の手順を行う |

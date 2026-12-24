@@ -151,6 +151,12 @@ def test_a_truncated_output_with_text_is_accepted() -> None:
     assert result == LlmCompletion(text="partial", model="stub-model-2026")
 
 
+def test_a_surrogate_pair_is_accepted_as_one_character() -> None:
+    result = result_of(ChatReply(body=completion_body("\U0001f600")))  # `\ud83d\ude00` で届く
+
+    assert result == LlmCompletion(text="\U0001f600", model="stub-model-2026")
+
+
 def test_a_response_at_the_size_limit_is_accepted() -> None:
     body = json.dumps(completion_body()).encode()
     padded = body + b" " * (MAX_RESPONSE_BYTES - len(body))
@@ -194,7 +200,7 @@ def expected_log(status: int, error_type: str = "-", error_code: str = "-") -> s
     )
 
 
-@pytest.mark.parametrize("label", ["insufficient_quota", "credit_balance_exhausted", "a" * 64])
+@pytest.mark.parametrize("label", sorted(openai_compatible.KNOWN_ERROR_LABELS))
 def test_the_type_and_the_code_of_an_error_response_are_logged(
     label: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -211,13 +217,11 @@ def test_the_type_and_the_code_of_an_error_response_are_logged(
 @pytest.mark.parametrize(
     "value",
     [
+        "confidential_project_name",  # 形は識別子でも、一覧にない値
         "sk-proj-abc123",
         "you exceeded your quota",
         "Insufficient_Quota",
-        "error_429",
-        "a" * 65,
-        "_leading",
-        "trailing\n",
+        "insufficient_quota\n",
         "",
         429,
         None,
@@ -225,7 +229,7 @@ def test_the_type_and_the_code_of_an_error_response_are_logged(
         {"code": "nested"},
     ],
 )
-def test_a_value_that_is_not_a_short_identifier_is_not_logged(
+def test_a_value_that_is_not_a_known_label_is_not_logged(
     value: object, caplog: pytest.LogCaptureFixture
 ) -> None:
     body = error_body(type=value, code=value)
@@ -238,23 +242,23 @@ UNREADABLE_ERROR_BODIES = {
     "not-json": ChatReply(status=500, raw=b"SENTINEL <html>"),
     "too-deep": ChatReply(status=500, raw=b"[" * 60_000),
     "not-an-object": ChatReply(status=500, body=["error"]),
-    "no-error": ChatReply(status=500, body={"type": "server_error"}),
-    "error-not-an-object": ChatReply(status=500, body={"error": "server_error"}),
+    "no-error": ChatReply(status=500, body={"type": "api_error"}),
+    "error-not-an-object": ChatReply(status=500, body={"error": "api_error"}),
     "too-large": ChatReply(
-        status=500, raw=error_body(type="server_error") + b" " * MAX_ERROR_BODY_BYTES
+        status=500, raw=error_body(type="api_error") + b" " * MAX_ERROR_BODY_BYTES
     ),
     # 圧縮は求めていないので、圧縮された本文は読まない。
     "compressed": ChatReply(
         status=500,
-        raw=gzip.compress(error_body(type="server_error")),
+        raw=gzip.compress(error_body(type="api_error")),
         headers={"content-encoding": "gzip"},
     ),
     "compressed-with-trailing-data": ChatReply(
         status=500,
-        raw=gzip.compress(error_body(type="server_error")) + b"x" * MAX_RESPONSE_BYTES,
+        raw=gzip.compress(error_body(type="api_error")) + b"x" * MAX_RESPONSE_BYTES,
         headers={"content-encoding": "gzip"},
     ),
-    "disconnected": ChatReply(status=500, raw=error_body(type="server_error"), missing_bytes=10),
+    "disconnected": ChatReply(status=500, raw=error_body(type="api_error"), missing_bytes=10),
 }
 
 
@@ -270,7 +274,7 @@ def test_an_unreadable_error_body_keeps_the_status_in_the_log(
 def test_a_timeout_while_reading_the_error_body_is_still_a_provider_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    reply = ChatReply(status=503, raw=error_body(type="server_error"), hold_body=threading.Event())
+    reply = ChatReply(status=503, raw=error_body(type="api_error"), hold_body=threading.Event())
 
     assert failure_log_of(reply, caplog, timeout_seconds=0.2) == expected_log(503)
 
@@ -279,7 +283,7 @@ def test_an_error_body_that_trickles_in_is_given_up_at_the_deadline(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(openai_compatible, "ERROR_BODY_DEADLINE_SECONDS", 0.2)
-    body = error_body(type="server_error", message="x" * 200)
+    body = error_body(type="api_error", message="x" * 200)
     reply = ChatReply(status=500, raw=body, byte_interval_seconds=0.05)  # 全体では 10 秒以上
 
     with client_for(reply) as (client, _stub):
@@ -293,12 +297,26 @@ def test_an_error_body_that_trickles_in_is_given_up_at_the_deadline(
 
 
 def test_an_error_body_at_the_size_limit_is_read(caplog: pytest.LogCaptureFixture) -> None:
-    body = error_body(type="server_error")
+    body = error_body(type="api_error")
     padded = body + b" " * (MAX_ERROR_BODY_BYTES - len(body))
 
     message = failure_log_of(ChatReply(status=500, raw=padded), caplog)
 
-    assert message == expected_log(500, "server_error")
+    assert message == expected_log(500, "api_error")
+
+
+def test_a_response_body_that_trickles_in_times_out(caplog: pytest.LogCaptureFixture) -> None:
+    # 1 バイトごとの間隔は読み取りのタイムアウトより短く、全体では 4 秒以上かかる。
+    reply = ChatReply(body=completion_body(), byte_interval_seconds=0.05)
+
+    with client_for(reply, timeout_seconds=0.3) as (client, _stub):
+        started_at = time.monotonic()
+        result = client.generate(PROMPT)
+        elapsed_seconds = time.monotonic() - started_at
+
+    assert result == LlmFailure(LlmFailureKind.TIMEOUT)
+    assert elapsed_seconds < 3
+    assert caplog.messages == ["llm request failed: kind=timeout error=ReadTimeout"]
 
 
 INVALID_REPLIES = {
@@ -320,6 +338,9 @@ INVALID_REPLIES = {
     "numeric-model": ChatReply(body=completion_body(model=4)),
     "list-model": ChatReply(body=completion_body(model=["m"])),
     "object-model": ChatReply(body=completion_body(model={"id": "m"})),
+    # 単独のサロゲートは UTF-8 にできず、後で索引に書き戻せない。
+    "surrogate-content": reply_with_choice(content="text\ud800"),
+    "surrogate-model": ChatReply(body=completion_body(model="m\udfff")),
     "broken-compression": ChatReply(raw=b"not gzip", headers={"content-encoding": "gzip"}),
 }
 

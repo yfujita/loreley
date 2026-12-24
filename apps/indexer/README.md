@@ -143,7 +143,7 @@ uv lock --check              # uv.lock が pyproject.toml と一致している�
 | `SUMMARY_RESCAN_PAGE_SIZE` | 100 | 1,000 | 再走査で `pending` を列挙する 1 ページの件数 |
 | `SUMMARY_RESCAN_MIN_INTERVAL_SECONDS` | 60.0 | 3,600 | 再走査の最短間隔(秒。0 より大きい) |
 | `SUMMARY_RESCAN_MAX_INTERVAL_SECONDS` | 3,600.0 | 86,400 | 再走査の間隔の上限(秒。0 より大きい) |
-| `LLM_TIMEOUT_SECONDS` | 60.0 | 600 | LLM のタイムアウト(秒。0 より大きい)。接続・読み取りなどの段階ごとで、全体の期限ではない |
+| `LLM_TIMEOUT_SECONDS` | 60.0 | 600 | LLM のタイムアウト(秒。0 より大きい)。接続・読み取りなどの段階ごと。2xx の応答の本文の読み取りには、全体の期限としても使う |
 | `LLM_MAX_COMPLETION_TOKENS` | 4,096 | 128,000 | 1 回の出力トークン数の上限(推論トークンを含む。仮値。下限 1) |
 | `SUMMARY_INPUT_MAX_CHARS` | 30,000 | 1,000,000 | LLM に渡す本文の先頭からの文字数(下限 1) |
 
@@ -285,7 +285,7 @@ Crawler の義務の要点(詳細は api 4.1・4.4):
 - **外部送信**: 文書のタイトルと本文の先頭(下の `SUMMARY_INPUT_MAX_CHARS`)が接続先に送られる。設定は全データソース共通で、ソースや文書ごとの除外はできない。有効な間に登録された文書と、`pending` の文書はすべて送られる。送れない文書があるなら有効にしない。有効化は明示的に行う。外部の接続先には HTTPS を使い、HTTP は信頼できるローカル・閉域の環境だけにする(API キーと本文が暗号化されない)。環境変数のプロキシ設定(`HTTP_PROXY`・`HTTPS_PROXY`・`NO_PROXY` など)に従うので、プロキシ経由で通信することがある
 - **料金**: 有料の接続先では、文書ごとの生成に料金がかかる。クライアントは 1 回だけ送り、再試行はワーカーが行う。直らない失敗は、再走査のたびに文書ごとに最大 `SUMMARY_MAX_ATTEMPTS` 回、繰り返し送る。打ち切り・拒否・タイムアウトなどは、そのつど課金されうる。止めるには、`SUMMARY_ENABLED=false` にして再起動する
 - **出力の打ち切り**: 出力が `LLM_MAX_COMPLETION_TOKENS` に達して本文が空なら失敗にする(ログの理由は `the output was truncated by max_completion_tokens before any text`)。同じ課金が繰り返されるので、値を上げる。本文があれば、途中で切れていても採用する
-- **失敗の扱い**: 接続失敗・タイムアウト・2xx 以外・不正な応答・2 MiB を超える応答・圧縮された応答(圧縮は受け付けない)は、文書を `pending` のまま残す。LLM クライアントがログに出すのは失敗の種別・HTTP ステータス・例外のクラス名・固定文と、2xx 以外の応答の `error_type`・`error_code`(英小文字と `_` だけの値。それ以外は `-`)だけ(ワーカーは別に `document_id` を出す)。HTTP 429 は `error_code` でレート制限と残高不足を区別する(例 `credit_balance_exhausted` は残高不足で、追加するまで直らないが、再試行と再走査は続く)
+- **失敗の扱い**: 接続失敗・タイムアウト・2xx 以外・不正な応答・2 MiB を超える応答・圧縮された応答(圧縮は受け付けない)は、文書を `pending` のまま残す。LLM クライアントがログに出すのは失敗の種別・HTTP ステータス・例外のクラス名・固定文と、2xx 以外の応答の `error_type`・`error_code`(LLM クライアントが持つ一覧 `KNOWN_ERROR_LABELS` の値だけ。それ以外は `-`)だけ(ワーカーは別に `document_id` を出す)。HTTP 429 は `error_code` でレート制限と残高不足を区別する(例 `credit_balance_exhausted` は残高不足で、追加するまで直らないが、再試行と再走査は続く)
 - **モデル識別子**: `summary_model` には応答の `model` を保存する(なければ `LLM_MODEL`)
 - 有効化後の既存の `disabled` 文書の一括生成は実装していない。要約を有効にした後や、モデル・接続先を変えて作り直したいときは、設定を変えて再起動してから、`rewrite_mode=true` でクロールして再登録する(arch 4.3・7.5)。対象ソースの全文書が再び送信され、課金される(指定方法は `deploy/compose/README.md`)
 - 要約の入力は本文の**先頭 `SUMMARY_INPUT_MAX_CHARS`(既定 30,000)文字だけ**。仮値で、モデルを選定した後に見直す(arch U-9)
