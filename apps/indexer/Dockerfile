@@ -38,7 +38,7 @@ WORKDIR /app
 # `--locked`: `uv.lock` を更新せず、そのとおりに入れる。ロックが `pyproject.toml` に対して古いと
 #   ビルドが失敗する(古いロックのまま気づかずに出荷しないため)。ビルドの前に
 #   `uv lock --check` で先に確認しておくと、失敗が早く分かる(補助)。
-# `--no-dev`: `httpx2`・pytest・ruff はテスト用なので本番イメージに含めない。
+# `--no-dev`: pytest・ruff はテスト用なので本番イメージに含めない。
 # `--no-install-project`: アプリ自身は、ビルドバックエンド(hatchling。`uv.lock` に固定されない)の
 #   取得を避けるため、パッケージとして入れず `PYTHONPATH` で参照する(下のランタイムステージ)。
 COPY pyproject.toml uv.lock ./
@@ -68,7 +68,8 @@ COPY --from=builder /app/src /app/src
 # LORELEY_INDEXER_HTTP_HOST: 既定の 127.0.0.1 ではコンテナの外(Crawler)から届かない。
 #   **この API には認証・認可がない**(`DELETE` でソースの文書の全削除まで呼べる)。Crawler と
 #   同じ内部ネットワークにだけ置き、ホストや外部に公開しない(api 3.1)。
-# 秘密値(`LORELEY_INDEXER_OPENSEARCH_PASSWORD` など)や接続先(`..._OPENSEARCH_URL`)は、
+# 秘密値(`LORELEY_INDEXER_OPENSEARCH_PASSWORD`・`..._LLM_API_KEY` など)や接続先
+# (`..._OPENSEARCH_URL`・`..._LLM_BASE_URL`)は、
 # イメージに焼き込まず、実行時に環境変数で渡す(現在の設定の読み込みは、Docker の secrets や
 # `_FILE` 形式を読めない)。環境変数は `docker inspect` で見えるので、その権限を絞る。
 ENV PATH="/app/.venv/bin:${PATH}" \

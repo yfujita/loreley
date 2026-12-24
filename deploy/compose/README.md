@@ -52,6 +52,12 @@ cp .env.example .env
 | `OPENSEARCH_HOST_PORT` | `9203` | OpenSearch のホスト側ポート |
 | `INDEXER_HOST_PORT` | `8000` | Indexer のホスト側ポート |
 | `INDEXER_LOG_LEVEL` | `INFO` | Indexer のログレベル |
+| `INDEXER_SUMMARY_ENABLED` | `false` | 要約生成の有効化。下の「要約(LLM)」を読むこと |
+| `INDEXER_LLM_BASE_URL` | 空 | LLM の接続先(`/v1` まで)。有効時は必須 |
+| `INDEXER_LLM_API_KEY` | 空 | LLM の API キー(**秘密値**)。認証が不要なら空 |
+| `INDEXER_LLM_MODEL` | 空 | モデル名。有効時は必須 |
+| `INDEXER_LLM_TIMEOUT_SECONDS` | `60` | タイムアウト(秒。段階ごと。600 以下) |
+| `INDEXER_LLM_MAX_COMPLETION_TOKENS` | `4096` | 出力トークン数の上限(推論トークンを含む。128000 以下) |
 | `CRAWLER_LOG_LEVEL` | `INFO` | Crawler のログレベル |
 | `LORELEY_COMPOSE_SUBNET` | `10.231.47.0/24` | 内部ネットワークの範囲(CIDR)。Crawler の Web Connector はこの範囲への接続を拒否する。変えるときは「内部ネットワークと Web Connector」の手順を行う |
 | `WEB_HOST_PORT` | `8090` | web のホスト側ポート(バインドは常に `127.0.0.1`)。api はホストに公開しないので、対応する変数はない |
@@ -68,7 +74,44 @@ cp .env.example .env
 | `LORELEY_ADMITTING_LOCK_GRACE_SECONDS` | `60` | 受付途中のロックの猶予(秒)。Crawler(`LORELEY_CRAWLER_ADMITTING_LOCK_GRACE_SECONDS`)と api(`LORELEY_API_ADMITTING_LOCK_GRACE_SECONDS`)に同じ値が渡る。ずれると、ロック状態の表示と Crawler の拒否がずれる(データは壊れない) |
 | `INDEXER_MAX_RAW_BYTES` ほか 5 項目 | Indexer のコードの既定値 | Indexer の上限(`INDEXER_MAX_RAW_BYTES`・`INDEXER_MAX_BATCH_DOCUMENTS`・`INDEXER_MAX_BATCH_BYTES`・`INDEXER_MAX_REQUEST_BODY_BYTES`・`INDEXER_MAX_LAST_SEEN_IDS`・`INDEXER_SKIP_OVERSIZE_ID_LIMIT`)。Indexer と Crawler の両方に同じ値が渡る。既定値と意味は `.env.example` |
 
-秘密値はない。
+秘密値は `INDEXER_LLM_API_KEY` だけ。`.env` は `.gitignore` の対象で、コミットしない。コンテナの環境変数として渡すので、`docker inspect` と `docker compose config` の出力に**キーがそのまま出る**(出力を共有しない。Docker を操作できる権限を絞る)。シェルの同名の環境変数は `.env` より優先される。
+
+## 要約(LLM)
+
+既定は無効。有効にすると、**文書のタイトルと本文の先頭(30,000 文字)が接続先の LLM に送られ**、有料の接続先では料金がかかる。設定は全データソース共通で、ソースや文書ごとの除外はできない。有効な間に登録された文書と、`pending` の文書はすべて送られる。送れない文書があるなら有効にしない。外部の接続先には HTTPS を使い、HTTP は信頼できるローカル・閉域の環境だけにする。料金・失敗時の繰り返し送信・停止時の挙動は [apps/indexer/README.md](../../apps/indexer/README.md) の 5 章・7 章。
+
+`.env` に次を書く(OpenAI の例)。OpenAI は `gpt-6-luna` で要約の生成と再生成を確認した(2026-12-24。短いサンプル 3 件、上限とタイムアウトは既定値)。Ollama と Claude の接続例は公式ドキュメントに基づくもので、実機では未確認。長い文書で出力が打ち切られる場合は `INDEXER_LLM_MAX_COMPLETION_TOKENS` を増やす。
+
+```sh
+INDEXER_SUMMARY_ENABLED=true
+INDEXER_LLM_BASE_URL=https://api.openai.com/v1
+INDEXER_LLM_API_KEY=<API キー>
+INDEXER_LLM_MODEL=gpt-6-luna
+```
+
+| 接続先 | `INDEXER_LLM_BASE_URL` | 注意 |
+| --- | --- | --- |
+| Ollama(ホストで起動) | `http://host.docker.internal:11434/v1` | API キーは空。下の注意を読むこと |
+| Claude の OpenAI 互換 API | `https://api.anthropic.com/v1` | 互換層は検証用途向け(公式は長期・本番の利用を想定していないとしている)。組織スコープのキーは、追加のヘッダーが必要なため使えない |
+
+- **Ollama の入力の切り詰め**: コンテキスト長を超えた入力は、エラーにならず黙って切り詰められることがある。既定は VRAM によって異なる(24 GiB 未満は 4k トークン)ので、Ollama の起動時に `OLLAMA_CONTEXT_LENGTH`(例 `64000`)を設定する
+- **Ollama への接続**: Ollama の既定の待ち受けは `127.0.0.1` で、Docker Desktop(Mac)のコンテナから届くかは未確認。Linux では、`compose.override.yaml` で `indexer` に `extra_hosts: ["host.docker.internal:host-gateway"]` を足し、Ollama の待ち受け先も変える必要がある(未確認。`0.0.0.0` にすると認証のない API が外部にも公開されうる)
+- **プロキシ**: `compose.yaml` は `HTTP_PROXY`・`HTTPS_PROXY`・`NO_PROXY` を `indexer` に渡していないので、`.env` に書いても届かない。必要なら `compose.override.yaml` で `indexer` の `environment` に足す。その場合、ホストの Ollama を使うなら `NO_PROXY` に `host.docker.internal` を含める
+
+### 反映・モデルの切り替え・再生成
+
+```sh
+docker compose up -d --build indexer   # 版を更新したあとの初回(再ビルドしないと、古いイメージのコードは有効化すると起動に失敗する)
+docker compose up -d indexer           # .env の変更の反映(Indexer を作り直す。クロール中は避ける)
+docker compose logs indexer            # 確認。失敗は `llm request failed`(`status`・`error_code` が原因の手がかり)/ `llm response rejected`
+```
+
+成功は、検索結果に要約が表示されることで確認する。応答の遅いローカルのモデルは、`INDEXER_LLM_TIMEOUT_SECONDS` を延ばす。
+
+- モデルや接続先は、`.env` を変えて上のコマンドを実行すれば切り替わる(`pending` の文書は、新しい設定で生成される)
+- 有効にする前に登録した文書(`disabled`)と、生成済みの文書を作り直すには、再書き込みモードでクロールする(Admin View のデータソースの「クロール起動」で「再書き込みモード」を選ぶ。API は `rewrite_mode=true`)。**対象ソースの全文書が再び送信され、有料の接続先では再び課金される**
+- 止めるには、`INDEXER_SUMMARY_ENABLED=false` にして上のコマンドを実行する
+- 結合テストの実行スクリプトは、`.env` の値に関係なく要約を無効にし、API キーを渡さない。**`docker compose` を手動で実行する場合(`-p loreley-it` を含む)は、`.env` の値が使われる**
 
 ## 起動・停止・初期化
 

@@ -510,6 +510,13 @@ wait_for_stack() {
 run_integration_test() {
   # シェルや deploy/compose/.env の値(開発用のスタックの範囲)は使わない。
   export LORELEY_COMPOSE_SUBNET="$IT_COMPOSE_SUBNET"
+  # テストの文書を外部の LLM に送らず(課金もさせず)、実キーをコンテナに渡さないために固定する。
+  export INDEXER_SUMMARY_ENABLED=false
+  export INDEXER_LLM_BASE_URL=""
+  export INDEXER_LLM_API_KEY=""
+  export INDEXER_LLM_MODEL=""
+  export INDEXER_LLM_TIMEOUT_SECONDS=60
+  export INDEXER_LLM_MAX_COMPLETION_TOKENS=4096
 
   # trap を最初に登録する。ロックの取得・`up` の途中で失敗・中断しても、on_exit がフラグに応じて後始末する。
   trap on_exit EXIT

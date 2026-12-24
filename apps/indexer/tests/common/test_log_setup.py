@@ -2,7 +2,10 @@ import io
 import logging
 import re
 from pathlib import Path
+from types import ModuleType
 
+import httpcore2
+import httpx2
 import opensearchpy
 import pytest
 import urllib3.connectionpool
@@ -36,9 +39,9 @@ def test_secrets_are_redacted_in_the_output_including_tracebacks() -> None:
 # --- ライブラリのロガー(R9) ---
 
 
-def library_logger_names_in_the_source() -> set[str]:
-    """インストール済みの opensearch-py のソースが `getLogger("...")` で使う名前すべて。"""
-    package_dir = Path(opensearchpy.__file__).parent
+def library_logger_names_in_the_source(library: ModuleType = opensearchpy) -> set[str]:
+    """インストール済みのライブラリのソースが `getLogger("...")` で使う名前すべて。"""
+    package_dir = Path(library.__file__).parent
     pattern = re.compile(r"""getLogger\(\s*["']([^"']+)["']\s*\)""")
     return {
         name
@@ -74,6 +77,18 @@ def test_every_logger_name_the_library_uses_is_held_at_the_restricted_level() ->
         effective_level = logging.getLogger(name).getEffectiveLevel()
         assert effective_level >= RESTRICTED_LOG_LEVEL, name
     assert urllib3.connectionpool.log.getEffectiveLevel() >= RESTRICTED_LOG_LEVEL
+
+
+def test_every_logger_name_of_the_llm_http_libraries_is_held_at_the_restricted_level() -> None:
+    names = library_logger_names_in_the_source(httpx2) | library_logger_names_in_the_source(
+        httpcore2
+    )
+    assert {"httpx2", "httpcore2.connection", "httpcore2.http11"} <= names
+
+    configure_logging(level="DEBUG", secrets=[], stream=io.StringIO())
+
+    for name in names:
+        assert logging.getLogger(name).getEffectiveLevel() >= RESTRICTED_LOG_LEVEL, name
 
 
 # `opensearchpy.trace` は含めない。ライブラリが `propagate=False` にするので、制限がなくても

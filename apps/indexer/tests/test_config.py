@@ -9,6 +9,7 @@ from loreley_indexer.config import MIB, Settings
 from loreley_indexer.crawl_runs import DeletionConfig, LifecycleConfig
 from loreley_indexer.documents import RegistrationConfig, SummarizationConfig
 from loreley_indexer.documents.extraction import ExtractionConfig
+from loreley_indexer.infrastructure.llm import OpenAICompatibleConfig
 from loreley_indexer.infrastructure.opensearch import IndexNames, OpenSearchConnectionConfig
 
 
@@ -21,6 +22,9 @@ def clean_indexer_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def make_settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, opensearch_url="http://opensearch:9200", **overrides)
+
+
+LLM_CONNECTION = {"llm_base_url": "http://llm:11434/v1", "llm_model": "some-model"}
 
 
 # plan 0002 §4 の表の既定値。
@@ -67,7 +71,11 @@ PLANNED_DEFAULTS = {
     "summary_rescan_page_size": 100,
     "summary_rescan_min_interval_seconds": 60.0,
     "summary_rescan_max_interval_seconds": 3_600.0,
+    "llm_base_url": None,
+    "llm_api_key": None,
+    "llm_model": None,
     "llm_timeout_seconds": 60.0,
+    "llm_max_completion_tokens": 4_096,
     "summary_input_max_chars": 30_000,
 }
 
@@ -87,6 +95,8 @@ def test_values_are_read_from_prefixed_environment_variables(
     monkeypatch.setenv("LORELEY_INDEXER_OPENSEARCH_URL", "http://os.example:9200")
     monkeypatch.setenv("LORELEY_INDEXER_MAX_BATCH_DOCUMENTS", "10")
     monkeypatch.setenv("LORELEY_INDEXER_SUMMARY_ENABLED", "true")
+    monkeypatch.setenv("LORELEY_INDEXER_LLM_BASE_URL", "http://llm:11434/v1")
+    monkeypatch.setenv("LORELEY_INDEXER_LLM_MODEL", "some-model")
     settings = Settings(_env_file=None)
     assert settings.opensearch_url == "http://os.example:9200"
     assert settings.max_batch_documents == 10
@@ -125,6 +135,7 @@ UPPER_BOUNDS = [
     ("summary_rescan_min_interval_seconds", 3_600),
     ("summary_rescan_max_interval_seconds", 86_400),
     ("llm_timeout_seconds", 600),
+    ("llm_max_completion_tokens", 128_000),
     ("summary_input_max_chars", 1_000_000),
     ("os_request_timeout_seconds", 300),
     ("os_transport_max_retries", 5),
@@ -194,6 +205,7 @@ def test_every_numeric_setting_has_an_upper_bound_listed_in_the_table() -> None:
         "summary_queue_size",
         "summary_rescan_page_size",
         "summary_input_max_chars",
+        "llm_max_completion_tokens",
     ],
 )
 def test_zero_is_rejected_where_it_would_disable_the_limit(name: str) -> None:
@@ -298,6 +310,7 @@ def test_registration_config_follows_the_settings() -> None:
         write_conflict_max_rereads=4,
         max_last_seen_ids=50,
         summary_enabled=True,
+        **LLM_CONNECTION,
     )
 
     assert settings.registration_config() == RegistrationConfig(
@@ -323,7 +336,9 @@ def test_summarization_config_follows_the_settings() -> None:
         retry_backoff_max_seconds=30.0,
         input_max_chars=30_000,
     )
-    enabled = make_settings(summary_enabled=True, summary_concurrency=2, summary_queue_size=7)
+    enabled = make_settings(
+        summary_enabled=True, summary_concurrency=2, summary_queue_size=7, **LLM_CONNECTION
+    )
     assert enabled.summarization_config().enabled is True
     assert enabled.summarization_config().concurrency == 2
     assert enabled.summarization_config().queue_size == 7
@@ -490,3 +505,115 @@ def test_a_validation_error_of_another_setting_does_not_show_the_password() -> N
         make_settings(opensearch_password="SENTINEL-PASSWORD", max_batch_documents=0)
 
     assert "SENTINEL-PASSWORD" not in str(error_info.value)
+
+
+# --- LLM の接続(検証は、要約が有効なときだけ) ---
+
+
+def make_enabled_settings(**overrides: object) -> Settings:
+    return make_settings(summary_enabled=True, **{**LLM_CONNECTION, **overrides})
+
+
+def test_an_api_key_of_printable_ascii_including_both_ends_of_the_range_is_accepted() -> None:
+    settings = make_enabled_settings(llm_api_key="!key~")
+
+    assert settings.llm_config().api_key == "!key~"
+
+
+def test_llm_config_follows_the_settings() -> None:
+    settings = make_enabled_settings(
+        llm_base_url="https://api.example.com/v1/",
+        llm_api_key="SENTINEL-API-KEY",
+        llm_timeout_seconds=12.5,
+        llm_max_completion_tokens=77,
+    )
+
+    assert settings.llm_config() == OpenAICompatibleConfig(
+        base_url="https://api.example.com/v1",  # 末尾の `/` は除く
+        model="some-model",
+        api_key="SENTINEL-API-KEY",
+        timeout_seconds=12.5,
+        max_completion_tokens=77,
+    )
+    assert "SENTINEL-API-KEY" not in repr(settings)
+
+
+@pytest.mark.parametrize("api_key", [None, ""])
+def test_an_unset_or_empty_api_key_means_no_authentication(api_key: str | None) -> None:
+    assert make_enabled_settings(llm_api_key=api_key).llm_config().api_key is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:11434/v1",
+        "http://host.docker.internal/v1",
+        "HTTPS://api.example.com/v1",
+        "http://[::1]:8080/v1",
+        "http://llm:65535",
+        "http://localhost./v1",
+        f"http://{'a' * 63}.example/v1",
+    ],
+)
+def test_a_usable_llm_base_url_is_accepted(url: str) -> None:
+    assert make_enabled_settings(llm_base_url=url).llm_base_url == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "api.example.com/v1",
+        "ftp://api.example.com/v1",
+        "http:///v1",
+        "http://:8080/v1",
+        "http://user:password@host/v1",
+        "http://user@host/v1",
+        "http://@host/v1",
+        "http://host/v1?key=value",
+        "http://host/v1?",
+        "http://host/v1#section",
+        "http://host:port/v1",
+        "http://host:0/v1",
+        "http://host:65536/v1",
+        "http://[::1/v1",
+        "http://ho st/v1",
+        "http://host/v1\n",
+        "http://ho\tst/v1",
+        "http://.host/v1",
+        "http://a..b/v1",
+        "http://a../v1",
+        f"http://{'a' * 64}.example/v1",
+    ],
+)
+def test_an_unusable_llm_base_url_is_rejected_when_summary_is_enabled(url: str) -> None:
+    with pytest.raises(ValidationError, match="llm_base_url is invalid"):
+        make_enabled_settings(llm_base_url=url)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"llm_base_url": None}, "llm_base_url is required"),
+        ({"llm_base_url": ""}, "llm_base_url is required"),
+        ({"llm_model": None}, "llm_model is required"),
+        ({"llm_model": ""}, "llm_model is required"),
+        ({"llm_model": "  "}, "llm_model is required"),
+        ({"llm_api_key": "with space"}, "llm_api_key is invalid"),
+        ({"llm_api_key": "trailing\n"}, "llm_api_key is invalid"),
+        ({"llm_api_key": "control\x7f"}, "llm_api_key is invalid"),
+        ({"llm_api_key": "キー"}, "llm_api_key is invalid"),
+    ],
+)
+def test_an_unusable_llm_setting_is_rejected_when_summary_is_enabled(
+    overrides: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        make_enabled_settings(**overrides)
+
+
+def test_the_llm_connection_is_not_checked_when_summary_is_disabled() -> None:
+    settings = make_settings(llm_base_url="not a url", llm_api_key="with space", llm_model="")
+
+    assert settings.summary_enabled is False
+    with pytest.raises(ValueError, match="disabled"):
+        settings.llm_config()
