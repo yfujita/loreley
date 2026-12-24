@@ -28,6 +28,9 @@ def make_settings(**overrides: Any) -> Settings:
         "max_request_body_bytes": MAX_REQUEST_BODY_BYTES,
         "max_last_seen_ids": MAX_LAST_SEEN_IDS,
         "max_content_bytes": 100,
+        # 要約を有効にするテストが起動時の検証を通るための値(接続しない)。
+        "llm_base_url": "http://127.0.0.1:9/v1",
+        "llm_model": "fake-model",
         # ワーカーを待たずに済むよう、走査は起床通知で進める。
         "deletion_poll_interval_seconds": 30.0,
         "deletion_batch_size": 3,

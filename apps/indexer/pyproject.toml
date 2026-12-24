@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "beautifulsoup4>=4.15,<5",
     "fastapi>=0.115,<1",
+    "httpx2>=2.16,<3",
     "lxml>=6.1,<7",
     "opensearch-py>=3.2,<4",
     "pydantic>=2.9,<3",
@@ -16,7 +17,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.16,<3",
     "pytest>=8.3",
     "ruff>=0.8",
 ]

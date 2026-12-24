@@ -13,6 +13,7 @@
 """
 
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import BeforeValidator, Field, SecretStr, model_validator
 from pydantic_core import PydanticCustomError
@@ -22,6 +23,7 @@ from loreley_indexer.api import ApiConfig
 from loreley_indexer.crawl_runs import DeletionConfig, LifecycleConfig
 from loreley_indexer.documents import RegistrationConfig, SummarizationConfig
 from loreley_indexer.documents.extraction import ExtractionConfig
+from loreley_indexer.infrastructure.llm import OpenAICompatibleConfig
 from loreley_indexer.infrastructure.opensearch.connection import (
     DEFAULT_DELETE_BY_QUERY_TIMEOUT_SECONDS,
     DEFAULT_DELETIONS_INDEX_NAME,
@@ -42,6 +44,26 @@ def _normalize_log_level(value: object) -> object:
 LogLevel = Annotated[
     Literal["DEBUG", "INFO", "WARNING", "ERROR"], BeforeValidator(_normalize_log_level)
 ]
+
+
+def _is_valid_llm_base_url(url: str) -> bool:
+    """http/https で、ホストがあり、ポートが妥当で、認証情報・クエリ・フラグメントを含まない。"""
+    # `urlsplit` はタブや改行を黙って取り除き、空のクエリ(末尾の `?`)は区別できないため、先に見る。
+    if not url.isprintable() or any(char in url for char in " ?#"):
+        return False
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:  # 解釈できない IPv6・ポートなど
+        return False
+    # 空か 64 文字以上のラベルがあるホスト名は、接続のときに符号化できない。末尾の `.` は 1 つ許す。
+    labels = (parts.hostname or "").removesuffix(".").split(".")
+    return (
+        parts.scheme in ("http", "https")
+        and all(1 <= len(label) <= 63 for label in labels)
+        and "@" not in parts.netloc
+        and port != 0
+    )
 
 
 class Settings(BaseSettings):
@@ -106,7 +128,12 @@ class Settings(BaseSettings):
     summary_rescan_page_size: int = Field(100, ge=1, le=1_000)
     summary_rescan_min_interval_seconds: float = Field(60.0, gt=0, le=3_600)
     summary_rescan_max_interval_seconds: float = Field(3_600.0, gt=0, le=86_400)
+    llm_base_url: str | None = None
+    llm_api_key: SecretStr | None = None
+    llm_model: str | None = None
     llm_timeout_seconds: float = Field(60.0, gt=0, le=600)
+    # 推論トークンも含む。仮値(実測して見直す)。
+    llm_max_completion_tokens: int = Field(4_096, ge=1, le=128_000)
     summary_input_max_chars: int = Field(30_000, ge=1, le=1_000_000)
 
     @model_validator(mode="after")
@@ -143,6 +170,36 @@ class Settings(BaseSettings):
                 "deletion_poll_backoff_max_seconds must be at least deletion_poll_interval_seconds",
             )
         return self
+
+    @model_validator(mode="after")
+    def _llm_connection_is_usable_when_summary_is_enabled(self) -> Self:
+        # 無効なら LLM を呼ばないので、欠けていても不正でも起動する。空文字は未設定とみなす。
+        if not self.summary_enabled:
+            return self
+        if not self.llm_base_url:
+            raise PydanticCustomError("llm_base_url_missing", "llm_base_url is required")
+        if not _is_valid_llm_base_url(self.llm_base_url):
+            raise PydanticCustomError("llm_base_url_invalid", "llm_base_url is invalid")
+        if not self.llm_model or not self.llm_model.strip():
+            raise PydanticCustomError("llm_model_missing", "llm_model is required")
+        # ヘッダーにできない文字は、送信時の例外のメッセージにキーが入りうるため、起動時に拒否する。
+        api_key = self.llm_api_key.get_secret_value() if self.llm_api_key is not None else ""
+        if not all("!" <= char <= "~" for char in api_key):
+            raise PydanticCustomError("llm_api_key_invalid", "llm_api_key is invalid")
+        return self
+
+    def llm_config(self) -> OpenAICompatibleConfig:
+        """要約が有効なときだけ呼ぶ(接続の項目の検証は、有効なときだけ行う)。"""
+        if not self.summary_enabled:
+            raise ValueError("the LLM settings are not validated while summarization is disabled")
+        api_key = self.llm_api_key
+        return OpenAICompatibleConfig(
+            base_url=self.llm_base_url.rstrip("/"),
+            model=self.llm_model,
+            api_key=(api_key.get_secret_value() or None) if api_key is not None else None,
+            timeout_seconds=self.llm_timeout_seconds,
+            max_completion_tokens=self.llm_max_completion_tokens,
+        )
 
     def api_config(self) -> ApiConfig:
         return ApiConfig(

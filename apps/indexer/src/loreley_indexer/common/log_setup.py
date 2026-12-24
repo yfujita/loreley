@@ -7,6 +7,8 @@
   WARNING で、成功にも INFO で出し、DEBUG では本文・応答を、トレース用のロガーでは本文つきの
   curl コマンドを出す。失敗は例外としてアプリ側が種別名だけをログに出すので、ERROR 以上に
   固定しても情報は失われない。urllib3 も DEBUG で ID を含むリクエストのパスを出す。
+  LLM の HTTP ライブラリ(httpx2・httpcore2)は、接続先の URL を INFO で、ヘッダーなどを DEBUG で
+  出すため、同じく固定する。
 - ルートロガーのハンドラを置き換える(二重に出力しない)。
 
 ロガー名は、ライブラリが実際に使う名前を文字列で持つ(`opensearch` と `opensearchpy.trace` の
@@ -31,6 +33,8 @@ RESTRICTED_LOGGER_NAMES = (
     "opensearchpy.trace",  # 本文つきの curl コマンド
     "opensearchpy.helpers",
     "urllib3",
+    "httpx2",
+    "httpcore2",  # 子(`httpcore2.http11` など)をまとめて
 )
 RESTRICTED_LOG_LEVEL = logging.ERROR
 

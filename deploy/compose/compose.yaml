@@ -165,8 +165,14 @@ services:
       # 接続先。認証・TLS なしの OpenSearch に、内部ネットワークのサービス名で接続する。
       LORELEY_INDEXER_OPENSEARCH_URL: http://opensearch:9200
       LORELEY_INDEXER_LOG_LEVEL: ${INDEXER_LOG_LEVEL:-INFO}
-      # 要約生成は無効。LLM プロバイダが未実装で、true にすると起動に失敗する。
-      LORELEY_INDEXER_SUMMARY_ENABLED: "false"
+      # 要約生成(既定は無効)。有効にすると、文書のタイトルと本文の先頭が接続先の LLM に送られる
+      # (README.md の「要約(LLM)」を読んでから有効にする)。無効なら、下の接続先などは使わない。
+      LORELEY_INDEXER_SUMMARY_ENABLED: ${INDEXER_SUMMARY_ENABLED:-false}
+      LORELEY_INDEXER_LLM_BASE_URL: ${INDEXER_LLM_BASE_URL:-}
+      LORELEY_INDEXER_LLM_API_KEY: ${INDEXER_LLM_API_KEY:-}
+      LORELEY_INDEXER_LLM_MODEL: ${INDEXER_LLM_MODEL:-}
+      LORELEY_INDEXER_LLM_TIMEOUT_SECONDS: ${INDEXER_LLM_TIMEOUT_SECONDS:-60}
+      LORELEY_INDEXER_LLM_MAX_COMPLETION_TOKENS: ${INDEXER_LLM_MAX_COMPLETION_TOKENS:-4096}
       # Crawler と同じ値にする(ファイル冒頭の「上限・索引名の同値定義」)。
       LORELEY_INDEXER_JOBS_INDEX_NAME: ${LORELEY_JOBS_INDEX_NAME:-loreley-jobs}
       LORELEY_INDEXER_DELETIONS_INDEX_NAME: ${LORELEY_DELETIONS_INDEX_NAME:-loreley-deletions}

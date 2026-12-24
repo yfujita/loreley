@@ -1,14 +1,14 @@
 # Loreley Indexer
 
-社内ドキュメントの登録・削除判定・削除実行・要約生成を担うコンポーネント。Crawler から HTTP で呼ばれる。設計は `docs/v0.x/system-design/indexer/`(`indexer-architecture-v0.9.md`(以下 arch)、`indexer-api-v0.9.md`(以下 api)、`indexer-module-structure-v0.3.md`)を正とし、本書は起動・設定・運用の要点をまとめる。
+社内ドキュメントの登録・削除判定・削除実行・要約生成を担うコンポーネント。Crawler から HTTP で呼ばれる。設計は `docs/v0.x/system-design/indexer/`(`indexer-architecture-v0.13.md`(以下 arch)、`indexer-api-v0.9.md`(以下 api)、`indexer-module-structure-v0.5.md`)を正とし、本書は起動・設定・運用の要点をまとめる。
 
 ## 1. 概要
 
-- **責務**: 抽出・正規化(txt / Markdown / HTML / PDF)と検索インデックスへの登録、`last_seen_at` の部分更新、クロール結果(`loreley-deletions`)の管理、削除の判断・実行(Deletion Manager)、要約生成の枠組み。検索インデックスと削除記録を書き換える唯一のコンポーネント
+- **責務**: 抽出・正規化(txt / Markdown / HTML / PDF)と検索インデックスへの登録、`last_seen_at` の部分更新、クロール結果(`loreley-deletions`)の管理、削除の判断・実行(Deletion Manager)、要約生成。検索インデックスと削除記録を書き換える唯一のコンポーネント
 - **MVP の前提**: 単一ホスト・単一 Indexer・直列実行・認証なし。ソース単位のロック・削除ワーカー・起床通知はプロセス内にあり、**複数プロセス・複数 Indexer は対象外**(arch 13.2)
 - **認証・認可がない**: Crawler と同じ内部ネットワークにだけ置き、ホストや外部に公開しない(api 3.1)。`DELETE` でソースの文書の全削除まで呼べる
 - **他モジュールとの関係**: Crawler とメッセージブローカーなしで HTTP で直接通信する(本書 4 章)。OpenSearch の検索インデックス(`loreley-documents`)と Store 層(`loreley-deletions`、`loreley-jobs`)に読み書きする。`loreley-jobs`(ロック・メンテナンスフラグ)は**読み取りのみ**。Indexer はインデックスの作成・マッピング定義をしない
-- **スコープ外**: LLM の具体プロバイダ(インターフェースのみ。要約は無効が既定で、有効にすると起動に失敗する。7 章)
+- **要約**: 既定は無効。有効にすると、OpenAI 互換 API の LLM に文書のタイトルと本文の先頭を送る(7 章)
 
 ## 2. 起動方法
 
@@ -52,14 +52,12 @@ docker run --restart unless-stopped \
 
 ```sh
 cd apps/indexer
-uv sync                      # dev 依存(pytest、ruff、httpx2)を含めて入れる
+uv sync                      # dev 依存(pytest、ruff)を含めて入れる
 uv run pytest
 uv run ruff check
 uv run ruff format --check
 uv lock --check              # uv.lock が pyproject.toml と一致していること
 ```
-
-`httpx2` は starlette の `TestClient` が要求するテスト用の依存で、本番イメージには含まれない。
 
 ## 3. 設定(環境変数)
 
@@ -135,14 +133,18 @@ uv lock --check              # uv.lock が pyproject.toml と一致している�
 
 | 環境変数 | 既定 | 上限 | 説明 |
 | --- | --- | --- | --- |
-| `SUMMARY_ENABLED` | `false` | — | 要約生成の有効化。**LLM プロバイダが未実装のため、`true` にすると起動に失敗する** |
+| `SUMMARY_ENABLED` | `false` | — | 要約生成の有効化。`true` にすると、文書のタイトルと本文の先頭が接続先に送られる(7 章) |
+| `LLM_BASE_URL` | なし | — | 接続先。`/v1` まで書く(`{値}/chat/completions` を呼ぶ)。有効時は必須 |
+| `LLM_API_KEY` | なし | — | API キー(秘密値。ログでは伏せる)。未設定なら `Authorization` を送らない |
+| `LLM_MODEL` | なし | — | モデル名。有効時は必須 |
 | `SUMMARY_CONCURRENCY` | 1 | 8 | 要約生成の並列数 |
 | `SUMMARY_MAX_ATTEMPTS` | 3 | 10 | LLM 呼び出しと書き戻しの試行回数 |
 | `SUMMARY_QUEUE_SIZE` | 100 | 10,000 | 生成依頼キューの長さ。満杯なら断り、再走査に委ねる |
 | `SUMMARY_RESCAN_PAGE_SIZE` | 100 | 1,000 | 再走査で `pending` を列挙する 1 ページの件数 |
 | `SUMMARY_RESCAN_MIN_INTERVAL_SECONDS` | 60.0 | 3,600 | 再走査の最短間隔(秒。0 より大きい) |
 | `SUMMARY_RESCAN_MAX_INTERVAL_SECONDS` | 3,600.0 | 86,400 | 再走査の間隔の上限(秒。0 より大きい) |
-| `LLM_TIMEOUT_SECONDS` | 60.0 | 600 | LLM のタイムアウト(秒。具体プロバイダの実装後に使う) |
+| `LLM_TIMEOUT_SECONDS` | 60.0 | 600 | LLM のタイムアウト(秒。0 より大きい)。接続・読み取りなどの段階ごと。2xx の応答の本文の読み取りには、全体の期限としても使う |
+| `LLM_MAX_COMPLETION_TOKENS` | 4,096 | 128,000 | 1 回の出力トークン数の上限(推論トークンを含む。仮値。下限 1) |
 | `SUMMARY_INPUT_MAX_CHARS` | 30,000 | 1,000,000 | LLM に渡す本文の先頭からの文字数(下限 1) |
 
 ### 設定どうしの整合条件
@@ -153,6 +155,12 @@ uv lock --check              # uv.lock が pyproject.toml と一致している�
 - `MAX_BATCH_BYTES` × 4/3 ≤ `MAX_REQUEST_BODY_BYTES`(base64 は元の約 4/3 倍になる。バッチ合計の上限まで届くリクエストが、ボディの上限で先に拒否されないように)。したがって `MAX_BATCH_BYTES` を 75 MiB より大きくするなら、`MAX_REQUEST_BODY_BYTES` も上げる(既定の 100 MiB の場合)。`MAX_RAW_BYTES` を 64〜75 MiB にするときに上げる必要があるのは、`MAX_BATCH_BYTES` だけ
 - `SUMMARY_RESCAN_MAX_INTERVAL_SECONDS` ≥ `SUMMARY_RESCAN_MIN_INTERVAL_SECONDS`
 - `DELETION_POLL_BACKOFF_MAX_SECONDS` ≥ `DELETION_POLL_INTERVAL_SECONDS`
+
+`SUMMARY_ENABLED=true` のときは、次も検査する(空文字は未設定とみなす。無効なら検査せず、通信もしない。通信による確認はしない)。
+
+- `LLM_BASE_URL` は `http` か `https` で、ホストがあり、ポートが妥当で、認証情報・クエリ・フラグメント・空白を含まない
+- `LLM_MODEL` がある
+- `LLM_API_KEY` は、空白・制御文字・非 ASCII を含まない
 
 ## 4. API
 
@@ -191,8 +199,8 @@ uv lock --check              # uv.lock が pyproject.toml と一致している�
 
 起動順(module 5.6。障害時の扱いは arch 12 章):
 
-1. 設定の読み込み。要約が有効で LLM プロバイダが未設定なら起動を失敗させる
-2. OpenSearch のクライアント(通常用と `delete_by_query` 専用の 2 つ)の作成
+1. 設定の読み込み。要約が有効で LLM の接続設定が欠けているか不正なら起動を失敗させる(3 章。プロキシ・証明書の環境設定が不正で LLM のクライアントを作れないときも、固定文で失敗する)
+2. OpenSearch のクライアント(通常用と `delete_by_query` 専用の 2 つ)と、LLM のクライアント(要約が有効なときだけ)の作成
 3. **起動時の整理**: `finish_received_at` があり終端状態でない削除結果(待機中・判定中・実行中)を `failed`(理由 `indexer_restart`)にする。**再起動前に受理した削除は再開されず、削除は次のクロールに委ねる**(保存した ID 一覧は同じ書き込みで削除する)。`finish_received_at` のない `running` は触れず、次の開始通知で `superseded` になる
 4. 削除ワーカーの起動(整理より先に始めると、再起動前の削除を再開してしまう)
 5. 要約ワーカーの起動(有効時のみ。起動時の再走査の要請を含み、受け付けと並行して進む)
@@ -200,7 +208,13 @@ uv lock --check              # uv.lock が pyproject.toml と一致している�
 
 **1〜5 が終わるまでは、`/healthz` を含むすべてのパスが 503 `unavailable`(`retryable=true`)を返す**(二重の防御。実際には uvicorn がアプリケーションの起動完了まで接続自体を受け付けないので、外からは接続拒否に見える)。
 
-停止(SIGTERM)は逆順: 受け付けを止め、要約ワーカー、削除ワーカーの順に止め、OpenSearch の接続を閉じる。ワーカーは実行中の処理(削除は 1 バッチ、要約は 1 件)を終えてから止まる(それぞれ最大 10 秒待つ)。途中だった削除結果は `running` のまま残り、次回の起動時の整理で `failed`(`indexer_restart`)になる。削除は期限(TTL)方式のため、遅れるだけで安全(arch 9.9)。プロセスの終了コードは、コンテナで PID 1 として動くときは、uvicorn が再送した SIGTERM が無視されるため **0** になる(`docker run --init` など PID 1 でなければ 143)。停止処理が走ったかは、ログで確認できる。
+停止(SIGTERM)は逆順: 受け付けを止め、要約ワーカー、削除ワーカーの順に止め、OpenSearch と LLM の接続を閉じる。ワーカーは実行中の処理(削除は 1 バッチ、要約は 1 件)を終えてから止まる(それぞれ最大 10 秒待つ)。途中だった削除結果は `running` のまま残り、次回の起動時の整理で `failed`(`indexer_restart`)になる。削除は期限(TTL)方式のため、遅れるだけで安全(arch 9.9)。プロセスの終了コードは、コンテナで PID 1 として動くときは、uvicorn が再送した SIGTERM が無視されるため **0** になる(`docker run --init` など PID 1 でなければ 143)。停止処理が走ったかは、ログで確認できる。
+
+LLM の応答を待っている間に停止した場合は、次のとおり。
+
+- 要約ワーカーは、並列の 1 本ごとに順に最大 10 秒待つ。要約の待ちは最大で 10 秒 × `SUMMARY_CONCURRENCY` で、並列数が 2 以上なら、削除ワーカーの待ちと合わせて停止猶予の 30 秒に達しうる(超えると SIGKILL される)
+- 待ちの間に応答が届けば、成功は書き戻しを 1 回試み(`generated` になりうる)、失敗は再試行せず `pending` のまま残る。次の文書は処理しない
+- 待ちを超えると LLM のクライアントを閉じて先へ進むが、**閉じても応答待ちは中断しない**。文書は `pending` のまま残り、次回の起動時の再走査で再開する(プロセス終了で応答待ちが打ち切られることは、コードからの推測で未確認)
 
 ログは標準エラー出力に `日時 レベル ロガー名 メッセージ` の形式で出す。アクセスログはメソッド・ルートのテンプレート・ステータス・所要時間だけで、実際のパス(ID を含む)・本文・秘密値は出さない。
 
@@ -267,8 +281,13 @@ Crawler の義務の要点(詳細は api 4.1・4.4):
 ## 7. 要約
 
 - 既定は無効(`SUMMARY_ENABLED=false`)で、LLM を呼ばない。登録した文書は `summary_status=disabled` になる
-- **有効にすると起動に失敗する**(LLM の具体プロバイダが未実装のため。`StartupError`)
-- 有効化後の既存の `disabled` 文書の一括生成は実装していない。要約ロジックやモデルを変えたとき・要約を有効にした後は、`rewrite_mode=true` でクロールして再登録する(arch 4.3・7.5)
+- 有効にすると、OpenAI 互換の `POST {LLM_BASE_URL}/chat/completions` を呼ぶ(送るのは `model`・`messages`・`max_completion_tokens`。リダイレクトは追わない)。compose での接続先ごとの設定例は `deploy/compose/README.md` の「要約(LLM)」
+- **外部送信**: 文書のタイトルと本文の先頭(下の `SUMMARY_INPUT_MAX_CHARS`)が接続先に送られる。設定は全データソース共通で、ソースや文書ごとの除外はできない。有効な間に登録された文書と、`pending` の文書はすべて送られる。送れない文書があるなら有効にしない。有効化は明示的に行う。外部の接続先には HTTPS を使い、HTTP は信頼できるローカル・閉域の環境だけにする(API キーと本文が暗号化されない)。環境変数のプロキシ設定(`HTTP_PROXY`・`HTTPS_PROXY`・`NO_PROXY` など)に従うので、プロキシ経由で通信することがある
+- **料金**: 有料の接続先では、文書ごとの生成に料金がかかる。クライアントは 1 回だけ送り、再試行はワーカーが行う。直らない失敗は、再走査のたびに文書ごとに最大 `SUMMARY_MAX_ATTEMPTS` 回、繰り返し送る。打ち切り・拒否・タイムアウトなどは、そのつど課金されうる。止めるには、`SUMMARY_ENABLED=false` にして再起動する
+- **出力の打ち切り**: 出力が `LLM_MAX_COMPLETION_TOKENS` に達して本文が空なら失敗にする(ログの理由は `the output was truncated by max_completion_tokens before any text`)。同じ課金が繰り返されるので、値を上げる。本文があれば、途中で切れていても採用する
+- **失敗の扱い**: 接続失敗・タイムアウト・2xx 以外・不正な応答・2 MiB を超える応答・圧縮された応答(圧縮は受け付けない)は、文書を `pending` のまま残す。LLM クライアントがログに出すのは失敗の種別・HTTP ステータス・例外のクラス名・固定文と、2xx 以外の応答の `error_type`・`error_code`(LLM クライアントが持つ一覧 `KNOWN_ERROR_LABELS` の値だけ。それ以外は `-`)だけ(ワーカーは別に `document_id` を出す)。HTTP 429 は `error_code` でレート制限と残高不足を区別する(例 `credit_balance_exhausted` は残高不足で、追加するまで直らないが、再試行と再走査は続く)
+- **モデル識別子**: `summary_model` には応答の `model` を保存する(なければ `LLM_MODEL`)
+- 有効化後の既存の `disabled` 文書の一括生成は実装していない。要約を有効にした後や、モデル・接続先を変えて作り直したいときは、設定を変えて再起動してから、`rewrite_mode=true` でクロールして再登録する(arch 4.3・7.5)。対象ソースの全文書が再び送信され、課金される(指定方法は `deploy/compose/README.md`)
 - 要約の入力は本文の**先頭 `SUMMARY_INPUT_MAX_CHARS`(既定 30,000)文字だけ**。仮値で、モデルを選定した後に見直す(arch U-9)
 - 生成・書き戻しが `SUMMARY_MAX_ATTEMPTS` 回で直らない文書は `pending` のまま残り(`failed` へは遷移しない)、再走査で再び試す。再走査は起動時に即時に 1 回、以後は書き戻しの成功がない限り間隔を `SUMMARY_RESCAN_MIN_INTERVAL_SECONDS` から倍々で `SUMMARY_RESCAN_MAX_INTERVAL_SECONDS`(既定 1 時間)まで伸ばしながら続ける(成功でリセット)
 
@@ -290,12 +309,12 @@ Crawler の義務の要点(詳細は api 4.1・4.4):
   - `ttl` が 0・負値・クロール時間より短いと、今回のクロールが見た文書も削除対象になりうる(特に `min_delete_count` 以下の小さなソースでは、割合ルールも素通りする)。`ttl` に追加の条件を入れていない(ユーザー判断。設計書 arch 9.8 の式のとおり)
 - **判定時の `MalformedRecordError` が待ち行列の先頭を詰まらせる**: 待機中の削除結果の必須項目の欠落など、再試行しても直らない異常があると、その結果より後ろの全ソースの削除が止まる(削除しない側に倒れる。遅れるだけで安全)。外部からの改変かバグのときだけ起きる。**WARNING `deletion processing failed: crawl_id=... error=MalformedRecordError ...` を監視する**。不正な記録は一覧から除外され `running` のまま残る(record_id だけがログに出る)
 - **判定フェーズの全体異常**(OpenSearch の障害など): 結果は `running` のまま、走査ごとにやり直す。待ちは `DELETION_POLL_INTERVAL_SECONDS` から倍々で `DELETION_POLL_BACKOFF_MAX_SECONDS` まで伸ばし、連続失敗の 1・2・4・8… 回目だけ WARNING を出す。連続失敗で `failed` にはしない(上限なし)
-- **要約**: 7 章のとおり、LLM 未実装のため有効化できない・先頭の一部だけを要約する・メンテナンス解除後の再開が最悪で上限間隔遅れる
+- **要約**: 7 章のとおり、先頭の一部だけを要約する・直らない失敗は繰り返し送る・メンテナンス解除後の再開が最悪で上限間隔遅れる
 - **巨大な HTML の処理時間**: 小さな要素が大量にある 20 MiB 級の HTML は、抽出に約 40 秒かかる(同じ大きさのテキストは約 0.5 秒)。登録はソース単位のロックを握ったまま抽出するため、その間、同じソースの `last-seen` と登録が待たされ、Crawler のタイムアウトと再送が重なりうる(正しさには影響しない)
 - **抽出**: 対応は txt・Markdown・HTML・PDF。文字コードは UTF-8(BOM 可)の厳密デコード → CP932 の厳密デコードのみで、どちらも失敗すれば `extract_failed`(UTF-16・EUC-JP などの誤判定は完全には防げず、文字化けした本文として登録されうる)。日本語 PDF の抽出品質は未検証
 - **メンテナンスフラグの不正値は fail-closed**(6 章)。形式は Crawler 設計の確定時に再確認する。不正値のままだと削除と要約の書き戻しが止まり続ける
 - **`ValueError`**: ドメインの形式不正以外の `ValueError`(バグなど)も 400 `invalid_request` になり、Crawler には「リクエスト不正」としか伝わらない。サーバ側の手がかりは WARNING `domain rejected the request: error=... origin=ファイル:行 関数名`
-- **ログ**: `opensearch`・`opensearchpy`(`.trace`・`.helpers` を含む)・`urllib3` のロガーは**ERROR 以上しか出ない**(ID を含む URL・本文を出さないため。`LOG_LEVEL=DEBUG` でも同じ)。ライブラリ由来の警告(接続の死活など)は出ない。500 のログは `error`・`error_type`・`origin` だけを出す。`crawl_id` は本文でも秘密でもないジョブ ID なので、`crawl_runs` のログ(削除の完了・失敗、未知の `crawl_id` の終了通知など)には出る。API 層のログには ID を出さない
+- **ログ**: `opensearch`・`opensearchpy`(`.trace`・`.helpers` を含む)・`urllib3`・`httpx2`・`httpcore2` のロガーは**ERROR 以上しか出ない**(ID を含む URL・本文を出さないため。`LOG_LEVEL=DEBUG` でも同じ)。ライブラリ由来の警告(接続の死活など)は出ない。500 のログは `error`・`error_type`・`origin` だけを出す。`crawl_id` は本文でも秘密でもないジョブ ID なので、`crawl_runs` のログ(削除の完了・失敗、未知の `crawl_id` の終了通知など)には出る。API 層のログには ID を出さない
 - **404 の応答が JSON の配列・文字列・`null` のとき**(`Content-Type: application/json`): opensearch-py が想定外の例外(`AttributeError`)を送出し、通常の失敗の経路(`TransportError`)を外れる。API では 500 `internal_error` になる(ログは `origin` だけで、本文・ID は出ない)。OpenSearch 本体はこの形を返さないが、プロキシ・誤設定のエンドポイントが返しうる。実機確認(U-31)の対象
 - **同一の `crawl_id`** を別の `source_id` で同時に開始通知すると、結果の作成が競合しうる(`crawl_id` はジョブ ID で一意という前提。単一 Crawler の MVP では起きない)
 
@@ -305,7 +324,8 @@ Crawler の義務の要点(詳細は api 4.1・4.4):
 
 - OpenSearch アクセス層と LLM は**インメモリの fake** に差し替える(`tests/fakes/`)。fake は `_seq_no` の楽観ロック、refresh による可視性、`delete_by_query` の競合を模擬し、409 の再現や割り込みのフック、応答の差し替え、実行ゲートを備える。時計は固定
 - OpenSearch の実クライアント(opensearch-py)を通る経路(ログへの漏洩、404 の本文の形の分類、接続エラー)は、**127.0.0.1 のローカル HTTP スタブ**で確認する(`tests/infrastructure/opensearch/`)
+- LLM のクライアントは、**127.0.0.1 のローカル HTTP スタブ**で確認する(`tests/infrastructure/llm/`)。外部の API と実キーは使わない
 - 競合・順序の問題は、実際の同時実行に頼らず、フック・ゲート・直列キュー制御で決定的に再現する(arch 16.1)。起動順・ログ・API は FastAPI の `TestClient` で確認する
 - ログへの本文・秘密情報の漏洩(R9)は、センチネル文字列を使って全ロガーの出力を検査する(起動時の設定エラーは、`python -m loreley_indexer.main` を子プロセスで起動して標準エラー出力も検査する)。依存ルール(module の R1〜R9)は import を AST で検査する(R6〜R8 は部分検査)
-- **fake の限界**: fake は設計書の理解を再現したもので、実 OpenSearch と食い違うことがある。U-31 の一部(painless の Update、日時の正規化と date 型での受理、`update` の 404 の本文、ソース削除の `delete_by_query` と実行前 refresh、`search_after` と `document_id` のソート)は結合テスト(OpenSearch 2.19.7 と 3.9.0、`tests/integration/indexer/`)で実機確認した(結果は `docs/v0.x/test-results/indexer-integration.md`)。次は実機でしか確認できず、**未実施(U-31)**: 競合(409)時の `_seq_no` による楽観ロックの動作と存在しない文書への `if_seq_no` 付き操作の応答(基本の `if_seq_no` 条件付き操作は確認済み)、`delete_by_query` の再実行の上限の数値(K48)、`delete_by_query` の競合と `version_conflicts`・タイムアウトの再送抑止、`retry_on_conflict`、`_reindex`、シャードの部分失敗の応答形(refresh・検索・件数)、404 の本文の形のうち `result:not_found` と、`update` 系・書き込み系の `index_not_found_exception`(`update` の `document_missing_exception` と `found:false` は確認済み。Status API の GET での `index_not_found_exception` は手動で再現して観測した。結果は `docs/v0.x/test-results/indexer-integration.md`)。なお「`Instant` で比較しているか」までは、結合テストでは判別できない(Indexer が固定幅 UTC・ミリ秒へ正規化してから比較するため、文字列比較と同値)。実 LLM・実 Crawler との接続、実 uvicorn 経由の接続切断も未確認
+- **fake の限界**: fake は設計書の理解を再現したもので、実 OpenSearch と食い違うことがある。U-31 の一部(painless の Update、日時の正規化と date 型での受理、`update` の 404 の本文、ソース削除の `delete_by_query` と実行前 refresh、`search_after` と `document_id` のソート)は結合テスト(OpenSearch 2.19.7 と 3.9.0、`tests/integration/indexer/`)で実機確認した(結果は `docs/v0.x/test-results/indexer-integration.md`)。次は実機でしか確認できず、**未実施(U-31)**: 競合(409)時の `_seq_no` による楽観ロックの動作と存在しない文書への `if_seq_no` 付き操作の応答(基本の `if_seq_no` 条件付き操作は確認済み)、`delete_by_query` の再実行の上限の数値(K48)、`delete_by_query` の競合と `version_conflicts`・タイムアウトの再送抑止、`retry_on_conflict`、`_reindex`、シャードの部分失敗の応答形(refresh・検索・件数)、404 の本文の形のうち `result:not_found` と、`update` 系・書き込み系の `index_not_found_exception`(`update` の `document_missing_exception` と `found:false` は確認済み。Status API の GET での `index_not_found_exception` は手動で再現して観測した。結果は `docs/v0.x/test-results/indexer-integration.md`)。なお「`Instant` で比較しているか」までは、結合テストでは判別できない(Indexer が固定幅 UTC・ミリ秒へ正規化してから比較するため、文字列比較と同値)。LLM は OpenAI(`gpt-6-luna`)との接続だけを確認した(短いサンプル 3 件。Ollama・Claude と長い文書は未確認)。実 Crawler との接続、実 uvicorn 経由の接続切断も未確認
 - Dockerfile は、ビルドと同じ手順(`uv sync --locked --no-dev --no-install-project`、起動、`/healthz`、SIGTERM)をローカルで再現して確認した。`docker build apps/indexer` は成功し、イメージの非 root での実行・依存(dev 依存と `uv` を含まない)・`HEALTHCHECK` の定義・URL 未設定での起動エラー(秘密値が出ない)を確認した。ベースイメージ(Python 3.12.16)のコンテナ内で全テストが通ることも確認した。OpenSearch に接続しての実コンテナの起動は、compose(`deploy/compose/`、OpenSearch 2.19.7 と 3.9.0)で確認した(結果は `docs/v0.x/test-results/indexer-integration.md`)

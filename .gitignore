@@ -25,3 +25,5 @@ tests/integration/*/data/
 
 # 人間向けに書き直した派生文書(human-readable-writing スキルの出力先。正式な文書ではない)
 human-readable/
+# エディタのスワップファイル(.env の内容が入るため)
+deploy/compose/.env.sw?

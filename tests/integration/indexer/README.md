@@ -65,7 +65,7 @@ scripts/run-indexer-integration-test.sh -k deletion      # 名前に deletion �
 | `LORELEY_IT_WAIT_TIMEOUT_SECS` | `300` | 起動後の待機の上限(秒)。1 以上の整数 |
 | `LORELEY_IT_PYTEST_CMD` | `uv run --project tests/integration/indexer pytest tests/integration/indexer -v` | pytest を起動するコマンド全体の置き換え(空白区切り。スクリプトの引数はこの後ろに付く)。**uv が使えない環境で、用意済みの venv の pytest を使うための逃げ道**で、通常は指定しない。指定すると uv の事前確認を省略する |
 
-`OPENSEARCH_VERSION`・`OPENSEARCH_HEAP_SIZE`・`INDEXER_LOG_LEVEL` などの compose の変数は、そのまま compose に渡る(`deploy/compose/.env.example`)。ただしホスト側ポート・テストの接続先 URL(`LORELEY_IT_{OPENSEARCH,INDEXER}_URL`)・削除記録と検索エイリアスの索引名はスクリプトが固定する。
+`OPENSEARCH_VERSION`・`OPENSEARCH_HEAP_SIZE`・`INDEXER_LOG_LEVEL` などの compose の変数は、そのまま compose に渡る(`deploy/compose/.env.example`)。ただしホスト側ポート・テストの接続先 URL(`LORELEY_IT_{OPENSEARCH,INDEXER}_URL`)・削除記録と検索エイリアスの索引名はスクリプトが固定する。要約(LLM)の `INDEXER_SUMMARY_ENABLED`・`INDEXER_LLM_*` もスクリプトが固定する(常に無効。API キーは渡さない)。`docker compose` を手動で実行する場合は `deploy/compose/.env` の値が使われるので、要約を有効にした `.env` があると文書が外部に送られる。
 
 ### 手動で実行する(スタックを起動して pytest を直接実行する)
 

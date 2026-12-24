@@ -21,7 +21,7 @@ from loreley_indexer.crawl_runs.lifecycle import DeletionReason, DeletionStatus
 from loreley_indexer.documents import Summarization
 from loreley_indexer.infrastructure.llm import DisabledLlmClient
 from loreley_indexer.infrastructure.opensearch import OpenSearchUnavailableError
-from loreley_indexer.main import Backends, StartupError, build_application, create_backends
+from loreley_indexer.main import Backends, build_application, create_backends
 from tests.api.factories import START_PATH, make_settings, start_json
 from tests.crawl_runs.deletion.scenario import (
     EXPIRED_AT,
@@ -39,6 +39,7 @@ from tests.fakes.in_memory_search_index import InMemorySearchIndex
 from tests.fakes.in_memory_store import InMemoryStore
 from tests.fakes.llm import FakeLlmClient
 from tests.fakes.waiting import wait_until
+from tests.infrastructure.llm.chat_stub import ChatReply, chat_stub, completion_body
 
 WAIT_SECONDS = 5.0
 
@@ -413,21 +414,7 @@ def test_the_connections_are_closed_even_when_the_startup_fails(
     assert closed_connections == ["closed"]
 
 
-# --- 要約(要件: 有効かつプロバイダ未設定なら起動失敗) ---
-
-
-def test_summarization_enabled_without_a_provider_fails_the_startup(
-    search_index: InMemorySearchIndex, deletions_store: InMemoryStore, jobs_store: InMemoryStore
-) -> None:
-    backends = Backends(
-        search_index=search_index,
-        deletions_store=deletions_store,
-        jobs_store=jobs_store,
-        llm=DisabledLlmClient(),
-    )
-
-    with pytest.raises(StartupError, match="no LLM provider is configured"):
-        build_application(make_settings(summary_enabled=True), backends)
+# --- 要約 ---
 
 
 def test_summarization_disabled_starts_without_a_provider(
@@ -451,23 +438,49 @@ def test_summarization_disabled_starts_without_a_provider(
         assert [name for name in worker_threads() if name.startswith("summary")] == []
 
 
-def test_the_default_backends_have_no_provider_so_enabling_summarization_fails(
+def test_the_default_backends_have_no_llm_client_while_summarization_is_disabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """具体的なプロバイダは未実装。既定の窓口では、要約を有効にすると起動に失敗する。"""
-    settings = make_settings(summary_enabled=True)
+    """無効なら、接続の設定があっても HTTP クライアントを作らない。"""
+    client_type = MagicMock()
+    monkeypatch.setattr(main_module, "OpenAICompatibleLlmClient", client_type)
 
-    with pytest.raises(StartupError):
-        build_application(settings, create_backends(settings))
+    backends = create_backends(make_settings(summary_enabled=False))
+
+    try:
+        assert isinstance(backends.llm, DisabledLlmClient)
+        client_type.assert_not_called()
+    finally:
+        backends.close_connections()
 
 
-def test_the_startup_error_message_has_no_setting_values() -> None:
-    settings = make_settings(summary_enabled=True, opensearch_password="SENTINEL-PASSWORD")
+def test_the_default_backends_summarize_with_the_configured_llm_and_close_it_on_shutdown(
+    search_index: InMemorySearchIndex,
+    deletions_store: InMemoryStore,
+    jobs_store: InMemoryStore,
+    clock: FixedClock,
+) -> None:
+    seed_pending(search_index, "doc-1")
+    with chat_stub(lambda: ChatReply(body=completion_body("from the stub"))) as stub:
+        settings = make_settings(summary_enabled=True, llm_base_url=stub.base_url)
+        backends = replace(
+            create_backends(settings),
+            search_index=search_index,
+            deletions_store=deletions_store,
+            jobs_store=jobs_store,
+        )
+        app = build_application(settings, backends, clock=clock)
 
-    with pytest.raises(StartupError) as error_info:
-        build_application(settings, create_backends(settings))
+        with TestClient(app):
+            assert wait_until(
+                lambda: search_index.source_of("doc-1")["summary_status"] == "generated"
+            )
 
-    assert "SENTINEL-PASSWORD" not in str(error_info.value)
+        assert search_index.source_of("doc-1")["summary"] == "from the stub"
+        assert search_index.source_of("doc-1")["summary_model"] == "stub-model-2026"
+        assert len(stub.requests) == 1
+        with pytest.raises(RuntimeError, match="closed"):
+            backends.llm.generate("after the shutdown")
 
 
 def test_the_started_summarization_rescans_pending_documents_at_startup(
@@ -634,22 +647,45 @@ def test_create_backends_with_real_clients_makes_two_distinct_clients_without_co
         backends.close_connections()
 
 
+def test_create_backends_closes_the_opensearch_clients_even_if_the_llm_client_fails_to_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    normal_client, delete_by_query_client, llm_client = MagicMock(), MagicMock(), MagicMock()
+    llm_client.close.side_effect = RuntimeError("cannot close")
+    monkeypatch.setattr(main_module, "create_opensearch_client", lambda config: normal_client)
+    monkeypatch.setattr(
+        main_module, "create_delete_by_query_client", lambda config: delete_by_query_client
+    )
+    monkeypatch.setattr(main_module, "OpenAICompatibleLlmClient", lambda config: llm_client)
+
+    backends = create_backends(make_settings(summary_enabled=True))
+    with pytest.raises(RuntimeError, match="cannot close"):
+        backends.close_connections()
+
+    normal_client.close.assert_called_once_with()
+    delete_by_query_client.close.assert_called_once_with()
+
+
 # --- create_app: ログの設定 ---
 
 
-def test_create_app_configures_the_logging_with_the_password_as_a_secret(
+def test_create_app_configures_the_logging_with_the_password_and_the_api_key_as_secrets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     configured: list[dict[str, Any]] = []
     monkeypatch.setattr(
         main_module, "configure_logging", lambda **kwargs: configured.append(kwargs)
     )
-    settings = make_settings(opensearch_password="SENTINEL-PASSWORD", log_level="DEBUG")
+    settings = make_settings(
+        opensearch_password="SENTINEL-PASSWORD",
+        llm_api_key="SENTINEL-API-KEY",
+        log_level="DEBUG",
+    )
 
     app = main_module.create_app(settings)
 
     assert isinstance(app, FastAPI)
-    assert configured == [{"level": "DEBUG", "secrets": ["SENTINEL-PASSWORD"]}]
+    assert configured == [{"level": "DEBUG", "secrets": ["SENTINEL-PASSWORD", "SENTINEL-API-KEY"]}]
 
 
 def test_create_app_without_a_password_passes_no_secrets(monkeypatch: pytest.MonkeyPatch) -> None:

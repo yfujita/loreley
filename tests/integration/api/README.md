@@ -85,6 +85,8 @@ scripts/run-api-integration-test.sh -k test_80       # Search API(SIT-80 以降)
 - `LORELEY_IT_ALLOW_COMPOSE_CONTROL=1`: 障害系の許可
 - `CRAWLER_DOCUMENTS_DIR`: `tests/integration/api/data` の絶対パス
 
+要約(LLM)の `INDEXER_SUMMARY_ENABLED`・`INDEXER_LLM_*` もスクリプトが固定する(常に無効。API キーは渡さない)。`docker compose` を手動で実行する場合は `deploy/compose/.env` の値が使われるので、要約を有効にした `.env` があると文書が外部に送られる。
+
 テストが読む環境変数(スクリプトが渡す。pytest を直接実行するときは自分で渡す): `LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,API}_URL`(接続先。既定は `http://127.0.0.1:{9203,8000,8001,8080}`)、索引名 4 つ、`CRAWLER_DOCUMENTS_DIR`(未指定は `tests/integration/api/data`)、`LORELEY_IT_ALLOW_COMPOSE_CONTROL`。Search のシナリオ(SIT)が足した環境変数は、上の `LORELEY_IT_SEARCH_HEAVY`・`LORELEY_IT_SEARCH_MEASURE` だけ(合成文書の書き込みは `LORELEY_IT_OPENSEARCH_URL` の接続先を、下の安全条件で確認してから使う)。
 
 ### 手動で実行する(スタックを起動して pytest を直接実行する)

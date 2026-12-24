@@ -190,6 +190,35 @@ def test_an_inconsistent_setting_reports_the_check_name_without_the_values(
     assert all(value not in everything_shown_of(error) for value in values.values())
 
 
+# --- LLM の接続設定(要約が有効なとき) ---
+
+SECRET_API_KEY = "SENTINEL-API-KEY"
+VALID_LLM = {"llm_base_url": "http://127.0.0.1:9/v1", "llm_model": "m"}
+
+
+@pytest.mark.parametrize(
+    ("values", "check_name"),
+    [
+        ({"llm_base_url": ""}, "llm_base_url_missing"),
+        ({"llm_base_url": "http://user:SENTINEL-URLPW@host/v1"}, "llm_base_url_invalid"),
+        ({"llm_model": ""}, "llm_model_missing"),
+        ({"llm_api_key": f"{SECRET_API_KEY} x"}, "llm_api_key_invalid"),
+    ],
+)
+def test_an_unusable_llm_setting_reports_the_check_name_without_the_values(
+    monkeypatch: pytest.MonkeyPatch, values: dict[str, str], check_name: str
+) -> None:
+    error = startup_error_of(
+        monkeypatch,
+        opensearch_url="http://opensearch:9200",
+        summary_enabled="true",
+        **{**VALID_LLM, "llm_api_key": SECRET_API_KEY, **values},
+    )
+
+    assert str(error) == f"invalid settings: settings: {check_name}"
+    assert "SENTINEL" not in everything_shown_of(error)
+
+
 # --- OpenSearch の接続設定(URL)が不正 ---
 # URL を解釈できないと、標準ライブラリ・opensearch-py の `ValueError` は URL の一部(認証情報を含む
 # netloc、ポートの値)をメッセージに入れる。`create_backends` が固定文の `StartupError` にする。
@@ -223,8 +252,11 @@ def test_an_invalid_connection_url_is_a_fixed_startup_error(
 # --- 実際のプロセス ---
 
 
-def run_indexer(**values: str) -> subprocess.CompletedProcess[str]:
+def run_indexer(
+    extra_environment: dict[str, str] | None = None, **values: str
+) -> subprocess.CompletedProcess[str]:
     environment = {PREFIX + name.upper(): value for name, value in values.items()}
+    environment.update(extra_environment or {})
     environment["PYTHONPATH"] = str(SOURCE_DIRECTORY)  # インストールされていなくても import できる
     # `timeout` を超えると `run` が子プロセスを kill する(ハングしても、テストは止まる)。
     return subprocess.run(
@@ -319,3 +351,22 @@ def test_the_process_that_cannot_reach_opensearch_fails_without_showing_the_pass
     assert "Application startup failed" in result.stderr
     # 種別名だけで、接続先の詳細・認証情報は出ない。
     assert "OpenSearchUnavailableError: connection_error" in result.stderr
+
+
+def test_the_process_with_an_unusable_proxy_fails_without_showing_the_proxy_password() -> None:
+    """パスワードに `/` があると、ライブラリの例外にはその手前までが出る。"""
+    result = run_indexer(
+        {"HTTPS_PROXY": "http://user:SENTINEL-PW/REST@proxy:80"},
+        opensearch_url="http://opensearch:9200",
+        summary_enabled="true",
+        llm_base_url="http://llm.invalid/v1",
+        llm_model="m",
+    )
+
+    output = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert "SENTINEL" not in output
+    assert last_line_of(result.stderr) == (
+        "StartupError: invalid LLM client environment (check the proxy and certificate settings)"
+    )
+    assert "During handling of the above exception" not in output

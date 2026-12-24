@@ -1,14 +1,15 @@
 """エントリポイント: 依存の組み立て、起動順、停止(module 3章、5.6。arch 12章)。
 
 起動順(FastAPI の lifespan):
-1. 設定の読み込み(`Settings`)。要約が有効なのに LLM のプロバイダが未設定なら、起動を失敗させる。
-2. OpenSearch のクライアント(通常と `delete_by_query` 専用の 2 つ)とアダプタ。
+1. 設定の読み込み(`Settings`)。要約が有効なのに LLM の接続設定が欠けているか不正なら、起動を
+   失敗させる。
+2. OpenSearch のクライアント(通常と `delete_by_query` 専用の 2 つ)とアダプタ、LLM のクライアント。
 3. 各機能の組み立て。`CrawlRuns` の `wake` と削除ワーカーは同じイベントでつなぐ。
 4. 未完了の削除結果の整理(`fail_unfinished_crawls_after_restart`)を、HTTP の受け付けの前に 1 回。
 5. 削除ワーカーの起動。整理の後に始める(先に始めると、再起動前に受理した削除を再開してしまう)。
 6. 要約ワーカーの起動(起動時の再走査の要請を含む。受け付けと並行して進む)。
 7. HTTP の受け付けの開始(`ready` を立てる。`/healthz` が 200 を返す)。
-停止は逆順(受け付けの停止、要約ワーカー、削除ワーカー、OpenSearch の接続)。
+停止は逆順(受け付けの停止、要約ワーカー、削除ワーカー、OpenSearch と LLM の接続)。
 
 uvicorn は単一プロセス(ワーカー数 1)で動かす。ソース単位のロック・削除ワーカー・起床通知は
 プロセス内のため、複数プロセスは対象外(arch 13.2)。
@@ -33,7 +34,12 @@ from loreley_indexer.config import Settings
 from loreley_indexer.crawl_runs import AdmissionChecker, CrawlRuns, create_deletion_manager
 from loreley_indexer.documents import DocumentRegistrar, LastSeenUpdater, create_summarization
 from loreley_indexer.documents.extraction import TextExtractor
-from loreley_indexer.infrastructure.llm import DisabledLlmClient, LlmClient
+from loreley_indexer.infrastructure.llm import (
+    DisabledLlmClient,
+    LlmClient,
+    LlmClientEnvironmentError,
+    OpenAICompatibleLlmClient,
+)
 from loreley_indexer.infrastructure.opensearch import (
     OpenSearchSearchIndexRepository,
     OpenSearchStore,
@@ -67,13 +73,13 @@ class Backends:
     deletions_store: StoreRepository
     jobs_store: StoreReader  # `loreley-jobs` は読み取りのみ(R6)
     llm: LlmClient
-    close_connections: Callable[[], None] = lambda: None  # 停止時に、OpenSearch の接続を閉じる
+    close_connections: Callable[[], None] = lambda: None  # 停止時に、外部との接続を閉じる
 
 
 def create_backends(settings: Settings) -> Backends:
     """OpenSearch のクライアントを 2 つ作る。`delete_by_query` は専用(タイムアウトで再送しない)。
 
-    LLM は、具体的なプロバイダが未実装のため、無効な既定の実装(呼ぶと例外)を使う。
+    LLM は、要約が無効なら HTTP クライアントを作らず、呼ぶと例外になる実装を使う。
     """
     # URL を解釈できないと、標準ライブラリや opensearch-py の `ValueError` は URL の一部(認証情報を
     # 含む netloc やポートの値)をメッセージに入れる。起動前の例外は標準エラー出力へそのまま出る
@@ -90,6 +96,15 @@ def create_backends(settings: Settings) -> Backends:
     if not is_connection_valid:
         raise StartupError(INVALID_CONNECTION_MESSAGE)
 
+    llm_client = _create_llm_client(settings) if settings.summary_enabled else None
+
+    def close_connections() -> None:
+        try:
+            if llm_client is not None:
+                llm_client.close()
+        finally:
+            close_clients(client, delete_by_query_client)
+
     index_names = settings.index_names()
     return Backends(
         search_index=OpenSearchSearchIndexRepository(
@@ -101,17 +116,23 @@ def create_backends(settings: Settings) -> Backends:
         ),
         deletions_store=OpenSearchStore(client, index_names.deletions),
         jobs_store=OpenSearchStore(client, index_names.jobs),
-        llm=DisabledLlmClient(),
-        close_connections=lambda: close_clients(client, delete_by_query_client),
+        llm=llm_client if llm_client is not None else DisabledLlmClient(),
+        close_connections=close_connections,
     )
+
+
+def _create_llm_client(settings: Settings) -> OpenAICompatibleLlmClient:
+    try:
+        return OpenAICompatibleLlmClient(settings.llm_config())
+    except LlmClientEnvironmentError as error:
+        message = str(error)
+    raise StartupError(message)
 
 
 def build_application(
     settings: Settings, backends: Backends, *, clock: Clock | None = None
 ) -> FastAPI:
     """機能を組み立てて、FastAPI アプリケーションを作る。起動・停止は lifespan で行う。"""
-    if settings.summary_enabled and isinstance(backends.llm, DisabledLlmClient):
-        raise StartupError("summarization is enabled but no LLM provider is configured")
     clock = clock if clock is not None else SystemClock()
 
     wake_event = threading.Event()
@@ -193,10 +214,10 @@ def build_application(
 
 def create_app(settings: Settings) -> FastAPI:
     """ログの設定、外部システムへの窓口、機能の組み立てを行う。"""
-    password = settings.opensearch_password
+    secrets = (settings.opensearch_password, settings.llm_api_key)
     configure_logging(
         level=settings.log_level,
-        secrets=[password.get_secret_value()] if password is not None else [],
+        secrets=[secret.get_secret_value() for secret in secrets if secret is not None],
     )
     return build_application(settings, create_backends(settings))
 
