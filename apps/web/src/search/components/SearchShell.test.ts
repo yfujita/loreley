@@ -1,7 +1,7 @@
 // 画面の形(SFE v0.2 4.3)。`data-view` を切り替えても中の要素を作り直さない。
 import { describe, expect, it } from 'vitest'
 
-import jumpUrl from '@/search/assets/mascot/mascot-jump.jpg'
+import jumpUrl from '@/shared/assets/mascot/mascot-jump.jpg'
 
 import { mountSearch } from '../../../tests/support/search/mount'
 import SearchShell from './SearchShell.vue'

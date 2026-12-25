@@ -80,6 +80,38 @@ describe('未入力', () => {
   })
 })
 
+describe('Chat View への導線(CEP-02)', () => {
+  const chatLink = (wrapper: VueWrapper) => wrapper.find('a[href="/chat/"]')
+
+  it('有効なときだけ出す', async () => {
+    respondWithSources()
+    stub.respondChatStatusWith(
+      jsonResponse({ enabled: true, llm_host: 'llm.example.com', llm_model: 'm' }),
+    )
+
+    const { wrapper } = await mountPage()
+
+    expect(chatLink(wrapper).text()).toBe('チャットで質問')
+  })
+
+  it.each([
+    ['無効', jsonResponse({ enabled: false, llm_host: null, llm_model: null })],
+    ['読み込みに失敗', apiErrorResponse(502, 'bad_gateway')],
+  ])('%sなら出さず、再試行もしない', async (_name, response) => {
+    respondWithSources()
+    let statusRequests = 0
+    stub.respondChatStatusWith((request) => {
+      statusRequests++
+      return response(request)
+    })
+
+    const { wrapper } = await mountPage()
+
+    expect(chatLink(wrapper).exists()).toBe(false)
+    expect(statusRequests).toBe(1)
+  })
+})
+
 describe('検索の実行', () => {
   it('検索後の形になっても、入力欄は同じ要素でフォーカスが残る', async () => {
     respondWithSources()

@@ -2,9 +2,9 @@
 // Search View の画面の形(SFE v0.2 4.3、UI v0.2 4 章)。`header`(ロゴ・キャラクター・検索)と `main`。
 // 未入力と検索後は `data-view` と CSS だけで切り替える。要素を作り直すと、入力欄のフォーカスが外れる。
 // 中に置く部品は画面の形を知らないので、形と幅で変わる値は CSS のカスタムプロパティで渡す。
-import MascotImage from '@/search/components/MascotImage.vue'
-import SearchLogo from '@/search/components/SearchLogo.vue'
 import type { SearchView } from '@/search/lib/searchParams'
+import AppLogo from '@/shared/ui/AppLogo.vue'
+import MascotImage from '@/shared/ui/MascotImage.vue'
 
 defineProps<{
   view: SearchView
@@ -15,7 +15,11 @@ defineProps<{
 <template>
   <div class="search-shell" :data-view="view">
     <header class="search-shell__header">
-      <SearchLogo class="search-shell__logo" :view="view" />
+      <AppLogo class="search-shell__logo" label="検索" :size="view === 'idle' ? 'hero' : 'bar'" />
+      <!-- 後から現れても他の要素が動かないように、流れの外に置く(Tab の順はロゴの次、検索欄の前)。 -->
+      <div v-if="$slots['chat-link']" class="search-shell__chat-link">
+        <slot name="chat-link" />
+      </div>
       <div class="search-shell__search">
         <MascotImage v-if="isMascotShown" kind="jump" class="search-shell__mascot" />
         <slot name="search" />
@@ -64,6 +68,16 @@ defineProps<{
 }
 .search-shell__search {
   position: relative;
+}
+.search-shell__chat-link {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: var(--q-pad-x);
+}
+/* 上部バーの中で縦中央。 */
+.search-shell[data-view='results'] .search-shell__chat-link {
+  top: calc((var(--q-bar-h) - 36px) / 2);
 }
 /* 下端が検索欄の上端に 6px 重なり、検索欄の後ろに回る(UI v0.2 1.4)。 */
 .search-shell__mascot {
@@ -142,6 +156,10 @@ defineProps<{
   .search-shell[data-view='results'] .search-shell__search {
     grid-area: auto;
   }
+  /* ロゴの段(48px)の右端。 */
+  .search-shell[data-view='results'] .search-shell__chat-link {
+    top: 6px;
+  }
 }
 @media (max-width: 839px) {
   .search-shell {
@@ -171,12 +189,28 @@ defineProps<{
   .search-shell[data-view='idle'] .search-shell__search {
     margin-top: 24px;
   }
+  /* 右上はキャラクターと重なるので、左上に置く(文字の左端を余白に揃える)。 */
+  .search-shell[data-view='idle'] .search-shell__chat-link {
+    top: 8px;
+    right: auto;
+    left: 2px;
+  }
+  .search-shell[data-view='results'] .search-shell__chat-link {
+    top: 2px;
+  }
 }
 /* この幅では、176px のままだとロゴとの間が 40px に届かない(UI v0.2 4.4)。
    キャラクターだけを小さくし、上の余白(検索欄の位置)は変えない。 */
 @media (min-width: 600px) and (max-width: 667px) {
   .search-shell__mascot {
     --q-mascot-h: 120px;
+  }
+}
+/* 結果の上部バーでは導線がロゴと同じ段に並ぶので、狭い幅では左右の余白を詰める。字形の幅が OS で違う分の
+   余裕も見る(320px は、詰めないとロゴに重なる)。 */
+@media (max-width: 379px) {
+  .search-shell[data-view='results'] .search-shell__chat-link :deep(.v-btn) {
+    padding-inline: 4px;
   }
 }
 /* これより狭いと、字幅の広いフォントではキャラクターがロゴに重なる(本文フォントでロゴの幅が変わる)。 */

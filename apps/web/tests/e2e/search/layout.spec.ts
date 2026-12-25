@@ -65,7 +65,7 @@ async function openPage(page: Page, path: string) {
  * ロゴとキャラクターの間は、ロゴの幅を固定して、CSS で決めた配置だけを確かめる。
  */
 async function fixLogoWidth(page: Page, widthPx: number) {
-  await page.addStyleTag({ content: `.search-logo { width: ${widthPx}px }` })
+  await page.addStyleTag({ content: `.app-logo { width: ${widthPx}px }` })
 }
 
 test.describe('1280px', () => {

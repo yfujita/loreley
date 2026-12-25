@@ -1,4 +1,5 @@
-// Playwright 用の Search API のモック(SFE 9.2)。モックするのは `/api/search/v1/…` だけ。
+// Playwright 用の Search API のモック(SFE 9.2)。モックするのは `/api/search/v1/…` と、Search View が読む
+// Chat の状態(CEP-02。既定は「無効」)だけ。
 // 表にないパスへの要求は、先に登録された捕捉(shared/e2eTest.ts)に渡して、テストを失敗させる。
 import type { Page } from '@playwright/test'
 
@@ -23,12 +24,20 @@ export type SearchApiTable = {
   documents?: Responder
   /** SEP-02 `GET /documents/{document_id}` */
   document?: Responder
+  /** CEP-02 `GET /api/chat/v1/status`。指定しなければ「無効」を返す */
+  chatStatus?: Responder
 }
 
 const ENDPOINT_PATHS: Record<keyof SearchApiTable, (pathname: string) => boolean> = {
   sources: (pathname) => pathname === `${SEARCH_API_PREFIX}/sources`,
   documents: (pathname) => pathname === `${SEARCH_API_PREFIX}/documents`,
   document: (pathname) => pathname.startsWith(`${SEARCH_API_PREFIX}/documents/`),
+  chatStatus: (pathname) => pathname === '/api/chat/v1/status',
+}
+
+// 導線がない状態を既定にして、Chat を扱わないテストが未モックの要求で失敗しないようにする。
+const CHAT_DISABLED: MockedResponse = {
+  body: { enabled: false, llm_host: null, llm_model: null },
 }
 
 /** A 5.2 の形のエラー応答。 */
@@ -37,14 +46,15 @@ export function apiError(status: number, code: string, retryable = false): Mocke
 }
 
 export async function mockSearchApi(page: Page, table: SearchApiTable) {
-  const responders: SearchApiTable = { ...table }
+  const responders: SearchApiTable = { chatStatus: CHAT_DISABLED, ...table }
   const requests: Record<keyof SearchApiTable, URLSearchParams[]> = {
     sources: [],
     documents: [],
     document: [],
+    chatStatus: [],
   }
 
-  for (const endpoint of ['sources', 'documents', 'document'] as const) {
+  for (const endpoint of ['sources', 'documents', 'document', 'chatStatus'] as const) {
     await page.route(
       (url) => ENDPOINT_PATHS[endpoint](url.pathname),
       async (route) => {

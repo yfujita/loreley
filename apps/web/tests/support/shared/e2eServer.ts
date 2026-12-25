@@ -14,3 +14,7 @@ export const E2E_SEARCH_PORT = 15174
  * `/` と末尾スラッシュなしの `/search` は dev サーバーで 302・404 になるので、起動の確認にも使えない。
  */
 export const E2E_SEARCH_BASE_URL = `http://localhost:${E2E_SEARCH_PORT}/search/`
+
+/** Chat View の dev サーバー(`npm run dev:chat`)。 */
+export const E2E_CHAT_PORT = 15175
+export const E2E_CHAT_BASE_URL = `http://localhost:${E2E_CHAT_PORT}/chat/`

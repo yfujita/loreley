@@ -32,7 +32,7 @@
 
 Indexer の要約の設定(`LORELEY_INDEXER_LLM_*`)は読まない。起動時に LLM へ接続して確かめないので、誤ったキーは最初の質問で失敗する。
 
-動作を保証する接続先は OpenAI だけ。ただし、実際の OpenAI との接続は未確認(スタブでのみ確認)。Responses API に対応した別のサーバーは指定できるが未確認で、Chat Completions だけのサーバーは使えない。
+動作を保証する接続先は OpenAI だけ。OpenAI は `gpt-6-luna` で回答と出典を確認した(2026-12-26。架空の短い文書 4 件)。Responses API に対応した別のサーバーは指定できるが未確認で、Chat Completions だけのサーバーは使えない。
 
 ## 3. API
 
@@ -40,7 +40,7 @@ Indexer の要約の設定(`LORELEY_INDEXER_LLM_*`)は読まない。起動時�
 
 ## 4. 起動
 
-compose では `chat` サービスとして起動する(無効でも起動する)。有効化の手順は [deploy/compose の README](../../deploy/compose/README.md#chat)。画面(Chat View)はまだ提供していない。
+compose では `chat` サービスとして起動する(無効でも起動する)。有効化の手順は [deploy/compose の README](../../deploy/compose/README.md#chat)。画面(Chat View)は `web` が `/chat/` で配信する([apps/web](../web/README.md))。
 
 コンテナを使わずに起動する場合(Python 3.12 と uv が必要)は、先に `mcp` を起動する([apps/mcp の README](../mcp/README.md) の 4 章)。
 

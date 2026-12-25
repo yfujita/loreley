@@ -1,7 +1,8 @@
 // ESLint(flat config)。整形は Prettier だけが行うので、衝突する規則は eslint-config-prettier で無効にする。
 //
 // 依存ルール R1〜R17(docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.9.md 6 章)と
-// Search の SR-1〜10(docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md 13 章)は
+// Search の SR-1〜10(docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md 13 章)、
+// Chat の CR-1〜6(docs/v0.x/system-design/ui-chat/ui-chat-frontend-v0.1.md 3 章)は、
 // `no-restricted-imports`・`no-restricted-globals`・`no-restricted-properties`・`no-restricted-syntax` で表す。
 //
 // flat config では、同じ規則を設定するブロックが複数あると、後のブロックのオプションが前のブロックを
@@ -17,7 +18,7 @@ import tseslint from 'typescript-eslint'
 const FEATURES = ['dashboard', 'sources', 'jobs', 'documents', 'opensearch']
 
 // `@/` は src の別名。`@/admin/lib` と `@/admin/lib/**` のように、モジュール名と配下を一組で扱う。
-// 値の 2 番目の区切り(`shared`・`admin`・`search`)が、モジュールの属するアプリ(appOfModule)。
+// 値の 2 番目の区切り(`shared`・`admin`・`search`・`chat`)が、モジュールの属するアプリ(appOfModule)。
 const MODULES = {
   sharedTheme: '@/shared/theme',
   sharedUi: '@/shared/ui',
@@ -41,32 +42,34 @@ const MODULES = {
   searchComponents: '@/search/components',
   searchPages: '@/search/pages',
   searchApp: '@/search/app',
+  chatApi: '@/chat/api',
+  chatLib: '@/chat/lib',
+  chatComposables: '@/chat/composables',
+  chatComponents: '@/chat/components',
+  chatPages: '@/chat/pages',
+  chatApp: '@/chat/app',
 }
 const ALL_MODULES = Object.keys(MODULES)
 const appOfModule = (name) => MODULES[name].split('/')[1]
 const SHARED_MODULES = ALL_MODULES.filter((name) => appOfModule(name) === 'shared')
 const ADMIN_MODULES = ALL_MODULES.filter((name) => appOfModule(name) === 'admin')
 const SEARCH_MODULES = ALL_MODULES.filter((name) => appOfModule(name) === 'search')
+const CHAT_MODULES = ALL_MODULES.filter((name) => appOfModule(name) === 'chat')
 const ALL_FEATURES = FEATURES.map((name) => `feature-${name}`)
 
-// アプリ(Admin と Search)は互いに import しない(SR-1)。shared はどちらも import しない(R1)。
-// 相手のアプリは、MODULES にない配下(`@/search/assets` など)も含めて、`@/admin`・`@/search` の丸ごとで止める。
-const APP_ROOTS = { admin: '@/admin', search: '@/search' }
+// アプリ(Admin・Search・Chat)は互いに import しない(SR-1・CR-1)。shared はどれも import しない(R1)。
+// 相手のアプリは、MODULES にない配下(`@/search/assets` など)も含めて、アプリのディレクトリの丸ごとで止める。
+const APP_ROOTS = { admin: '@/admin', search: '@/search', chat: '@/chat' }
+const FOREIGN_APP_MESSAGE =
+  'admin/・search/・chat/ は互いに import しません(共有するものは shared/ に置く)。'
 const FOREIGN_APPS = {
   shared: {
-    apps: ['admin', 'search'],
-    message: '依存ルール(R1): shared/ は admin/・search/ を import しません。',
+    apps: ['admin', 'search', 'chat'],
+    message: '依存ルール(R1): shared/ は admin/・search/・chat/ を import しません。',
   },
-  admin: {
-    apps: ['search'],
-    message:
-      '依存ルール(SR-1): admin/ と search/ は互いに import しません(共有するものは shared/ に置く)。',
-  },
-  search: {
-    apps: ['admin'],
-    message:
-      '依存ルール(SR-1): admin/ と search/ は互いに import しません(共有するものは shared/ に置く)。',
-  },
+  admin: { apps: ['search', 'chat'], message: `依存ルール(SR-1): ${FOREIGN_APP_MESSAGE}` },
+  search: { apps: ['admin', 'chat'], message: `依存ルール(SR-1): ${FOREIGN_APP_MESSAGE}` },
+  chat: { apps: ['admin', 'search'], message: `依存ルール(CR-1): ${FOREIGN_APP_MESSAGE}` },
 }
 
 // 公開口以外の深い import(生成コードを含む)の禁止。公開口を import してよいゾーンにだけ掛ける(R2・SR-2)。
@@ -81,16 +84,23 @@ const API_DEEP_IMPORT_RULES = [
     message:
       '依存ルール(SR-2): 生成コードなど search/api/ の中身は、外から直接 import しません。公開口 @/search/api から。',
   },
+  {
+    module: 'chatApi',
+    message:
+      '依存ルール(CR-2): chat/api/ の中身は、外から直接 import しません。公開口 @/chat/api から。',
+  },
 ]
 
 // API のパスの文字列は、そのアプリの api/ の中だけに書く(R3)。
 const ADMIN_API_PATH = '/api/admin/v1'
 const SEARCH_API_PATH = '/api/search/v1'
+const CHAT_API_PATH = '/api/chat/v1'
 const API_PATH_PLACES = {
   [ADMIN_API_PATH]: 'admin/api/ と shared/api/',
   [SEARCH_API_PATH]: 'search/api/',
+  [CHAT_API_PATH]: 'chat/api/ と shared/api/',
 }
-const HTTP_PLACES = 'admin/api/・search/api/・shared/api/'
+const HTTP_PLACES = 'admin/api/・search/api/・chat/api/・shared/api/'
 
 const withChildren = (moduleName) => [moduleName, `${moduleName}/**`]
 
@@ -98,8 +108,10 @@ const TEST_FILES = ['**/*.test.ts', 'tests/**/*.ts']
 const TESTS_SUPPORT_SHARED_DIR = 'tests/support/shared/'
 const TESTS_SUPPORT_ADMIN_DIR = 'tests/support/admin/'
 const TESTS_SUPPORT_SEARCH_DIR = 'tests/support/search/'
+const TESTS_SUPPORT_CHAT_DIR = 'tests/support/chat/'
 const ADMIN_SOURCE_TEST_FILES = 'src/admin/**/*.test.ts'
 const SEARCH_SOURCE_TEST_FILES = 'src/search/**/*.test.ts'
+const CHAT_SOURCE_TEST_FILES = 'src/chat/**/*.test.ts'
 const PARENT_RELATIVE_IMPORT = '(?:^|/)\\.\\.(?:/|$)'
 // タイマーは `window.setTimeout`・`window.setInterval` で書く。`src/` の非テストには Node の型が効かないが、
 // テストの型検査(tsconfig.test.json)では効くため、素の `setTimeout` は戻り値の型が環境で変わる(number と Timeout)。
@@ -110,6 +122,21 @@ const SYNC_IMPORT_MESSAGE =
   '動的 import() と import.meta.glob は使いません(ルートはすべて同期 import。FMOD-P-17)。'
 const GENERATED_DIRS = ['src/admin/api/generated/', 'src/search/api/generated/']
 const GENERATED_FILES = GENERATED_DIRS.map((dir) => dir + '**')
+
+// このパッケージを import してよいのは、ゾーンの定義で許した 1 ファイルだけ(CR-5)。
+const RESTRICTED_PACKAGES = [
+  {
+    name: 'markdown-it',
+    allowKey: 'allowMarkdownIt',
+    message: '依存ルール(CR-5): markdown-it は chat/lib/markdown.ts だけで import します。',
+  },
+  {
+    name: 'eventsource-parser',
+    allowKey: 'allowEventSourceParser',
+    message:
+      '依存ルール(CR-5): eventsource-parser は chat/api/answerStream.ts だけで import します。',
+  },
+]
 
 /**
  * ゾーンの定義から、規則のオプションを組み立てる。
@@ -123,11 +150,13 @@ const GENERATED_FILES = GENERATED_DIRS.map((dir) => dir + '**')
  * - vue: 'any' 可 / 'types' 型の import だけ可 / 'none' 禁止
  * - banVueRouter: vue-router の import を禁止する
  * - allowHttp: fetch・XMLHttpRequest・@hey-api/* を使ってよい(R3)
- * - allowApiPaths: 書いてよい API のパスの文字列(ADMIN_API_PATH・SEARCH_API_PATH。R3)
+ * - allowApiPaths: 書いてよい API のパスの文字列(ADMIN_API_PATH・SEARCH_API_PATH・CHAT_API_PATH。R3・CR-6)
+ * - allowMarkdownIt・allowEventSourceParser: そのパッケージを import してよい(CR-5)
  * - allowMdiJs: @mdi/js を import してよい(R12)
  * - banVueFiles: `.vue` の import を禁止する(純粋なモジュール)
- * - allowGenerated: 自分のアプリの生成コード(`@/admin/api/**`・`@/search/api/**`)を import してよい(各 api の中だけ)
- * - app: ゾーンの属するアプリ('shared'・'admin'・'search')。相手のアプリを丸ごと禁止する(R1・SR-1)。未所属は持たない
+ * - allowGenerated: 自分のアプリの公開口の中身(生成コードなど。`@/admin/api/**`・`@/search/api/**`)を import してよい(各 api の中だけ)
+ * - vueMessage: `vue` を制限するゾーンのメッセージ
+ * - app: ゾーンの属するアプリ('shared'・'admin'・'search'・'chat')。相手のアプリを丸ごと禁止する(R1・SR-1)。未所属は持たない
  * - rule: メッセージに出す依存ルールの番号(層の向きによる禁止の理由)
  * - unclassified: どのゾーンにも属さないファイル(ファイルがあること自体を違反にする)
  */
@@ -145,6 +174,7 @@ function buildRules(zone) {
     allowMdiJs = false,
     banVueFiles = false,
     allowGenerated = false,
+    vueMessage,
     app,
     unclassified = false,
     rule = '層の向き',
@@ -186,7 +216,7 @@ function buildRules(zone) {
       group: allowTypeOnly.flatMap((name) => withChildren(MODULES[name])),
       allowTypeImports: true,
       message:
-        '依存ルール(R5・R7・SR-4・SR-8): このモジュールからは型(import type)だけ import できます。',
+        '依存ルール(R5・R7・SR-4・SR-8・CR-3・CR-4): このモジュールからは型(import type)だけ import できます。',
     })
   }
   patterns.push({
@@ -226,6 +256,10 @@ function buildRules(zone) {
     })
   }
 
+  for (const { name, allowKey, message } of RESTRICTED_PACKAGES) {
+    if (!zone[allowKey]) paths.push({ name, message })
+  }
+
   if (banVueRouter) {
     paths.push({
       name: 'vue-router',
@@ -243,7 +277,8 @@ function buildRules(zone) {
   if (vueMode === 'none') {
     paths.push({
       name: 'vue',
-      message: '依存ルール(SR-4): search/lib は vue を import しません(純粋。型も不可)。',
+      message:
+        vueMessage ?? '依存ルール(SR-4): search/lib は vue を import しません(純粋。型も不可)。',
     })
   }
   if (vueQuery !== 'any') {
@@ -266,12 +301,11 @@ function buildRules(zone) {
       name: 'vuetify',
       importNames: ['createVuetify'],
       message:
-        '依存ルール(R13): createVuetify を呼ぶのは admin/app/setupVuetify.ts と search/app/setupVuetify.ts だけです。',
+        '依存ルール(R13): createVuetify を呼ぶのは admin/app/setupVuetify.ts・search/app/setupVuetify.ts・chat/app/setupVuetify.ts だけです。',
     })
     patterns.push({
       group: ['vuetify/styles'],
-      message:
-        '依存ルール(R13): vuetify/styles を import するのは main.ts(src/main.ts・src/search/main.ts)だけです。',
+      message: '依存ルール(R13): vuetify/styles を import するのは各アプリの main.ts だけです。',
     })
   }
   if (vuetify === 'main') {
@@ -408,6 +442,16 @@ function buildTestRules() {
               '依存ルール(SR-2): テストでも search/api/ の中身を相対パスで直接 import しません。公開口 @/search/api から。',
           },
           {
+            group: ['@/chat/api/**'],
+            message:
+              '依存ルール(CR-2): テストでも chat/api/ の中身を直接 import しません。型は @/chat/api(公開口)から。',
+          },
+          {
+            regex: '(?:^|/)chat/api/.',
+            message:
+              '依存ルール(CR-2): テストでも chat/api/ の中身を相対パスで直接 import しません。公開口 @/chat/api から。',
+          },
+          {
             group: ['@hey-api/*'],
             message: '依存ルール(R3): テストでも @hey-api/* を import しません。',
           },
@@ -426,6 +470,10 @@ function buildTestRules() {
         selector: 'ImportExpression[source.value=/(^|\\/)search\\/api\\//]',
         message:
           '依存ルール(SR-2): テストでも生成コードなど search/api/ の中身を直接 import しません。',
+      },
+      {
+        selector: 'ImportExpression[source.value=/(^|\\/)chat\\/api\\//]',
+        message: '依存ルール(CR-2): テストでも chat/api/ の中身を直接 import しません。',
       },
     ],
     // fetch の差し替え(globalThis.fetch = …)は呼び出しではないので、プロパティは検査しない。
@@ -487,14 +535,15 @@ function appIsolationRules(appName, messages) {
 }
 
 /**
- * tests/support/shared/ に適用する規則(F 6 章の注記「tests/support/shared/ の依存の制限」。Search にも同じ考え方を広げる)。
- * shared は admin・search に依存しない共通のテスト基盤なので、tests の規則に加えて、どちらのアプリへの依存(公開口の型を含む)も禁止する。
+ * tests/support/shared/ に適用する規則(F 6 章の注記「tests/support/shared/ の依存の制限」。Search・Chat にも同じ考え方を広げる)。
+ * shared はどのアプリにも依存しない共通のテスト基盤なので、tests の規則に加えて、どのアプリへの依存(公開口の型を含む)も禁止する。
  */
 function buildTestsSupportSharedRules() {
   const prefix = '依存ルール(tests/support/shared):'
   const apps = [
     { appName: 'admin', apiLabel: 'Admin', apiPath: '/api/admin/v1' },
     { appName: 'search', apiLabel: 'Search', apiPath: '/api/search/v1' },
+    { appName: 'chat', apiLabel: 'Chat', apiPath: '/api/chat/v1' },
   ]
   const patterns = []
   const syntaxRules = []
@@ -519,39 +568,52 @@ function buildTestsSupportSharedRules() {
   return extendTestRules({ patterns, syntaxRules })
 }
 
-/**
- * tests/support/admin/・tests/support/search/ に適用する規則(SR-6: 互いに、また相手のアプリの src を import しない)。
- * SR-1 をテストの補助に広げたもの。tests の規則に、相手のアプリへの依存の禁止を足す。
- */
-function buildTestsSupportAppRules(ownApp, otherApp) {
-  const prefix = '依存ルール(SR-6):'
-  const isolation = appIsolationRules(otherApp, {
-    relative: `${prefix} tests/support/${ownApp}/ から ${otherApp} という名前のディレクトリ(tests/support/${otherApp}/・src/${otherApp}/ など)への相対 import はしません。`,
-    alias: `${prefix} tests/support/${ownApp}/ は @/${otherApp}・@/${otherApp}/** を import しません(型も不可)。`,
-    dynamicImport: `${prefix} tests/support/${ownApp}/ から ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を動的 import() しません。`,
-    typeImport: `${prefix} tests/support/${ownApp}/ は型の位置の import() でも ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を参照しません。`,
-  })
-  return extendTestRules(isolation)
-}
+const otherAppsOf = (ownApp) => Object.keys(APP_ROOTS).filter((name) => name !== ownApp)
+
+const mergeRules = (ruleSets) => ({
+  patterns: ruleSets.flatMap((ruleSet) => ruleSet.patterns),
+  syntaxRules: ruleSets.flatMap((ruleSet) => ruleSet.syntaxRules),
+})
 
 /**
- * src/admin/・src/search/ の中に置いたテスト(`*.test.ts`)に適用する規則(SR-1・R2・SR-2 の相対パス版)。
+ * tests/support/<app>/ に適用する規則(SR-6: 互いに、また相手のアプリの src を import しない)。
+ * SR-1 をテストの補助に広げたもの。tests の規則に、相手のアプリへの依存の禁止を足す。
+ */
+function buildTestsSupportAppRules(ownApp) {
+  const prefix = '依存ルール(SR-6):'
+  const isolations = otherAppsOf(ownApp).map((otherApp) =>
+    appIsolationRules(otherApp, {
+      relative: `${prefix} tests/support/${ownApp}/ から ${otherApp} という名前のディレクトリ(tests/support/${otherApp}/・src/${otherApp}/ など)への相対 import はしません。`,
+      alias: `${prefix} tests/support/${ownApp}/ は @/${otherApp}・@/${otherApp}/** を import しません(型も不可)。`,
+      dynamicImport: `${prefix} tests/support/${ownApp}/ から ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を動的 import() しません。`,
+      typeImport: `${prefix} tests/support/${ownApp}/ は型の位置の import() でも ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を参照しません。`,
+    }),
+  )
+  return extendTestRules(mergeRules(isolations))
+}
+
+const API_RULE_NAMES = { admin: 'R2', search: 'SR-2', chat: 'CR-2' }
+
+/**
+ * src/<app>/ の中に置いたテスト(`*.test.ts`)に適用する規則(SR-1・R2・SR-2・CR-2 の相対パス版)。
  * ソースのゾーンに属さない(テストは tests の規則になる)ので、次を tests の規則に足す。
  * - SR-1: 相手のアプリを import しない(素通りしないように)。
- * - R2・SR-2: アプリ内の親ディレクトリへの相対パス(`../api/generated/…`)で API の中身を import しない。
- *   tests の規則の regex は、パスに `admin/api`・`search/api` を含む場合だけ止まるので、これを補う。
+ * - R2・SR-2・CR-2: アプリ内の親ディレクトリへの相対パス(`../api/generated/…`)で API の中身を import しない。
+ *   tests の規則の regex は、パスに `admin/api` などを含む場合だけ止まるので、これを補う。
  *   公開口(`../api`・`../api/index`)と、API の中のテストの `./generated`(`api/` を含まない)は許可する。
  */
-function buildAppSourceTestRules(ownApp, otherApp) {
+function buildAppSourceTestRules(ownApp) {
   const prefix = '依存ルール(SR-1):'
-  const isolation = appIsolationRules(otherApp, {
-    relative: `${prefix} src/${ownApp}/ のテストから ${otherApp} という名前のディレクトリ(src/${otherApp}/・tests/support/${otherApp}/ など)への相対 import はしません。`,
-    alias: `${prefix} src/${ownApp}/ のテストは @/${otherApp}・@/${otherApp}/** を import しません(型も不可。共有するものは shared/ に置く)。`,
-    dynamicImport: `${prefix} src/${ownApp}/ のテストから ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を動的 import() しません。`,
-    typeImport: `${prefix} src/${ownApp}/ のテストは型の位置の import() でも ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を参照しません。`,
-  })
-  const apiRuleName = ownApp === 'admin' ? 'R2' : 'SR-2'
-  const apiMessage = `依存ルール(${apiRuleName}): テストでも ${ownApp}/api/ の中身を、親ディレクトリへの相対パス(../api/…)で直接 import しません。公開口 @/${ownApp}/api から。`
+  const isolations = otherAppsOf(ownApp).map((otherApp) =>
+    appIsolationRules(otherApp, {
+      relative: `${prefix} src/${ownApp}/ のテストから ${otherApp} という名前のディレクトリ(src/${otherApp}/・tests/support/${otherApp}/ など)への相対 import はしません。`,
+      alias: `${prefix} src/${ownApp}/ のテストは @/${otherApp}・@/${otherApp}/** を import しません(型も不可。共有するものは shared/ に置く)。`,
+      dynamicImport: `${prefix} src/${ownApp}/ のテストから ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を動的 import() しません。`,
+      typeImport: `${prefix} src/${ownApp}/ のテストは型の位置の import() でも ${otherApp}(@/${otherApp}/**・${otherApp} という名前のディレクトリ)を参照しません。`,
+    }),
+  )
+  const isolation = mergeRules(isolations)
+  const apiMessage = `依存ルール(${API_RULE_NAMES[ownApp]}): テストでも ${ownApp}/api/ の中身を、親ディレクトリへの相対パス(../api/…)で直接 import しません。公開口 @/${ownApp}/api から。`
   // `api/` セグメントの下のうち、公開口(`api`・`api/index`)以外。`shared/api` などの無関係な `api/` を巻き込まないよう、
   // src/shared・tests のテストにはこの規則を掛けない。
   const apiInternalRegex = '^\\.{1,2}/(?:.*/)?api/(?!index(?:\\.ts)?$).+'
@@ -597,12 +659,15 @@ const RULE_BY_ZONE = [
   ['search-pages', 'SR-5'],
   ['search-app', 'SR-5'],
   ['search-main', 'SR-5'],
+  ['chat-lib', 'CR-3'],
+  ['chat-', 'CR-4'],
 ]
 
 // ゾーン名の先頭からアプリを決める(`main` は Admin の src/main.ts)。
 const appOfZone = (name) => {
   if (name.startsWith('shared-')) return 'shared'
   if (name.startsWith('search-')) return 'search'
+  if (name.startsWith('chat-')) return 'chat'
   return 'admin'
 }
 
@@ -631,6 +696,7 @@ const vuetifyVueOnly = (name, dir, spec) => [
 ]
 
 // app/ の 3 つのゾーン: setupVuetify.ts(R13: vuetify・createVuetify)・setupQuery.ts(R4・SR-3: vue-query)・その他。
+// Chat は vue-query を使わないので setupQuery.ts のゾーンを持たない。
 const appZones = (appName, dir, spec) => [
   sourceZone(`${appName}-app-setup-vuetify`, [`${dir}/setupVuetify.ts`], {
     ...spec,
@@ -662,7 +728,7 @@ const sourceZones = [
     allow: ['sharedApi', 'sharedLib'],
     banVueRouter: true,
     allowHttp: true,
-    allowApiPaths: [ADMIN_API_PATH],
+    allowApiPaths: [ADMIN_API_PATH, CHAT_API_PATH],
     banVueFiles: true,
   }),
   sourceZone('shared-lib', ['src/shared/lib/**/*.ts'], {
@@ -815,6 +881,84 @@ const sourceZones = [
     allow: ['searchApp', 'searchApi', 'sharedTheme'],
     vuetify: 'main',
   }),
+
+  // ── Chat(CFE 3 章)。層は 1 api・lib → 2 composables → 3 components → 4 pages → 5 app → 6 main.ts。
+  // vue-router と vue-query はどのゾーンでも使わない。
+  // 層 1: chat/api(shared/api と HTTP だけ)。eventsource-parser は answerStream.ts だけ(CR-5)
+  ...[
+    { name: 'chat-api-answer-stream', files: ['src/chat/api/answerStream.ts'], parser: true },
+    { name: 'chat-api', files: ['src/chat/api/**/*.ts'], parser: false },
+  ].map(({ name, files, parser }) =>
+    sourceZone(
+      name,
+      files,
+      {
+        allow: ['chatApi', 'sharedApi'],
+        allowHttp: true,
+        allowApiPaths: [CHAT_API_PATH],
+        allowEventSourceParser: parser,
+        allowGenerated: true,
+        banVueRouter: true,
+        banVueFiles: true,
+      },
+      parser ? [] : ['src/chat/api/answerStream.ts'],
+    ),
+  ),
+  // 層 1: chat/lib(CR-3: 純粋。vue は型も不可。型は公開口 @/chat/api から可)。markdown-it は markdown.ts だけ(CR-5)
+  ...[
+    { name: 'chat-lib-markdown', files: ['src/chat/lib/markdown.ts'], markdown: true },
+    { name: 'chat-lib', files: ['src/chat/lib/**/*.ts'], markdown: false },
+  ].map(({ name, files, markdown }) =>
+    sourceZone(
+      name,
+      files,
+      {
+        allow: ['chatLib', ...SHARED_MODULES],
+        allowTypeOnly: ['chatApi'],
+        allowMarkdownIt: markdown,
+        vue: 'none',
+        vueMessage: '依存ルール(CR-3): chat/lib は vue を import しません(純粋。型も不可)。',
+        banVueRouter: true,
+        banVueFiles: true,
+      },
+      markdown ? [] : ['src/chat/lib/markdown.ts'],
+    ),
+  ),
+  // 層 2: chat/composables
+  sourceZone('chat-composables', ['src/chat/composables/**/*.ts'], {
+    allow: ['chatComposables', 'chatApi', 'chatLib', ...SHARED_MODULES],
+    banVueRouter: true,
+    banVueFiles: true,
+  }),
+  // 層 3: chat/components(api は型だけ。データは props で受ける)
+  ...vuetifyVueOnly('chat-components', 'src/chat/components', {
+    allow: ['chatComponents', 'chatComposables', 'chatLib', ...SHARED_MODULES],
+    allowTypeOnly: ['chatApi'],
+    banVueRouter: true,
+  }),
+  // 層 4: chat/pages
+  sourceZone('chat-pages', ['src/chat/pages/**/*.{ts,vue}'], {
+    allow: CHAT_MODULES.filter((name) => name !== 'chatApp').concat(SHARED_MODULES),
+    banVueRouter: true,
+  }),
+  // 層 5: chat/app
+  sourceZone('chat-app-setup-vuetify', ['src/chat/app/setupVuetify.ts'], {
+    allow: [...CHAT_MODULES, ...SHARED_MODULES],
+    vuetify: 'setup',
+    banVueRouter: true,
+  }),
+  sourceZone(
+    'chat-app',
+    ['src/chat/app/**/*.{ts,vue}'],
+    { allow: [...CHAT_MODULES, ...SHARED_MODULES], banVueRouter: true },
+    ['src/chat/app/setupVuetify.ts'],
+  ),
+  // 層 6: chat/main.ts(app・shared/theme・vuetify/styles だけ)
+  sourceZone('chat-main', ['src/chat/main.ts'], {
+    allow: ['chatApp', 'sharedTheme'],
+    vuetify: 'main',
+    banVueRouter: true,
+  }),
 ]
 
 // どのゾーンにも属さない src のファイル(新しいディレクトリ・想定外の置き場所)は、最も厳しい規則(`allow: []`)を
@@ -845,6 +989,7 @@ export default defineConfig([
     ignores: [
       'dist/',
       'dist-search/',
+      'dist-chat/',
       ...GENERATED_DIRS,
       'openapi/',
       'test-results/',
@@ -881,8 +1026,10 @@ export default defineConfig([
       TESTS_SUPPORT_SHARED_DIR + '**',
       TESTS_SUPPORT_ADMIN_DIR + '**',
       TESTS_SUPPORT_SEARCH_DIR + '**',
+      TESTS_SUPPORT_CHAT_DIR + '**',
       ADMIN_SOURCE_TEST_FILES,
       SEARCH_SOURCE_TEST_FILES,
+      CHAT_SOURCE_TEST_FILES,
     ],
     settings: { 'loreley-zone:tests': true },
     rules: buildTestRules(),
@@ -891,13 +1038,19 @@ export default defineConfig([
     name: 'loreley/zone/tests-src-admin',
     files: [ADMIN_SOURCE_TEST_FILES],
     settings: { 'loreley-zone:tests-src-admin': true },
-    rules: buildAppSourceTestRules('admin', 'search'),
+    rules: buildAppSourceTestRules('admin'),
   },
   {
     name: 'loreley/zone/tests-src-search',
     files: [SEARCH_SOURCE_TEST_FILES],
     settings: { 'loreley-zone:tests-src-search': true },
-    rules: buildAppSourceTestRules('search', 'admin'),
+    rules: buildAppSourceTestRules('search'),
+  },
+  {
+    name: 'loreley/zone/tests-src-chat',
+    files: [CHAT_SOURCE_TEST_FILES],
+    settings: { 'loreley-zone:tests-src-chat': true },
+    rules: buildAppSourceTestRules('chat'),
   },
   {
     name: 'loreley/zone/tests-support-shared',
@@ -909,13 +1062,19 @@ export default defineConfig([
     name: 'loreley/zone/tests-support-admin',
     files: [TESTS_SUPPORT_ADMIN_DIR + '**/*.ts'],
     settings: { 'loreley-zone:tests-support-admin': true },
-    rules: buildTestsSupportAppRules('admin', 'search'),
+    rules: buildTestsSupportAppRules('admin'),
   },
   {
     name: 'loreley/zone/tests-support-search',
     files: [TESTS_SUPPORT_SEARCH_DIR + '**/*.ts'],
     settings: { 'loreley-zone:tests-support-search': true },
-    rules: buildTestsSupportAppRules('search', 'admin'),
+    rules: buildTestsSupportAppRules('search'),
+  },
+  {
+    name: 'loreley/zone/tests-support-chat',
+    files: [TESTS_SUPPORT_CHAT_DIR + '**/*.ts'],
+    settings: { 'loreley-zone:tests-support-chat': true },
+    rules: buildTestsSupportAppRules('chat'),
   },
   prettier,
 ])

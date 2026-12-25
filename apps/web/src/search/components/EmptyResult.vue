@@ -2,7 +2,7 @@
 // 0 件の状態ブロック(UI 5.8)。
 import { computed } from 'vue'
 
-import StateIllustration from '@/search/components/StateIllustration.vue'
+import StateIllustration from '@/shared/ui/StateIllustration.vue'
 import { mdiMagnify } from '@/shared/theme/icons'
 import StateBlock from '@/shared/ui/StateBlock.vue'
 

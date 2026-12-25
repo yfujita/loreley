@@ -3,7 +3,7 @@
 - 版: v0.1(初版)
 - 更新日: 2026-12-25
 - 前版: なし
-- 状態: 設計済み・未実装(タスク `20261225_create_chat_view`)。設計判断はすべてユーザーが承認した(区分は 9 章)。PR #147 のレビューの反映で補った細部は「導出」と示す
+- 状態: 実装済み(タスク `20261225_create_chat_view`)。設計判断はすべてユーザーが承認した(区分は 9 章)。PR #147 のレビューの反映で補った細部は「導出」と示す
 - 位置づけ: Chat View のコードの構成(ビルド・配信・ディレクトリ・依存の規則・受信・会話の状態・描画・テスト)と、Search View に導線を足すときの実装の正本
   - 機能は `ui-chat-functions-v0.1.md`(以下 CF)、見た目・操作・文言は `docs/v0.x/ui-design/chat-view-v0.1.md`(以下 CV)、API の契約は `../api/chat/chat-api-v0.1.md`(以下 CA)、安全性とテスト項目は `../api/chat/chat-api-architecture-v0.1.md`(以下 CAA)、サーバーの構成と CI は `../api/chat/chat-api-module-structure-v0.1.md`(以下 CMS)
   - Search View のフロントエンド設計は `../ui-search/frontend/`(以下 SFE)。書いていないことは、Search View の作り方に合わせる

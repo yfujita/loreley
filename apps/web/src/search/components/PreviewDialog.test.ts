@@ -3,7 +3,7 @@ import { DOMWrapper, flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import type { DocumentContentResponse } from '@/search/api'
-import { toLinkHref } from '@/search/lib/externalLink'
+import { toLinkHref } from '@/shared/lib/externalLink'
 import type { PreviewState } from '@/search/lib/previewState'
 
 import { documentContent } from '../../../tests/support/search/fixtures/documentContent'

@@ -3,7 +3,7 @@
 // 応答の形の表との整合は src/search/api/responseShapes.test.ts が確かめる(SR-2: ここから表は import できない)。
 import { describe, expect, it } from 'vitest'
 
-import { toLinkHref } from '../../../../src/search/lib/externalLink'
+import { toLinkHref } from '../../../../src/shared/lib/externalLink'
 import { documentContent } from './documentContent'
 import { searchResults } from './searchResults'
 import { sources } from './sources'

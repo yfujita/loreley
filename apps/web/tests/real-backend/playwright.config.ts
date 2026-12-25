@@ -1,4 +1,4 @@
-// 実バックエンドに接続した Admin View のスモークテストの設定。モック E2E(apps/web/playwright.config.ts・
+// 実バックエンドに接続した Admin View・Chat View のスモークテストの設定。モック E2E(apps/web/playwright.config.ts・
 // tests/e2e/)とは別で、dev サーバーも API のモックも使わず、compose で起動した web(Nginx)に接続する。
 // 実行は scripts/run-admin-real-backend-test.sh から(スタックの起動・後始末と、誤接続の防止のため)。
 import { defineConfig, devices } from '@playwright/test'
@@ -9,7 +9,6 @@ import { readRealBackendEnvironment } from './support/environment'
 const environment = readRealBackendEnvironment()
 
 export default defineConfig({
-  testDir: './admin',
   // クロールを待つテストがあるので、モック E2E(60 秒)より長い。クロールを待つテストは個別に延ばす。
   timeout: 90_000,
   // Crawler の Job Runner は直列で、テストどうしが同じスタックを共有する。並列にすると互いのクロールを待たせる。
@@ -25,10 +24,20 @@ export default defineConfig({
     ['html', { outputFolder: '../../playwright-report/real-backend', open: 'never' }],
   ],
   use: {
-    // 末尾のスラッシュが要る。遷移は先頭にスラッシュのない相対パス(`goto('sources')`)で書く。
-    baseURL: `${environment.origin}/admin/`,
     timezoneId: 'Asia/Tokyo',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // 末尾のスラッシュが要る。遷移は先頭にスラッシュのない相対パス(`goto('sources')`)で書く。
+    {
+      name: 'chromium',
+      testDir: './admin',
+      use: { ...devices['Desktop Chrome'], baseURL: `${environment.origin}/admin/` },
+    },
+    {
+      name: 'chat-chromium',
+      testDir: './chat',
+      use: { ...devices['Desktop Chrome'], baseURL: `${environment.origin}/chat/` },
+    },
+  ],
 })

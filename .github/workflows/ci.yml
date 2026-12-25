@@ -316,7 +316,7 @@ jobs:
           retention-days: 14
           overwrite: true
 
-  # 実バックエンドに接続した Admin View のスモークテスト(apps/web/tests/real-backend/)。
+  # 実バックエンドに接続した Admin View・Chat View のスモークテスト(apps/web/tests/real-backend/)。
   # スクリプトが compose のスタックを起動し、ブラウザ(Chromium)から web(Nginx)経由で操作する。
   # it と同じプロジェクト名・ポートを使うが、ジョブごとにランナーが別なので衝突しない。
   admin-real-backend:

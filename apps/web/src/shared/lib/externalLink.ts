@@ -1,4 +1,4 @@
-// 検索結果のタイトルを原文へのリンクにするかの判定(SF v0.2 3.4.2・SFE v0.2 3.7)。
+// 検索結果と Chat の出典のタイトルを原文へのリンクにするかの判定(SF v0.2 3.4.2・SFE v0.2 3.7)。
 // `url` は Crawler のコネクタが書く非信頼の値なので、`href` に入れてよいものだけを通す。
 
 const LINKABLE_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:'])

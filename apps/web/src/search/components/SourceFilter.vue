@@ -4,7 +4,7 @@
 import { computed, useId, useTemplateRef, type ComponentPublicInstance } from 'vue'
 
 import SourceMenu from '@/search/components/SourceMenu.vue'
-import SourceTag from '@/search/components/SourceTag.vue'
+import SourceTag from '@/shared/ui/SourceTag.vue'
 import { hasNoSources, type SourceListState } from '@/search/lib/sourceListState'
 import { mdiRefresh } from '@/shared/theme/icons'
 import PageAlert from '@/shared/ui/PageAlert.vue'

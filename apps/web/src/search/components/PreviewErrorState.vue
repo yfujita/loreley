@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 
 import { describePreviewError } from '@/search/components/errorText'
-import StateIllustration from '@/search/components/StateIllustration.vue'
+import StateIllustration from '@/shared/ui/StateIllustration.vue'
 import type { SearchErrorView } from '@/search/lib/errorView'
 import { mdiAlertCircleOutline, mdiRefresh } from '@/shared/theme/icons'
 import StateBlock from '@/shared/ui/StateBlock.vue'

@@ -62,7 +62,7 @@ PD v0.4の項番を追跡できるよう、旧項番と本書の章の対応を�
 
 ### 本書v0.11からの変更点（要約）
 
-大方針は「**Chat Viewの質問に答える独立したコンテナ`chat`を加える**」である。出典は、タスク`20261225_create_chat_view`の0009・0010・0013・0019（ユーザー回答。2026-12-25）。Chatは設計済み・未実装である。個々の判断の区分は、各詳細設計書の確認状況の表による。
+大方針は「**Chat Viewの質問に答える独立したコンテナ`chat`を加える**」である。出典は、タスク`20261225_create_chat_view`の0009・0010・0013・0019（ユーザー回答。2026-12-25）。Chatは実装済みである。個々の判断の区分は、各詳細設計書の確認状況の表による。
 
 - `chat`は、文書の検索と取得にMCP ServerのToolを使い、回答の生成に外部のLLMを使う。既定で無効。ホストにはpublishせず、`web`の`/api/chat/`からだけ届く（§5.3、§6.3、§7.2、§7.3）。
 - MCPが受け付ける`Host`を、設定で足せるようにする。Composeの既定で、内部の`chat`が使う`mcp:8003`を足す（§6.1、§6.2）。
@@ -986,10 +986,10 @@ PD v0.4 付録E.2。以下の操作は、すべてCrawlerが行う。
 | --- | --- | --- |
 | Search APIの仕様（パス、パラメータ、レスポンス、エラー、上限） | `search/search-api-v0.2.md`と差分版`v0.3`・`v0.4`（以下「Search API仕様書」） | 実装済み |
 | MCPのToolの仕様（引数、返却項目、応答の上限、エラー、Description） | `mcp/mcp-server-v0.2.md`（以下「MCP Server仕様書」） | 実装済み（エージェントによる実機確認と、ユーザーの対話確認は実施済み） |
-| MCP Serverの構成、接続方式、安全性、運用 | `mcp/mcp-server-architecture-v0.3.md`（以下「MCP Serverアーキテクチャ設計書」） | 実装済み（エージェントによる実機確認と、ユーザーの対話確認は実施済み）。v0.3の変更（許可するHostを設定で足せるようにすること）は未実装 |
-| Chat View | `../ui-chat/ui-chat-functions-v0.1.md`（機能）、`../ui-chat/ui-chat-frontend-v0.1.md`（コードの構成） | 未実装 |
-| Chat APIの仕様 | `chat/chat-api-v0.1.md` | 未実装 |
-| Chat APIの構成、処理方式、上限、安全性、運用 | `chat/chat-api-architecture-v0.1.md`（以下「Chat APIアーキテクチャ設計書」）、`chat/chat-api-module-structure-v0.1.md` | 未実装 |
+| MCP Serverの構成、接続方式、安全性、運用 | `mcp/mcp-server-architecture-v0.3.md`（以下「MCP Serverアーキテクチャ設計書」） | 実装済み（エージェントによる実機確認と、ユーザーの対話確認は実施済み）。v0.3の変更（許可するHostを設定で足せるようにすること）は実装済み |
+| Chat View | `../ui-chat/ui-chat-functions-v0.1.md`（機能）、`../ui-chat/ui-chat-frontend-v0.1.md`（コードの構成） | 実装済み |
+| Chat APIの仕様 | `chat/chat-api-v0.1.md` | 実装済み |
+| Chat APIの構成、処理方式、上限、安全性、運用 | `chat/chat-api-architecture-v0.1.md`（以下「Chat APIアーキテクチャ設計書」）、`chat/chat-api-module-structure-v0.1.md` | 実装済み |
 
 ### 5.1 Search API
 
@@ -1147,7 +1147,7 @@ PD v0.4 7章を、本書v0.3でCrawler / Indexerの分離に合わせて改め�
 
 - `api`：Search APIと、管理操作の窓口（Admin API。§14.4）
 - `mcp`：MCP Server。`api`のSearch APIだけをHTTPで呼ぶ。状態を持たず、ボリュームもマウントしない。`api`の起動（`service_healthy`）を待つ（実装済み。エージェントによる実機確認と、ユーザーの対話確認は実施済み。定義はMCP Serverアーキテクチャ設計書の7.3）
-- `chat`：Chat API。`mcp`のToolと外部のLLMを呼んで回答を作る。会話も文書も保存せず、ボリュームもマウントしない。`mcp`の起動（`service_healthy`）を待つ。Chatが無効でも起動する（未実装。定義はChat APIアーキテクチャ設計書の7.2）
+- `chat`：Chat API。`mcp`のToolと外部のLLMを呼んで回答を作る。会話も文書も保存せず、ボリュームもマウントしない。`mcp`の起動（`service_healthy`）を待つ。Chatが無効でも起動する（定義はChat APIアーキテクチャ設計書の7.2）
 - `crawler`：Crawler / Connector / 定期実行。ジョブ・ロック・リース・スキップ記録の管理。開始通知・終了通知の送信とStatus APIの確認
 - `indexer`：Indexer（抽出・正規化・登録・要約生成）と、内部モジュールDeletion Manager（削除の判断・実行、ソースごとの直列化、世代・削除結果の記録）。`loreley-deletions`に書く唯一のコンテナ。独立したコンテナにはしない
 - `opensearch`：検索基盤。MVPではStore層のバックエンドも兼ねる
