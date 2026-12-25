@@ -18,6 +18,7 @@
 #
 # 固定する値(テストが前提にする):
 #   ホスト側ポート 9203(OpenSearch)・8003(mcp)、索引名 4 つ(既定値)、許可する Origin(空)、
+#   許可する Host の追加(空。compose の既定の mcp:8003 になる)、
 #   api・mcp のログレベル(INFO。負荷の確認がログを読む)、
 #   LORELEY_IT_ALLOW_COMPOSE_CONTROL=1(api の停止・回復のテストがコンテナを止めてよいことの許可)。
 #
@@ -41,6 +42,8 @@ readonly MCP_PORT=8003
 export OPENSEARCH_HOST_PORT="$OPENSEARCH_PORT"
 export MCP_HOST_PORT="$MCP_PORT"
 export MCP_ALLOWED_ORIGINS=""
+# 空にして compose の既定を使う。.env の値が、テストする Host の拒否を変えないようにする。
+export MCP_ALLOWED_HOSTS=""
 export MCP_LOG_LEVEL="INFO"
 export API_LOG_LEVEL="INFO"
 export LORELEY_JOBS_INDEX_NAME="loreley-jobs"

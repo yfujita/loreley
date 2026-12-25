@@ -49,7 +49,7 @@ def expected(
 
 # apps/web/.* の選択(apps/web/tests/real-backend/ と .md を除く)。
 WEB_SOURCE_SELECTION = expected(
-    web=True, openapi=True, e2e=True, it=["api"], admin_real_backend=True
+    web=True, openapi=True, e2e=True, it=["api", "chat"], admin_real_backend=True
 )
 
 
@@ -83,13 +83,30 @@ class ClassifyPathTest(unittest.TestCase):
     def test_api(self) -> None:
         self.assertEqual(
             select("apps/api/src/x.py"),
-            expected(python=["api"], openapi=True, it=["api", "mcp"], admin_real_backend=True),
+            expected(python=["api"], openapi=True, it=["api", "mcp", "chat"], admin_real_backend=True),
         )
 
     def test_mcp(self) -> None:
         for path in ["apps/mcp/src/x.py", "apps/mcp/README.md", "apps/mcp/Dockerfile"]:
             with self.subTest(path=path):
-                self.assertEqual(select(path), expected(python=["mcp"], it=["mcp"]))
+                self.assertEqual(
+                    select(path),
+                    expected(python=["mcp"], it=["mcp", "chat"], admin_real_backend=True),
+                )
+
+    def test_chat(self) -> None:
+        for path in ["apps/chat/src/x.py", "apps/chat/README.md", "apps/chat/Dockerfile"]:
+            with self.subTest(path=path):
+                self.assertEqual(
+                    select(path),
+                    expected(python=["chat"], it=["chat"], admin_real_backend=True),
+                )
+
+    def test_llm_stub_runs_the_tests_that_use_it(self) -> None:
+        self.assertEqual(
+            select("tests/integration/llm-stub/server.py"),
+            expected(it=["chat"], admin_real_backend=True),
+        )
 
     def test_web_source(self) -> None:
         self.assertEqual(select("apps/web/src/x.ts"), WEB_SOURCE_SELECTION)
@@ -117,7 +134,7 @@ class ClassifyPathTest(unittest.TestCase):
     def test_component_readme_is_not_excluded_by_extension(self) -> None:
         self.assertEqual(
             select("apps/api/README.md"),
-            expected(python=["api"], openapi=True, it=["api", "mcp"], admin_real_backend=True),
+            expected(python=["api"], openapi=True, it=["api", "mcp", "chat"], admin_real_backend=True),
         )
         self.assertEqual(
             select("apps/crawler/README.md"),
@@ -262,7 +279,7 @@ class DecideFromPathsTest(unittest.TestCase):
             expected(
                 python=["crawler", "api"],
                 openapi=True,
-                it=["crawler", "api", "mcp"],
+                it=["crawler", "api", "mcp", "chat"],
                 admin_real_backend=True,
             ),
         )
@@ -487,8 +504,8 @@ class FormatOutputsTest(unittest.TestCase):
 
     def test_all(self) -> None:
         outputs = ci_changes.format_outputs(Decision(RUN_ALL, "全件"))
-        self.assertEqual(outputs["python_components"], '["indexer","crawler","api","mcp"]')
-        self.assertEqual(outputs["it_components"], '["indexer","crawler","api","mcp"]')
+        self.assertEqual(outputs["python_components"], '["indexer","crawler","api","mcp","chat"]')
+        self.assertEqual(outputs["it_components"], '["indexer","crawler","api","mcp","chat"]')
         self.assertEqual(outputs["all"], "true")
         self.assertEqual(outputs["ci_scripts"], "true")
         self.assertEqual(outputs["admin_real_backend"], "true")
@@ -560,7 +577,7 @@ class MainTest(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ci_changes.main(env), 0)
             lines = output_path.read_text(encoding="utf-8").splitlines()
-        self.assertIn('python_components=["indexer","crawler","api","mcp"]', lines)
+        self.assertIn('python_components=["indexer","crawler","api","mcp","chat"]', lines)
         self.assertIn("web=true", lines)
         self.assertIn("admin_real_backend=true", lines)
         self.assertIn("all=true", lines)
@@ -673,7 +690,7 @@ class GitDiffPathsTest(unittest.TestCase):
         # 変更前のパスを数えるので、docs への移動でも api のテストが選ばれる。
         self.assertEqual(
             ci_changes.decide_from_paths(paths).selection,
-            expected(python=["api"], openapi=True, it=["api", "mcp"], admin_real_backend=True),
+            expected(python=["api"], openapi=True, it=["api", "mcp", "chat"], admin_real_backend=True),
         )
 
     def test_three_dot_range_uses_merge_base(self) -> None:

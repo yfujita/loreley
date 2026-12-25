@@ -20,8 +20,8 @@ SERVER_NAME = "loreley"
 MCP_PATH = "/mcp"
 HEALTH_PATH = "/healthz"
 MAX_REQUEST_BODY_BYTES = 1024 * 1024
-# ループバックに固定する(設定にしない)。publish 先が 127.0.0.1 だけのため(MA 5.1)。
-ALLOWED_HOSTS = ("127.0.0.1:*", "localhost:*", "[::1]:*")
+# ループバックは設定で外せない。publish 先が 127.0.0.1 だけのため(MA 5.1)。
+LOOPBACK_HOSTS = ("127.0.0.1:*", "localhost:*", "[::1]:*")
 
 
 TOOLS = (
@@ -100,7 +100,7 @@ def create_app(config: McpConfig, **server_options: Any) -> Starlette:
         # 必ず明示する。省くと、`0.0.0.0` での待ち受けでは検証が無効になりうる。
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
-            allowed_hosts=list(ALLOWED_HOSTS),
+            allowed_hosts=[*LOOPBACK_HOSTS, *config.allowed_hosts],
             allowed_origins=list(config.allowed_origins),
         ),
     )

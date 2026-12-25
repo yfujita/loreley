@@ -1,0 +1,373 @@
+"""結合テストの共通部品: Chat API の呼び出し、LLM のスタブの記録、コンテナの操作、
+OpenSearch への合成データの書き込み。
+
+書き込みの安全条件は、mcp の結合テスト(tests/integration/mcp/support.py)の `SyntheticData` と同じ:
+接続先が `loreley-it` の OpenSearch だと確認できたときだけ書き、この実行が作った `it-chat-` で始まる
+`source_id` だけを消す。
+"""
+
+import hashlib
+import json
+import os
+import subprocess
+import time
+import uuid
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx2
+
+WEB_URL = os.environ.get("LORELEY_IT_WEB_URL", "http://127.0.0.1:8090")
+LLM_STUB_URL = os.environ.get("LORELEY_IT_LLM_STUB_URL", "http://127.0.0.1:8005")
+OPENSEARCH_URL = os.environ.get("LORELEY_IT_OPENSEARCH_URL", "http://127.0.0.1:9203")
+ANSWERS_URL = f"{WEB_URL}/api/chat/v1/answers"
+STATUS_URL = f"{WEB_URL}/api/chat/v1/status"
+
+# compose.test.yaml の `chat` の値と揃える。
+LLM_HOST = "llm-stub:8005"
+LLM_MODEL = "loreley-it-stub"
+LLM_API_KEY = "loreley-it-fake-api-key"
+
+ROOT_DIR = Path(__file__).resolve().parents[3]
+COMPOSE_PROJECT_NAME = "loreley-it"
+COMPOSE_FILES = ("deploy/compose/compose.yaml", "tests/integration/chat/compose.test.yaml")
+ALLOW_COMPOSE_CONTROL_ENV = "LORELEY_IT_ALLOW_COMPOSE_CONTROL"
+SEARCH_INDEX = "loreley-documents"
+SOURCES_INDEX = "loreley-sources"
+SOURCE_ID_PREFIX = "it-chat-"
+OPENSEARCH_HOST = "127.0.0.1"
+
+REQUEST_TIMEOUT_SECONDS = 90.0
+DOCKER_TIMEOUT_SECONDS = 120.0
+WAIT_TIMEOUT_SECONDS = 180.0
+POLL_INTERVAL_SECONDS = 0.1
+
+
+def wait_until(condition: Callable[[], bool], description: str, timeout_secs: float) -> None:
+    deadline = time.monotonic() + timeout_secs
+    while not condition():
+        assert time.monotonic() < deadline, f"{timeout_secs} 秒以内に{description}になりません"
+        time.sleep(POLL_INTERVAL_SECONDS)
+
+
+# ---- Chat API(web の Nginx 経由) ----
+
+
+@dataclass(frozen=True)
+class ReceivedEvent:
+    name: str
+    data: dict[str, Any]
+    received_at: float  # `time.monotonic()`
+
+
+def answer_body(question: str, **overrides: Any) -> dict[str, Any]:
+    body = {"question": question, "history": [], "llm_host": LLM_HOST, "llm_model": LLM_MODEL}
+    return body | overrides
+
+
+@contextmanager
+def answer_stream(question: str, **overrides: Any) -> Iterator[Iterator[ReceivedEvent]]:
+    """配信を受ける。ブロックを抜けると接続を閉じる(途中で抜ければ中止になる)。"""
+    with (
+        httpx2.Client(trust_env=False, timeout=REQUEST_TIMEOUT_SECONDS) as client,
+        client.stream(
+            "POST",
+            ANSWERS_URL,
+            json=answer_body(question, **overrides),
+            headers={"Origin": WEB_URL},
+        ) as response,
+    ):
+        if response.status_code != 200:
+            response.read()
+        assert response.status_code == 200, response.text
+        yield (
+            ReceivedEvent(sse.event, json.loads(sse.data), time.monotonic())
+            for sse in httpx2.EventSource(response)
+        )
+
+
+def ask(question: str, **overrides: Any) -> list[ReceivedEvent]:
+    with answer_stream(question, **overrides) as events:
+        return list(events)
+
+
+def post_answer(question: str, **overrides: Any) -> httpx2.Response:
+    """配信を始める前に失敗する要求や、失敗の本文を調べる要求を送る。"""
+    return httpx2.post(
+        ANSWERS_URL,
+        json=answer_body(question, **overrides),
+        headers={"Origin": WEB_URL},
+        trust_env=False,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+
+
+def fetch_status() -> httpx2.Response:
+    return httpx2.get(STATUS_URL, trust_env=False, timeout=10.0)
+
+
+def answer_text(events: Sequence[ReceivedEvent]) -> str:
+    """画面と同じく、`status` が来たらそれまでの文を捨てる。"""
+    text = ""
+    for event in events:
+        if event.name == "status":
+            text = ""
+        elif event.name == "delta":
+            text += event.data["text"]
+    return text
+
+
+def error_code(events: Sequence[ReceivedEvent]) -> str:
+    assert events[-1].name == "error", [(event.name, event.data) for event in events]
+    return events[-1].data["error"]["code"]
+
+
+def done_data(events: Sequence[ReceivedEvent]) -> dict[str, Any]:
+    assert events[-1].name == "done", [(event.name, event.data) for event in events]
+    return events[-1].data
+
+
+# ---- LLM のスタブの記録 ----
+
+
+def stub_records() -> list[dict[str, Any]]:
+    response = httpx2.get(f"{LLM_STUB_URL}/records", trust_env=False, timeout=10.0)
+    response.raise_for_status()
+    return response.json()["records"]
+
+
+def stub_records_since(num_previous: int) -> list[dict[str, Any]]:
+    return stub_records()[num_previous:]
+
+
+def tool_outputs(record: dict[str, Any]) -> list[str]:
+    return [
+        item["output"]
+        for item in record["body"]["input"]
+        if item.get("type") == "function_call_output"
+    ]
+
+
+# ---- コンテナ ----
+
+
+def docker(*arguments: str, env: dict[str, str] | None = None) -> str:
+    result = subprocess.run(
+        ["docker", *arguments],
+        capture_output=True,
+        text=True,
+        timeout=DOCKER_TIMEOUT_SECONDS,
+        check=False,
+        cwd=ROOT_DIR,
+        env=None if env is None else os.environ | env,
+    )
+    assert result.returncode == 0, f"docker {' '.join(arguments)} failed: {result.stderr[-300:]}"
+    return result.stdout.strip()
+
+
+def container_id(service: str) -> str:
+    """`loreley-it` の `service` のコンテナ(停止中を含む)。"""
+    container_ids = docker(
+        "ps",
+        "--all",
+        "--filter",
+        f"label=com.docker.compose.project={COMPOSE_PROJECT_NAME}",
+        "--filter",
+        f"label=com.docker.compose.service={service}",
+        "--format",
+        "{{.ID}}",
+    ).split()
+    assert len(container_ids) == 1, f"{service} のコンテナが {len(container_ids)} 個あります"
+    return container_ids[0]
+
+
+def is_healthy(service: str) -> bool:
+    # 全体の inspect は環境変数を含むので、状態だけを取り出す。
+    state = docker(
+        "inspect", "--format", "{{.State.Status}} {{.State.Health.Status}}", container_id(service)
+    )
+    return state == "running healthy"
+
+
+def wait_healthy(service: str) -> None:
+    wait_until(lambda: is_healthy(service), f"{service} が healthy に", WAIT_TIMEOUT_SECONDS)
+
+
+@contextmanager
+def stopped_service(service: str) -> Iterator[None]:
+    docker("stop", container_id(service))
+    try:
+        yield
+    finally:
+        docker("start", container_id(service))
+        wait_healthy(service)
+
+
+@contextmanager
+def paused_service(service: str) -> Iterator[None]:
+    """接続は受け付けたまま、応答しない状態にする。"""
+    docker("pause", container_id(service))
+    try:
+        yield
+    finally:
+        docker("unpause", container_id(service))
+        wait_healthy(service)
+
+
+def recreate_chat(env: dict[str, str]) -> None:
+    """compose.test.yaml の `LORELEY_IT_CHAT_*` を変えて `chat` を作り直す。`{}` で元に戻る。"""
+    files = [argument for path in COMPOSE_FILES for argument in ("-f", path)]
+    docker(
+        "compose",
+        "-p",
+        COMPOSE_PROJECT_NAME,
+        *files,
+        "up",
+        "-d",
+        "--no-deps",
+        "--force-recreate",
+        "chat",
+        env=env,
+    )
+    wait_healthy("chat")
+
+
+def chat_status_is_reachable_with(expected: dict[str, Any]) -> bool:
+    """作り直した直後は、Nginx が前のアドレスを最大 10 秒覚えている。"""
+    try:
+        response = fetch_status()
+    except httpx2.HTTPError:
+        return False
+    return response.status_code == 200 and response.json() == expected
+
+
+def log_text(service: str) -> str:
+    result = subprocess.run(
+        ["docker", "logs", container_id(service)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=DOCKER_TIMEOUT_SECONDS,
+        check=True,
+    )
+    return result.stdout
+
+
+# ---- 合成データ ----
+
+
+def verify_loreley_it_opensearch() -> None:
+    """接続先が `loreley-it` の OpenSearch であることを確認する。できなければ書かずに失敗する。"""
+    url = urlsplit(OPENSEARCH_URL)
+    assert url.scheme == "http" and url.hostname == OPENSEARCH_HOST and url.port is not None, (
+        f"LORELEY_IT_OPENSEARCH_URL={OPENSEARCH_URL!r} は {OPENSEARCH_HOST} の http の URL では"
+        "ありません(合成データは書きません)"
+    )
+    opensearch = container_id("opensearch")
+    published = docker("port", opensearch, "9200/tcp").splitlines()
+    assert f"{OPENSEARCH_HOST}:{url.port}" in published, (
+        f"{COMPOSE_PROJECT_NAME} の opensearch は {url.port} に publish されていません: {published}"
+    )
+    node_name = httpx2.get(f"{OPENSEARCH_URL}/", trust_env=False).json()["name"]
+    hostname = docker("inspect", "--format", "{{.Config.Hostname}}", opensearch)
+    assert node_name == hostname, (
+        f"接続先のノード名 {node_name!r} が、コンテナのホスト名 {hostname!r} と違います"
+    )
+
+
+def compute_document_id(source_id: str, external_id: str) -> str:
+    """Indexer の `document_id` の定義(api の結合テストと同じ独立実装)。"""
+    return hashlib.sha256(f"{source_id}\0{external_id}".encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class SyntheticDocument:
+    external_id: str
+    title: str
+    content: str
+
+    def as_source(self, source_id: str) -> dict[str, Any]:
+        """Indexer が書く形の `_source`(索引は `dynamic: strict`)。"""
+        written_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        body = self.content.encode()
+        return {
+            "document_id": compute_document_id(source_id, self.external_id),
+            "source_id": source_id,
+            "external_id": self.external_id,
+            "title": self.title,
+            "path": self.external_id,
+            "mime_type": "text/plain",
+            "size": len(body),
+            "content_hash": hashlib.sha256(f"{self.title}\0".encode() + body).hexdigest(),
+            "indexed_at": written_at,
+            "last_seen_at": written_at,
+            "truncated": False,
+            "index_status": "indexed",
+            "content": self.content,
+            "text_hash": hashlib.sha256(body).hexdigest(),
+            "summary_status": "disabled",
+        }
+
+
+class SyntheticData:
+    """データソースの設定と検索インデックスの文書を書き、自分の `source_id` の分だけを消す。"""
+
+    def __init__(self) -> None:
+        verify_loreley_it_opensearch()
+        self._http = httpx2.Client(base_url=OPENSEARCH_URL, timeout=60.0, trust_env=False)
+        self._source_ids: list[str] = []
+
+    def create_source(self, label: str) -> str:
+        source_id = f"{SOURCE_ID_PREFIX}{label}-{uuid.uuid4().hex[:8]}"
+        response = self._http.put(
+            f"/{SOURCES_INDEX}/_create/{source_id}",
+            params={"refresh": "true"},
+            json={
+                "source_id": source_id,
+                "connector_type": "file_system",
+                "description": "Chat の結合テスト用",
+                "status": "enabled",
+                "connector_config": {"root": "/data/documents"},
+            },
+        )
+        assert response.status_code == 201, response.text
+        # 作成できたものだけを後片付けの対象にする(衝突した他者のデータを消さない)。
+        self._source_ids.append(source_id)
+        return source_id
+
+    def write_documents(self, source_id: str, documents: Sequence[SyntheticDocument]) -> list[str]:
+        assert source_id in self._source_ids
+        sources = [document.as_source(source_id) for document in documents]
+        lines = []
+        for source in sources:
+            lines.append(json.dumps({"create": {"_id": source["document_id"]}}))
+            lines.append(json.dumps(source, ensure_ascii=False))
+        response = self._http.post(
+            f"/{SEARCH_INDEX}/_bulk",
+            params={"refresh": "true"},
+            content=("\n".join(lines) + "\n").encode(),
+            headers={"Content-Type": "application/x-ndjson"},
+        )
+        assert response.status_code == 200 and not response.json()["errors"], response.text[:500]
+        return [source["document_id"] for source in sources]
+
+    def cleanup(self) -> None:
+        try:
+            for source_id in self._source_ids:
+                response = self._http.post(
+                    f"/{SEARCH_INDEX}/_delete_by_query",
+                    params={"refresh": "true", "conflicts": "proceed"},
+                    json={"query": {"term": {"source_id": source_id}}},
+                )
+                assert response.status_code == 200, response.text
+                response = self._http.delete(
+                    f"/{SOURCES_INDEX}/_doc/{source_id}", params={"refresh": "true"}
+                )
+                assert response.status_code == 200, response.text
+        finally:
+            self._http.close()

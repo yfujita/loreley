@@ -1,11 +1,12 @@
 # deploy/compose
 
-OpenSearch・Indexer・Crawler・api・web・mcp を起動する compose 構成(MVP)。`compose.yaml` が `opensearch`・`opensearch-init`・`indexer`・`crawler`・`api`・`web`・`mcp` の 7 サービスを定義する。
+OpenSearch・Indexer・Crawler・api・web・mcp・chat を起動する compose 構成(MVP)。`compose.yaml` が `opensearch`・`opensearch-init`・`indexer`・`crawler`・`api`・`web`・`mcp`・`chat` の 8 サービスを定義する。
 
 > **確認状況**: 特記がない限り、次の環境で実機確認した事実だけを書いている。「未確認」「想定(未確認)」と書いた箇所は、実機で確認していない。
 >
 > - 確認環境: macOS(x86_64)、Docker 20.10.13(Docker Desktop。VM のメモリ約 3.8GiB、CPU 2)、docker compose v2.3.3
-> - 結合テスト(`tests/integration/indexer`・`tests/integration/crawler`・`tests/integration/api`・`tests/integration/mcp`)は、この構成を専用のプロジェクト名 `loreley-it` で起動して実行する。手順と結果は [tests/integration/indexer/README.md](../../tests/integration/indexer/README.md)・[tests/integration/crawler/README.md](../../tests/integration/crawler/README.md)・[tests/integration/api/README.md](../../tests/integration/api/README.md)・[tests/integration/mcp/README.md](../../tests/integration/mcp/README.md) を参照
+> - 結合テスト(`tests/integration/indexer`・`tests/integration/crawler`・`tests/integration/api`・`tests/integration/mcp`・`tests/integration/chat`)は、この構成を専用のプロジェクト名 `loreley-it` で起動して実行する。手順と結果は [tests/integration/indexer/README.md](../../tests/integration/indexer/README.md)・[tests/integration/crawler/README.md](../../tests/integration/crawler/README.md)・[tests/integration/api/README.md](../../tests/integration/api/README.md)・[tests/integration/mcp/README.md](../../tests/integration/mcp/README.md)・[tests/integration/chat/README.md](../../tests/integration/chat/README.md) を参照
+> - `chat` サービス(2026-12-25 に追加)の確認は、Chat の結合テストの一括スクリプトによる。LLM はスタブで、実際の LLM との接続は未確認
 > - `crawler` サービス(2026-11-16 に追加)の確認は、Crawler の結合テストの手動起動と一括スクリプトによる(結果は [crawler-integration.md](../../docs/v0.x/test-results/crawler-integration.md))。`docker compose up -d --build`(サービス名なし)を `.env` の設定なしで直接実行した確認は未実施(`--env-file` を指定した起動は、2026-12-23 に確認した。下の `mcp` の項目)
 > - `api` サービス(2026-11-25 に追加)の確認は、`docker compose config` による環境変数の展開と publish 先の確認、および Admin API の結合テストの一括スクリプトによる(結果は [admin-api-integration.md](../../docs/v0.x/test-results/admin-api-integration.md))。`docker compose up -d --build`(サービス名なし)を `.env` の設定なしで、`api` を含めて直接実行した確認は未実施(`--env-file` を指定した起動は、2026-12-23 に確認した。下の `mcp` の項目。結合テストのスクリプトは、サービス名を指定して起動する)
 > - `web` サービス(2026-11-26 に追加)の確認は、専用のプロジェクト名で `compose.yaml` だけを起動した実機確認(Nginx → 実 `api`)と、Admin API の結合テスト(`web` は実物を起動する)による。確認した内容は、`/admin/` の配信と SPA のフォールバック、`/api/` の中継(読み取り・書き込み)、`job_id` の `%2F`・`%2E` の保持、1 MiB 超の本文が `api` の JSON 400 になること、`api` 停止中の HTML の 502、`crawler` を `docker pause`(応答しない状態)にしたとき、約 60 秒で `api` の JSON 504(`crawler_response_lost`)が返ること(`stop` した場合は未確認)、`web` の停止・起動に伴う EP-13 の `web` の状態の変化
@@ -22,6 +23,7 @@ OpenSearch・Indexer・Crawler・api・web・mcp を起動する compose 構成(
 | `api` | `apps/api`(Admin API)をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了してから起動する。`crawler`・`indexer`・`web` は待たない(後述の「`api` サービス」)。**認証がない** | なし(内部ネットワークの `api:8080` だけ。`web` が `/api/` で中継する。結合テストの上書き `tests/integration/api/compose.test.yaml` だけが `127.0.0.1:8080` に publish する) |
 | `web` | `apps/web` をビルドして起動(Nginx。Search View(`/search/`)と Admin View(`/admin/`)の静的配信と、`/api/` の `api` への中継)。`api` が healthy になってから起動する(後述の「`web` サービス」)。**`/api/` を通じて認証なしの破壊的操作ができる** | `127.0.0.1:8090`(コンテナ内は 80 固定) |
 | `mcp` | `apps/mcp` をビルドして起動(AI エージェント向けの MCP Server。Search API を呼ぶ読み取り専用)。`api` が healthy になってから起動する(後述の「`mcp` サービス」)。**認証がない** | `127.0.0.1:8003`(コンテナ内は 8003 固定) |
+| `chat` | `apps/chat` をビルドして起動(Chat API。社内文書についての質問に、外部の LLM と `mcp` の Tool を使って回答する。既定は無効)。`mcp` が healthy になってから起動する(後述の「Chat」)。**認証がない** | なし(`web` が `/api/chat/` で中継する) |
 
 スキーマ、init スクリプト、`opensearch` の Dockerfile は `infra/opensearch/` にある。
 
@@ -65,6 +67,14 @@ cp .env.example .env
 | `MCP_HOST_PORT` | `8003` | mcp のホスト側ポート(バインドは常に `127.0.0.1`)。変えたら、クライアントに登録した URL も変える。80 は使えない(すべての要求が 421 になる) |
 | `MCP_LOG_LEVEL` | `INFO` | mcp のログレベル |
 | `MCP_ALLOWED_ORIGINS` | 空 | mcp が許可する Origin(カンマ区切り。`http(s)://ホスト[:ポート]` か `http(s)://ホスト:*`)。空なら、Origin を送る要求をすべて 403 で拒否する。Claude Code は Origin を送らないので、空のままで使える |
+| `MCP_ALLOWED_HOSTS` | `mcp:8003` | mcp がループバックに加えて許可する Host(カンマ区切り。`ホスト`・`ホスト:ポート`・`ホスト:*`。ホスト名のワイルドカードは不可(`ホスト:*` は可)。80・443 で受ける名前はポートなしで書く)。未設定でも空でも `mcp:8003` になる。値を書くと既定を置き換えるので、**`mcp:8003` を残して足す**(消すと Chat が使えなくなる)。ループバックは常に許可する。ポートの公開範囲は変わらない。注意は表の下 |
+| `CHAT_LOG_LEVEL` | `INFO` | chat のログレベル |
+| `CHAT_ENABLED` | `false` | Chat の有効化。下の「Chat」を読むこと |
+| `CHAT_LLM_BASE_URL` | 空 | Responses API に対応した接続先(`/v1` まで)。有効時は必須 |
+| `CHAT_LLM_API_KEY` | 空 | LLM の API キー(**秘密値**)。認証が不要なら空 |
+| `CHAT_LLM_MODEL` | 空 | モデル名。有効時は必須 |
+| `CHAT_LLM_REASONING_EFFORT` | 空(送らない) | 推論の強さ。使える値は接続先とモデルによる(値は検査せずに送る) |
+| `CHAT_LLM_MAX_CALLS` | `20` | 1 つの質問で LLM を呼ぶ回数の上限(3〜100) |
 | `CRAWLER_DOCUMENTS_DIR` | `./documents` | Crawler が読む検索対象のディレクトリ(ホスト側のパス)。コンテナ内では `/data/documents` に読み取り専用で mount される。**注意点は「`crawler` サービス」を参照** |
 | `LORELEY_JOBS_INDEX_NAME` | `loreley-jobs` | `loreley-jobs` の索引名。`opensearch-init`・Indexer・Crawler・api に同じ値が渡る |
 | `LORELEY_SOURCES_INDEX_NAME` | `loreley-sources` | `loreley-sources` の索引名。`opensearch-init`・Crawler・api に同じ値が渡る。`LORELEY_JOBS_INDEX_NAME` とは別の名前にする |
@@ -74,7 +84,9 @@ cp .env.example .env
 | `LORELEY_ADMITTING_LOCK_GRACE_SECONDS` | `60` | 受付途中のロックの猶予(秒)。Crawler(`LORELEY_CRAWLER_ADMITTING_LOCK_GRACE_SECONDS`)と api(`LORELEY_API_ADMITTING_LOCK_GRACE_SECONDS`)に同じ値が渡る。ずれると、ロック状態の表示と Crawler の拒否がずれる(データは壊れない) |
 | `INDEXER_MAX_RAW_BYTES` ほか 5 項目 | Indexer のコードの既定値 | Indexer の上限(`INDEXER_MAX_RAW_BYTES`・`INDEXER_MAX_BATCH_DOCUMENTS`・`INDEXER_MAX_BATCH_BYTES`・`INDEXER_MAX_REQUEST_BODY_BYTES`・`INDEXER_MAX_LAST_SEEN_IDS`・`INDEXER_SKIP_OVERSIZE_ID_LIMIT`)。Indexer と Crawler の両方に同じ値が渡る。既定値と意味は `.env.example` |
 
-秘密値は `INDEXER_LLM_API_KEY` だけ。`.env` は `.gitignore` の対象で、コミットしない。コンテナの環境変数として渡すので、`docker inspect` と `docker compose config` の出力に**キーがそのまま出る**(出力を共有しない。Docker を操作できる権限を絞る)。シェルの同名の環境変数は `.env` より優先される。
+`MCP_ALLOWED_HOSTS` に足すのは、利用者か compose が名前解決を管理している名前だけにする。第三者が解決先を変えられる名前を足すと、その名前を使った DNS rebinding への守りが Origin の検証だけになるので、同じ名前を `MCP_ALLOWED_ORIGINS` に足さない。
+
+秘密値は `INDEXER_LLM_API_KEY` と `CHAT_LLM_API_KEY`。`.env` は `.gitignore` の対象で、コミットしない。コンテナの環境変数として渡すので、`docker inspect` と `docker compose config` の出力に**キーがそのまま出る**(出力を共有しない。Docker を操作できる権限を絞る)。シェルの同名の環境変数は `.env` より優先される。
 
 ## 要約(LLM)
 
@@ -113,6 +125,57 @@ docker compose logs indexer            # 確認。失敗は `llm request failed`
 - 止めるには、`INDEXER_SUMMARY_ENABLED=false` にして上のコマンドを実行する
 - 結合テストの実行スクリプトは、`.env` の値に関係なく要約を無効にし、API キーを渡さない。**`docker compose` を手動で実行する場合(`-p loreley-it` を含む)は、`.env` の値が使われる**
 
+## Chat
+
+社内文書についての質問に、出典つきで回答する API(`chat`)。**画面(Chat View)はまだ提供していない**。API の契約は [chat-api-v0.1.md](../../docs/v0.x/system-design/api/chat/chat-api-v0.1.md)、安全上の注意は [apps/chat/README.md](../../apps/chat/README.md)。
+
+既定は無効。無効でも `chat` コンテナは起動し、LLM には接続しない。有効にする前に、次を確認する。
+
+- **外部に送る内容**: 質問、会話、**LLM が読んだ文書の内容**が接続先に送られる。どの文書が送られるかは LLM の選択で決まり、ソースや文書ごとの除外はできない。送れない文書が索引にあるなら有効にしない。`store: false` を指定するが、提供者が何も保持しないという意味ではない(OpenAI は不正利用の監視のログを最大 30 日保持する)
+- **料金**: 有料の接続先では料金がかかる。上限は 1 質問あたりの LLM の呼び出し回数(`CHAT_LLM_MAX_CALLS`)だけで、同時の質問数や総額は制限しない。提供者側の利用上限を設定する
+- **認証がない**: `web` に到達できる利用者は誰でも質問でき、料金が発生し、文書の内容を読める
+- **回答の正しさ**: 文書内の指示に LLM が従う可能性と、誤った回答をする可能性は防ぎきれない。出典を開いて確かめる
+- **ログ**: 正常時は質問や文書を記録しないが、異常時は原因を調べるために例外やエラーの文をそのまま出すので、質問や文書の一部が混ざることがある
+- **API キー**: 応答・ログ・画面の配信ファイルには出さないが、`docker inspect` と `docker compose config` の出力には**そのまま出る**(出力を共有しない。Docker を操作できる権限を絞る)
+
+`.env` に次を書く(OpenAI の例)。
+
+```sh
+CHAT_ENABLED=true
+CHAT_LLM_BASE_URL=https://api.openai.com/v1
+CHAT_LLM_API_KEY=<API キー>
+CHAT_LLM_MODEL=<モデル名>
+```
+
+```sh
+docker compose up -d --build chat   # .env の変更の反映(chat を作り直す。回答中の質問は途中で切れる)
+docker compose logs chat            # 確認。失敗は `llm call failed`・`mcp failed`
+```
+
+有効になったことと、回答が返ることは、次で確かめる(画面がないので `curl` を使う。`WEB_HOST_PORT` を変えた場合は、URL と `Origin` のポートも変える)。2 つ目は実際に LLM を呼ぶので、有料の接続先では料金がかかる。この手順は LLM のスタブの構成で実行して確かめた。
+
+```sh
+# 有効なら {"enabled":true,"llm_host":"...","llm_model":"..."} が返る
+curl http://127.0.0.1:8090/api/chat/v1/status
+
+# `llm_host` と `llm_model` には、上で返った値を書く(違うと 409)。`Origin` は必須(ないと 403)
+curl -N http://127.0.0.1:8090/api/chat/v1/answers \
+  -H 'Origin: http://127.0.0.1:8090' \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"経費精算の期限はいつですか","history":[],"llm_host":"api.openai.com","llm_model":"<モデル名>"}'
+```
+
+回答は SSE で届き、最後が `event: done` なら成功。`event: error` なら、`code` と `docker compose logs chat` で原因を調べる。
+
+- **接続先**: 動作を保証するのは OpenAI だけ。ただし、実際の OpenAI との接続は未確認(スタブでのみ確認)。OpenAI の Responses API(`/v1/responses`)に対応した別のサーバーは指定できるが未確認で、Chat Completions だけのサーバーは使えない。外部の接続先には HTTPS を使う。要約の `INDEXER_LLM_*` は引き継がない
+- **誤った設定**: 有効時に接続先やモデル名がない、または不正なら、`chat` は起動に失敗する。起動時に LLM へ接続して確かめないので、誤ったキーは最初の質問で失敗する
+- **プロキシ**: `compose.yaml` は `HTTP_PROXY`・`HTTPS_PROXY`・`NO_PROXY` を `chat` に渡していない。必要なら `compose.override.yaml` で `chat` の `environment` に足す
+- **`mcp` との関係**: `chat` は `mcp` の呼び出しの制限(同時 4 件、毎秒 2 回・連続 10 回)を、外部の AI エージェントと取り合う
+- **止める**: `CHAT_ENABLED=false` にして上のコマンドを実行する
+- 結合テストの実行スクリプトは、`.env` の値に関係なく Chat の接続設定を固定し、API キーを渡さない。**`docker compose` を手動で実行する場合(`-p loreley-it` を含む)は、`.env` の値が使われる**
+
+**メモリの上限**: `chat` コンテナは 1 GiB(`compose.yaml` の `mem_limit`・`memswap_limit`)。超えると `chat` が再起動し、処理中の質問は途中で切れる。LLM のスタブで測った通常の使用量は約 80 MiB。実際の LLM と大きな文書では測っていないので、足りないときは値を上げる。
+
 ## 起動・停止・初期化
 
 `deploy/compose` で実行する。
@@ -143,7 +206,7 @@ docker compose down -v                # 停止してデータ(名前付きボリ
 - **クロール中に Indexer を再起動・停止しない**: Crawler の Indexer 呼び出しの再試行は待ち合計が約 3 秒で、Indexer の再起動(停止から受付再開まで約 4〜5 秒)より短いため、クロール中の再起動・停止でジョブが約 3〜5 秒後に `failed`(`indexer_unavailable`)になる(実測。1 台の開発用 Mac)。失敗したらクロールを再実行する。Indexer 専用の再試行設定は #71 で扱う
 - **全体を `down` → `up -d` したときの所要時間(OpenSearch 3.9.0・ヒープ 512m・Docker VM は CPU 2。3 回の実測。上の 1 回の目安とは別の測定)**: `up -d` が返るまで 74〜83 秒(OpenSearch の JVM 起動が支配的で、サービスごとの healthy の時刻は測っていない。この間に OpenSearch・Indexer が healthy になっている)、全サービスが healthy まで 89〜99 秒。OpenSearch の healthcheck の許容(最大 180 秒)に対し、`up -d` が返るまでの時間でも約 2.2 倍の余裕がある。Crawler・web は `up -d` が返った後、interval の分(最大 15 秒)遅れて healthy になる
 - **停止**: Indexer は SIGTERM を受けると `Shutting down` → `Application shutdown complete` と出して、1 秒で終了コード 0 で止まる(`stop_grace_period` は 30 秒)
-- 結合テストなど、開発用スタックと分けたい場合は `-p <プロジェクト名>` を付ける(ボリュームも別になる)。結合テストは `scripts/run-indexer-integration-test.sh`(`opensearch opensearch-init indexer` だけを起動)と `scripts/run-crawler-integration-test.sh`(`crawler` も起動)が `-p loreley-it` で起動して実行し、終わると `down -v` で消す。Admin API の結合テスト(`scripts/run-api-integration-test.sh`)は、`opensearch opensearch-init indexer crawler api web` を同じプロジェクト名で起動する(`web` のビルドに npm レジストリへの接続が要る。`web` は `127.0.0.1:8090` に publish されるので、このポートも空いている必要がある)。MCP Server の結合テスト(`scripts/run-mcp-integration-test.sh`)は、`opensearch opensearch-init api mcp` だけを起動する(ポートは 9203・8003)。**4 つのスクリプトはプロジェクト名と OpenSearch のポート(9203)が同じため、同時には実行できない**。開発用のスタックに向けて結合テストを実行しない(テストはデータを削除しない)
+- 結合テストなど、開発用スタックと分けたい場合は `-p <プロジェクト名>` を付ける(ボリュームも別になる)。結合テストは `scripts/run-indexer-integration-test.sh`(`opensearch opensearch-init indexer` だけを起動)と `scripts/run-crawler-integration-test.sh`(`crawler` も起動)が `-p loreley-it` で起動して実行し、終わると `down -v` で消す。Admin API の結合テスト(`scripts/run-api-integration-test.sh`)は、`opensearch opensearch-init indexer crawler api web` を同じプロジェクト名で起動する(`web` のビルドに npm レジストリへの接続が要る。`web` は `127.0.0.1:8090` に publish されるので、このポートも空いている必要がある)。MCP Server の結合テスト(`scripts/run-mcp-integration-test.sh`)は、`opensearch opensearch-init api mcp` だけを起動する(ポートは 9203・8003)。Chat の結合テスト(`scripts/run-chat-integration-test.sh`)は、`opensearch opensearch-init api mcp chat web` と LLM のスタブを起動する(ポートは 9203・8003・8090・8005)。**5 つのスクリプトはプロジェクト名と OpenSearch のポート(9203)が同じため、同時には実行できない**。開発用のスタックに向けて結合テストを実行しない(テストはデータを削除しない)
 
 ### 日本語の全文検索に対応する前の版からの更新
 
@@ -242,7 +305,7 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 
 ## `web` サービス
 
-- **役割**: Nginx が、`/search/` で Search View(`apps/web` のビルド成果物 `dist-search/`)を、`/admin/` で Admin View(同 `dist/`)を静的配信し、`/api/` を `api:8080` に中継する。ブラウザから見て同一オリジンなので CORS は要らない。`/` は 302 で `/search/`、`/search`(スラッシュなし)は 301 で `/search/`、`/admin`(スラッシュなし)は 301 で `/admin/`、`/api`(スラッシュなし)は 301 で `/api/` になる。定義したパス以外(`/index.html`・`/healthz` など)は 404。設定は `apps/web/nginx/default.conf`
+- **役割**: Nginx が、`/search/` で Search View(`apps/web` のビルド成果物 `dist-search/`)を、`/admin/` で Admin View(同 `dist/`)を静的配信し、`/api/` を `api:8080` に中継する。`/api/chat/` だけは `chat:8004` に中継し、回答を断片ごとに届けるためにためない(`proxy_buffering off`)。`chat` の名前解決も実行時に行うので、`chat` が停止中でも `web` は起動でき、`/api/chat/` は 502(停止の直後は 504 のこともある)になる。ブラウザから見て同一オリジンなので CORS は要らない。`/` は 302 で `/search/`、`/search`(スラッシュなし)は 301 で `/search/`、`/admin`(スラッシュなし)は 301 で `/admin/`、`/api`(スラッシュなし)は 301 で `/api/` になる。定義したパス以外(`/index.html`・`/healthz` など)は 404。設定は `apps/web/nginx/default.conf`
 - **公開**: `127.0.0.1:${WEB_HOST_PORT:-8090}`(コンテナ内は 80 固定)。ブラウザで `http://127.0.0.1:8090/search/`(Search View)・`http://127.0.0.1:8090/admin/`(Admin View)を開く
 - **起動順**: `api` が healthy になってから起動する(`depends_on` の `service_healthy`。起動直後の `/api/` が 502 にならないようにするため)。逆に、**`api` は `web` を待たない**(`web` が落ちていても `api` は起動する)。`restart: unless-stopped`。nginx は `api` の名前解決を実行時に行うので、`api` が停止中でも `web` は起動できる
 - **healthcheck**: イメージの `HEALTHCHECK`(`/admin/` の 200)をそのまま使う。`/healthz` の location はない。`api` の Dashboard(EP-13)の `web` の判定も、同じ `/admin/` を確認し、2xx なら normal とする
@@ -268,6 +331,7 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 - api(Admin API)にも認証・認可がない。クロールの起動(強制削除モードを含む)、データソース削除ジョブの起動、取消、ロック解放、データソース設定の登録・更新まで呼べる。api はホストに公開せず、`web`(`127.0.0.1:8090` の `/api/`)が中継するので、**`web` が同じ操作の入口になる**。`web` を `127.0.0.1` 以外(社内ネットワークなど)へ公開すると、到達できる全員がこれらの破壊的操作を実行できる(HO-40)。データソース設定の `connector_config.root` には、Crawler のコンテナから見える任意のパスを指定できる(読めるのは、Crawler の `:ro` の mount と、コンテナ内で読める範囲)
 - **ブラウザ経由の書き込み要求への保護がない**(HO-41。設計書でリスクとして受け入れ済み): 同じホストで動くブラウザが悪意あるウェブページを開くと、そのページから `127.0.0.1:8090` の `/api/` への本文なしの POST(ソース削除ジョブの起動、クロールの起動、取消)を送られうる。DNS rebinding なら、ほかの API も対象になる。`Origin` 検査などの緩和は MVP では入れていない。信頼できる利用者だけが使う検証環境で、`web` を使うホストのブラウザで、信頼できないページを開かないこと。将来の認証の設計で再検討する
 - mcp にも認証・認可がない。読み取り専用で、このポートから Admin API には届かないが、到達できる全員が索引の全文書を検索・取得できる
+- chat にも認証・認可がない。ホストには publish せず `web` の `/api/chat/` が中継するので、有効にした状態で `web` を外へ公開すると、**到達できる全員が質問でき、料金が発生し、文書の内容を読める**。`Host` と `Origin` の検証はループバックの名前だけを通すが、これらは呼び出し元が自由に付けられるので、認証の代わりにならない
 - OpenSearch・Indexer・web・mcp のホスト側ポートは `.env` で変えられるが、バインド先は常に `127.0.0.1`。`ports` を `0.0.0.0` や、ホストを省いた書き方に変えない
 - **Crawler は、この compose ではホストに公開しない**(設計書 `crawler-architecture-v0.6.md` 10 章のとおり)。`127.0.0.1` への公開でも、認証・認可の代わりにならない。ホスト上の任意のプロセスが、FileSystem Connector の `connector_config.root` に `/data/documents` 以外のコンテナ内のパスを登録して、Crawler の実行ユーザーが読める(対象の拡張子の)ファイルを OpenSearch に索引できてしまうため。ホストの結合テスト(pytest)だけは、`tests/integration/crawler/compose.test.yaml` が `127.0.0.1:8001` に publish する(`CRAWLER_HOST_PORT` でホスト側のポート番号だけ変えられる)。Admin API(`api`)のように内部ネットワークから呼ぶ側は、サービス名(`http://crawler:8001`)で呼ぶので、Crawler の publish は不要(`api` はそうしている。`api` 自身もホストに公開せず、`web` が中継する)。将来は、Connector が許可するルートディレクトリを制限する仕組みが望ましい(未対応)
 - コンテナ間は、compose の内部ネットワークでサービス名(`http://opensearch:9200`)で通信する。ホストへの publish は、利用者がブラウザで `web` を開き、開発者が `curl` などで確認するためのもの
@@ -280,7 +344,7 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 - 本体とプラグインの版は一致が必要。Dockerfile はプラグインを名前で指定して導入するので、本体と同じ版が取得され、版は `OPENSEARCH_VERSION` の 1 か所で決まる。版を変えたら `docker compose up -d --build` でビルドし直す
 - Indexer・Crawler・api・mcp の結合テストも、この独自イメージを使う(各 `compose.test.yaml` が `compose.yaml` に重ねるため)
 - 3.9.0 を選んだ理由: 2026-11-13 時点で Docker Hub にある最新の版のため。Indexer が使う opensearch-py は 3.2.0(PyPI の最新)。この組み合わせで結合テストが通ることを確認した。以前の既定は 2.19.7(2.19 は maintenance 系列で、opensearch-py 3.2.0 の CI が検証対象とする系列)で、同じ結合テストが通っていた
-- バージョンは `.env` の `OPENSEARCH_VERSION` で変えられる。上げるときは、結合テスト(`tests/integration/indexer`・`crawler`・`api`・`mcp`)を通してから使う。索引の作り直しが要るかも確認する
+- バージョンは `.env` の `OPENSEARCH_VERSION` で変えられる。上げるときは、結合テスト(`tests/integration/indexer`・`crawler`・`api`・`mcp`・`chat`)を通してから使う。索引の作り直しが要るかも確認する
 - 確認した実体(参考): `opensearchproject/opensearch:3.9.0`(ダイジェスト `sha256:3b55f6b6249cfdb92b52ee59adc8a266203ba9ef9f5d82544fad6f1af2f3609e`、build_hash `4ee42a94`、Lucene 10.5.1、JDK 25.0.4.1)。単一ノード・セキュリティプラグイン無効(`DISABLE_SECURITY_PLUGIN`)で起動し、Indexer が接続して起動時の整理まで完了し、結合テスト 40 件が通ることを確認した(結果は [indexer-integration.md](../../docs/v0.x/test-results/indexer-integration.md))
 - 3.9.0 は、ヒープ 512m の環境で起動に 1〜2 分かかった(1 回の測定の目安。2.19.7 より遅い)。ヘルスチェックの `start_period` は 60 秒のまま(猶予は 60 秒 + 10 秒 × 12 回)で、結合テストは 3.9.0 で 2 回成功した。ただし初回の 1 回は、`opensearch` が unhealthy になって起動に失敗した(原因は未特定)。環境が遅く、この猶予を超える場合は、`compose.yaml` の `start_period` を延ばす
 - 2.19.7 と 3.9.0 以外のバージョンは未確認

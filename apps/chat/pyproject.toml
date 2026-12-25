@@ -1,0 +1,45 @@
+[project]
+name = "loreley-chat"
+version = "0.1.0"
+description = "Loreley Chat API: MCP Server の Tool と LLM で質問に回答する"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "anyio>=4.16,<5",
+    "fastapi>=0.143.2,<1",
+    "httpx2>=2.17,<3",
+    "mcp>=2.4,<3",
+    "pydantic>=2.12,<3",
+    "pydantic-settings>=2.6,<3",
+    "starlette>=1,<2",
+    "uvicorn>=0.32,<1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+# cryptography 49 以降は Intel Mac 向けの wheel がないため、そのプラットフォームだけ 48 系にする。
+constraint-dependencies = ["cryptography<49 ; sys_platform == 'darwin' and platform_machine == 'x86_64'"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/loreley_chat"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]

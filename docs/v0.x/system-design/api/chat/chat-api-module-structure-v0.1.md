@@ -3,7 +3,7 @@
 - 版: v0.1(初版)
 - 更新日: 2026-12-25
 - 前版: なし
-- 状態: 設計済み・未実装(タスク `20261225_create_chat_view`)。設計判断はすべてユーザーが承認した(区分は 7 章)
+- 状態: サーバー側は実装済み、画面は未実装(タスク `20261225_create_chat_view`)。設計判断はすべてユーザーが承認した(区分は 7 章)
 - 位置づけ: Chat API のコードの置き場・モジュール分割・依存の規則・処理の流れ・テストと CI の配置。契約は `chat-api-v0.1.md`(以下 CA)、処理方式・上限・安全性・運用・テスト項目は `chat-api-architecture-v0.1.md`(以下 CAA)。画面のコードは `../../ui-chat/ui-chat-frontend-v0.1.md`(以下 CFE)。区分・ID・略称の凡例は CA の 0 章。ファイル名・関数名は設計上の名前で、実装時に変えてよい(責務と依存の向きは変えない)
 
 ## 1. コードの置き場(確定(G2)。CHAT-P-90)
@@ -50,8 +50,8 @@ apps/chat/
 | `server` | `answer`・`contract`・`request_guard`・`config`(型)・`llm`(生成関数)・`mcp_client`(生成関数) | `fastapi`・`starlette`・`anyio` |
 | `answer` | `prompt`・`tools`・`citations`・`outcome`・`contract`・`llm`・`mcp_client` | `anyio` |
 | `prompt`・`citations`・`outcome` | `contract` | なし |
-| `tools` | `mcp_client`(型だけ) | なし |
-| `llm` | `llm_errors` | **`httpx2`** |
+| `tools` | `mcp_client`(型だけ) | `pydantic_core`(Tool の引数の解析) |
+| `llm` | `llm_errors` | **`httpx2`**・`pydantic_core`・`anyio` |
 | `llm_errors` | なし | なし |
 | `mcp_client` | なし | **`mcp`・`httpx2`** |
 | `request_guard`・`access_log` | `contract` | `starlette` |
