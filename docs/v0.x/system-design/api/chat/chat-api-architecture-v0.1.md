@@ -541,7 +541,7 @@ MCP と同じ扱いにする(MA 7.1)。
 | すべての要求 | メソッド・パス・ステータス・所要時間(`/healthz` は DEBUG) | API キー |
 | すべての質問 | 結果(`outcome`、`incomplete`、`error` の code、`cancelled`)、所要時間、LLM の呼び出し回数、Tool ごとの呼び出し回数と失敗の回数 | 同上 |
 | **正常系と業務エラー**: 完了(3 つの `outcome`)、中止、開始前の失敗(CA 3.1。500 を除く)、`llm_call_limit`・`context_too_long`、Tool のエラー(`isError`) | 上の 2 行だけ | 質問・会話・検索語・回答・文書のタイトルと本文・文書 ID |
-| **異常**: `mcp` への接続の失敗、LLM の失敗、`internal_error` など | 原因が分かる内容。例外のメッセージとトレースバック、HTTP ステータス、終端のイベントの種類と `incomplete_details.reason`、LLM のエラーの `type`・`code`・`message` | API キー、LLM への要求本文(意図して記録しない) |
+| **異常**: `mcp` への接続の失敗、LLM の失敗、`internal_error` など | 原因が分かる内容。例外のメッセージとトレースバック、HTTP ステータス、終端のイベントの種類と `incomplete_details.reason`(既知の値だけ。ほかは `unknown`)、LLM のエラーの `type`・`code`・`message` | API キー、LLM への要求本文(意図して記録しない) |
 
 - **異常のときの例外や LLM のエラーの `message` に、質問や文書の一部が混ざることは許容する。** 消すための加工はしない。
 - **API キーは、どの場合も出さない**。HTTP 401・403 の `message` は記録しない(接続先がキーの一部を書くことがあるため。`type` と `code` で原因は分かる)。ほかの `message` は、**先にキーの文字列を伏せ、その後で先頭 500 文字に切り詰める**。逆の順では、切り詰めで途中までになったキーが、伏せる処理をすり抜けるため。
