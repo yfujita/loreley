@@ -1,0 +1,57 @@
+# 結合テスト(Chat API)
+
+compose で起動した実 `web`(Nginx)・実 `chat`・実 `mcp`・実 `api`・実 OpenSearch に対して、ホストの pytest から Chat API を呼ぶ。LLM はスタブ([tests/integration/llm-stub](../llm-stub/server.py))で、外部には通信しない。応答の判定やエラーの分類などの細かい分岐は `apps/chat` の単体テストに任せ、ここではつないだときの動作だけを確かめる。
+
+Crawler・Indexer は起動しない。文書は、テストが OpenSearch に合成データを直接書く。
+
+## 実行方法
+
+リポジトリのルートで実行する。起動・待機・pytest・後始末(`down -v`)まで行う。
+
+```sh
+scripts/run-chat-integration-test.sh              # 全件
+scripts/run-chat-integration-test.sh -k test_10   # ファイル名の語で絞る
+scripts/run-chat-integration-test.sh --keep       # 終了後もスタックを残す
+```
+
+- `--keep` 以外の引数は pytest に渡る。絞り込みには `-k` を使う(パスを渡しても絞られない)。
+- 出力は `tests/integration/chat/results/` にも残る(gitignore 済み)。
+- 環境変数 `LORELEY_IT_WAIT_TIMEOUT_SECS` で、起動を待つ上限(既定 300 秒)を変えられる。
+- 終了コードは `scripts/run-chat-integration-test.sh --help` で見られる。
+
+`--keep` で残したスタックには、pytest を直接実行できる。スクリプトを再び使う前に、スタックを消す。
+
+```sh
+LORELEY_IT_ALLOW_COMPOSE_CONTROL=1 LORELEY_COMPOSE_SUBNET=10.231.48.0/24 \
+  uv run --project tests/integration/chat pytest tests/integration/chat -v -rP
+docker compose -p loreley-it -f deploy/compose/compose.yaml \
+  -f tests/integration/chat/compose.test.yaml down -v --remove-orphans
+```
+
+`LORELEY_IT_ALLOW_COMPOSE_CONTROL=1` を付けないと、コンテナを止めたり作り直したりするテストは skip される。`LORELEY_COMPOSE_SUBNET` は、スクリプトが作ったネットワークと同じ値にする(違うと、`chat` の作り直しが失敗する)。
+
+## 前提
+
+- Docker、docker compose v2、uv
+- ホストのポート `9203`(OpenSearch)・`8003`(mcp)・`8090`(web)・`8005`(LLM のスタブ)が空いていること。テストの前提なので、スクリプトが固定し、`.env` では変えられない。
+- **ほかの結合テスト(indexer・crawler・api・mcp)や `admin-real-backend` とは同時に実行できない**。同じプロジェクト名 `loreley-it` を使うため、排他ロックで拒否する。
+- `deploy/compose/.env` で Chat を有効にしていても、テストはスタブの値を使う。
+
+## 確かめること
+
+| ファイル | 内容 |
+| --- | --- |
+| `test_10_answers.py` | Nginx 越しの逐次配信、出典のある回答、追加質問で前の文書を読み直すこと、0 件 |
+| `test_20_failures.py` | `mcp`・`api`・LLM の停止、`mcp` の回数の制限、LLM の無応答の切断・途中切断・途中のエラー |
+| `test_30_cancel.py` | LLM の応答待ち・Tool の実行中・回答の配信中の中止と、直後の質問の成功 |
+| `test_80_availability.py` | 2 MiB を超える要求の 413、モデルを変えた後の 409、無効時と `chat` 停止時に検索が動くこと |
+
+LLM が黙ったままになる場合の期限(300 秒)は、時間がかかるので単体テストで確かめる。
+
+## テストを足すとき
+
+- **LLM の応答の筋書きは、質問の目印 `[stub:名前]` で選ぶ**。一覧はスタブの冒頭にある。
+- **スタブの記録は、テストの前の件数より後ろを読む**(`stub_records_since`)。テストは直列に実行する前提。
+- **`mcp` の回数の制限(毎秒 2 回・連続 10 回)はプロセス全体で効く**。テストの間は自動で待つが、1 つのテストで続けて何度も質問するときは間隔を考える。
+- **合成データは `SyntheticData` で書く**。自分が作った `it-chat-` で始まるデータソースの分だけを消す。
+- CI はこのディレクトリの lint を実行しない。変えたら `tests/integration/chat` で `uv run ruff check` と `uv run ruff format --check` を実行する。`llm-stub` は `uv run ruff check ../llm-stub` と `uv run ruff format --check ../llm-stub` で確かめる。

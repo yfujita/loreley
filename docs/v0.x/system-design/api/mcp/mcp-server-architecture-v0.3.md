@@ -6,7 +6,7 @@
 - 改訂履歴(v0.3。2026-12-25): タスク `20261225_create_chat_view` の Chat の設計に合わせた。変えた箇所は、冒頭・2・4.3・5.1・5.3・6・7.3・8・9・11(MCP-P-24・MCP-P-26・MCP-P-30)。コードの変更は、許可する Host を環境変数で足せるようにすることだけ(設定を 1 項目足す)。Tool の契約、制限の値、許可する Origin の既定、公開のしかたは変えていない。Chat の設計書は `../chat/chat-api-v0.1.md`(以下 CA)・`chat-api-architecture-v0.1.md`(以下 CAA)・`chat-api-module-structure-v0.1.md`(以下 CMS)。「Chat の D2-n」「Chat の G2」は CA 0 章の凡例による(本書の「G1-n」とは別)
 - 改訂履歴(v0.2。2026-12-23): タスク `20261223_implement_mcp_server` でのユーザー判断「MCP のログに検索語等が出力されるのは許容する」「ログにエラー内容は出してほしい」と、MCP-V-1〜7 の実測の結果を反映した。変えた箇所は、1.1(MCP-V-6・7 の内容、検証の結果)・1.2(MCP-U-2)・5.1(確認済みの記載)・7.1(入力値の許容、エラーの内容の記録、固定するロガー)・9(ログ・応答の上限・型変換のテスト)・11(MCP-P-28・MCP-P-32)。ほかの判断と、正常系のログの項目は変えていない
 - 同一 v0.2 内の更新(2026-12-23。実装への追従): 実装と結合テストの結果(実装 0007〜0010。略記は M の 0 章)に合わせて、1.2(MCP-U-1〜5 の結果)・3.2(切断時)・4.3(負荷の実測)・7.1(分類の範囲、呼び出しログの例外)を直した。さらに、実機確認の結果(実装 0012)を 1.2(MCP-U-3・MCP-U-5)に反映した
-- 状態: 実装済み(エージェントによる実機確認と、ユーザーの対話確認は実施済み)。ただし、v0.3 で足した Chat に関わる記述は未実装。v0.1 の設計判断と、上の 2 つのログの判断はユーザーが承認した。「導出」の箇所はその判断からの解釈で、個別の承認はない(区分は 11 章)
+- 状態: 実装済み(エージェントによる実機確認と、ユーザーの対話確認は実施済み)。v0.3 で足した Chat に関わる記述のうち、許可する Host の追加と compose の設定は実装済み(Chat の画面は未実装)。v0.1 の設計判断と、上の 2 つのログの判断はユーザーが承認した。「導出」の箇所はその判断からの解釈で、個別の承認はない(区分は 11 章)
 - 位置づけ: MCP Server の構成・接続方式・安全性・運用・テスト方針と、**持ち越し事項の一覧(1 章)**の正本。Tool の契約は `mcp-server-v0.2.md`(以下 M)、コードの構成は `mcp-server-module-structure-v0.1.md`(以下 MM)。区分・ID・略称の凡例は M の 0 章。`api` の共通規約は `../api-base-design-v0.11.md`(以下 A)、Search API の内部は `../search/search-api-architecture-v0.2.md`(以下 SC)
 
 ## 1. 持ち越し事項
@@ -67,7 +67,7 @@
 ## 2. 構成
 
 ```text
-Claude Code / MCP Inspector                    chat(Chat API。別コンテナ。未実装)
+Claude Code / MCP Inspector                    chat(Chat API。別コンテナ)
    │ Streamable HTTP(http://127.0.0.1:8003/mcp)    │ Streamable HTTP(http://mcp:8003/mcp)
    ▼                                               ▼
 mcp(apps/mcp。1 コンテナ・1 プロセス。状態を持たない)
@@ -187,7 +187,7 @@ SDK の `TransportSecuritySettings` を、`enable_dns_rebinding_protection=True`
 | 許可する Origin | `LORELEY_MCP_ALLOWED_ORIGINS`。**既定は空** | 403 |
 | Origin のない要求 | 通す | — |
 
-- **許可する Host の追加**(未実装): 内部の `chat` は `http://mcp:8003/mcp` を呼ぶので、`Host` は `mcp:8003` になる。これを環境変数 `LORELEY_MCP_ALLOWED_HOSTS` で足す。コンテナ名を足すことは確定(Chat の D2-4)、環境変数で足すことは確定(Chat の G2)。変数名・書式・検証は、`LORELEY_MCP_ALLOWED_ORIGINS` に倣った導出。
+- **許可する Host の追加**: 内部の `chat` は `http://mcp:8003/mcp` を呼ぶので、`Host` は `mcp:8003` になる。これを環境変数 `LORELEY_MCP_ALLOWED_HOSTS` で足す。コンテナ名を足すことは確定(Chat の D2-4)、環境変数で足すことは確定(Chat の G2)。変数名・書式・検証は、`LORELEY_MCP_ALLOWED_ORIGINS` に倣った導出。
   - **書式**: カンマ区切り。各項目は `ホスト`・`ホスト:ポート`・`ホスト:*` で、`http://` は付けない。ホストは、英数字と `.`・`_`・`-`、または角括弧つきの IPv6。ポートは 1〜65535。前後の空白は除く。全体が空か空白だけなら、何も足さない。
   - **検証**: `*`・`*:8003` のようにホストが `*` のもの、`*.example.com` のような部分的な `*`、スキーム・パス・認証情報を含むもの、空の項目(末尾のカンマなど)は、起動時のエラー(種別 `host_format`。値は出さない)にする。
   - **照合**: SDK が行う。大文字と小文字は区別しない。ポートなしの `ホスト` はポートのない `Host` だけに、`ホスト:*` は任意のポートつきの `Host` だけに一致する(事実。SDK の `transport_security.py`)。
@@ -236,7 +236,7 @@ SDK の `TransportSecuritySettings` を、`enable_dns_rebinding_protection=True`
 | `LORELEY_MCP_LOG_LEVEL` | `INFO` | `api` と同じ 4 段階 |
 | `LORELEY_MCP_SEARCH_API_URL` | なし(必須) | compose では `http://api:8080` |
 | `LORELEY_MCP_ALLOWED_ORIGINS` | 空 | 5.1 |
-| `LORELEY_MCP_ALLOWED_HOSTS` | 空 | ループバックに**加えて**許可する Host。書式は 5.1。compose では `mcp:8003`(未実装) |
+| `LORELEY_MCP_ALLOWED_HOSTS` | 空 | ループバックに**加えて**許可する Host。書式は 5.1。compose では `mcp:8003` |
 
 上限・タイムアウト・同時実行数・回数制限は定数で、環境変数にしない(変える必要が見えてから足す)。
 
@@ -298,7 +298,7 @@ SDK の `TransportSecuritySettings` を、`enable_dns_rebinding_protection=True`
 | 項目 | 値 |
 | --- | --- |
 | サービス名・ビルド | `mcp`・`apps/mcp` |
-| `environment` | `LORELEY_MCP_SEARCH_API_URL=http://api:8080`、`LORELEY_MCP_LOG_LEVEL=${MCP_LOG_LEVEL:-INFO}`、`LORELEY_MCP_ALLOWED_ORIGINS=${MCP_ALLOWED_ORIGINS:-}`、`LORELEY_MCP_ALLOWED_HOSTS=${MCP_ALLOWED_HOSTS:-mcp:8003}`(未実装) |
+| `environment` | `LORELEY_MCP_SEARCH_API_URL=http://api:8080`、`LORELEY_MCP_LOG_LEVEL=${MCP_LOG_LEVEL:-INFO}`、`LORELEY_MCP_ALLOWED_ORIGINS=${MCP_ALLOWED_ORIGINS:-}`、`LORELEY_MCP_ALLOWED_HOSTS=${MCP_ALLOWED_HOSTS:-mcp:8003}` |
 | `ports` | `127.0.0.1:${MCP_HOST_PORT:-8003}:8003` |
 | `depends_on` | `api`(`service_healthy`) |
 | `restart`・`stop_grace_period` | `unless-stopped`・`30s` |

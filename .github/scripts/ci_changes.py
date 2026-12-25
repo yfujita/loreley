@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 # 出力する JSON 配列の並び順もこの順にする。
-COMPONENTS = ("indexer", "crawler", "api", "mcp")
+COMPONENTS = ("indexer", "crawler", "api", "mcp", "chat")
 
 # 変更検知をせず、常に全件を実行するイベント。
 FULL_RUN_EVENTS = frozenset({"schedule", "workflow_dispatch"})
@@ -96,7 +96,7 @@ def _it_of_matched_component(match: re.Match[str]) -> Selection:
     return Selection(it_components=frozenset({match["component"]}))
 
 
-_COMPONENT_GROUP = "(?P<component>indexer|crawler|api|mcp)"
+_COMPONENT_GROUP = "(?P<component>indexer|crawler|api|mcp|chat)"
 
 # 上から順に当てはめ、最初に当たった規則を使う。順序が意味を持つ(優先 1 → 5)。
 RULES: tuple[Rule, ...] = (
@@ -106,8 +106,8 @@ RULES: tuple[Rule, ...] = (
     # E2E・IT は要らない。
     _rule(r"apps/web/.*\.md", Selection(web=True)),
     # 優先 3: コンポーネントごとの依存関係。
-    # 実バックエンドのスモーク(admin_real_backend)は web → api → crawler / indexer → OpenSearch を
-    # つないで確かめるので、どのコンポーネントの変更でも実行する。
+    # 実バックエンドのスモーク(admin_real_backend)は web → api → crawler / indexer → OpenSearch と
+    # web → chat → mcp → api をつないで確かめるので、どのコンポーネントの変更でも実行する。
     _rule(
         r"apps/indexer/.*",
         Selection(
@@ -124,20 +124,38 @@ RULES: tuple[Rule, ...] = (
             admin_real_backend=True,
         ),
     ),
-    # mcp の IT は、Search API との契約のずれを見つけるためにも実行する。
+    # mcp と chat の IT は、Search API との契約のずれを見つけるためにも実行する。
     _rule(
         r"apps/api/.*",
         Selection(
             python_components=frozenset({"api"}),
             openapi=True,
-            it_components=frozenset({"api", "mcp"}),
+            it_components=frozenset({"api", "mcp", "chat"}),
             admin_real_backend=True,
         ),
     ),
-    # mcp は Search API を呼ぶだけで、OpenAPI・E2E・実バックエンドのスモークには影響しない。
+    # mcp は Search API を呼ぶだけで、OpenAPI・E2E には影響しない。
+    # chat の IT は、Tool の契約と許可する Host のずれを見つけるために実行する。
     _rule(
         r"apps/mcp/.*",
-        Selection(python_components=frozenset({"mcp"}), it_components=frozenset({"mcp"})),
+        Selection(
+            python_components=frozenset({"mcp"}),
+            it_components=frozenset({"mcp", "chat"}),
+            admin_real_backend=True,
+        ),
+    ),
+    _rule(
+        r"apps/chat/.*",
+        Selection(
+            python_components=frozenset({"chat"}),
+            it_components=frozenset({"chat"}),
+            admin_real_backend=True,
+        ),
+    ),
+    # LLM のスタブは、chat の IT と実バックエンドのスモークが使う。
+    _rule(
+        r"tests/integration/llm-stub/.*",
+        Selection(it_components=frozenset({"chat"}), admin_real_backend=True),
     ),
     # スモークの spec と設定は、モック E2E・OpenAPI・api の IT に影響しない。
     # web の lint・format・型検査の対象なので、web の品質検査は要る。apps/web/.* より前に置く。
@@ -148,7 +166,7 @@ RULES: tuple[Rule, ...] = (
             web=True,
             openapi=True,
             e2e=True,
-            it_components=frozenset({"api"}),
+            it_components=frozenset({"api", "chat"}),
             admin_real_backend=True,
         ),
     ),

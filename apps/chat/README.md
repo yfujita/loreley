@@ -40,7 +40,9 @@ Indexer の要約の設定(`LORELEY_INDEXER_LLM_*`)は読まない。起動時�
 
 ## 4. 起動
 
-compose の定義は未実装(タスク `20261225_create_chat_view` の次のフェーズ)。コンテナを使わずに起動する場合(Python 3.12 と uv が必要)は、先に `mcp` を起動する([apps/mcp の README](../mcp/README.md) の 4 章)。
+compose では `chat` サービスとして起動する(無効でも起動する)。有効化の手順は [deploy/compose の README](../../deploy/compose/README.md#chat)。画面(Chat View)はまだ提供していない。
+
+コンテナを使わずに起動する場合(Python 3.12 と uv が必要)は、先に `mcp` を起動する([apps/mcp の README](../mcp/README.md) の 4 章)。
 
 ```sh
 cd apps/chat
@@ -69,3 +71,5 @@ uv run ruff check
 uv run ruff format --check
 uv run pytest
 ```
+
+つないだときの動作は、リポジトリのルートで `scripts/run-chat-integration-test.sh`([結合テストの README](../../tests/integration/chat/README.md))で確かめる。LLM はスタブで、外部には通信しない。

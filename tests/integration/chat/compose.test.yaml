@@ -1,0 +1,46 @@
+# Chat の結合テスト用の上書き。`deploy/compose/compose.yaml` の後ろに重ねて使う
+# (scripts/run-chat-integration-test.sh)。
+#
+# `chat` を有効にし、接続先を LLM のスタブ(llm-stub)にする。値はここに直接書くので、開発者の .env の
+# 接続先や API キーは使われない。`LORELEY_IT_CHAT_*` は、テストが値を変えて `chat` を作り直すためのもの。
+
+services:
+  api:
+    healthcheck:
+      # test はイメージの HEALTHCHECK のものを使う。確認間隔だけ縮める(イメージは 15 秒)。
+      interval: 3s
+
+  mcp:
+    healthcheck:
+      interval: 3s
+
+  chat:
+    environment:
+      LORELEY_CHAT_ENABLED: ${LORELEY_IT_CHAT_ENABLED:-true}
+      LORELEY_CHAT_LLM_BASE_URL: http://llm-stub:8005/v1
+      # 架空の値。スタブに届くことと、応答・ログに出ないことを確かめる。
+      LORELEY_CHAT_LLM_API_KEY: loreley-it-fake-api-key
+      LORELEY_CHAT_LLM_MODEL: ${LORELEY_IT_CHAT_LLM_MODEL:-loreley-it-stub}
+    healthcheck:
+      interval: 3s
+
+  llm-stub:
+    # apps/chat の Dockerfile のベースイメージと同じもの。標準ライブラリだけで動くので、ビルドしない。
+    image: python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+    command: ["python", "-u", "/stub/server.py"]
+    user: "10001:10001"
+    volumes:
+      # 相対パスは、先頭の compose ファイル(deploy/compose/)が基準。
+      - ../../tests/integration/llm-stub:/stub:ro
+    ports:
+      # テストが記録を読むため。ループバックのみ。
+      - "127.0.0.1:8005:8005"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/healthz', timeout=2)"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+
+  web:
+    healthcheck:
+      interval: 3s

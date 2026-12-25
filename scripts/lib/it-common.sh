@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# 結合テスト(IT)の実行スクリプト(scripts/run-{api,crawler,indexer,mcp}-integration-test.sh)の共通処理。
+# 結合テスト(IT)の実行スクリプト(scripts/run-{api,chat,crawler,indexer,mcp}-integration-test.sh)の共通処理。
 # 各スクリプトから `source` して使う。読み込んだだけでは何も実行しない(定数・関数の定義だけ。set もしない)。
 #
 # 呼び出し側が `run_integration_test` を呼ぶ前に用意するもの:
@@ -517,6 +517,13 @@ run_integration_test() {
   export INDEXER_LLM_MODEL=""
   export INDEXER_LLM_TIMEOUT_SECONDS=60
   export INDEXER_LLM_MAX_COMPLETION_TOKENS=4096
+  # Chat も同じ理由で固定する。Chat を使うテストだけが、上書きの compose ファイルでスタブの値を入れる。
+  export CHAT_ENABLED=false
+  export CHAT_LLM_BASE_URL=""
+  export CHAT_LLM_API_KEY=""
+  export CHAT_LLM_MODEL=""
+  export CHAT_LLM_REASONING_EFFORT=""
+  export CHAT_LLM_MAX_CALLS=20
 
   # trap を最初に登録する。ロックの取得・`up` の途中で失敗・中断しても、on_exit がフラグに応じて後始末する。
   trap on_exit EXIT

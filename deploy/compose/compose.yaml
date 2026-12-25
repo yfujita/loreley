@@ -1,4 +1,4 @@
-# Loreley の compose 構成(MVP: OpenSearch・Indexer・Crawler・api・web・mcp)。
+# Loreley の compose 構成(MVP: OpenSearch・Indexer・Crawler・api・web・mcp・chat)。
 #
 # 起動(このディレクトリで実行。.env は任意。無くても既定値で動く):
 #   docker compose up -d --build
@@ -11,6 +11,7 @@
 #   api は opensearch と opensearch-init だけを待つ(crawler・indexer が落ちていても起動する)。
 #   web は api の healthy を待つ。api は web を待たない(web が落ちていても api は起動する)。
 #   mcp(MCP Server)も api の healthy を待つ。api は mcp を待たない。
+#   chat(Chat API)は mcp の healthy を待つ。web は chat を待たない。Chat が無効(既定)でも chat は起動する。
 #   起動直後は、crawler・indexer・web が接続できるようになるまで、api の画面の状態は「異常」に見える(実測: Crawler・Indexer を `restart` したときは約 3〜4 秒で受付を再開し、Docker の healthy 表示は interval 15 秒の分だけ遅れて約 16 秒後。全体を起動した直後の見え方は未確認)。
 # 停止(データは残す): docker compose down
 # 停止(データも消す): docker compose down -v
@@ -35,6 +36,7 @@
 #   ループバックに publish する。
 #   mcp は認証がないので、127.0.0.1 にだけ publish する(索引の全文書を検索・取得できる)。このポートから
 #   届くのは /mcp と /healthz だけで、Admin API には届かない。
+#   chat はホストに publish しない(ports なし)。入口は web の /api/chat/ だけ。
 #
 # 上限・索引名の同値定義(重要):
 #   Crawler は起動時に、自分の上限値(原本 1 件・バッチ・last-seen の件数など)が Indexer の上限
@@ -298,6 +300,9 @@ services:
       LORELEY_MCP_LOG_LEVEL: ${MCP_LOG_LEVEL:-INFO}
       # 許可する Origin(カンマ区切り)。既定は空で、Origin のない要求(Claude Code など)だけが通る。
       LORELEY_MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+      # ループバックに加えて許可する Host(カンマ区切り)。chat は `mcp:8003` という Host で呼ぶので、
+      # 既定で足す。未設定でも空でも既定を渡し、値を設定すると既定を置き換える。
+      LORELEY_MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-mcp:8003}
     ports:
       # ループバックのみ(ファイル冒頭の「公開範囲」を参照)。コンテナ内のポート(8003)は固定で、ホスト側
       # だけ .env の MCP_HOST_PORT で変えられる。
@@ -305,6 +310,30 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    restart: unless-stopped
+    # アプリの停止の期限(10 秒)より長くし、強制終了の前に終了処理を済ませる。
+    stop_grace_period: 30s
+    # healthcheck は、イメージの HEALTHCHECK(/healthz、start-period 10 秒)をそのまま使う。
+
+  chat:
+    build: ../../apps/chat
+    environment:
+      # この `ホスト:ポート` が、mcp の許可する Host(MCP_ALLOWED_HOSTS)に入っている必要がある。
+      LORELEY_CHAT_MCP_URL: http://mcp:8003/mcp
+      LORELEY_CHAT_LOG_LEVEL: ${CHAT_LOG_LEVEL:-INFO}
+      # Chat(既定は無効)。有効にすると、質問・会話と、LLM が読んだ文書の内容が接続先の LLM に送られる
+      # (README.md の「Chat」を読んでから有効にする)。無効なら、下の接続先などは使わない。
+      # Indexer の要約の LLM 設定は引き継がない。
+      LORELEY_CHAT_ENABLED: ${CHAT_ENABLED:-false}
+      LORELEY_CHAT_LLM_BASE_URL: ${CHAT_LLM_BASE_URL:-}
+      LORELEY_CHAT_LLM_API_KEY: ${CHAT_LLM_API_KEY:-}
+      LORELEY_CHAT_LLM_MODEL: ${CHAT_LLM_MODEL:-}
+      LORELEY_CHAT_LLM_REASONING_EFFORT: ${CHAT_LLM_REASONING_EFFORT:-}
+      LORELEY_CHAT_LLM_MAX_CALLS: ${CHAT_LLM_MAX_CALLS:-20}
+    depends_on:
+      mcp:
+        condition: service_healthy
+    # ports は定義しない(ファイル冒頭の「公開範囲」を参照)。
     restart: unless-stopped
     # アプリの停止の期限(10 秒)より長くし、強制終了の前に終了処理を済ませる。
     stop_grace_period: 30s
