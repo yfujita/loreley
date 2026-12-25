@@ -72,7 +72,7 @@ test('Enter で送信しても、同じ入力欄のままでフォーカスが�
   await expect(question(page)).toBeFocused()
 })
 
-for (const width of [381, 375, 360, 320]) {
+for (const width of [401, 381, 375, 360, 320]) {
   test(`${width}px: 会話中の上部バーは、左右の端からはみ出さない`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 })
     await mockChatApi(page, { answers: ['hang'] })

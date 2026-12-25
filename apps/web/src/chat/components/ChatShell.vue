@@ -207,8 +207,9 @@ function focusQuestion(): void {
   }
 }
 /* 狭い幅でも、ロゴ・検索・「新しい会話」を左右 16px の中に収める。基準幅の 375px は、間隔を詰めるだけで
-   副題と + を残し(CV 2.1・7 章)、それより狭いときに順に隠す。 */
-@media (max-width: 380px) {
+   副題と + を残し(CV 2.1・7 章)、それより狭いときに順に隠す。間隔を詰める幅は、字形の幅が OS で違う分の
+   余裕を見て 400px まで(381px は Linux の字形で左にはみ出した)。 */
+@media (max-width: 400px) {
   .chat-shell[data-view='conversation'] .chat-shell__bar {
     gap: 4px;
   }
