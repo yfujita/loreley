@@ -2,10 +2,10 @@
 
 ## 基本情報
 
-- 状態: blocked
-- 現在工程: I6(実 LLM の確認)のキー設定待ち
+- 状態: in_progress
+- 現在工程: I7(PR)・I8(タスクレビュー)
 - 最終更新: 2026-12-26
-- 最新作業記録: `0035-ui-review-fixes.md`
+- 最新作業記録: `0036-i6-real-llm-check.md`
 
 ## 現在の状況
 
@@ -13,13 +13,13 @@
 
 ## 次のアクション
 
-1. I6(実 LLM)。専用の compose プロジェクトで `0003` の確認項目を実施
-2. I7(draft PR。`Closes #146`)、I8(タスクレビュー)
+1. draft PR(`Closes #146`)を作り CI を確認する
+2. I8(task-reviewer)
 
 ## 未解決事項
 
-- 実 LLM の確認は I6 だけで行う。全実装後にユーザーが Chat 用のキーを `deploy/compose/.env` に設定する(要約用と共有しない)
+- 実 LLM の初回の質問 1 件が 300 秒でタイムアウトした(再現せず。`0036`)
 
 ## ユーザー判断待ち
 
-- `deploy/compose/.env` への Chat 用の API キーの設定(I6)
+- なし

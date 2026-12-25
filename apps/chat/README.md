@@ -32,7 +32,7 @@
 
 Indexer の要約の設定(`LORELEY_INDEXER_LLM_*`)は読まない。起動時に LLM へ接続して確かめないので、誤ったキーは最初の質問で失敗する。
 
-動作を保証する接続先は OpenAI だけ。ただし、実際の OpenAI との接続は未確認(スタブでのみ確認)。Responses API に対応した別のサーバーは指定できるが未確認で、Chat Completions だけのサーバーは使えない。
+動作を保証する接続先は OpenAI だけ。OpenAI は `gpt-6-luna` で回答と出典を確認した(2026-12-26。架空の短い文書 4 件)。Responses API に対応した別のサーバーは指定できるが未確認で、Chat Completions だけのサーバーは使えない。
 
 ## 3. API
 

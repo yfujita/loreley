@@ -6,7 +6,7 @@ OpenSearch・Indexer・Crawler・api・web・mcp・chat を起動する compose 
 >
 > - 確認環境: macOS(x86_64)、Docker 20.10.13(Docker Desktop。VM のメモリ約 3.8GiB、CPU 2)、docker compose v2.3.3
 > - 結合テスト(`tests/integration/indexer`・`tests/integration/crawler`・`tests/integration/api`・`tests/integration/mcp`・`tests/integration/chat`)は、この構成を専用のプロジェクト名 `loreley-it` で起動して実行する。手順と結果は [tests/integration/indexer/README.md](../../tests/integration/indexer/README.md)・[tests/integration/crawler/README.md](../../tests/integration/crawler/README.md)・[tests/integration/api/README.md](../../tests/integration/api/README.md)・[tests/integration/mcp/README.md](../../tests/integration/mcp/README.md)・[tests/integration/chat/README.md](../../tests/integration/chat/README.md) を参照
-> - `chat` サービス(2026-12-25 に追加)の確認は、Chat の結合テストの一括スクリプトによる。LLM はスタブで、実際の LLM との接続は未確認
+> - `chat` サービス(2026-12-25 に追加)の確認は、Chat の結合テストの一括スクリプトによる。この結合テストの LLM はスタブ。実際の LLM との接続は、下の「Chat」に書いた内容を手動で確認した
 > - `crawler` サービス(2026-11-16 に追加)の確認は、Crawler の結合テストの手動起動と一括スクリプトによる(結果は [crawler-integration.md](../../docs/v0.x/test-results/crawler-integration.md))。`docker compose up -d --build`(サービス名なし)を `.env` の設定なしで直接実行した確認は未実施(`--env-file` を指定した起動は、2026-12-23 に確認した。下の `mcp` の項目)
 > - `api` サービス(2026-11-25 に追加)の確認は、`docker compose config` による環境変数の展開と publish 先の確認、および Admin API の結合テストの一括スクリプトによる(結果は [admin-api-integration.md](../../docs/v0.x/test-results/admin-api-integration.md))。`docker compose up -d --build`(サービス名なし)を `.env` の設定なしで、`api` を含めて直接実行した確認は未実施(`--env-file` を指定した起動は、2026-12-23 に確認した。下の `mcp` の項目。結合テストのスクリプトは、サービス名を指定して起動する)
 > - `web` サービス(2026-11-26 に追加)の確認は、専用のプロジェクト名で `compose.yaml` だけを起動した実機確認(Nginx → 実 `api`)と、Admin API の結合テスト(`web` は実物を起動する)による。確認した内容は、`/admin/` の配信と SPA のフォールバック、`/api/` の中継(読み取り・書き込み)、`job_id` の `%2F`・`%2E` の保持、1 MiB 超の本文が `api` の JSON 400 になること、`api` 停止中の HTML の 502、`crawler` を `docker pause`(応答しない状態)にしたとき、約 60 秒で `api` の JSON 504(`crawler_response_lost`)が返ること(`stop` した場合は未確認)、`web` の停止・起動に伴う EP-13 の `web` の状態の変化
@@ -167,7 +167,7 @@ curl -N http://127.0.0.1:8090/api/chat/v1/answers \
 
 回答は SSE で届き、最後が `event: done` なら成功。`event: error` なら、`code` と `docker compose logs chat` で原因を調べる。
 
-- **接続先**: 動作を保証するのは OpenAI だけ。ただし、実際の OpenAI との接続は未確認(スタブでのみ確認)。OpenAI の Responses API(`/v1/responses`)に対応した別のサーバーは指定できるが未確認で、Chat Completions だけのサーバーは使えない。外部の接続先には HTTPS を使う。要約の `INDEXER_LLM_*` は引き継がない
+- **接続先**: 動作を保証するのは OpenAI だけ。OpenAI は `gpt-6-luna` で回答と出典を確認した(2026-12-26。架空の短い文書 4 件)。OpenAI の Responses API(`/v1/responses`)に対応した別のサーバーは指定できるが未確認で、Chat Completions だけのサーバーは使えない。外部の接続先には HTTPS を使う。要約の `INDEXER_LLM_*` は引き継がない
 - **誤った設定**: 有効時に接続先やモデル名がない、または不正なら、`chat` は起動に失敗する。起動時に LLM へ接続して確かめないので、誤ったキーは最初の質問で失敗する
 - **プロキシ**: `compose.yaml` は `HTTP_PROXY`・`HTTPS_PROXY`・`NO_PROXY` を `chat` に渡していない。必要なら `compose.override.yaml` で `chat` の `environment` に足す
 - **`mcp` との関係**: `chat` は `mcp` の呼び出しの制限(同時 4 件、毎秒 2 回・連続 10 回)を、外部の AI エージェントと取り合う
