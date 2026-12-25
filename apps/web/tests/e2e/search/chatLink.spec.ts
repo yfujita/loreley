@@ -75,6 +75,14 @@ for (const width of [1440, 1000, 390, 320]) {
         const isRight = linkBox.x >= box.x + box.width
         expect(isAbove || isRight).toBe(true)
       }
+      // ロゴは、入力前は中央に、結果では導線と同じ上部バーに出る。
+      const logo = (await page.locator('.app-logo:visible').boundingBox())!
+      const isApartFromLogo =
+        linkBox.x >= logo.x + logo.width ||
+        linkBox.x + linkBox.width <= logo.x ||
+        linkBox.y >= logo.y + logo.height ||
+        linkBox.y + linkBox.height <= logo.y
+      expect(isApartFromLogo).toBe(true)
       expect(linkBox.x).toBeGreaterThanOrEqual(0)
       expect(linkBox.x + linkBox.width).toBeLessThanOrEqual(width)
       await expectNoHorizontalOverflow(page)

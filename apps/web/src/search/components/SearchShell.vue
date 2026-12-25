@@ -206,6 +206,13 @@ defineProps<{
     --q-mascot-h: 120px;
   }
 }
+/* 結果の上部バーでは導線がロゴと同じ段に並ぶので、狭い幅では左右の余白を詰める。字形の幅が OS で違う分の
+   余裕も見る(320px は、詰めないとロゴに重なる)。 */
+@media (max-width: 379px) {
+  .search-shell[data-view='results'] .search-shell__chat-link :deep(.v-btn) {
+    padding-inline: 4px;
+  }
+}
 /* これより狭いと、字幅の広いフォントではキャラクターがロゴに重なる(本文フォントでロゴの幅が変わる)。 */
 @media (max-width: 359px) {
   .search-shell__mascot {

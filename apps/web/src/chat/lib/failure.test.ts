@@ -35,6 +35,10 @@ describe('toFailureKind・shouldReloadDestination(CF 4.3、CFE 5 章)', () => {
     ['answer_truncated', error('answer_truncated'), 'answer_truncated', false],
     ['internal_error', error('internal_error'), 'server', false],
     ['知らない code', error('something_new'), 'server', false],
+    // オブジェクトが継承している名前は、分類の表にあるとみなさない。
+    ['code が constructor', error('constructor'), 'server', false],
+    ['code が toString', error('toString'), 'server', false],
+    ['code が __proto__', error('__proto__'), 'server', false],
   ])('%s', (_name, result, kind, isReloaded) => {
     expect(toFailureKind(result)).toBe(kind)
     expect(shouldReloadDestination(result)).toBe(isReloaded)

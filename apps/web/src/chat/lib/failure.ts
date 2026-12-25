@@ -19,15 +19,17 @@ export type FailedResult = Exclude<StreamResult, { type: 'done' | 'aborted' }>
 
 export const DESTINATION_CHANGED_CODE = 'llm_destination_changed'
 
-const EVENT_ERROR_KINDS: Partial<Record<string, FailureKind>> = {
-  search_failed: 'search_failed',
-  llm_call_limit: 'llm_call_limit',
-  llm_unavailable: 'generation_failed',
-  llm_invalid_response: 'generation_failed',
-  llm_rejected: 'llm_rejected',
-  context_too_long: 'too_long',
-  answer_truncated: 'answer_truncated',
-}
+// `code` はサーバーから受け取る文字列なので、オブジェクトではなく Map で引く(`constructor` などで、
+// 継承した値が返らないように)。
+const EVENT_ERROR_KINDS: ReadonlyMap<string, FailureKind> = new Map<string, FailureKind>([
+  ['search_failed', 'search_failed'],
+  ['llm_call_limit', 'llm_call_limit'],
+  ['llm_unavailable', 'generation_failed'],
+  ['llm_invalid_response', 'generation_failed'],
+  ['llm_rejected', 'llm_rejected'],
+  ['context_too_long', 'too_long'],
+  ['answer_truncated', 'answer_truncated'],
+])
 
 const REQUEST_REJECTION_CODES: ReadonlySet<string> = new Set([
   'invalid_request',
@@ -42,7 +44,7 @@ export function toFailureKind(result: FailedResult): FailureKind {
     case 'disconnected':
       return result.type
     case 'error':
-      return EVENT_ERROR_KINDS[result.code] ?? 'server'
+      return EVENT_ERROR_KINDS.get(result.code) ?? 'server'
     case 'rejected': {
       const { status, code } = result
       if (code === 'chat_disabled') return 'chat_disabled'
