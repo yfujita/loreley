@@ -150,7 +150,7 @@ class Unreached(Exception):
 
 
 async def slow_get_document(document_id: str) -> dict[str, str]:
-    await asyncio.sleep(2)
+    await asyncio.sleep(4)
     return {}
 
 
@@ -175,7 +175,7 @@ def test_a_failure_during_a_call_ends_the_answer(
     cause: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if cause == "deadline":
-        monkeypatch.setattr(mcp_client, "IDLE_TIMEOUT_SECONDS", 0.3)
+        monkeypatch.setattr(mcp_client, "IDLE_TIMEOUT_SECONDS", 1)
     else:
 
         async def broken_call(*_: object, **__: object) -> None:

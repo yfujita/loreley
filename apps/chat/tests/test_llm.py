@@ -131,6 +131,10 @@ def refusal_item() -> dict:
             b'data: {"type":"response.output_text.delta","delta":"\\ud800"}\n\n',
             "llm_invalid_response",
         ),
+        (
+            b'data: {"type":"response.output_item.done","item":{"v":NaN}}\n\n',
+            "llm_invalid_response",
+        ),
         (event("response.output_text.delta", delta=1), "llm_invalid_response"),
         (event("response.output_item.done", item="x"), "llm_invalid_response"),
         (event("response.refusal.delta", delta="no"), "llm_invalid_response"),

@@ -216,9 +216,9 @@ def _error_fields(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _parse_event(data: str) -> dict[str, Any]:
-    # `from_json` は、後で送り直せない単独のサロゲート(`\ud800` など)と、深すぎる入れ子を拒否する。
+    # 後で送り直せない単独のサロゲート(`\ud800` など)・NaN・Infinity と、深すぎる入れ子を拒否する。
     try:
-        payload = from_json(data)
+        payload = from_json(data, allow_inf_nan=False)
     except ValueError as error:
         raise _invalid_response("an event is not valid JSON") from error
     if not isinstance(payload, dict) or not isinstance(payload.get("type"), str):
