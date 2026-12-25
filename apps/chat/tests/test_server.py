@@ -1,0 +1,260 @@
+"""要求の検査、CEP-02、送り先の照合、無効時(CA 2〜4 章、CAA 6.1)。"""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+import httpx2
+import pytest
+from starlette.testclient import TestClient
+
+from loreley_chat.server import create_app
+from tests.support import (
+    DOC_ID,
+    LLM_HOST,
+    LLM_MODEL,
+    FakeMcp,
+    ScriptedLlm,
+    answer_body,
+    chat_config,
+    error_response,
+    llm_settings,
+    mock_llm_opener,
+    text,
+)
+
+BASE_URL = "http://127.0.0.1:8004"
+ORIGIN = {"Origin": BASE_URL}
+ANSWERS = "/api/chat/v1/answers"
+STATUS = "/api/chat/v1/status"
+
+
+class Stubs:
+    def __init__(self) -> None:
+        self.llm = ScriptedLlm(text("答え"))
+        self.mcp = FakeMcp()
+
+    @property
+    def is_untouched(self) -> bool:
+        return not self.llm.requests and self.mcp.num_sessions == 0
+
+
+@contextmanager
+def chat_client(stubs: Stubs, *, enabled: bool = True) -> Iterator[TestClient]:
+    app = create_app(
+        chat_config(llm_settings() if enabled else None),
+        open_llm=mock_llm_opener(stubs.llm),
+        open_session=stubs.mcp.open_session,
+    )
+    with TestClient(app, base_url=BASE_URL) as client:
+        yield client
+
+
+@pytest.fixture
+def stubs() -> Stubs:
+    return Stubs()
+
+
+@pytest.fixture
+def client(stubs: Stubs) -> Iterator[TestClient]:
+    with chat_client(stubs) as test_client:
+        yield test_client
+
+
+def post(client: TestClient, body: Any = None, **headers: str) -> httpx2.Response:
+    body = answer_body() if body is None else body
+    return client.post(ANSWERS, json=body, headers=ORIGIN | headers)
+
+
+def assert_refused(response: httpx2.Response, status: int, code: str) -> None:
+    assert response.status_code == status
+    assert response.headers["cache-control"] == "no-store"
+    error = response.json()["error"]
+    assert (error["code"], error["retryable"]) == (code, False)
+    assert set(error) == {"code", "message", "retryable"}
+
+
+def test_the_answer_is_streamed_as_server_sent_events(client: TestClient) -> None:
+    response = post(client)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-cache"
+    assert response.text == (
+        'event: status\ndata: {"phase":"thinking"}\n\n'
+        'event: delta\ndata: {"text":"答え"}\n\n'
+        'event: done\ndata: {"outcome":"no_citation","incomplete":false,'
+        '"queries":[],"citations":[]}\n\n'
+    )
+
+
+def test_an_error_after_the_start_is_an_event(stubs: Stubs) -> None:
+    stubs.llm = ScriptedLlm(error_response(500, message="internal detail"))
+
+    with chat_client(stubs) as client:
+        response = post(client)
+
+    assert response.status_code == 200
+    assert response.text.endswith(
+        'event: error\ndata: {"error":{"code":"llm_unavailable",'
+        '"message":"the language model is unavailable","retryable":true}}\n\n'
+    )
+    assert "internal detail" not in response.text
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost:8090", "[::1]:8004"])
+def test_loopback_hosts_are_accepted(client: TestClient, host: str) -> None:
+    assert post(client, Host=host, Origin=f"http://{host}").status_code == 200
+    assert client.get(STATUS, headers={"Host": host}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "host", ["evil.example.test", "chat:8004", "127.0.0.1.evil.test", "localhost:abc"]
+)
+def test_other_hosts_are_rejected(client: TestClient, stubs: Stubs, host: str) -> None:
+    assert_refused(post(client, Host=host, Origin=f"http://{host}"), 421, "host_not_allowed")
+    assert_refused(client.get(STATUS, headers={"Host": host}), 421, "host_not_allowed")
+    assert stubs.is_untouched
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://evil.example.test",
+        "http://localhost:8004",
+        "https://127.0.0.1:8004",
+        "http://127.0.0.1:8005",
+        "null",
+    ],
+)
+def test_other_origins_are_rejected(client: TestClient, stubs: Stubs, origin: str) -> None:
+    assert_refused(post(client, Origin=origin), 403, "origin_not_allowed")
+    assert stubs.is_untouched
+
+
+def test_the_origin_is_required(client: TestClient) -> None:
+    assert_refused(client.post(ANSWERS, json=answer_body()), 403, "origin_not_allowed")
+
+
+def invalid_bodies() -> list[Any]:
+    body = answer_body()
+    turn = {"question": "q", "answer": "a", "citations": []}
+    return [
+        [],
+        body | {"unknown": 1},
+        body | {"question": ""},
+        body | {"question": " \n　"},
+        body | {"question": 1},
+        body | {"history": None},
+        body | {"history": [turn | {"question": ""}]},
+        body | {"history": [turn | {"answer": None}]},
+        body | {"history": [turn | {"extra": 1}]},
+        body | {"history": [turn | {"citations": [{"document_id": "A" * 64, "title": "t"}]}]},
+        body | {"history": [turn | {"citations": [{"document_id": DOC_ID}]}]},
+        body | {"llm_host": ""},
+        {key: value for key, value in body.items() if key != "llm_host"},
+        {key: value for key, value in body.items() if key != "llm_model"},
+        {key: value for key, value in body.items() if key != "history"},
+    ]
+
+
+@pytest.mark.parametrize("body", invalid_bodies())
+def test_an_invalid_body_is_rejected(client: TestClient, stubs: Stubs, body: Any) -> None:
+    assert_refused(post(client, body), 400, "invalid_request")
+    assert stubs.is_untouched
+
+
+@pytest.mark.parametrize(
+    ("content", "content_type"),
+    [
+        (b"{broken", "application/json"),
+        (b"\xff\xfe", "application/json"),
+        (b"[" * 100_000, "application/json"),
+        (
+            b'{"question":"\\ud800","history":[],"llm_host":"llm.invalid",'
+            b'"llm_model":"test-model"}',
+            "application/json",
+        ),
+        (b"{}", "text/plain"),
+    ],
+)
+def test_a_body_that_is_not_json_is_rejected(
+    client: TestClient, content: bytes, content_type: str
+) -> None:
+    response = client.post(
+        ANSWERS, content=content, headers=ORIGIN | {"Content-Type": content_type}
+    )
+
+    assert_refused(response, 400, "invalid_request")
+
+
+def test_a_content_type_with_parameters_is_accepted(client: TestClient) -> None:
+    assert post(client, **{"Content-Type": "Application/JSON; charset=utf-8"}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"llm_host": "api.openai.com"}, {"llm_model": "other-model"}, {"llm_host": LLM_HOST.upper()}],
+)
+def test_a_changed_destination_is_rejected_before_anything_is_sent(
+    client: TestClient, stubs: Stubs, changed: dict[str, str]
+) -> None:
+    response = post(client, answer_body(**changed))
+
+    assert_refused(response, 409, "llm_destination_changed")
+    assert LLM_MODEL not in response.text
+    assert LLM_HOST not in response.text
+    assert stubs.is_untouched
+
+
+def test_the_status_shows_the_destination_without_the_path_and_the_key(client: TestClient) -> None:
+    response = client.get(STATUS)
+
+    assert response.json() == {"enabled": True, "llm_host": LLM_HOST, "llm_model": LLM_MODEL}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_when_disabled_nothing_reaches_the_llm_or_mcp(stubs: Stubs) -> None:
+    opened: list[object] = []
+
+    def open_llm(connection: object):
+        opened.append(connection)
+        raise AssertionError("the LLM client must not be created")
+
+    app = create_app(chat_config(None), open_llm=open_llm, open_session=stubs.mcp.open_session)
+    with TestClient(app, base_url=BASE_URL) as client:
+        assert client.get(STATUS).json() == {
+            "enabled": False,
+            "llm_host": None,
+            "llm_model": None,
+        }
+        # 本文が不正でも、送り先が違っていても、`chat_disabled` を返す。
+        for body in (answer_body(), answer_body(llm_host="other"), {"broken": True}):
+            assert_refused(post(client, body), 503, "chat_disabled")
+
+    assert opened == []
+    assert stubs.is_untouched
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status", "code"),
+    [
+        ("GET", "/api/chat/v1/unknown", 404, "not_found"),
+        ("GET", "/api/chat/v1/status/", 404, "not_found"),
+        ("GET", "/docs", 404, "not_found"),
+        ("GET", "/openapi.json", 404, "not_found"),
+        ("GET", ANSWERS, 405, "method_not_allowed"),
+        ("POST", STATUS, 405, "method_not_allowed"),
+    ],
+)
+def test_unknown_paths_and_methods(
+    client: TestClient, method: str, path: str, status: int, code: str
+) -> None:
+    assert_refused(client.request(method, path), status, code)
+
+
+def test_healthz_connects_to_nothing_and_skips_the_checks(client: TestClient, stubs: Stubs) -> None:
+    response = client.get("/healthz", headers={"Host": "chat:8004"})
+
+    assert (response.status_code, response.text) == (200, "ok")
+    assert stubs.is_untouched

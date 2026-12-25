@@ -15,6 +15,7 @@ def config() -> McpConfig:
         log_level="INFO",
         search_api_url="http://search-api.invalid:8080",
         allowed_origins=(),
+        allowed_hosts=(),
     )
 
 

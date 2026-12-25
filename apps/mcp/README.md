@@ -13,7 +13,7 @@ Claude Code などの AI エージェントから、索引済みの社内文書�
 
 | 要求 | 応答 |
 | --- | --- |
-| Host が `127.0.0.1`・`localhost`・`[::1]`(ポート番号は問わないが、省略は不可)以外 | 421 |
+| Host が `127.0.0.1`・`localhost`・`[::1]`(ポート番号は問わないが、省略は不可)と、`LORELEY_MCP_ALLOWED_HOSTS` で足した値のどれでもない | 421 |
 | Origin が許可リスト(既定は空)にない | 403 |
 | Origin がない(Claude Code など) | 通す |
 
@@ -79,6 +79,14 @@ Claude Code などの AI エージェントから、索引済みの社内文書�
 | `LORELEY_MCP_PORT` | `8003` | 待ち受けるポート |
 | `LORELEY_MCP_LOG_LEVEL` | `INFO` | `DEBUG`・`INFO`・`WARNING`・`ERROR`。compose では `MCP_LOG_LEVEL` |
 | `LORELEY_MCP_ALLOWED_ORIGINS` | 空 | 許可する Origin。カンマ区切りで、`http(s)://ホスト`・`…:ポート`・`…:*`。compose では `MCP_ALLOWED_ORIGINS`。CORS の応答は返さないので、足してもブラウザのページからは直接呼べない |
+| `LORELEY_MCP_ALLOWED_HOSTS` | 空 | ループバックに加えて許可する Host。カンマ区切りで、`ホスト`・`ホスト:ポート`・`ホスト:*`(`http://` は付けない)。下の注意を参照 |
+
+`LORELEY_MCP_ALLOWED_HOSTS` の注意:
+
+- compose の内部ネットワークから `http://mcp:8003/mcp` を呼ぶには、`mcp:8003` が要る。
+- ループバックの 3 つは、この値によらず常に許可する。ポートの公開範囲は変わらず、足しても localhost の外へ公開してよいことにはならない。
+- 80・443 で受ける名前は、ポートなしの `ホスト` で足す(クライアントが Host からポートを省くため)。
+- 足すのは、利用者か compose が名前解決を管理している名前だけにする。第三者が解決先を変えられる名前を足すと、DNS rebinding への守りが Origin の検証だけになる。このため、同じ名前を `LORELEY_MCP_ALLOWED_ORIGINS` に足さない。
 
 コンテナを使わずに起動する場合(Python 3.12 と uv が必要)は、先に `api` を `127.0.0.1:8080` で起動する([apps/api の README](../api/README.md) の 4 章)。compose の `api` はホストに公開していないので、接続先にできない。
 

@@ -13,10 +13,11 @@ from pydantic import BeforeValidator, Field, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# `http(s)://ホスト`・`…:ポート`・`…:*` だけ。パスや `*` だけのホストは受けない(MA 5.1)。
-ORIGIN_PATTERN = re.compile(
-    r"https?://(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(:(?P<port>\*|[0-9]{1,5}))?", re.IGNORECASE
-)
+# `ホスト`・`ホスト:ポート`・`ホスト:*` だけ。`*` を含むホストは受けない(MA 5.1)。
+_HOST_WITH_PORT = r"(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(:(?P<port>\*|[0-9]{1,5}))?"
+HOST_PATTERN = re.compile(_HOST_WITH_PORT, re.IGNORECASE)
+# Origin は前に `http(s)://` が付く。パスは受けない(MA 5.1)。
+ORIGIN_PATTERN = re.compile(f"https?://{_HOST_WITH_PORT}", re.IGNORECASE)
 MAX_PORT = 65_535
 
 
@@ -37,14 +38,14 @@ def _invalid(error_type: str) -> PydanticCustomError:
     return PydanticCustomError(error_type, "invalid setting")
 
 
-def _split_origins(value: str) -> tuple[str, ...]:
+def _split_comma_separated(value: str) -> tuple[str, ...]:
     if not value.strip():
         return ()
-    return tuple(origin.strip() for origin in value.split(","))
+    return tuple(item.strip() for item in value.split(","))
 
 
-def _is_origin(value: str) -> bool:
-    match = ORIGIN_PATTERN.fullmatch(value)
+def _is_valid_address(pattern: re.Pattern[str], value: str) -> bool:
+    match = pattern.fullmatch(value)
     if match is None:
         return False
     port = match["port"]
@@ -60,6 +61,8 @@ class Settings(BaseSettings):
     search_api_url: str
     # カンマ区切り。リスト型にすると pydantic-settings が JSON として読むので、文字列で受ける。
     allowed_origins: str = ""
+    # ループバックに加えて受け付ける Host(内部ネットワークの `chat` が使うサービス名など)。
+    allowed_hosts: str = ""
 
     @field_validator("host")
     @classmethod
@@ -94,8 +97,17 @@ class Settings(BaseSettings):
     @field_validator("allowed_origins")
     @classmethod
     def _validate_allowed_origins(cls, value: str) -> str:
-        if not all(_is_origin(origin) for origin in _split_origins(value)):
+        origins = _split_comma_separated(value)
+        if not all(_is_valid_address(ORIGIN_PATTERN, origin) for origin in origins):
             raise _invalid("origin_format")
+        return value
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def _validate_allowed_hosts(cls, value: str) -> str:
+        hosts = _split_comma_separated(value)
+        if not all(_is_valid_address(HOST_PATTERN, host) for host in hosts):
+            raise _invalid("host_format")
         return value
 
 
@@ -108,6 +120,7 @@ class McpConfig:
     log_level: str
     search_api_url: str
     allowed_origins: tuple[str, ...]
+    allowed_hosts: tuple[str, ...]
 
 
 def _describe_settings_errors(error: ValidationError) -> str:
@@ -128,7 +141,8 @@ def load_config() -> McpConfig:
             port=settings.port,
             log_level=settings.log_level,
             search_api_url=settings.search_api_url,
-            allowed_origins=_split_origins(settings.allowed_origins),
+            allowed_origins=_split_comma_separated(settings.allowed_origins),
+            allowed_hosts=_split_comma_separated(settings.allowed_hosts),
         )
     # `except` の外で送出し、元の例外(入力値を持つ)を `__context__` に連鎖させない。
     raise ConfigError(f"invalid settings: {description}")

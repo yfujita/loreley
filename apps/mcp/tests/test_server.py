@@ -48,6 +48,35 @@ def test_a_non_loopback_host_is_rejected(client: TestClient, host: str) -> None:
     assert post_initialize(client, Host=host).status_code == 421
 
 
+@pytest.fixture
+def client_with_allowed_host(config: McpConfig) -> Iterator[TestClient]:
+    app = create_app(replace(config, allowed_hosts=("mcp:8003",)))
+    with TestClient(app, base_url=BASE_URL) as test_client:
+        yield test_client
+
+
+@pytest.mark.parametrize("host", ["mcp:8003", "127.0.0.1:8003", "localhost:8003", "[::1]:8003"])
+def test_a_configured_host_is_accepted_along_with_loopback(
+    client_with_allowed_host: TestClient, host: str
+) -> None:
+    assert post_initialize(client_with_allowed_host, Host=host).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["mcp", "mcp:80", "mcp.example:8003"])
+def test_a_host_that_differs_from_the_configured_one_is_rejected(
+    client_with_allowed_host: TestClient, host: str
+) -> None:
+    assert post_initialize(client_with_allowed_host, Host=host).status_code == 421
+
+
+def test_a_configured_host_does_not_allow_its_origin(
+    client_with_allowed_host: TestClient,
+) -> None:
+    response = post_initialize(client_with_allowed_host, Host="mcp:8003", Origin="http://mcp:8003")
+
+    assert response.status_code == 403
+
+
 @pytest.mark.parametrize("origin", ["http://evil.example.test", "http://localhost:3000"])
 def test_every_origin_is_rejected_by_default(client: TestClient, origin: str) -> None:
     assert post_initialize(client, Origin=origin).status_code == 403

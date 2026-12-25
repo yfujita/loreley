@@ -7,7 +7,7 @@ SENTINEL = "sentinel-value"
 
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("HOST", "PORT", "LOG_LEVEL", "ALLOWED_ORIGINS"):
+    for name in ("HOST", "PORT", "LOG_LEVEL", "ALLOWED_ORIGINS", "ALLOWED_HOSTS"):
         monkeypatch.delenv(f"LORELEY_MCP_{name}", raising=False)
     monkeypatch.setenv("LORELEY_MCP_SEARCH_API_URL", "http://api:8080")
 
@@ -18,6 +18,7 @@ def test_defaults() -> None:
     assert (config.host, config.port, config.log_level) == ("127.0.0.1", 8003, "INFO")
     assert config.search_api_url == "http://api:8080"
     assert config.allowed_origins == ()
+    assert config.allowed_hosts == ()
 
 
 def test_the_log_level_is_case_insensitive(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -109,6 +110,46 @@ def test_an_invalid_origin_fails_without_showing_the_value(
     monkeypatch.setenv("LORELEY_MCP_ALLOWED_ORIGINS", origins)
 
     with pytest.raises(ConfigError, match="allowed_origins: origin_format") as raised:
+        load_config()
+
+    assert SENTINEL not in str(raised.value)
+
+
+@pytest.mark.parametrize("hosts", ["", " ", "\t"])
+def test_blank_allowed_hosts_add_nothing(monkeypatch: pytest.MonkeyPatch, hosts: str) -> None:
+    monkeypatch.setenv("LORELEY_MCP_ALLOWED_HOSTS", hosts)
+
+    assert load_config().allowed_hosts == ()
+
+
+def test_allowed_hosts_are_split_and_stripped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LORELEY_MCP_ALLOWED_HOSTS", " mcp:8003, [::1]:9000,localhost,a_b-c.test:* ")
+
+    assert load_config().allowed_hosts == ("mcp:8003", "[::1]:9000", "localhost", "a_b-c.test:*")
+
+
+@pytest.mark.parametrize(
+    "hosts",
+    [
+        "*",
+        "*:8003",
+        f"*.{SENTINEL}",
+        f"http://{SENTINEL}:8003",
+        f"{SENTINEL}:8003/mcp",
+        f"user@{SENTINEL}:8003",
+        f"{SENTINEL}:0",
+        f"{SENTINEL}:65536",
+        f"{SENTINEL}:abc",
+        f"{SENTINEL}:8003,",
+        ",",
+    ],
+)
+def test_an_invalid_allowed_host_fails_without_showing_the_value(
+    monkeypatch: pytest.MonkeyPatch, hosts: str
+) -> None:
+    monkeypatch.setenv("LORELEY_MCP_ALLOWED_HOSTS", hosts)
+
+    with pytest.raises(ConfigError, match="allowed_hosts: host_format") as raised:
         load_config()
 
     assert SENTINEL not in str(raised.value)
