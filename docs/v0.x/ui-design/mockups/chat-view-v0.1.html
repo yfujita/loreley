@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat View v0.1(モック)</title>
+<!--
+  Chat View v0.1 の静的モック(確定(G2))。実装コードではない。仕様の正は docs/v0.x/ui-design/chat-view-v0.1.md。
+  - データはすべてダミー(demo-*、example.com、llm.example.com)。外部通信なし。画像は assets/search-view/ を相対参照。
+  - 枠(.app)の幅で切り替わるコンテナクエリ(枠の幅 = 画面幅と読み替える)。実装は画面幅のメディアクエリでよい。
+  - 各状態は #state-* で直接開ける。JavaScript はない。
+  - トークンは design-system の値。例外は Search と同じタイトルの青 #1A0DAB。
+-->
+<style>
+:root{
+  --bg:#FFFFFF; --ink:#1A2530; --ink2:#46535F; --sv:#E9EDF1; --line:rgba(26,37,48,.16); --strong:#6F7C88;
+  --primary:#1D5B87; --pc:#E3EEF6; --opc:#123F5F;
+  --err:#B3261E; --errc:#FCE8E6; --oerrc:#7A1712; --warn:#8F5A00; --warnc:#FFF1D6; --owarnc:#6B4200;
+  --focus:#0B57D0; --title:#1A0DAB; --shadow:0 4px 12px rgba(26,37,48,.16);
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo UI","Noto Sans JP",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:.875rem;line-height:1.5714}
+h1,h2,h3,p,ul,ol,pre{margin:0}
+ul,ol{padding:0}
+button,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* 見本ページの枠(実装しない) */
+.doc{max-width:1280px;margin:0 auto;padding:24px 8px 64px}
+.doc>h1{font-size:1.25rem}
+.index{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:12px;list-style:none}
+.index a{color:var(--primary)}
+.state{margin-top:40px;scroll-margin-top:12px}
+.state>.cap-h{font-size:1rem;font-weight:600;margin-bottom:8px}
+.app{border:1px solid rgba(26,37,48,.28);container-type:inline-size;background:var(--bg)}
+.pair{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+
+/* ===== 画面 ===== */
+.shell{--pad:32px;display:flex;flex-direction:column;min-height:480px}
+.bar{display:flex;align-items:center;gap:8px;height:72px;padding:0 var(--pad);background:var(--bg);border-bottom:1px solid var(--line);flex:none}
+.shell[data-view=idle] .bar{border-bottom:0;justify-content:flex-end}
+.logo{display:flex;align-items:center;gap:10px;margin-right:auto;white-space:nowrap}
+.logo svg{width:28px;height:28px}
+.logo b{font-size:1.25rem;line-height:28px;font-weight:600;letter-spacing:-.01em}
+.logo span{font-size:.75rem;color:var(--ink2)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:4px;border:1px solid transparent;background:none;font-weight:600;white-space:nowrap;text-decoration:none;cursor:pointer}
+.btn-out{border-color:var(--strong);background:var(--bg);color:var(--ink)}
+.btn-link{color:var(--primary)}
+.btn-fill{background:var(--primary);color:#fff}
+.body{flex:1;padding:0 var(--pad)}
+.col{max-width:720px;margin:0 auto}
+
+/* 初期表示 */
+.shell[data-view=idle] .body{padding-top:32px;padding-bottom:40px}
+.hero{display:flex;flex-direction:column;align-items:center;text-align:center;margin-bottom:24px}
+.hero img{width:96px;height:96px}
+.hero .logo{margin:8px 0 0;align-items:baseline;gap:12px}
+.hero .logo svg{width:48px;height:48px;align-self:center}
+.hero .logo b{font-size:2.5rem;line-height:48px}
+.hero .logo span{font-size:1rem;font-weight:600}
+.hero h1{margin-top:16px;font-size:1rem;line-height:1.5rem;font-weight:600;text-wrap:balance}
+
+/* 入力 */
+.composer{max-width:720px;margin:0 auto;width:100%}
+.box{display:flex;align-items:flex-end;gap:8px;min-height:56px;padding:6px 6px 6px 20px;border:1px solid var(--strong);border-radius:28px;background:var(--bg)}
+.box:hover{box-shadow:var(--shadow)}
+.box:has(textarea:focus-visible){border-color:var(--primary);outline:2px solid var(--focus);outline-offset:2px}
+.box textarea{flex:1;min-width:0;border:0;outline:0;background:none;resize:none;font-size:1rem;line-height:1.5rem;padding:9px 0;max-height:12.375rem}
+.box .btn{height:42px;border-radius:999px;padding:0 22px}
+.notice{display:flex;gap:6px;margin:8px 8px 0;font-size:.75rem;line-height:1.125rem;color:var(--ink2);text-align:left}
+.notice .ic{width:16px;height:16px;margin-top:1px}
+.notice b{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+/* 実装は position:sticky; bottom:0。モックは撮影で重ならないように固定せず、375px の固定高さの見本で固定の形を示す */
+.dock{background:var(--bg);border-top:1px solid var(--line);padding:12px var(--pad) 12px;flex:none}
+
+/* やり取り */
+.turns{list-style:none;padding:24px 0 32px;display:grid;gap:40px}
+.q{background:var(--sv);border-radius:8px;padding:12px 16px;font-size:1rem;line-height:1.625rem;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere}
+.a{padding:16px 0 0}
+.answer{font-size:1rem;line-height:1.75rem;overflow-wrap:anywhere}
+.answer>*+*{margin-top:12px}
+.answer h3{font-size:1rem;font-weight:600;margin-top:20px}
+.answer ul,.answer ol{padding-left:1.5em}
+.answer blockquote{margin:12px 0 0;padding-left:12px;border-left:2px solid var(--strong);color:var(--ink2)}
+.answer code{font-family:var(--mono);font-size:.875rem;background:var(--sv);padding:1px 4px;border-radius:2px}
+.answer pre{background:var(--sv);border-radius:4px;padding:12px;overflow-x:auto;line-height:1.375rem}
+.answer pre code{padding:0;background:none}
+.answer .scroll{overflow-x:auto}
+.answer table{border-collapse:collapse;font-size:.875rem;line-height:1.375rem;min-width:100%}
+.answer th,.answer td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+.answer th{background:var(--sv);font-weight:600}
+.mk{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 4px;margin:0 2px;border:0;border-radius:4px;background:var(--pc);color:var(--opc);font-size:.75rem;line-height:1;font-weight:600;font-variant-numeric:tabular-nums;vertical-align:.1em;cursor:pointer}
+.mk::after{content:"";position:absolute;inset:-2px} /* 当たり判定 24px */
+
+.status{display:flex;align-items:center;gap:8px;min-height:28px;color:var(--ink2);margin-bottom:8px}
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--pc);border-top-color:var(--primary);animation:sp .9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+
+.alert{display:flex;gap:12px;padding:12px 16px;border-radius:4px;border-left:4px solid;margin:0 0 16px}
+.alert .ic{width:24px;height:24px}
+.alert b{display:block;font-weight:600}
+.alert.warn{background:var(--warnc);color:var(--owarnc);border-color:var(--warn)}
+.alert.err{background:var(--errc);color:var(--oerrc);border-color:var(--err)}
+.alert.neutral{background:var(--sv);color:var(--ink);border-color:var(--strong)}
+.alert .btn{margin-top:8px}
+.alert .small{display:block;font-size:.75rem;line-height:1.125rem;margin-top:4px}
+.answer+.alert{margin:16px 0 0}
+.words{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;list-style:none}
+.words li{border:1px solid rgba(26,37,48,.4);background:var(--bg);border-radius:4px;padding:2px 8px;font-size:.75rem;overflow-wrap:anywhere}
+
+.src{margin-top:20px}
+.src h3{font-size:.875rem;font-weight:600}
+.src>p{font-size:.75rem;line-height:1.125rem;color:var(--ink2);margin-top:2px}
+.src ol{list-style:none;margin-top:12px;display:grid;gap:14px}
+.src li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;align-items:start}
+.src li.target{outline:2px solid var(--focus);outline-offset:4px;border-radius:2px}
+.src .no{display:flex;align-items:center;justify-content:center;height:24px;border-radius:4px;background:var(--pc);color:var(--opc);font-size:.75rem;font-weight:600}
+.t{font-size:.9375rem;font-size:1rem;line-height:1.5rem;font-weight:600;color:var(--title);overflow-wrap:anywhere}
+a.t{text-decoration:none}
+a.t:hover{text-decoration:underline;text-underline-offset:3px}
+a.t .ic{width:14px;height:14px;margin-left:4px;vertical-align:-1px}
+.t.none{color:var(--ink2)}
+.meta{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:4px}
+.tag{display:inline-flex;gap:4px;align-items:center;max-width:100%;border:1px solid rgba(26,37,48,.4);border-radius:4px;padding:3px 8px 3px 6px;font-family:var(--mono);font-size:.75rem;line-height:16px;overflow-wrap:anywhere}
+.tag .ic{width:14px;height:14px}
+.loc{flex:1 1 240px;min-width:0;font-family:var(--mono);font-size:.8125rem;line-height:1.375rem;color:var(--ink2);overflow-wrap:anywhere}
+
+.state-block{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:64px 0}
+.state-block h1{font-size:1rem;font-weight:600}
+.state-block p{color:var(--ink2);max-width:44ch;text-wrap:pretty}
+.state-block .acts{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:8px}
+.face{position:relative;width:96px;height:96px}
+.face img{width:96px;height:96px}
+.face span{position:absolute;right:-6px;bottom:2px;width:32px;height:32px;border-radius:50%;background:var(--errc);color:var(--err);box-shadow:0 0 0 3px var(--bg);display:flex;align-items:center;justify-content:center;font-weight:700}
+.face.n span{background:var(--sv);color:var(--ink2)}
+.sk{height:14px;border-radius:2px;background:var(--sv)}
+
+/* Search View の導線 */
+.s-head{position:relative;padding:136px 16px 48px;display:flex;flex-direction:column;align-items:center}
+.s-head .chatlink{position:absolute;top:12px;right:32px}
+.s-pill{width:100%;max-width:640px;height:56px;border:1px solid var(--strong);border-radius:999px;margin-top:32px;display:flex;align-items:center;justify-content:flex-end;padding:4px}
+.s-pill .btn{height:46px;border-radius:999px;padding:0 22px}
+.s-bar{display:grid;grid-template-columns:1fr minmax(0,640px) 1fr;align-items:center;gap:16px;min-height:72px;padding:0 32px;border-bottom:1px solid var(--line)}
+.s-bar .s-pill{margin:0;height:48px;grid-column:2}
+.s-bar .s-pill .btn{height:38px}
+.s-bar .logo{grid-column:1;grid-row:1}
+.s-bar .chatlink{grid-column:3;justify-self:end}
+
+@container (max-width:1144px){
+  .shell{--pad:24px}
+  .s-bar{grid-template-columns:1fr auto;padding:0 24px 16px;row-gap:0}
+  .s-bar .logo{height:48px}
+  .s-bar .chatlink{grid-column:2;grid-row:1}
+  .s-bar .s-pill{grid-column:1/-1;grid-row:2;justify-self:center}
+}
+@container (max-width:839px){.shell{--pad:16px}}
+@container (max-width:599px){
+  .bar{height:56px}
+  .btn{height:44px}
+  .btn .lb-long{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .btn.icon-sm{width:44px;padding:0}
+  .hero .logo svg{width:36px;height:36px}
+  .hero .logo b{font-size:2rem;line-height:40px}
+  .hero .logo span{font-size:.875rem}
+  .box{padding:5px 5px 5px 16px;min-height:56px}
+  .box .btn{height:44px;padding:0 16px}
+  .notice{margin:8px 4px 0}
+  .q{padding:10px 12px}
+  .mk::after{inset:-4px}
+  .s-head{padding:80px 16px 40px;align-items:stretch}
+  .s-head .chatlink{left:2px;right:auto;top:8px}
+  .s-pill{margin-top:24px;height:52px}
+  .s-pill .btn{height:44px}
+  .s-bar{padding:0 16px 12px}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#1D5B87"/><path d="M4 14c2.2-4 3.8-4 6 0s3.8 4 6 0 2.8-3 4-3" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19zM12 10v4M12 17v.5"/></symbol>
+    <symbol id="i-err" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16v.5"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M11 6H5v13h13v-6"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3 3 7 3s7-1.3 7-3"/></symbol>
+  </defs>
+</svg>
+
+<div class="doc">
+<h1>Chat View v0.1(モック・確定(G2))</h1>
+<ul class="index">
+  <li><a href="#state-idle">初期表示</a></li><li><a href="#state-answered">完了(出典・追加質問)</a></li><li><a href="#state-generating">生成中</a></li>
+  <li><a href="#state-stopped">中止</a></li><li><a href="#state-notfound">見つからない / 検索失敗</a></li><li><a href="#state-nocite">出典なし・見落とし</a></li>
+  <li><a href="#state-failures">失敗の一覧</a></li><li><a href="#state-destination">送り先が変わった</a></li><li><a href="#state-long">長すぎる</a></li><li><a href="#state-disabled-mid">会話の途中で無効</a></li><li><a href="#state-screen">確認中・無効・接続不可</a></li>
+  <li><a href="#state-widths">375px</a></li><li><a href="#state-search">Search View の導線</a></li>
+</ul>
+
+<!-- ============ 初期表示 ============ -->
+<section class="state" id="state-idle"><p class="cap-h">初期表示(data-view="idle")</p>
+<div class="app"><div class="shell" data-view="idle">
+  <header class="bar"><a class="btn btn-link" href="#state-search"><svg class="ic"><use href="#i-search"/></svg>文書を検索</a></header>
+  <div class="body">
+    <div class="hero">
+      <img src="assets/search-view/mascot-face-smile.jpg" alt="">
+      <div class="logo"><svg><use href="#logo"/></svg><b>Loreley</b><span>チャット</span></div>
+      <h1>社内文書に、出典つきで答えます</h1>
+    </div>
+    <div class="composer">
+      <div class="box"><textarea rows="1" aria-label="質問"></textarea><button class="btn btn-fill">送信</button></div>
+      <p class="notice"><svg class="ic"><use href="#i-info"/></svg><span>質問、この会話のすべて、検索で見つかった社内文書の内容は <b>llm.example.com(モデル demo-model)</b> に送られます。回答は誤ることがあるので、出典を開いて確かめてください。</span></p>
+    </div>
+  </div>
+</div></div></section>
+
+<!-- ============ 完了・追加質問 ============ -->
+<section class="state" id="state-answered"><p class="cap-h">完了(出典あり)と追加質問(data-view="conversation")</p>
+<div class="app"><div class="shell" data-view="conversation">
+  <header class="bar"><div class="logo"><svg><use href="#logo"/></svg><b>Loreley</b><span>チャット</span></div>
+    <a class="btn btn-link icon-sm" href="#state-search"><svg class="ic"><use href="#i-search"/></svg><span class="lb-long">文書を検索 <svg class="ic" style="width:14px;height:14px;vertical-align:-2px" aria-hidden="true"><use href="#i-ext"/></svg></span><span class="sr-only">(別タブで開く)</span></a>
+    <button class="btn btn-out"><svg class="ic"><use href="#i-plus"/></svg>新しい会話</button></header>
+  <div class="body"><ol class="turns col">
+    <li><h2 class="q"><span class="sr-only">質問: </span>在宅勤務の手当はいくらですか?</h2>
+      <div class="a">
+        <div class="answer">
+          <p>在宅勤務の手当は、月 5,000 円です<button class="mk" aria-label="出典1: 在宅勤務規程(見本)">1</button>。申請した月の翌月の給与に合わせて支給します<button class="mk" aria-label="出典3: 手当の支給の手引き(見本)">3</button>。</p>
+          <h3>対象と条件</h3>
+          <ul><li>月の在宅勤務が 8 日以上の社員が対象です。</li><li>申請は <code>WF-101</code> の様式を使います。</li></ul>
+          <div class="scroll" role="region" aria-label="表" tabindex="0"><table><thead><tr><th>区分</th><th>月額</th><th>条件</th></tr></thead><tbody><tr><td>通常</td><td>5,000 円</td><td>8 日以上</td></tr><tr><td>短時間</td><td>2,500 円</td><td>4 日以上</td></tr></tbody></table></div>
+          <p>詳しくは 社内ポータル(https://wiki.example.com/pages/remote)を参照してください。</p>
+        </div>
+        <section class="src"><h3>出典</h3><p>回答の作成時に読んだ文書です。内容が正しいかは、文書を開いて確かめてください。</p>
+          <ol>
+            <li class="target"><span class="no" aria-hidden="true">1</span><div><a class="t" href="https://wiki.example.com/pages/remote" target="_blank" rel="noopener noreferrer">在宅勤務規程(見本)<svg class="ic" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr-only">(別タブで開く)</span></a>
+              <div class="meta"><span class="tag"><svg class="ic"><use href="#i-db"/></svg>demo-wiki</span><span class="loc">https://wiki.example.com/pages/remote</span></div></div></li>
+            <li><span class="no" aria-hidden="true">3</span><div><p class="t">手当の支給の手引き(見本)</p>
+              <div class="meta"><span class="tag"><svg class="ic"><use href="#i-db"/></svg>demo-handbook</span><span class="loc">/data/documents/demo/allowance/payment-guide-2026.md</span></div></div></li>
+          </ol>
+        </section>
+      </div></li>
+    <li><h2 class="q"><span class="sr-only">質問: </span>それはいつから適用されますか?</h2>
+      <div class="a">
+        <div class="answer"><p>2026 年 4 月分の手当から適用されます<button class="mk" aria-label="出典1: 在宅勤務規程(見本)">1</button>。</p></div>
+        <section class="src"><h3>出典</h3><p>回答の作成時に読んだ文書です。内容が正しいかは、文書を開いて確かめてください。</p>
+          <ol><li><span class="no" aria-hidden="true">1</span><div><a class="t" href="https://wiki.example.com/pages/remote" target="_blank" rel="noopener noreferrer">在宅勤務規程(見本)<svg class="ic" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr-only">(別タブで開く)</span></a>
+            <div class="meta"><span class="tag"><svg class="ic"><use href="#i-db"/></svg>demo-wiki</span><span class="loc">https://wiki.example.com/pages/remote</span></div></div></li></ol>
+        </section>
+      </div></li>
+  </ol></div>
+  <div class="dock"><div class="composer">
+    <div class="box"><textarea rows="1" aria-label="質問"></textarea><button class="btn btn-fill">送信</button></div>
+    <p class="notice"><svg class="ic"><use href="#i-info"/></svg><span>質問、この会話のすべて、検索で見つかった社内文書の内容は <b>llm.example.com(モデル demo-model)</b> に送られます。回答は誤ることがあるので、出典を開いて確かめてください。</span></p>
+  </div></div>
+</div></div></section>
+
+<!-- ============ 生成中 ============ -->
+<section class="state" id="state-generating"><p class="cap-h">生成中(考えています / 検索しています / 文書を読んでいます / 回答を書いています)</p>
+<div class="app"><div class="shell" data-view="conversation" style="min-height:0">
+  <header class="bar"><div class="logo"><svg><use href="#logo"/></svg><b>Loreley</b><span>チャット</span></div>
+    <a class="btn btn-link icon-sm" href="#state-search"><svg class="ic"><use href="#i-search"/></svg><span class="lb-long">文書を検索 <svg class="ic" style="width:14px;height:14px;vertical-align:-2px" aria-hidden="true"><use href="#i-ext"/></svg></span><span class="sr-only">(別タブで開く)</span></a>
+    <button class="btn btn-out"><svg class="ic"><use href="#i-plus"/></svg>新しい会話</button></header>
+  <div class="body"><ol class="turns col">
+    <li><h2 class="q">経費精算の締め日は?</h2><div class="a"><p class="status"><span class="spin"></span>考えています</p></div></li>
+    <li><h2 class="q">出張の日当の金額は?</h2><div class="a"><p class="status"><span class="spin"></span>検索しています</p></div></li>
+    <li><h2 class="q">有給休暇の繰り越しは何日までですか?</h2><div class="a"><p class="status"><span class="spin"></span>文書を読んでいます</p></div></li>
+    <li><h2 class="q">在宅勤務の手当はいくらですか?</h2><div class="a"><p class="status"><span class="spin"></span>回答を書いています</p><div class="answer"><p>在宅勤務の手当は、月 5,000 円です。申請した月の翌月の</p></div></div></li>
+  </ol></div>
+  <div class="dock"><div class="composer">
+    <div class="box"><textarea rows="1" aria-label="質問" placeholder=""></textarea><button class="btn btn-out"><svg class="ic"><use href="#i-stop"/></svg>中止</button></div>
+    <p class="notice"><svg class="ic"><use href="#i-info"/></svg><span>質問、この会話のすべて、検索で見つかった社内文書の内容は <b>llm.example.com(モデル demo-model)</b> に送られます。回答は誤ることがあるので、出典を開いて確かめてください。</span></p>
+  </div></div>
+</div></div></section>
+
+<!-- ============ 中止 ============ -->
+<section class="state" id="state-stopped"><p class="cap-h">中止(途中の文あり / 文が届く前)と、入力欄に戻った質問</p>
+<div class="app"><div class="body"><ol class="turns col">
+  <li><h2 class="q">在宅勤務の手当はいくらですか?</h2><div class="a"><div class="answer"><p>在宅勤務の手当は、月 5,000 円です。申請した月の翌月の</p></div>
+    <div class="alert neutral"><svg class="ic"><use href="#i-stop"/></svg><div><b>中止しました。出典は確認できていません</b>このやり取りは、次の質問に引き継ぎません。</div></div></div></li>
+  <li><h2 class="q">出張の日当の金額は?</h2><div class="a"><div class="alert neutral"><svg class="ic"><use href="#i-stop"/></svg><div><b>中止しました。出典は確認できていません</b>このやり取りは、次の質問に引き継ぎません。</div></div></div></li>
+</ol></div>
+<div class="dock"><div class="composer"><div class="box"><textarea rows="1" aria-label="質問">出張の日当の金額は?</textarea><button class="btn btn-fill">送信</button></div></div></div></div></section>
+
+<!-- ============ 見つからない / 検索失敗 ============ -->
+<section class="state" id="state-notfound"><p class="cap-h">「見つからない」(灰・虫眼鏡)と「検索の失敗」(赤・警告)の区別</p>
+<div class="app"><div class="body"><ol class="turns col">
+  <li><h2 class="q">社員食堂の来月の献立は?</h2><div class="a"><div class="alert neutral"><svg class="ic"><use href="#i-search"/></svg><div><b>回答に使える文書が見つかりませんでした</b>言葉を言い換えるか、文書名や用語を入れて質問してください。
+    <ul class="words" aria-label="検索した語"><li style="border:0;background:none;padding:0;font-size:.875rem" aria-hidden="true">検索した語</li><li>社員食堂 献立</li><li>食堂 メニュー</li></ul></div></div></div></li>
+  <li><h2 class="q">社員食堂の来月の献立は?</h2><div class="a"><div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>文書の検索か取得に失敗しました</b>文書があるかどうかは分かりません。時間をおいて、もう一度送信してください。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div></div></li>
+</ol></div></div></section>
+
+<!-- ============ 出典なし / 見落とし ============ -->
+<section class="state" id="state-nocite"><p class="cap-h">出典なし(no_citation)と見落としの可能性(incomplete)</p>
+<div class="app"><div class="body"><ol class="turns col">
+  <li><h2 class="q">こんにちは。何ができますか?</h2><div class="a"><div class="alert warn"><svg class="ic"><use href="#i-warn"/></svg><div><b>根拠になる文書を示せませんでした</b>文書に基づかない内容の可能性があります。</div></div>
+    <div class="answer"><p>社内文書を検索して、質問に答えます。制度や手順の名前を入れて質問してください。</p></div></div></li>
+  <li><h2 class="q">出張の日当の金額は?</h2><div class="a"><div class="alert warn"><svg class="ic"><use href="#i-warn"/></svg><div><b>見落としがあるかもしれません</b>検索の一部ができなかったか、途中で打ち切りました。</div></div>
+    <div class="answer"><p>国内の出張の日当は 2,000 円です<button class="mk" aria-label="出典1: 出張旅費規程(見本)">1</button>。</p></div>
+    <section class="src"><h3>出典</h3><p>回答の作成時に読んだ文書です。内容が正しいかは、文書を開いて確かめてください。</p><ol><li><span class="no" aria-hidden="true">1</span><div><p class="t none">(タイトルなし)</p><div class="meta"><span class="tag"><svg class="ic"><use href="#i-db"/></svg>demo-archive-with-a-very-long-source-identifier-for-wrapping-check-0001</span><span class="loc">/data/documents/demo/travel/very-long-directory-name/another-very-long-directory-name/travel-expense-rules-2026-final.md</span></div></div></li></ol></section></div></li>
+</ol></div></div></section>
+
+<!-- ============ 失敗の一覧 ============ -->
+<section class="state" id="state-failures"><p class="cap-h">失敗の種類ごとの文言(実際は 1 やり取りに 1 つ)</p>
+<div class="app"><div class="body"><div class="col" style="padding:24px 0">
+  <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>接続が途中で切れました</b>接続を確かめて、もう一度送信してください。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
+  <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>回答の生成に失敗しました</b>もう一度送信してください。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
+  <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>回答の生成先が要求を受け付けませんでした</b>管理者に、LLM の設定か契約の確認を依頼してください。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
+  <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>調べる回数の上限に達し、回答をまとめられませんでした</b>質問を絞って送信してください。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
+  <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>回答が長すぎて、途中で終わりました</b>質問を絞って送信してください。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
+  <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>サーバーで問題が起きました</b>時間をおいて、もう一度送信してください。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
+  <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>この質問は送れませんでした</b>画面を再読み込みしてください。再読み込みすると、会話は消えます。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
+  <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>質問と文書の送り先が変わりました</b>この質問は、まだ送り先に送っていません。新しい送り先を読み込めませんでした。時間をおいて、もう一度送信してください。<span class="small">このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
+</div></div></div></section>
+
+<!-- ============ 送り先が変わった ============ -->
+<section class="state" id="state-destination"><p class="cap-h">送り先が変わった(409)。説明を新しい送り先に更新し、質問を入力欄に戻す。自動では再送しない</p>
+<div class="app"><div class="body"><ol class="turns col">
+  <li><h2 class="q">それはいつから適用されますか?</h2><div class="a"><div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>質問と文書の送り先が変わりました</b>この質問は、まだ送り先に送っていません。入力欄の下の送り先を確かめてください。もう一度送信すると、この会話のすべてが新しい送り先に送られます。<span class="small">このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span><button class="btn btn-out"><svg class="ic"><use href="#i-plus"/></svg>新しい会話</button></div></div></div></li>
+</ol></div>
+<div class="dock"><div class="composer"><div class="box"><textarea rows="1" aria-label="質問">それはいつから適用されますか?</textarea><button class="btn btn-fill">送信</button></div>
+  <p class="notice"><svg class="ic"><use href="#i-info"/></svg><span><b>送り先が変わりました。</b>質問、この会話のすべて、検索で見つかった社内文書の内容は <b>llm-new.example.com(モデル demo-model-2)</b> に送られます。回答は誤ることがあるので、出典を開いて確かめてください。</span></p></div></div></div></section>
+
+<!-- ============ 長すぎる ============ -->
+<section class="state" id="state-long"><p class="cap-h">会話が長すぎる(413 / context_too_long)</p>
+<div class="app"><div class="body"><ol class="turns col">
+  <li><h2 class="q">これまでの内容を表にまとめてください。</h2><div class="a"><div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>会話か、読んだ文書が長すぎます</b>新しい会話を始めるか、質問を絞ってください。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span><button class="btn btn-out"><svg class="ic"><use href="#i-plus"/></svg>新しい会話</button></div></div></div></li>
+</ol></div></div></section>
+
+<!-- ============ 会話の途中で無効 ============ -->
+<section class="state" id="state-disabled-mid"><p class="cap-h">会話の途中で無効(chat_disabled)。入力欄と説明は消し、「新しい会話」で無効の画面へ</p>
+<div class="app"><div class="shell" data-view="conversation" style="min-height:0">
+  <header class="bar"><div class="logo"><svg><use href="#logo"/></svg><b>Loreley</b><span>チャット</span></div>
+    <a class="btn btn-link icon-sm" href="#state-search"><svg class="ic"><use href="#i-search"/></svg><span class="lb-long">文書を検索 <svg class="ic" style="width:14px;height:14px;vertical-align:-2px" aria-hidden="true"><use href="#i-ext"/></svg></span><span class="sr-only">(別タブで開く)</span></a>
+    <button class="btn btn-out"><svg class="ic"><use href="#i-plus"/></svg>新しい会話</button></header>
+  <div class="body"><ol class="turns col">
+    <li><h2 class="q">在宅勤務の手当はいくらですか?</h2><div class="a"><div class="answer"><p>在宅勤務の手当は、月 5,000 円です。</p></div></div></li>
+    <li><h2 class="q">それはいつから適用されますか?</h2><div class="a"><div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>チャットは無効になっています</b>管理者が設定で有効にすると使えます。</div></div></div></li>
+  </ol></div>
+</div></div></section>
+
+<!-- ============ 画面の状態 ============ -->
+<section class="state" id="state-screen"><p class="cap-h">確認中 / 無効 / 接続できない</p>
+<div class="app"><div class="body"><div class="col" style="padding:48px 0" aria-busy="true"><p class="status"><span class="spin"></span>読み込んでいます</p><div class="sk" style="height:56px;border-radius:28px"></div></div></div></div>
+<div class="app" style="margin-top:12px"><div class="body"><div class="state-block">
+  <div class="face n"><img src="assets/search-view/mascot-face-think.jpg" alt=""><span><svg class="ic"><use href="#i-info"/></svg></span></div>
+  <h1>チャットは無効になっています</h1><p>この環境では、質問に回答する機能が有効になっていません。管理者が設定で有効にすると使えます。</p>
+  <div class="acts"><a class="btn btn-fill" href="#state-search">文書を検索</a></div></div></div></div>
+<div class="app" style="margin-top:12px"><div class="body"><div class="state-block">
+  <div class="face"><img src="assets/search-view/mascot-face-surprised.jpg" alt=""><span><svg class="ic"><use href="#i-err"/></svg></span></div>
+  <h1>チャットに接続できません</h1><p>時間をおいて再試行してください。</p>
+  <div class="acts"><button class="btn btn-fill">再試行</button><a class="btn btn-out" href="#state-search">文書を検索</a></div></div></div></div>
+</section>
+
+<!-- ============ 375px ============ -->
+<section class="state" id="state-widths"><p class="cap-h">375px(初期表示 / 生成中。上部バーと入力欄は固定。中だけスクロール)</p>
+<div class="pair">
+<div class="app" style="width:343px;max-width:100%"><div class="shell" data-view="idle" style="min-height:640px">
+  <header class="bar"><a class="btn btn-link" href="#state-search"><svg class="ic"><use href="#i-search"/></svg>文書を検索</a></header>
+  <div class="body"><div class="hero"><img src="assets/search-view/mascot-face-smile.jpg" alt=""><div class="logo"><svg><use href="#logo"/></svg><b>Loreley</b><span>チャット</span></div><h1>社内文書に、出典つきで答えます</h1></div>
+    <div class="composer"><div class="box"><textarea rows="1" aria-label="質問"></textarea><button class="btn btn-fill">送信</button></div>
+    <p class="notice"><svg class="ic"><use href="#i-info"/></svg><span>質問、この会話のすべて、検索で見つかった社内文書の内容は <b>llm.example.com(モデル demo-model)</b> に送られます。回答は誤ることがあるので、出典を開いて確かめてください。</span></p></div></div>
+</div></div>
+<div class="app" style="width:343px;max-width:100%"><div class="shell" data-view="conversation" style="height:640px;min-height:0">
+  <header class="bar"><div class="logo"><svg><use href="#logo"/></svg><b>Loreley</b><span>チャット</span></div>
+    <a class="btn btn-link icon-sm" href="#state-search"><svg class="ic"><use href="#i-search"/></svg><span class="lb-long">文書を検索 <svg class="ic" style="width:14px;height:14px;vertical-align:-2px" aria-hidden="true"><use href="#i-ext"/></svg></span><span class="sr-only">(別タブで開く)</span></a>
+    <button class="btn btn-out"><svg class="ic"><use href="#i-plus"/></svg>新しい会話</button></header>
+  <div class="body" style="overflow:auto;min-height:0" tabindex="0"><ol class="turns col" style="padding-top:16px"><li><h2 class="q">在宅勤務の手当はいくらですか?</h2><div class="a"><p class="status"><span class="spin"></span>回答を書いています</p><div class="answer"><p>在宅勤務の手当は、月 5,000 円です。申請した月の翌月の給与に合わせて</p></div></div></li></ol></div>
+  <div class="dock"><div class="composer"><div class="box"><textarea rows="1" aria-label="質問"></textarea><button class="btn btn-out"><svg class="ic"><use href="#i-stop"/></svg>中止</button></div>
+    <p class="notice"><svg class="ic"><use href="#i-info"/></svg><span>質問、この会話のすべて、検索で見つかった社内文書の内容は <b>llm.example.com(モデル demo-model)</b> に送られます。回答は誤ることがあるので、出典を開いて確かめてください。</span></p></div></div>
+</div></div>
+</div></section>
+
+<!-- ============ Search View の導線 ============ -->
+<section class="state" id="state-search"><p class="cap-h">Search View の導線(Chat が有効なときだけ)。未入力 / 検索後。検索欄などは簡略化</p>
+<div class="app"><div class="s-head">
+  <a class="btn btn-link chatlink" href="#state-idle"><svg class="ic"><use href="#i-chat"/></svg>チャットで質問</a>
+  <div class="logo" style="margin:0"><svg style="width:36px;height:36px"><use href="#logo"/></svg><b style="font-size:2rem;line-height:40px">Loreley</b><span>検索</span></div>
+  <div class="s-pill"><button class="btn btn-fill">検索</button></div>
+</div></div>
+<div class="app" style="margin-top:12px"><div class="s-bar">
+  <div class="logo"><svg><use href="#logo"/></svg><b>Loreley</b><span>検索</span></div>
+  <a class="btn btn-link chatlink" href="#state-idle"><svg class="ic"><use href="#i-chat"/></svg>チャットで質問</a>
+  <div class="s-pill"><button class="btn btn-fill">検索</button></div>
+</div></div>
+</section>
+</div>
+</body>
+</html>
