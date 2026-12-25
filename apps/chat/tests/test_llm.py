@@ -135,6 +135,37 @@ def refusal_item() -> dict:
             b'data: {"type":"response.output_item.done","item":{"v":NaN}}\n\n',
             "llm_invalid_response",
         ),
+        # `1e999` は JSON の解析を通って無限大になる。次の要求に送り返せない。
+        (
+            b'data: {"type":"response.output_item.done","item":{"v":[{"w":1e999}]}}\n\n',
+            "llm_invalid_response",
+        ),
+        (
+            b'data: {"type":"response.output_item.done","item":{"v":-1e999}}\n\n',
+            "llm_invalid_response",
+        ),
+        (
+            event("response.output_text.delta", delta="a", output_index=[0]),
+            "llm_invalid_response",
+        ),
+        (
+            event(
+                "response.output_item.added",
+                item={"type": "message", "phase": "commentary"},
+                output_index={},
+            ),
+            "llm_invalid_response",
+        ),
+        (
+            event(
+                "response.output_item.done",
+                item={"type": "message", "phase": "commentary"},
+                output_index="0",
+            ),
+            "llm_invalid_response",
+        ),
+        (event("response.output_text.delta", delta="a", output_index=1.0), "llm_invalid_response"),
+        (event("response.output_text.delta", delta="a", output_index=True), "llm_invalid_response"),
         (event("response.output_text.delta", delta=1), "llm_invalid_response"),
         (event("response.output_item.done", item="x"), "llm_invalid_response"),
         (event("response.refusal.delta", delta="no"), "llm_invalid_response"),

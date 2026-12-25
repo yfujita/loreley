@@ -191,3 +191,19 @@ def test_the_noisy_loggers_are_restricted(restore_logging: None) -> None:
 
     for name in ("httpx2", "httpcore2", "uvicorn.access", "mcp"):
         assert logging.getLogger(name).getEffectiveLevel() == logging.ERROR
+
+
+@pytest.mark.parametrize("padding", [0, 90])
+def test_an_unknown_incomplete_reason_never_logs_a_part_of_the_key(
+    padding: int, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # 長さで切り詰めると、境界をまたぐキーの前半が残る。
+    reason = "x" * padding + API_KEY
+    llm = ScriptedLlm(
+        event("response.incomplete", response={"incomplete_details": {"reason": reason}})
+    )
+
+    logs, _ = logs_of(llm, marked_mcp(), capfd=capfd)
+
+    assert "reason='unknown'" in logs
+    assert API_KEY[:8] not in logs

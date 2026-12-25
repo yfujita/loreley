@@ -4,6 +4,7 @@
 """
 
 import logging
+import math
 from collections.abc import AsyncIterator, Sequence
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
@@ -29,6 +30,14 @@ __all__ = [
     "create_llm_client",
 ]
 
+# `incomplete_details.reason` のうち、ログに出してよい値。
+KNOWN_INCOMPLETE_REASONS = (
+    "max_output_tokens",
+    "content_filter",
+    "max_messages",
+    "steered",
+    "reasoning_deadline_exceeded",
+)
 logger = logging.getLogger(__name__)
 
 # 通信が止まったときの故障対策(CAA 4.2)。データが届いている間は打ち切らない。
@@ -155,21 +164,20 @@ class LlmClient:
             if sse.data in ("", "[DONE]"):
                 continue
             payload = _parse_event(sse.data)
-            index = payload.get("output_index")
             match payload["type"]:
                 case "response.output_text.delta":
                     text = payload.get("delta")
                     if not isinstance(text, str):
                         raise _invalid_response("a text delta is not a string")
-                    yield TextDelta(index, text)
+                    yield TextDelta(_output_index(payload), text)
                 case "response.output_item.added":
                     if _is_commentary(payload.get("item")):
-                        yield CommentaryItem(index)
+                        yield CommentaryItem(_output_index(payload))
                 case "response.output_item.done":
                     item = _checked_output_item(payload.get("item"))
                     items.append(item)
                     if _is_commentary(item):
-                        yield CommentaryItem(index)
+                        yield CommentaryItem(_output_index(payload))
                 case "response.content_part.added":
                     if _is_refusal(payload.get("part")):
                         raise _invalid_response("the model refused to answer")
@@ -226,9 +234,28 @@ def _parse_event(data: str) -> dict[str, Any]:
     return payload
 
 
+def _output_index(payload: dict[str, Any]) -> int | None:
+    index = payload.get("output_index")
+    # `bool` は `int` の下位なので、型そのもので比べる。
+    if index is not None and type(index) is not int:
+        raise _invalid_response("an output index is not an integer")
+    return index
+
+
+def _has_non_finite_number(value: object) -> bool:
+    if isinstance(value, float):
+        return not math.isfinite(value)
+    if isinstance(value, dict):
+        return any(map(_has_non_finite_number, value.values()))
+    return isinstance(value, list) and any(map(_has_non_finite_number, value))
+
+
 def _checked_output_item(item: object) -> dict[str, Any]:
     if not isinstance(item, dict):
         raise _invalid_response("an output item is not an object")
+    # 項目は次の要求でそのまま送り返す。`1e999` は解析を通って無限大になり、JSON にできない。
+    if _has_non_finite_number(item):
+        raise _invalid_response("an output item has a non-finite number")
     if item.get("type") == "function_call":
         if not all(isinstance(item.get(key), str) and item[key] for key in ("call_id", "name")):
             raise _invalid_response("a function call has no call_id or name")
@@ -259,7 +286,9 @@ def _incomplete_error(response: object) -> LlmError:
         if reason == "max_output_tokens"
         else LlmFailureKind.INVALID_RESPONSE
     )
-    return LlmError(kind, f"event=response.incomplete reason={str(reason)[:100]!r}")
+    # 接続先の文字列はそのまま出さない。切り詰めると、API キーの一部が伏せ字をすり抜ける。
+    logged = reason if reason in KNOWN_INCOMPLETE_REASONS else "unknown"
+    return LlmError(kind, f"event=response.incomplete reason={logged!r}")
 
 
 def _invalid_response(detail: str) -> LlmError:
