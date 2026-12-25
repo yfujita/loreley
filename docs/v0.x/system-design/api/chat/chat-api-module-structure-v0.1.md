@@ -26,12 +26,12 @@ apps/chat/
 │   ├── config.py          環境変数(CAA 7.1)と検証
 │   ├── logging_setup.py   ログの形式と、外部ロガーの固定(CAA 7.3)
 │   ├── access_log.py      最も外側の ASGI の層。要求ごとのログと、想定外の例外の記録
-│   ├── server.py          FastAPI アプリ、CEP-01・CEP-02・/healthz、逐次配信、取り消し
+│   ├── server.py          FastAPI アプリ、CEP-01・CEP-02・/healthz、送り先の照合(CA 2 章)、逐次配信、取り消し
 │   ├── request_guard.py   Host・Origin の検証(CAA 6.1)
 │   ├── contract.py        要求・イベント・エラーの型と固定の英語文(CA 2〜4 章)
 │   ├── answer.py          回答生成の繰り返し(CAA 3.1)と、途中の文の扱い(CAA 3.6)
 │   ├── prompt.py          固定の指示と、最初の input の組み立て(CAA 3.4)
-│   ├── tools.py           渡す Tool 3 つの選別、引数の検査、Tool ごとの成否の記録(CAA 3.2・3.3)
+│   ├── tools.py           渡す Tool 3 つの選別、引数の検査、呼び出し(Tool と引数の組)ごとの成否の記録(CAA 3.2・3.3)
 │   ├── citations.py       出典の番号付け、印の抽出、確定(CAA 3.5)
 │   ├── outcome.py         最終の結果の判定(CAA 3.3 の表)
 │   ├── llm.py             Responses API のクライアント。要求の組み立て、イベントの解釈、大きさの上限(CAA 4.3・5.1・5.2)
@@ -67,7 +67,7 @@ apps/chat/
 ## 4. 処理の流れ
 
 1. `main` が設定を検証し、アプリを作り、`access_log` で包んで起動する。LLM の HTTP クライアントは lifespan で 1 つ作り、停止時に閉じる。Chat が無効なら作らない。
-2. `request_guard` が Host と Origin を、`server` が有効かどうかと要求の形を調べる。**ここまでの失敗は、応答を始める前に JSON で返す**(CA 3.1)。無効のときは、本文を読む前に `chat_disabled` を返す。
+2. `request_guard` が Host と Origin を、`server` が有効かどうか、要求の形、送り先の一致を、この順に調べる(CA 3.1)。照合には、CEP-02 が返す値と同じ関数の結果を使い、2 か所で作り方がずれないようにする。**ここまでの失敗は、応答を始める前に JSON で返す**(CA 3.1)。無効のときは、本文を読む前に `chat_disabled` を返す。
 3. `server` が回答生成(`answer`)を別のタスクで動かし、小さな固定長の待ち行列で受け取ったイベントを SSE で流す。配信が詰まると生成側も待つので、イベントが無制限にはたまらない。
 4. ブラウザの切断・停止では、タスクを取り消す。`llm` と `mcp_client` の接続は、取り消しでも閉じる(非同期のコンテキストマネージャー)。
 5. `answer` は質問ごとに `mcp_client` の接続を開き、`llm` を繰り返し呼ぶ。イベントは `contract` の型で送り、終端のイベントを必ず 1 つ送る(取り消しを除く)。
@@ -100,7 +100,7 @@ apps/chat/
 - `compose.test.yaml`・`README.md` も同じ構成で置く。`llm-stub/` は標準ライブラリだけなので、`pyproject.toml` も `uv.lock` も持たない。
 - 起動するのは `opensearch`・`opensearch-init`・`api`・`mcp`・`chat`・`web`・`llm-stub`。文書は、`tests/integration/mcp/` と同じく、テストが OpenSearch に直接書く。
 - 呼び出しは `web`(`127.0.0.1:8090`)を経由する。Nginx の設定も同時に確かめるため。
-- `chat` は、テスト用の上書きで有効にし、接続先をスタブに、API キーを架空の値にする。無効のときの確認は、値を変えて `chat` を作り直して行う。
+- `chat` は、テスト用の上書きで有効にし、接続先をスタブに、API キーを架空の値にする。無効のときと、送り先が変わったとき(CAA 9 章)の確認は、値を変えて `chat` を作り直して行う。
 - スクリプトで `MCP_ALLOWED_HOSTS=""` を `export` し、compose の既定の `mcp:8003` を使う(MA 7.3)。開発者の `.env` の値で、`chat` から `mcp` への接続が 421 になるのを防ぎ、compose の既定で動くことも確かめるため。
 - `mcp` の回数の制限(毎秒 2 回、連続 10 回)に当たらないよう、制限そのものの試験以外では、テストの間に待ちを入れる。
 - **`scripts/lib/it-common.sh` で、`CHAT_ENABLED=false` と `CHAT_LLM_*` の空の値を固定する**(既存の `INDEXER_LLM_*` と同じ。513〜519 行)。ほかの結合テストとスモークを含め、開発者の `.env` の実キーがコンテナに渡らないようにするため。Chat を使うテストだけが、上書きファイルでスタブの値を入れる。

@@ -202,7 +202,7 @@ a.t .ic{width:14px;height:14px;margin-left:4px;vertical-align:-1px}
 <ul class="index">
   <li><a href="#state-idle">初期表示</a></li><li><a href="#state-answered">完了(出典・追加質問)</a></li><li><a href="#state-generating">生成中</a></li>
   <li><a href="#state-stopped">中止</a></li><li><a href="#state-notfound">見つからない / 検索失敗</a></li><li><a href="#state-nocite">出典なし・見落とし</a></li>
-  <li><a href="#state-failures">失敗の一覧</a></li><li><a href="#state-long">長すぎる</a></li><li><a href="#state-disabled-mid">会話の途中で無効</a></li><li><a href="#state-screen">確認中・無効・接続不可</a></li>
+  <li><a href="#state-failures">失敗の一覧</a></li><li><a href="#state-destination">送り先が変わった</a></li><li><a href="#state-long">長すぎる</a></li><li><a href="#state-disabled-mid">会話の途中で無効</a></li><li><a href="#state-screen">確認中・無効・接続不可</a></li>
   <li><a href="#state-widths">375px</a></li><li><a href="#state-search">Search View の導線</a></li>
 </ul>
 
@@ -318,7 +318,16 @@ a.t .ic{width:14px;height:14px;margin-left:4px;vertical-align:-1px}
   <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>回答が長すぎて、途中で終わりました</b>質問を絞って送信してください。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
   <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>サーバーで問題が起きました</b>時間をおいて、もう一度送信してください。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
   <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>この質問は送れませんでした</b>画面を再読み込みしてください。再読み込みすると、会話は消えます。<span class="small">この回答は完了していません。出典は確認できていません。このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
+  <div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>質問と文書の送り先が変わりました</b>この質問は、まだ送り先に送っていません。新しい送り先を読み込めませんでした。時間をおいて、もう一度送信してください。<span class="small">このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span></div></div>
 </div></div></div></section>
+
+<!-- ============ 送り先が変わった ============ -->
+<section class="state" id="state-destination"><p class="cap-h">送り先が変わった(409)。説明を新しい送り先に更新し、質問を入力欄に戻す。自動では再送しない</p>
+<div class="app"><div class="body"><ol class="turns col">
+  <li><h2 class="q">それはいつから適用されますか?</h2><div class="a"><div class="alert err"><svg class="ic"><use href="#i-err"/></svg><div><b>質問と文書の送り先が変わりました</b>この質問は、まだ送り先に送っていません。入力欄の下の送り先を確かめてください。もう一度送信すると、この会話のすべてが新しい送り先に送られます。<span class="small">このやり取りは、次の質問に引き継ぎません。質問は入力欄に戻してあります。</span><button class="btn btn-out"><svg class="ic"><use href="#i-plus"/></svg>新しい会話</button></div></div></div></li>
+</ol></div>
+<div class="dock"><div class="composer"><div class="box"><textarea rows="1" aria-label="質問">それはいつから適用されますか?</textarea><button class="btn btn-fill">送信</button></div>
+  <p class="notice"><svg class="ic"><use href="#i-info"/></svg><span><b>送り先が変わりました。</b>質問、この会話のすべて、検索で見つかった社内文書の内容は <b>llm-new.example.com(モデル demo-model-2)</b> に送られます。回答は誤ることがあるので、出典を開いて確かめてください。</span></p></div></div></div></section>
 
 <!-- ============ 長すぎる ============ -->
 <section class="state" id="state-long"><p class="cap-h">会話が長すぎる(413 / context_too_long)</p>

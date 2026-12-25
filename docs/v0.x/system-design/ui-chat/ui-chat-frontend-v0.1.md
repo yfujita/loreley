@@ -3,7 +3,7 @@
 - 版: v0.1(初版)
 - 更新日: 2026-12-25
 - 前版: なし
-- 状態: 設計済み・未実装(タスク `20261225_create_chat_view`)。設計判断はすべてユーザーが承認した(区分は 9 章)
+- 状態: 設計済み・未実装(タスク `20261225_create_chat_view`)。設計判断はすべてユーザーが承認した(区分は 9 章)。PR #147 のレビューの反映で補った細部は「導出」と示す
 - 位置づけ: Chat View のコードの構成(ビルド・配信・ディレクトリ・依存の規則・受信・会話の状態・描画・テスト)と、Search View に導線を足すときの実装の正本
   - 機能は `ui-chat-functions-v0.1.md`(以下 CF)、見た目・操作・文言は `docs/v0.x/ui-design/chat-view-v0.1.md`(以下 CV)、API の契約は `../api/chat/chat-api-v0.1.md`(以下 CA)、安全性とテスト項目は `../api/chat/chat-api-architecture-v0.1.md`(以下 CAA)、サーバーの構成と CI は `../api/chat/chat-api-module-structure-v0.1.md`(以下 CMS)
   - Search View のフロントエンド設計は `../ui-search/frontend/`(以下 SFE)。書いていないことは、Search View の作り方に合わせる
@@ -126,18 +126,21 @@ apps/web/src/chat/
 
 | きっかけ | 遷移 |
 | --- | --- |
-| 送信 | 番号を進める。`history` を作り、`generating` のやり取りを足し、通信を始める |
+| 送信 | 番号を進める。`history` を作り、`generating` のやり取りを足し、`useChatStatus` が持つ送り先(`DisclosureNote` に渡しているものと同じ値)を添えて、通信を始める |
 | `status` | `answer` を空にし、`phase` を変える |
 | `delta` | `answer` の末尾に足す。`phase` は「回答を書いています」 |
 | `done` | `completed`。`result` に入れる |
-| `error`・`rejected`・`server`・`disconnected` | `failed`。分類を入れる |
+| `error`・`rejected`・`server`・`disconnected` | `failed`。分類を入れる。`rejected` の `llm_destination_changed` だけは、下の手順の後に `failed` にする |
 | 中止・離脱(`pagehide`) | CF 3.4 の 2 の順に、その場で `cancelled` にして通信を閉じる |
 | 新しい会話 | 同じ手順の後、やり取りをすべて消す |
 
 - 通信の側の処理は、状態を変える直前に番号を照合する(CF 3.4)。照合は `useConversation` の 1 か所の関数を必ず通す。
 - `history` は、`completed` のやり取りの全件を CA 2 章の形にする。`answer` は届いた文のまま(印を除かない)、`not_found` は空文字。`answer` が空の `answered`・`no_citation` は起きない(CAA 5.2 の 6)。
 - 入力欄の文は会話の状態に入れない。失敗・中止で欄が空なら質問文を戻す(CF 3.2)。
-- 送り先の読み直し(CF 3.1)は `useChatStatus` が持つ。前の読み直しの応答が後から届いても、新しい結果を上書きしない。読み直すのは、「新しい会話」と、結果が `server`・`disconnected`・`rejected`(JSON の `code` が `chat_disabled`・`invalid_request`・`origin_not_allowed`・`host_not_allowed` のものと、413 を除く)のとき。
+- 送り先の読み直し(CF 3.1)は `useChatStatus` が持つ。前の読み直しの応答が後から届いても、新しい結果を上書きしない。読み直すのは、「新しい会話」と、結果が `server`・`disconnected`・`rejected`(JSON の `code` が `chat_disabled`・`invalid_request`・`origin_not_allowed`・`host_not_allowed` のものと、413 を除く)のとき。`llm_destination_changed` は読み直しの対象に入る。
+- **送り先が変わっていたとき**(CF 3.1。照合は確定(PR #147 のレビュー)、手順は導出): `rejected` の `llm_destination_changed` を受けたら、`useConversation` は `generating` のまま `useChatStatus` の読み直しを待ち、番号を照合してから `failed` にする。分類は、読み直しの結果で「送り先が変わった」「送り先が変わったが読み込めない」「無効」の 3 つに分ける。`useChatStatus` への依存は、読み直しの関数を引数で受ける形にする。読み直しは `fetchWithTimeout` の時間切れで必ず終わる(4.3)。
+- 送信に添える値は、送信の時点の値を 1 回だけ読む。生成中に読み直しが届いても、送った要求は変わらない。
+- `useChatStatus` は、やり取りがある間の読み直しで `llm_host` か `llm_model` が変わったら `destinationChanged` を立て、次の送信か「新しい会話」で下ろす。`DisclosureNote` は、これを引数で受けて「送り先が変わりました」を出す(導出)。やり取りの有無は `ChatPage` が渡す。
 - **会話の途中で無効になったとき**(CF 4.4): `rejected` の `chat_disabled` を受けたら、`useConversation` がやり取りを `failed` にし、`useChatStatus` を「無効」にする。それより前に始めた読み直しの応答は捨てる。`ChatPage` は、「無効」のとき `QuestionForm` と `DisclosureNote` を出さず、やり取りがあれば入力欄の場所に無効の説明を、なければ `DisabledState` を出す。`enabled=false` の読み直しが次の回答の生成中に届いたら、その回答が終わってから反映する(「中止」の操作を消さないため)。
 
 ## 6. 回答の描画(確定(G2)。CHAT-P-75)
@@ -216,7 +219,7 @@ CI の変更検知は CMS 6 章。`apps/web/` の変更で動くもの(`web`・`
 | CHAT-P-71 | リンクの判定・ロゴ・タグ・キャラクターを `search/` から `shared/` に移す | 確定(G2)。SFE-P-30・31 の置き場が変わる | 2 |
 | CHAT-P-72 | ディレクトリと依存の規則 CR-1〜6 | 確定(G2) | 3 |
 | CHAT-P-73 | API の型は手で書き、受信を自作する。CEP-02 の読み取りは Search と共有する | 確定(G2) | 4 |
-| CHAT-P-74 | 会話の状態遷移と要求の番号の持ち方 | 確定(G2) | 5 |
+| CHAT-P-74 | 会話の状態遷移と要求の番号の持ち方。表示中の送り先を送信に添える | 確定(G2)。送り先を添えることは確定(PR #147 のレビュー)、409 の後の手順は導出 | 5 |
 | CHAT-P-75 | 描いてよい要素だけの木に変えて描く。解析は 100 ms に 1 回まで | 確定(G2)。描画の方針は確定(G1-8・9) | 6 |
 | CHAT-P-76 | Search の導線の実装 | 確定(G2)。有効なときだけ出すことは確定(G1-11) | 7 |
 | CHAT-P-77 | 単体と E2E の置き場、`chat-chromium`、ポート 15175 | 確定(G2) | 8.1・8.2 |
