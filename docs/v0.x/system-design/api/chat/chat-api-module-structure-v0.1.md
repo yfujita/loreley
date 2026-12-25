@@ -50,8 +50,8 @@ apps/chat/
 | `server` | `answer`・`contract`・`request_guard`・`config`(型)・`llm`(生成関数)・`mcp_client`(生成関数) | `fastapi`・`starlette`・`anyio` |
 | `answer` | `prompt`・`tools`・`citations`・`outcome`・`contract`・`llm`・`mcp_client` | `anyio` |
 | `prompt`・`citations`・`outcome` | `contract` | なし |
-| `tools` | `mcp_client`(型だけ) | なし |
-| `llm` | `llm_errors` | **`httpx2`** |
+| `tools` | `mcp_client`(型だけ) | `pydantic_core`(Tool の引数の解析) |
+| `llm` | `llm_errors` | **`httpx2`**・`pydantic_core`・`anyio` |
 | `llm_errors` | なし | なし |
 | `mcp_client` | なし | **`mcp`・`httpx2`** |
 | `request_guard`・`access_log` | `contract` | `starlette` |

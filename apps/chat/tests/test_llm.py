@@ -1,5 +1,7 @@
 """応答の判定、エラー、期限、大きさの上限(CAA 4.2・4.3・5.2・5.3)。"""
 
+import time
+
 import anyio
 import httpx2
 import pytest
@@ -41,6 +43,8 @@ def failed_response(**error: str) -> bytes:
 ERROR_FORMS = [
     lambda code: error_response(429, code=code),
     lambda code: error_event_response(code=code),
+    # `error` に入れ子の形。
+    lambda code: event("error", error={"code": code}),
     lambda code: failed_response(code=code),
 ]
 
@@ -66,6 +70,31 @@ def test_the_other_codes_in_every_form(form, code: str, expected: str) -> None:
 
 def test_the_quota_type_of_an_http_error_is_also_used() -> None:
     assert error_code_of(error_response(429, type="insufficient_quota")) == "llm_rejected"
+
+
+def test_the_quota_type_of_a_nested_stream_error_is_also_used() -> None:
+    body = event("error", error={"type": "insufficient_quota"})
+
+    assert error_code_of(body) == "llm_rejected"
+
+
+class TricklingStream(httpx2.AsyncByteStream):
+    """期限より長い時間をかけて、少しずつ届く本文。"""
+
+    async def __aiter__(self):
+        for _ in range(100):
+            await anyio.sleep(0.05)
+            yield b" "
+
+
+def test_an_error_body_that_keeps_trickling_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(llm_module, "ERROR_BODY_DEADLINE_SECONDS", 0.2)
+    started_at = time.monotonic()
+
+    code = error_code_of(httpx2.Response(400, stream=TricklingStream()))
+
+    assert code == "llm_rejected"
+    assert time.monotonic() - started_at < 3
 
 
 @pytest.mark.parametrize(

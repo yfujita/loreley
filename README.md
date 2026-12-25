@@ -83,7 +83,7 @@ claude mcp add --transport http loreley http://127.0.0.1:8003/mcp
 
 ### 社内文書についての質問に回答する(Chat)
 
-Chat API(`chat`)は、外部の LLM と MCP Server の Tool を使って、質問に出典つきで回答します。**画面(Chat View)はまだ提供していません**。API は `web` の `/api/chat/v1/` で中継します。
+Chat API(`chat`)は、外部の LLM と MCP Server の Tool を使って、質問に出典つきで回答します。**画面(Chat View)はまだ提供していません**。API は `web` の `/api/chat/v1/` で中継します。実際の OpenAI との接続は未確認です(スタブでのみ確認しています)。
 
 **既定では無効です**。有効にするには、`deploy/compose/.env` に接続先(OpenAI の Responses API に対応したもの。動作を保証するのは OpenAI だけ)、API キー、モデル名を設定します。手順は [deploy/compose/README.md の「Chat」](deploy/compose/README.md#chat) を参照してください。有効にする前に、次を確認してください。
 

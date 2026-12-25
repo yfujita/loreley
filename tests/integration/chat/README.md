@@ -42,7 +42,7 @@ docker compose -p loreley-it -f deploy/compose/compose.yaml \
 | ファイル | 内容 |
 | --- | --- |
 | `test_10_answers.py` | Nginx 越しの逐次配信、出典のある回答、追加質問で前の文書を読み直すこと、0 件 |
-| `test_20_failures.py` | `mcp`・`api`・LLM の停止、`mcp` の回数の制限、LLM の無応答の切断・途中切断・途中のエラー |
+| `test_20_failures.py` | `mcp`・`api`・LLM の停止、`mcp` の回数の制限、LLM の無応答の切断・途中切断・途中のエラー、API キーが応答・状態・ログに出ないこと |
 | `test_30_cancel.py` | LLM の応答待ち・Tool の実行中・回答の配信中の中止と、直後の質問の成功 |
 | `test_80_availability.py` | 2 MiB を超える要求の 413、モデルを変えた後の 409、無効時と `chat` 停止時に検索が動くこと |
 

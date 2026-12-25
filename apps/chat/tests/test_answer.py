@@ -301,6 +301,11 @@ def test_a_tool_call_in_the_last_response_is_not_run() -> None:
         (function_call("search_documents", "not json"), "Invalid arguments"),
         (function_call("search_documents", "[1]"), "Invalid arguments"),
         (function_call("search_documents", "[" * 100_000), "Invalid arguments"),
+        (function_call("search_documents", '{"query": NaN}'), "Invalid arguments"),
+        (function_call("search_documents", '{"query": "a", "limit": Infinity}'), "Invalid"),
+        (function_call("search_documents", '{"query": "a", "limit": -Infinity}'), "Invalid"),
+        (function_call("search_documents", '{"query": "a", "limit": 1e400}'), "Invalid"),
+        (function_call("search_documents", '{"query": "\\ud800"}'), "Invalid arguments"),
         (function_call("delete_all", {}), "Unknown tool"),
     ],
 )
@@ -336,6 +341,21 @@ def test_an_mcp_failure_before_the_first_call_does_not_call_the_llm() -> None:
 
     assert summary(events) == [("error", "search_failed")]
     assert llm.requests == []
+
+
+def test_the_text_is_sent_live_after_a_document_is_read_without_a_search() -> None:
+    events = run_answer(ScriptedLlm(read(), text("前半", "後半[出典1]")))
+
+    assert [value for name, value in summary(events) if name == "delta"] == ["前半", "後半[出典1]"]
+
+
+def test_reading_a_document_after_an_empty_search_is_not_reported_as_not_found() -> None:
+    llm = ScriptedLlm(search("a"), read(), text("出典を示さない答え"))
+
+    events = run_answer(llm, FakeMcp(search=lambda _: search_page()))
+
+    assert answer_text(events) == "出典を示さない答え"
+    assert summary(events)[-1] == ("done", "no_citation")
 
 
 def test_an_unexpected_error_is_reported_as_internal_error(monkeypatch: pytest.MonkeyPatch) -> None:

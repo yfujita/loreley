@@ -6,7 +6,8 @@
 
     lookup       検索 → 先頭の文書を読む → 出典つきで回答(0 件・Tool の失敗は、その旨を回答する)
     reread       会話(history)の最後の出典の文書を読み直して回答
-    burst        検索を続けて呼んで `mcp` の回数の制限に当ててから、lookup と同じく読んで回答
+    burst        1 回の応答で多数の検索を呼んで `mcp` の回数の制限に当て、lookup と同じく読んで回答
+    echo_key     受け取った `Authorization` をエラーの文に入れて、500 を返す
     slow         lookup と同じで、回答の断片を 1 秒おきに送る
     endless      lookup と同じで、回答の断片を切断されるまで送り続ける
     hang         応答ヘッダーだけを返し、何も送らない
@@ -27,7 +28,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8005
 MARKER = re.compile(r"\s*\[stub:([a-z_]+)\]\s*")
-NUM_BURST_SEARCHES = 14
+# `mcp` の枠(連続 10 回、毎秒 2 回)は、順に実行しても全部が通るには 10 秒かかるので、必ず超える。
+NUM_BURST_SEARCHES = 30
 # `mcp` の回数の枠(毎秒 2 回)が、続けて呼んだ後に 1 回分より多く戻るまでの時間。
 BURST_RECOVERY_SECONDS = 2.0
 SLOW_DELTA_INTERVAL_SECONDS = 1.0
@@ -88,23 +90,30 @@ class Handler(BaseHTTPRequestHandler):
     def _respond(self, scenario: str, query: str, history: list, outputs: list[str]) -> None:
         if scenario == "drop":
             return
+        if scenario == "echo_key":
+            message = f"stub error: {self.headers.get('Authorization')}"
+            self._send_json({"error": {"type": "server_error", "message": message}}, status=500)
+            return
         self._start_stream()
         if scenario == "hang":
             self._wait(None)
         if scenario == "reread":
             if not outputs:
                 document_id = history[-1]["citations"][0]["document_id"]
-                self._call_tool("get_document", {"document_id": document_id}, len(outputs))
+                self._call_tools([("get_document", {"document_id": document_id})])
             else:
                 self._answer(ANSWER_DELTAS)
             return
 
         num_searches = NUM_BURST_SEARCHES if scenario == "burst" else 1
-        if len(outputs) < num_searches:
-            # 2 回目以降は `offset` をずらし、引数の違う呼び出しにする(回数の制限で失敗した
+        if not outputs:
+            # 2 件目以降は `offset` をずらし、引数の違う呼び出しにする(回数の制限で失敗した
             # 呼び出しが後の成功で回復扱いになり、結果が実行のたびに変わるのを避ける)。
-            arguments = {"query": query, "offset": len(outputs)}
-            self._call_tool("search_documents", arguments, len(outputs))
+            searches = [
+                ("search_documents", {"query": query, "offset": offset})
+                for offset in range(num_searches)
+            ]
+            self._call_tools(searches)
             return
         if len(outputs) == num_searches:
             found = first_found_document_id(outputs)
@@ -114,7 +123,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if scenario == "burst":
                 self._wait(BURST_RECOVERY_SECONDS)
-            self._call_tool("get_document", {"document_id": found}, len(outputs))
+            self._call_tools([("get_document", {"document_id": found})], len(outputs))
             return
         self._answer_with_scenario(scenario)
 
@@ -133,14 +142,15 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._answer(ANSWER_DELTAS)
 
-    def _call_tool(self, name: str, arguments: dict, num_previous_calls: int) -> None:
-        item = {
-            "type": "function_call",
-            "call_id": f"call_{num_previous_calls}",
-            "name": name,
-            "arguments": json.dumps(arguments, ensure_ascii=False),
-        }
-        self._send_event("response.output_item.done", output_index=0, item=item)
+    def _call_tools(self, calls: list[tuple[str, dict]], num_previous_calls: int = 0) -> None:
+        for index, (name, arguments) in enumerate(calls):
+            item = {
+                "type": "function_call",
+                "call_id": f"call_{num_previous_calls + index}",
+                "name": name,
+                "arguments": json.dumps(arguments, ensure_ascii=False),
+            }
+            self._send_event("response.output_item.done", output_index=index, item=item)
         self._complete()
 
     def _answer(self, deltas: list[str], *, interval_seconds: float = 0) -> None:
@@ -177,9 +187,9 @@ class Handler(BaseHTTPRequestHandler):
             if not self.connection.recv(1, socket.MSG_PEEK):
                 raise Disconnected
 
-    def _send_json(self, payload: object) -> None:
+    def _send_json(self, payload: object, *, status: int = 200) -> None:
         data = json.dumps(payload, ensure_ascii=False).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()

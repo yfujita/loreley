@@ -19,7 +19,7 @@
 
 | 環境変数 | 既定 | 説明 |
 | --- | --- | --- |
-| `LORELEY_CHAT_MCP_URL` | なし(**必須**) | `mcp` の接続先。`http://ホスト[:ポート]/パス`。この `ホスト:ポート` を `mcp` の `LORELEY_MCP_ALLOWED_HOSTS` に入れる |
+| `LORELEY_CHAT_MCP_URL` | なし(**必須**) | `mcp` の接続先。`http://ホスト[:ポート]/パス`。ホストがループバックでなければ、要求の `Host` になる値を `mcp` の `LORELEY_MCP_ALLOWED_HOSTS` に入れる(`ホスト:ポート` か `ホスト:*`。80 番は `ホスト` だけ) |
 | `LORELEY_CHAT_ENABLED` | `false` | Chat の有効化 |
 | `LORELEY_CHAT_LLM_BASE_URL` | 空 | Responses API に対応した接続先(`/v1` まで)。有効なら必須 |
 | `LORELEY_CHAT_LLM_API_KEY` | 空 | API キー。認証が不要な接続先では空 |
@@ -32,7 +32,7 @@
 
 Indexer の要約の設定(`LORELEY_INDEXER_LLM_*`)は読まない。起動時に LLM へ接続して確かめないので、誤ったキーは最初の質問で失敗する。
 
-動作を保証する接続先は OpenAI だけ。Responses API に対応した別のサーバーは指定できるが未確認で、Chat Completions だけのサーバーは使えない。
+動作を保証する接続先は OpenAI だけ。ただし、実際の OpenAI との接続は未確認(スタブでのみ確認)。Responses API に対応した別のサーバーは指定できるが未確認で、Chat Completions だけのサーバーは使えない。
 
 ## 3. API
 

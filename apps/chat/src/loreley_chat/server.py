@@ -130,6 +130,13 @@ def create_app(
         headers = NO_STORE | dict(error.headers or {})
         return JSONResponse(body, status_code=error.status_code, headers=headers)
 
+    # 登録しないと、FastAPI は本文が JSON でない 500 を返す。例外はこの後も送出され、
+    # 外側の `AccessLogMiddleware` が記録する。
+    @app.exception_handler(Exception)
+    async def unexpected_error(_: Request, __: Exception) -> JSONResponse:
+        status, body = refusal_response_parts(RequestRefusal.INTERNAL_ERROR)
+        return JSONResponse(body, status_code=status, headers=NO_STORE)
+
     @app.post(ANSWERS_PATH, response_class=EventSourceResponse)
     async def answers(
         events: Annotated[MemoryObjectReceiveStream, Depends(answer_events)],

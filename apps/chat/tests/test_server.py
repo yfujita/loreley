@@ -1,18 +1,25 @@
 """要求の検査、CEP-02、送り先の照合、無効時(CA 2〜4 章、CAA 6.1)。"""
 
+import json
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
+import anyio
+import fastapi.routing
 import httpx2
 import pytest
 from starlette.testclient import TestClient
 
+from loreley_chat import server
+from loreley_chat.main import build_app
 from loreley_chat.server import create_app
 from tests.support import (
     DOC_ID,
     LLM_HOST,
     LLM_MODEL,
+    OTHER_DOC_ID,
     FakeMcp,
     ScriptedLlm,
     answer_body,
@@ -20,6 +27,9 @@ from tests.support import (
     error_response,
     llm_settings,
     mock_llm_opener,
+    read,
+    search,
+    sse_response,
     text,
 )
 
@@ -258,3 +268,70 @@ def test_healthz_connects_to_nothing_and_skips_the_checks(client: TestClient, st
 
     assert (response.status_code, response.text) == (200, "ok")
     assert stubs.is_untouched
+
+
+def test_a_ping_is_sent_while_nothing_else_is(
+    stubs: Stubs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 間隔は FastAPI の定数(15 秒)なので、テストでは縮める。
+    monkeypatch.setattr(fastapi.routing, "_PING_INTERVAL", 0.05)
+
+    async def answer_slowly(_: httpx2.Request) -> httpx2.Response:
+        await anyio.sleep(0.3)
+        return sse_response(text("答え"))
+
+    stubs.llm.transport = httpx2.MockTransport(answer_slowly)
+
+    with chat_client(stubs) as client:
+        response = post(client)
+
+    assert ": ping\n\n" in response.text
+    assert response.text.index(": ping") < response.text.index("event: delta")
+
+
+def test_the_next_question_starts_without_the_previous_context(stubs: Stubs) -> None:
+    stubs.llm = ScriptedLlm(
+        search("最初の検索"),
+        read(DOC_ID),
+        text("最初の答え[出典1]"),
+        read(OTHER_DOC_ID),
+        text("次の答え[出典1]"),
+    )
+
+    with chat_client(stubs) as client:
+        post(client, answer_body("最初の質問"))
+        second = post(client, answer_body("次の質問"))
+
+    [message] = stubs.llm.bodies[3]["input"]
+    assert json.loads(message["content"]) == {"history": [], "question": "次の質問"}
+    done = json.loads(second.text.rsplit("data: ", 1)[1])
+    assert done["queries"] == []
+    assert [(c["number"], c["document_id"]) for c in done["citations"]] == [(1, OTHER_DOC_ID)]
+
+
+def test_the_access_log_hides_an_unknown_path(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    app = build_app(chat_config(None))
+
+    with TestClient(app, base_url=BASE_URL) as client:
+        client.get("/api/chat/v1/SECRET-IN-THE-PATH")
+
+    [line] = [r.getMessage() for r in caplog.records if r.name == "loreley_chat.access"]
+    assert line.startswith("GET - 404 ")
+
+
+def test_an_unexpected_exception_is_a_json_500_and_is_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def explode(_: object) -> None:
+        raise RuntimeError("unexpected-cause")
+
+    monkeypatch.setattr(server, "describe_status", explode)
+
+    with TestClient(build_app(chat_config(None)), base_url=BASE_URL) as client:
+        response = client.get(STATUS)
+
+    assert_refused(response, 500, "internal_error")
+    assert "unexpected-cause" not in response.text
+    [record] = [r for r in caplog.records if r.getMessage() == "unhandled error"]
+    assert "unexpected-cause" in str(record.exc_info[1])

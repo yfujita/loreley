@@ -153,6 +153,11 @@ def http_error(status: int) -> httpx2.Response:
             "max_output_tokens",
         ),
         (ScriptedLlm(RuntimeError("unexpected-cause")), marked_mcp(), "unexpected-cause"),
+        (
+            ScriptedLlm(event("error", error={"code": "nested-code", "message": "llm-cause"})),
+            marked_mcp(),
+            "code='nested-code' message='llm-cause'",
+        ),
     ],
 )
 def test_abnormal_cases_log_the_cause_but_never_the_key(

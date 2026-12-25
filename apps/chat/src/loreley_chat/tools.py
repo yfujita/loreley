@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic_core import from_json
+
 from loreley_chat.mcp_client import McpSession, ToolDefinition, ToolResult
 
 logger = logging.getLogger(__name__)
@@ -58,8 +60,15 @@ class ParsedCall:
 
 def parse_call(name: str, raw_arguments: object) -> ParsedCall:
     try:
-        arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else None
-    except (ValueError, RecursionError):
+        # `from_json` は、`mcp` に送れない単独のサロゲートと、深すぎる入れ子を拒否する。
+        arguments = (
+            from_json(raw_arguments, allow_inf_nan=False)
+            if isinstance(raw_arguments, str)
+            else None
+        )
+        # `1e400` のように大きすぎる数は、上の解析を通って無限大になる。
+        json.dumps(arguments, allow_nan=False)
+    except ValueError:
         arguments = None
     return ParsedCall(name, arguments if isinstance(arguments, dict) else None)
 

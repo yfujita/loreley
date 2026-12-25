@@ -5,7 +5,9 @@
 
 import asyncio
 import json
+import logging
 import socket
+import time
 from functools import partial
 from typing import Any
 
@@ -59,6 +61,9 @@ class EndlessDeltas(httpx2.AsyncByteStream):
             self._recorder.cancelled = True
 
 
+CANCELLED_LOG_LINE = "answer result=cancelled"
+
+
 def app_blocking_at(stage: str, recorder: Recorder):
     async def handle(request: httpx2.Request) -> httpx2.Response:
         headers = {"content-type": "text/event-stream"}
@@ -87,26 +92,57 @@ def app_blocking_at(stage: str, recorder: Recorder):
     )
 
 
-@pytest.mark.parametrize("stage", ["llm", "tool", "streaming"])
-def test_closing_the_connection_cancels_the_work(stage: str) -> None:
-    recorder = Recorder()
+def start_question(port: int) -> socket.socket:
     body = json.dumps(answer_body()).encode()
+    client = socket.create_connection(("127.0.0.1", port))
+    client.sendall(
+        (
+            f"POST /api/chat/v1/answers HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+            f"Origin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n"
+        ).encode()
+        + body
+    )
+    assert client.recv(1024).startswith(b"HTTP/1.1 200")
+    return client
+
+
+def has_logged(caplog: pytest.LogCaptureFixture, num_cancellations: int) -> bool:
+    return caplog.text.count(CANCELLED_LOG_LINE) == num_cancellations
+
+
+@pytest.mark.parametrize("stage", ["llm", "tool", "streaming"])
+def test_closing_the_connection_cancels_the_work(
+    stage: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    recorder = Recorder()
 
     with running_server(app_blocking_at(stage, recorder)) as port:
-        with socket.create_connection(("127.0.0.1", port)) as connection:
-            connection.sendall(
-                (
-                    f"POST /api/chat/v1/answers HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
-                    f"Origin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\n"
-                    f"Content-Length: {len(body)}\r\n\r\n"
-                ).encode()
-                + body
-            )
-            assert connection.recv(1024).startswith(b"HTTP/1.1 200")
-            wait_until(lambda: recorder.reached)
-            assert not recorder.cancelled
+        # 繰り返しても、毎回取り消されて記録される。
+        for num_questions in range(1, 4):
+            recorder.reached = recorder.cancelled = False
+            with start_question(port):
+                wait_until(lambda: recorder.reached)
+                assert not recorder.cancelled
 
-        wait_until(lambda: recorder.cancelled, timeout_secs=2)
+            wait_until(lambda: recorder.cancelled, timeout_secs=2)
+            wait_until(partial(has_logged, caplog, num_questions))
+
+
+@pytest.mark.parametrize("stage", ["llm", "tool", "streaming"])
+def test_stopping_the_server_cancels_the_work(stage: str) -> None:
+    recorder = Recorder()
+
+    with running_server(app_blocking_at(stage, recorder)) as port:
+        client = start_question(port)
+        wait_until(lambda: recorder.reached)
+        started_at = time.monotonic()
+
+    with client:
+        assert recorder.cancelled
+        # `running_server` の停止の期限は 1 秒。
+        assert time.monotonic() - started_at < 5
 
 
 class CloseRecordingStream(httpx2.AsyncByteStream):

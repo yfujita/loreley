@@ -176,7 +176,7 @@ class LlmClient:
                 case str(name) if name.startswith("response.refusal."):
                     raise _invalid_response("the model refused to answer")
                 case "error":
-                    raise self._stream_error("error", payload)
+                    raise self._stream_error("error", _error_fields(payload))
                 case "response.failed":
                     failed = payload.get("response")
                     error = failed.get("error") if isinstance(failed, dict) else None
@@ -190,9 +190,9 @@ class LlmClient:
 
     def _stream_error(self, event_type: str, error: object) -> LlmError:
         fields = error if isinstance(error, dict) else {}
-        # `error` イベントの最上位の `type` はイベントの種類で、エラーの種類ではない。
-        error_type = None if event_type == "error" else fields.get("type")
-        kind = llm_errors.classify(status=None, code=fields.get("code"), error_type=error_type)
+        kind = llm_errors.classify(
+            status=None, code=fields.get("code"), error_type=fields.get("type")
+        )
         detail = llm_errors.describe(status=None, error=fields, api_key=self._connection.api_key)
         return LlmError(kind, f"event={event_type} {detail}")
 
@@ -204,6 +204,15 @@ class LlmClient:
         )
         detail = llm_errors.describe(status=status, error=error, api_key=self._connection.api_key)
         return LlmError(kind, detail)
+
+
+def _error_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    """`error` イベントのエラーの内容。最上位にある形と、`error` に入れ子の形の両方を読む。"""
+    nested = payload.get("error")
+    if isinstance(nested, dict):
+        return nested
+    # 最上位の `type` はイベントの種類で、エラーの種類ではない。
+    return {key: value for key, value in payload.items() if key != "type"}
 
 
 def _parse_event(data: str) -> dict[str, Any]:

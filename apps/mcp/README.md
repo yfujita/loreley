@@ -2,7 +2,7 @@
 
 Claude Code などの AI エージェントから、索引済みの社内文書を検索・取得するための MCP Server(Streamable HTTP)。`api` の Search API を HTTP で呼ぶ**読み取り専用**のアダプタで、OpenSearch には接続しない。`api` とは別のコンテナで動く。
 
-設計は `docs/v0.x/system-design/api/mcp/`(`mcp-server-v0.2.md` が Tool の契約、`mcp-server-architecture-v0.2.md` が構成・安全性・運用、`mcp-server-module-structure-v0.1.md` がコードの構成)。
+設計は `docs/v0.x/system-design/api/mcp/`(`mcp-server-v0.2.md` が Tool の契約、`mcp-server-architecture-v0.3.md` が構成・安全性・運用、`mcp-server-module-structure-v0.1.md` がコードの構成)。
 
 ## 1. 安全上の注意(必ず読むこと)
 

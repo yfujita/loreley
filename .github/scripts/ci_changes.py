@@ -106,8 +106,10 @@ RULES: tuple[Rule, ...] = (
     # E2E・IT は要らない。
     _rule(r"apps/web/.*\.md", Selection(web=True)),
     # 優先 3: コンポーネントごとの依存関係。
-    # 実バックエンドのスモーク(admin_real_backend)は web → api → crawler / indexer → OpenSearch と
-    # web → chat → mcp → api をつないで確かめるので、どのコンポーネントの変更でも実行する。
+    # 実バックエンドのスモーク(admin_real_backend)は web → api → crawler / indexer → OpenSearch を
+    # つないで確かめるので、どのコンポーネントの変更でも実行する。
+    # chat・mcp・llm-stub の変更でも実行する指定は、Chat の画面のスモーク(web → chat → mcp → api)の
+    # ためのもの。今のスモークは chat と mcp を起動しない(画面の PR で IT_SERVICES に足す)。
     _rule(
         r"apps/indexer/.*",
         Selection(
