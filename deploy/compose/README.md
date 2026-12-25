@@ -174,6 +174,8 @@ curl -N http://127.0.0.1:8090/api/chat/v1/answers \
 - **止める**: `CHAT_ENABLED=false` にして上のコマンドを実行する
 - 結合テストの実行スクリプトは、`.env` の値に関係なく Chat の接続設定を固定し、API キーを渡さない。**`docker compose` を手動で実行する場合(`-p loreley-it` を含む)は、`.env` の値が使われる**
 
+**メモリの上限**: `chat` コンテナは 1 GiB(`compose.yaml` の `mem_limit`・`memswap_limit`)。超えると `chat` が再起動し、処理中の質問は途中で切れる。LLM のスタブで測った通常の使用量は約 80 MiB。実際の LLM と大きな文書では測っていないので、足りないときは値を上げる。
+
 ## 起動・停止・初期化
 
 `deploy/compose` で実行する。

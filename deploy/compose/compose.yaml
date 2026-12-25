@@ -330,6 +330,10 @@ services:
       LORELEY_CHAT_LLM_MODEL: ${CHAT_LLM_MODEL:-}
       LORELEY_CHAT_LLM_REASONING_EFFORT: ${CHAT_LLM_REASONING_EFFORT:-}
       LORELEY_CHAT_LLM_MAX_CALLS: ${CHAT_LLM_MAX_CALLS:-20}
+    # 異常な接続先からの巨大な応答がたまっても、影響を chat だけにとどめる(超えると再起動し、
+    # 処理中の質問は途中で切れる)。swap を足さないよう、memswap_limit も同じ値にする。
+    mem_limit: 1g
+    memswap_limit: 1g
     depends_on:
       mcp:
         condition: service_healthy
