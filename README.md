@@ -4,7 +4,7 @@
 
 Loreley は、社内ドキュメントを巡回して索引を作り、Web UI や AI エージェントから検索できるようにするサービスです。
 
-現在動くのは、ドキュメントの取り込み、管理画面(Admin View)での運用、検索画面(Search View)での検索、AI エージェントからの検索(MCP Server)です。質問に回答する Chat は API だけがあり、画面はまだ提供していません(既定は無効)。
+現在動くのは、ドキュメントの取り込み、管理画面(Admin View)での運用、検索画面(Search View)での検索、AI エージェントからの検索(MCP Server)、質問に回答する画面(Chat View。既定は無効)です。
 
 ## Quick Start
 
@@ -83,7 +83,7 @@ claude mcp add --transport http loreley http://127.0.0.1:8003/mcp
 
 ### 社内文書についての質問に回答する(Chat)
 
-Chat API(`chat`)は、外部の LLM と MCP Server の Tool を使って、質問に出典つきで回答します。**画面(Chat View)はまだ提供していません**。API は `web` の `/api/chat/v1/` で中継します。実際の OpenAI との接続は未確認です(スタブでのみ確認しています)。
+Chat は、外部の LLM と MCP Server の Tool を使って、社内文書についての質問に出典つきで回答します。画面(Chat View)は <http://127.0.0.1:8090/chat/> で、有効にすると検索画面にも「チャットで質問」の導線が出ます。画面は Chat API(`chat`。`web` が `/api/chat/v1/` で中継)を使います。実際の OpenAI との接続は未確認です(スタブでのみ確認しています)。
 
 **既定では無効です**。有効にするには、`deploy/compose/.env` に接続先(OpenAI の Responses API に対応したもの。動作を保証するのは OpenAI だけ)、API キー、モデル名を設定します。手順は [deploy/compose/README.md の「Chat」](deploy/compose/README.md#chat) を参照してください。有効にする前に、次を確認してください。
 
@@ -91,6 +91,15 @@ Chat API(`chat`)は、外部の LLM と MCP Server の Tool を使って、質�
 - **料金がかかります**。制限するのは 1 質問あたりの LLM の呼び出し回数だけで、同時の質問数や総額は制限しません。提供者側の利用上限を設定してください。
 - **API キーは、`docker inspect` や `docker compose config` の出力にそのまま出ます**。
 - Chat にも認証はありません。`web` に到達できる利用者は誰でも使えます。
+
+画面の使い方と制約は次のとおりです。
+
+- **質問する**: 入力欄で Enter を押すと送信し、Shift+Enter で改行します。回答の作成中は「中止」で止められます。中止や失敗になったやり取りは、次の質問に引き継ぎません。
+- **会話**: 続けて質問すると、前のやり取りを踏まえて回答します。「新しい会話」で最初に戻ります。会話はどこにも保存しないので、再読み込みしたりページを離れたりすると消えます。長くなって送れなくなったら、新しい会話を始めます。
+- **出典**: URL を持つ出典は、タイトルを押すと別のタブで開きます。URL のない出典はパスを示すだけで、開けません。
+- **回答内のリンクと画像**: リンクは押せない文字(文字と URL)にし、画像は読み込まずに代わりの文字だけを出します。
+- **できないこと**: データソースの絞り込みと、回答の再生成はできません。
+- **回答の正しさ**: 回答は誤ることがあります。出典を開いて確かめてください。
 
 ### 停止
 
@@ -125,7 +134,7 @@ Loreley は次の 7 つのサービスで構成されています。
 | `crawler` | 社内ドキュメントを巡回して原本を取得する。ジョブとロックも管理する | なし | [apps/crawler](apps/crawler/README.md) |
 | `indexer` | 抽出と正規化を行い、検索インデックスに登録する。削除の判断と実行も担う | `127.0.0.1:8000` | [apps/indexer](apps/indexer/README.md) |
 | `api` | Admin API(管理画面向け)と Search API(検索向け) | なし(`web` が中継する) | [apps/api](apps/api/README.md) |
-| `web` | Search View(検索画面)と Admin View(管理画面)を配信し、`api`・`chat` へのリクエストを中継する | `127.0.0.1:8090` | [apps/web](apps/web/README.md) |
+| `web` | Search View(検索画面)・Chat View(質問の画面)・Admin View(管理画面)を配信し、`api`・`chat` へのリクエストを中継する | `127.0.0.1:8090` | [apps/web](apps/web/README.md) |
 | `mcp` | AI エージェント向けの MCP Server。Search API を呼ぶ読み取り専用の窓口 | `127.0.0.1:8003` | [apps/mcp](apps/mcp/README.md) |
 | `chat` | 質問に、外部の LLM と MCP Server の Tool を使って回答する Chat API。既定は無効。会話も文書も保存しない | なし(`web` が中継する) | [apps/chat](apps/chat/README.md) |
 | `opensearch` | 検索インデックスと、設定・ジョブなどの保存先(日本語解析のプラグインを加えた独自イメージ) | `127.0.0.1:9203` | [deploy/compose](deploy/compose/README.md) |
@@ -206,7 +215,7 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | `e2e (shard <i>)` | 表の `e2e` | Playwright を `--shard=<i>/4` で実行する。結果の blob を `blob-report-shard-<i>` として保存する(キャンセルされた場合を除き、成否にかかわらず保存する) | 30 |
 | `e2e-report` | `e2e` が必要なとき(`e2e` の成否によらない) | 全シャードの blob を結合して HTML と JSON を作り、件数(成功・失敗・flaky・skipped)と、欠けているシャードを集計する | 10 |
 | `it (<x>)` | 表の `it (<x>)` | `sudo sysctl -w vm.max_map_count=262144` を実行してから、`scripts/run-<x>-integration-test.sh` を実行する | 45 |
-| `admin-real-backend` | 表の `admin-real-backend` | 実バックエンドに接続した Admin View のスモークテスト(8 件)。`sysctl`、`apps/web` の `npm ci`、Playwright(Chromium)の準備(`e2e` と同じ手順)をしてから、`scripts/run-admin-real-backend-test.sh` を実行する。成果物 `admin-real-backend-logs` を成否にかかわらず保存する | 45 |
+| `admin-real-backend` | 表の `admin-real-backend` | 実バックエンドに接続した Admin View・Chat View のスモークテスト(12 件)。`sysctl`、`apps/web` の `npm ci`、Playwright(Chromium)の準備(`e2e` と同じ手順)をしてから、`scripts/run-admin-real-backend-test.sh` を実行する。成果物 `admin-real-backend-logs` を成否にかかわらず保存する | 45 |
 | `ci-result` | 常に(`always()`) | 上のすべてのジョブの結果を集約して、合否を判定する(品質ゲート。次の節で説明します) | 5 |
 
 - Python のジョブと IT のジョブは、コンポーネントごとに並列に実行します。E2E は、ファイル単位ではなく、テスト数を基準に全件を 4 つのシャードに分けて、並列に実行します。

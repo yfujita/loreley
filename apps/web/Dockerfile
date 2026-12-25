@@ -1,4 +1,4 @@
-# Loreley web のコンテナイメージ(Search View・Admin View の静的配信と、/api/ の api への中継)。
+# Loreley web のコンテナイメージ(Search View・Chat View・Admin View の静的配信と、/api/ の api・chat への中継)。
 # ビルドコンテキストは `apps/web`: docker build -t loreley-web apps/web
 #
 # 再現性のため、ベースイメージ(タグ+ダイジェスト)を固定している。
@@ -18,7 +18,7 @@
 ARG NODE_IMAGE=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 ARG NGINX_IMAGE=nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
 
-# --- ビルドステージ: 依存を入れて dist/・dist-search/ を作る(最終イメージには Node を持ち込まない) ---
+# --- ビルドステージ: 依存を入れて dist/・dist-search/・dist-chat/ を作る(最終イメージには Node を持ち込まない) ---
 FROM ${NODE_IMAGE} AS builder
 
 WORKDIR /app
@@ -31,10 +31,11 @@ RUN npm ci
 
 # ビルドに要るファイルだけを個別にコピーする(`nginx/` の変更でビルドをやり直さないため)。
 # ビルドに要るファイルが増えたとき(`public/` など)は、ここに足す。
-# `npm run build` は `vue-tsc`(型検査)→ Admin の `vite build` → Search の `vite build`(`vite.search.config.ts`)。
-# 成果物は `dist/`(Admin。`index.html` が直下)と `dist-search/`(Search)。
+# `npm run build` は `vue-tsc`(型検査)→ Admin の `vite build` → Search の `vite build`(`vite.search.config.ts`)
+# → Chat の `vite build`(`vite.chat.config.ts`)。
+# 成果物は `dist/`(Admin。`index.html` が直下)・`dist-search/`(Search)・`dist-chat/`(Chat)。
 # 型検査(`vue-tsc`)は `tests/` と各設定ファイル(tsconfig の include)も対象にするので、これらも要る。
-COPY index.html vite.config.ts vite.search.config.ts vite.shared.ts openapi-ts.config.ts playwright.config.ts tsconfig.json tsconfig.app.json tsconfig.test.json tsconfig.node.json ./
+COPY index.html vite.config.ts vite.search.config.ts vite.chat.config.ts vite.shared.ts openapi-ts.config.ts playwright.config.ts tsconfig.json tsconfig.app.json tsconfig.test.json tsconfig.node.json ./
 COPY src ./src
 COPY tests ./tests
 RUN npm run build
@@ -50,6 +51,8 @@ COPY --from=builder /app/dist /usr/share/nginx/html/admin
 # URL が `/search/assets/…` になる。`search/` に置く。`/` の 302 の行き先(`/search/`)がこれを前提にするので、
 # この `COPY` と Nginx の設定は同じ変更で入れる。
 COPY --from=builder /app/dist-search /usr/share/nginx/html/search
+# `dist-chat/` は `vite.chat.config.ts` の `base: '/chat/'`。`chat/` に置く。
+COPY --from=builder /app/dist-chat /usr/share/nginx/html/chat
 # 公式イメージの `default.conf`(「Welcome to nginx」)を置き換える。
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
 

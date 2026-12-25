@@ -1,9 +1,11 @@
 node_modules/
 dist/
 dist-search/
+dist-chat/
 *.tsbuildinfo
 vite.config.ts.timestamp-*
 vite.search.config.ts.timestamp-*
+vite.chat.config.ts.timestamp-*
 # Playwright の出力
 test-results/
 playwright-report/

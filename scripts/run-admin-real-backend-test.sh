@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 実バックエンドに接続した Admin View のスモークテスト(Playwright。apps/web/tests/real-backend/)を、
+# 実バックエンドに接続した Admin View・Chat View のスモークテスト(Playwright。apps/web/tests/real-backend/)を、
 # compose の起動 → 待機 → Playwright → 後始末まで一括で実行する。
 #
 # 使い方: scripts/run-admin-real-backend-test.sh [--keep] [Playwright の引数...]
@@ -28,7 +28,8 @@
 #                                   ただし、下の「固定する値」(ポート・索引名・cron のタイムゾーン)は上書きされる。
 #
 # 固定する値(テストが前提にする):
-#   ホスト側ポート 9203・8000・8001・8080・8090、索引名 4 つ(既定値)、LORELEY_CRON_TIMEZONE=Asia/Tokyo、
+#   ホスト側ポート 9203・8000・8001・8080・8090・8003(mcp)・8005(LLM のスタブ)、索引名 4 つ(既定値)、
+#   LORELEY_CRON_TIMEZONE=Asia/Tokyo、mcp の許可する Origin・Host(compose の既定)、
 #   Playwright の設定に渡す LORELEY_REAL_BACKEND_*(接続先 http://127.0.0.1:8090・文書の置き場所・
 #   cron のタイムゾーン・このスクリプトの PID)。
 #
@@ -58,13 +59,20 @@ readonly INDEXER_PORT=8000
 readonly CRAWLER_PORT=8001
 readonly API_PORT=8080
 readonly WEB_PORT=8090
+readonly MCP_PORT=8003
+# tests/integration/admin-real-backend/compose.test.yaml の llm-stub の publish と同じ値。
+readonly LLM_STUB_PORT=8005
 # compose は deploy/compose/.env やシェルの環境変数でホスト側ポートを変えられる。ブラウザは 8090 に接続し、
-# ポート確認は 5 つを見るので、ここで固定する(シェルの環境変数は .env より優先される)。
+# ポート確認は 7 つを見るので、ここで固定する(シェルの環境変数は .env より優先される)。
 export OPENSEARCH_HOST_PORT="$OPENSEARCH_PORT"
 export INDEXER_HOST_PORT="$INDEXER_PORT"
 export CRAWLER_HOST_PORT="$CRAWLER_PORT"
 export API_HOST_PORT="$API_PORT"
 export WEB_HOST_PORT="$WEB_PORT"
+export MCP_HOST_PORT="$MCP_PORT"
+# chat は `mcp:8003` という Host で呼ぶ。.env の値で置き換わらないように、空にして compose の既定を使う。
+export MCP_ALLOWED_ORIGINS=""
+export MCP_ALLOWED_HOSTS=""
 # 索引名も固定する。テストは OpenSearch 画面で `loreley-jobs` などの索引名を確かめる。
 export LORELEY_JOBS_INDEX_NAME="loreley-jobs"
 export LORELEY_SOURCES_INDEX_NAME="loreley-sources"
@@ -141,9 +149,9 @@ run_playwright() {
 
 IT_SCRIPT_NAME="run-admin-real-backend-test"
 IT_COMPOSE_TEST_FILE="tests/integration/admin-real-backend/compose.test.yaml"
-IT_PORTS=("OpenSearch:${OPENSEARCH_PORT}" "Indexer:${INDEXER_PORT}" "Crawler:${CRAWLER_PORT}" "api:${API_PORT}" "web:${WEB_PORT}")
-IT_SERVICES=(opensearch opensearch-init indexer crawler api web)
-IT_WAIT_CHECKS=("opensearch:healthy" "opensearch-init:exited_ok" "indexer:healthy" "crawler:healthy" "api:healthy" "web:healthy")
+IT_PORTS=("OpenSearch:${OPENSEARCH_PORT}" "Indexer:${INDEXER_PORT}" "Crawler:${CRAWLER_PORT}" "api:${API_PORT}" "web:${WEB_PORT}" "mcp:${MCP_PORT}" "llm-stub:${LLM_STUB_PORT}")
+IT_SERVICES=(opensearch opensearch-init indexer crawler api web mcp chat llm-stub)
+IT_WAIT_CHECKS=("opensearch:healthy" "opensearch-init:exited_ok" "indexer:healthy" "crawler:healthy" "api:healthy" "web:healthy" "mcp:healthy" "chat:healthy" "llm-stub:healthy")
 IT_RESULTS_DIR="tests/integration/admin-real-backend/results"
 IT_REQUIRE_UV=false
 # 共通処理(it-common.sh)の変数名は pytest_cmd だが、中身は Playwright の実行。

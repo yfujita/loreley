@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 状態ブロックのイラスト(顔の画像+意味のアイコンのバッジ。UI v0.2 5.8)。`StateBlock` の `illustration` に入れる。
-import MascotImage from '@/search/components/MascotImage.vue'
+import MascotImage from '@/shared/ui/MascotImage.vue'
 
 defineProps<{
   face: 'face-smile' | 'face-pout' | 'face-think' | 'face-surprised'

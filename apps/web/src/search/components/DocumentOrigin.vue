@@ -2,7 +2,7 @@
 // 文書の出典の行(UI 5.6・6.3)。データソース・原文の所在・更新日。結果の行とプレビューで共通。
 import { computed } from 'vue'
 
-import SourceTag from '@/search/components/SourceTag.vue'
+import SourceTag from '@/shared/ui/SourceTag.vue'
 import TimeText from '@/shared/ui/TimeText.vue'
 
 const props = defineProps<{

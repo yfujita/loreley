@@ -2,6 +2,7 @@
 // Q1 検索・結果(SFE 14 章)。条件は URL が持ち、ここは取得と部品をつなぐ。
 import { computed, nextTick, useTemplateRef, watch, watchEffect } from 'vue'
 
+import ChatLink from '@/search/components/ChatLink.vue'
 import NoSourcesState from '@/search/components/NoSourcesState.vue'
 import PreviewDialog from '@/search/components/PreviewDialog.vue'
 import SearchForm from '@/search/components/SearchForm.vue'
@@ -17,6 +18,7 @@ import { toResultState } from '@/search/lib/resultState'
 import { isSearchTarget, viewOf } from '@/search/lib/searchParams'
 import { hasNoSources, toSourceListState } from '@/search/lib/sourceListState'
 import { searchTitle } from '@/search/lib/title'
+import { useIsChatEnabled } from '@/search/queries/chatStatus'
 import { useDocumentPreview } from '@/search/queries/document'
 import { useSearchDocuments } from '@/search/queries/documents'
 import { useSearchSources } from '@/search/queries/sources'
@@ -25,6 +27,7 @@ const { conditions, isSourceLimitNoticeShown, submit, setSources, setPage, repla
   useSearchConditions({ refetchSearch: () => void search.refetch() })
 const search = useSearchDocuments(conditions)
 const sources = useSearchSources()
+const isChatEnabled = useIsChatEnabled()
 const { pageCorrectionNotice } = useOutOfRangeRedirect({
   conditions,
   settledTotal: search.settledTotal,
@@ -118,6 +121,9 @@ watch(
 
 <template>
   <SearchShell :view="view" :is-mascot-shown="isMascotShown">
+    <template v-if="isChatEnabled" #chat-link>
+      <ChatLink />
+    </template>
     <template #search>
       <SearchForm
         ref="searchForm"

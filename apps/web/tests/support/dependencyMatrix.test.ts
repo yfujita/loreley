@@ -1,5 +1,5 @@
 // @vitest-environment node
-// 依存ルール(F 6 章 R1〜R17・1.2 のモジュール表・2.2 の層、SFE 13.2 の SR-1〜10 と層)を「ゾーン × モジュール」の行列で検査する。
+// 依存ルール(F 6 章 R1〜R17・1.2 のモジュール表・2.2 の層、SFE 13.2 の SR-1〜10 と層、CFE 3 章の CR-1〜6 と層)を「ゾーン × モジュール」の行列で検査する。
 //
 // 期待値は、設計から**手で書いた許可リスト**で、eslint.config.js とは独立の情報源にしている
 // (config を緩める・絞る変更は、ここの期待値との食い違いとして落ちる)。リストにないモジュールは、すべて禁止。
@@ -43,10 +43,19 @@ const MODULES = {
   searchComponents: '@/search/components/SearchForm',
   searchPages: '@/search/pages/SearchPage',
   searchApp: '@/search/app/router',
+  chatApi: '@/chat/api', // 公開口
+  chatApiDeep: '@/chat/api/events', // 公開口以外の深い import(CR-2)
+  chatLib: '@/chat/lib/conversation',
+  chatComposables: '@/chat/composables/useConversation',
+  chatComponents: '@/chat/components/QuestionForm',
+  chatPages: '@/chat/pages/ChatPage',
+  chatApp: '@/chat/app/setupVuetify',
   vue: 'vue',
   vueRouter: 'vue-router',
   vueQuery: '@tanstack/vue-query',
   vuetify: 'vuetify/components',
+  markdownIt: 'markdown-it', // CR-5
+  eventsourceParser: 'eventsource-parser', // CR-5
 } as const
 type ModuleKey = keyof typeof MODULES
 
@@ -76,6 +85,16 @@ const SEARCH_ALL = [
   'searchComponents',
   'searchPages',
   'searchApp',
+] as const
+
+/** chat/app が import してよい Chat のモジュール(公開口以外の深い import は CR-2 で不可) */
+const CHAT_ALL = [
+  'chatApi',
+  'chatLib',
+  'chatComposables',
+  'chatComponents',
+  'chatPages',
+  'chatApp',
 ] as const
 
 const ROWS: Row[] = [
@@ -496,6 +515,89 @@ const ROWS: Row[] = [
     path: 'src/search/main.ts',
     allow: ['searchApp', 'searchApi', 'sharedTheme', 'vue'],
     unspecified: ['vueRouter'],
+  },
+
+  // ══ Chat(CFE 3 章)。admin・search のモジュールはすべて禁止(CR-1)。vue-router・vue-query はどの行でも禁止。
+  // ── 層 1: chat/api(shared/api と自分の中だけ。eventsource-parser は answerStream.ts だけ)
+  {
+    zone: 'chat/api(CR-2・CR-5)',
+    path: 'src/chat/api/events.ts',
+    allow: ['chatApi', 'chatApiDeep', 'sharedApi'],
+    unspecified: ['vue'],
+  },
+  {
+    zone: 'chat/api/answerStream.ts(CR-5)',
+    path: 'src/chat/api/answerStream.ts',
+    allow: ['chatApi', 'chatApiDeep', 'sharedApi', 'eventsourceParser'],
+    unspecified: ['vue'],
+  },
+  // chat/lib(CR-3: 純粋。vue は型も不可。型は公開口 @/chat/api から可。markdown-it は markdown.ts だけ)
+  {
+    zone: 'chat/lib(CR-3)',
+    path: 'src/chat/lib/conversation.ts',
+    allow: ['chatLib', ...SHARED],
+    typeOnly: ['chatApi'],
+  },
+  {
+    zone: 'chat/lib/markdown.ts(CR-3・CR-5)',
+    path: 'src/chat/lib/markdown.ts',
+    allow: ['chatLib', ...SHARED, 'markdownIt'],
+    typeOnly: ['chatApi'],
+  },
+
+  // ── 層 2: chat/composables
+  {
+    zone: 'chat/composables(CR-4)',
+    path: 'src/chat/composables/useConversation.ts',
+    allow: ['chatComposables', 'chatApi', 'chatLib', ...SHARED, 'vue'],
+  },
+
+  // ── 層 3: chat/components(api は型だけ。pages・app 不可)
+  {
+    zone: 'chat/components の .ts(CR-4。R13: 型だけ)',
+    path: 'src/chat/components/types.ts',
+    allow: ['chatComponents', 'chatComposables', 'chatLib', ...SHARED, 'vue'],
+    typeOnly: ['chatApi', 'vuetify'],
+  },
+  {
+    zone: 'chat/components の .vue(CR-4)',
+    path: 'src/chat/components/QuestionForm.vue',
+    allow: ['chatComponents', 'chatComposables', 'chatLib', ...SHARED, 'vue', 'vuetify'],
+    typeOnly: ['chatApi'],
+  },
+
+  // ── 層 4: chat/pages(app 以外の下の層は可。vuetify 不可)
+  {
+    zone: 'chat/pages(CR-4)',
+    path: 'src/chat/pages/ChatPage.vue',
+    allow: [
+      'chatPages',
+      'chatComponents',
+      'chatComposables',
+      'chatApi',
+      'chatLib',
+      ...SHARED,
+      'vue',
+    ],
+  },
+
+  // ── 層 5: chat/app(vuetify は setupVuetify.ts だけ)
+  {
+    zone: 'chat/app/App.vue(CR-4・R13)',
+    path: 'src/chat/app/App.vue',
+    allow: [...CHAT_ALL, ...SHARED, 'vue'],
+  },
+  {
+    zone: 'chat/app/setupVuetify.ts(R13: vuetify 可)',
+    path: 'src/chat/app/setupVuetify.ts',
+    allow: [...CHAT_ALL, ...SHARED, 'vue', 'vuetify'],
+  },
+
+  // ── 層 6: chat/main.ts(app・vuetify/styles・shared/theme だけ)
+  {
+    zone: 'chat/main.ts(CR-4)',
+    path: 'src/chat/main.ts',
+    allow: ['chatApp', 'sharedTheme', 'vue'],
   },
 
   // ── どのゾーンにも属さないファイル: 最も厳しい規則(`allow: []`)

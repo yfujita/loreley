@@ -43,16 +43,26 @@ export function deferredResponse() {
   }
 }
 
-/** `describe` の外か直下で呼ぶ。テストごとに記録を空にし、応答は通信断から始める。 */
+const chatDisabled = jsonResponse({ enabled: false, llm_host: null, llm_model: null })
+
+/**
+ * `describe` の外か直下で呼ぶ。テストごとに記録を空にし、応答は通信断から始める。
+ * Chat の状態(CEP-02)は Search API の要求と分け、記録せずに「無効」を返す(`respondChatStatusWith` で差し替える)。
+ */
 export function useSearchFetchStub() {
   const requests: Request[] = []
   let responder: Responder = networkError
+  let chatStatusResponder: Responder = chatDisabled
 
   beforeEach(() => {
     requests.length = 0
     responder = networkError
+    chatStatusResponder = chatDisabled
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(input, init)
+      if (new URL(request.url).pathname === '/api/chat/v1/status') {
+        return chatStatusResponder(request)
+      }
       requests.push(request)
       return responder(request)
     })
@@ -63,6 +73,9 @@ export function useSearchFetchStub() {
     requests,
     respondWith(next: Responder): void {
       responder = next
+    },
+    respondChatStatusWith(next: Responder): void {
+      chatStatusResponder = next
     },
     /** `n` 番目(0 始まり)の要求のクエリ。 */
     searchParamsOf(n: number): URLSearchParams {

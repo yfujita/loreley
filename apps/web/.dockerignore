@@ -1,5 +1,5 @@
 # ビルドコンテキスト(apps/web)から除くもの。Dockerfile は package.json・package-lock.json・
-# .npmrc・index.html・vite.config.ts・vite.search.config.ts・vite.shared.ts・openapi-ts.config.ts・playwright.config.ts・
+# .npmrc・index.html・vite.config.ts・vite.search.config.ts・vite.chat.config.ts・vite.shared.ts・openapi-ts.config.ts・playwright.config.ts・
 # tsconfig*.json・src・tests・nginx だけを COPY するが、
 # コンテキストの転送を小さくし、手元のファイルが誤ってイメージに入らないようにする。
 
@@ -7,11 +7,13 @@
 node_modules/
 dist/
 dist-search/
+dist-chat/
 test-results/
 playwright-report/
 *.tsbuildinfo
 vite.config.ts.timestamp-*
 vite.search.config.ts.timestamp-*
+vite.chat.config.ts.timestamp-*
 
 # 開発用の文書とバージョン管理・ビルド定義・エディタ・秘密になりうるファイル
 README.md

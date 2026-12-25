@@ -7,5 +7,6 @@ openapi/search-v1.json
 # ビルド・テストの出力
 dist/
 dist-search/
+dist-chat/
 test-results/
 playwright-report/

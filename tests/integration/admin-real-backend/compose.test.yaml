@@ -1,4 +1,4 @@
-# 実バックエンドに接続した Admin View のスモークテスト(apps/web/tests/real-backend/)用の上書き。
+# 実バックエンドに接続した Admin View・Chat View のスモークテスト(apps/web/tests/real-backend/)用の上書き。
 # `deploy/compose/compose.yaml` の後ろに重ねて使う(本番用の設定には混ぜない。api 用の
 # tests/integration/api/compose.test.yaml とは別で、重ねない。必要な値はここに複製する)。
 # 起動・待機・後始末は scripts/run-admin-real-backend-test.sh が行う。
@@ -59,6 +59,38 @@ services:
     healthcheck:
       # test はイメージの HEALTHCHECK のものを使う。確認間隔だけ縮める(イメージは 15 秒)。
       interval: 3s
+
+  mcp:
+    healthcheck:
+      interval: 3s
+
+  # Chat View のスモークのために有効にし、接続先を LLM のスタブにする。値はここに直接書くので、開発者の .env の
+  # 接続先や API キーは使われない。chat の結合テスト(tests/integration/chat/compose.test.yaml)と同じ形。
+  chat:
+    environment:
+      LORELEY_CHAT_ENABLED: "true"
+      LORELEY_CHAT_LLM_BASE_URL: http://llm-stub:8005/v1
+      LORELEY_CHAT_LLM_API_KEY: loreley-it-fake-api-key
+      LORELEY_CHAT_LLM_MODEL: loreley-it-stub
+    healthcheck:
+      interval: 3s
+
+  llm-stub:
+    # apps/chat の Dockerfile のベースイメージと同じもの。標準ライブラリだけで動くので、ビルドしない。
+    image: python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+    command: ["python", "-u", "/stub/server.py"]
+    user: "10001:10001"
+    volumes:
+      # 相対パスは、先頭の compose ファイル(deploy/compose/)が基準。
+      - ../../tests/integration/llm-stub:/stub:ro
+    ports:
+      # 失敗時にスタブの記録(/records)を読むため。ループバックのみ。
+      - "127.0.0.1:8005:8005"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/healthz', timeout=2)"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
 
   web:
     # 実 `web`(apps/web のビルド)をそのまま使う。publish(127.0.0.1:${WEB_HOST_PORT:-8090})は本番用の

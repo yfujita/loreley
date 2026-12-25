@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // データソースが未登録のときの状態ブロック(UI 5.8)。未入力の案内の代わりに出す。Admin への導線は出さない。
-import StateIllustration from '@/search/components/StateIllustration.vue'
+import StateIllustration from '@/shared/ui/StateIllustration.vue'
 import { mdiDatabaseOutline } from '@/shared/theme/icons'
 import StateBlock from '@/shared/ui/StateBlock.vue'
 </script>

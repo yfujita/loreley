@@ -2166,11 +2166,133 @@ const SAMPLES: Sample[] = [
     code: importing('@/shared/api/fetchWithTimeout'),
   },
 
-  // ── SFE-U-13: components から search/assets の画像を import してよい(ゾーンの規則で拒否されない)
+  // ── SFE-U-13: 部品から assets の画像を import してよい(ゾーンの規則で拒否されない)
   {
-    title: 'search/components の .vue が search/assets の画像を import(許される。SFE-U-13)',
-    path: 'src/search/components/MascotImage.vue',
-    code: `<script setup lang="ts">\nimport jumpUrl from '@/search/assets/mascot/mascot-jump.jpg'\n</script>\n<template><img :src="jumpUrl" alt="" /></template>\n`,
+    title: 'shared/ui の .vue が shared/assets の画像を import(許される。SFE-U-13)',
+    path: 'src/shared/ui/MascotImage.vue',
+    code: `<script setup lang="ts">\nimport jumpUrl from '@/shared/assets/mascot/mascot-jump.jpg'\n</script>\n<template><img :src="jumpUrl" alt="" /></template>\n`,
+  },
+
+  // ── CR-1: admin・search・chat は互いに import しない
+  {
+    title: 'chat が search を import',
+    path: 'src/chat/components/Sample.vue',
+    code: vueFile(importing('@/search/lib/keyword').replace('export', '//')),
+    violation: violates('CR-1', IMPORT),
+  },
+  {
+    title: 'chat が admin を import',
+    path: 'src/chat/lib/sample.ts',
+    code: importing('@/admin/lib/viewState'),
+    violation: violates('CR-1', IMPORT),
+  },
+  {
+    title: 'search が chat を import',
+    path: 'src/search/lib/sample.ts',
+    code: importing('@/chat/lib/history'),
+    violation: violates('SR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'shared が chat を import',
+    path: 'src/shared/lib/sample.ts',
+    code: importing('@/chat/lib/history'),
+    violation: violates('R1', IMPORT, 'R1'),
+  },
+  {
+    title: 'chat のテストが search を import',
+    path: 'src/chat/lib/sample.test.ts',
+    code: importing('@/search/lib/keyword'),
+    violation: violates('CR-1', IMPORT, SR1_MESSAGE),
+  },
+  {
+    title: 'tests/support/chat/ が search を import',
+    path: 'tests/support/chat/sample.ts',
+    code: importing('@/search/api'),
+    violation: violates('CR-1', IMPORT, 'SR-6'),
+  },
+
+  // ── CR-2: chat/api の中身は公開口から
+  {
+    title: 'chat/lib が chat/api の中身を import',
+    path: 'src/chat/lib/sample.ts',
+    code: importingType('@/chat/api/events'),
+    violation: violates('CR-2', IMPORT),
+  },
+  {
+    title: 'chat/composables が chat/api の中身を相対パスで動的 import',
+    path: 'src/chat/composables/sample.test.ts',
+    code: `export const load = () => import('../api/answerStream')\n`,
+    violation: violates('CR-2', SYNTAX),
+  },
+
+  // ── CR-3・CR-4: 層
+  {
+    title: 'chat/lib が vue の型を import',
+    path: 'src/chat/lib/sample.ts',
+    code: importingType('vue'),
+    violation: violates('CR-3', IMPORT),
+  },
+  {
+    title: 'chat/components が chat/api の値を import',
+    path: 'src/chat/components/sample.ts',
+    code: importing('@/chat/api'),
+    violation: violates('CR-4', IMPORT),
+  },
+  {
+    title: 'chat/composables が components を import',
+    path: 'src/chat/composables/sample.ts',
+    code: importing('@/chat/components/ChatShell.vue'),
+    violation: violates('CR-4', IMPORT),
+  },
+  {
+    title: 'chat が vue-router を import',
+    path: 'src/chat/app/sample.ts',
+    code: importing('vue-router'),
+    violation: violates('CR-4', IMPORT, 'vue-router'),
+  },
+
+  // ── CR-5: markdown-it・eventsource-parser は決めた 1 ファイルだけ
+  {
+    title: 'chat/components が markdown-it を import',
+    path: 'src/chat/components/sample.ts',
+    code: importing('markdown-it'),
+    violation: violates('CR-5', IMPORT),
+  },
+  {
+    title: 'chat/composables が eventsource-parser を import',
+    path: 'src/chat/composables/sample.ts',
+    code: importing('eventsource-parser'),
+    violation: violates('CR-5', IMPORT),
+  },
+  {
+    title: 'search/lib が markdown-it を import',
+    path: 'src/search/lib/sample.ts',
+    code: importing('markdown-it'),
+    violation: violates('CR-5', IMPORT),
+  },
+  {
+    title: 'chat/lib/markdown.ts が markdown-it を import(許される)',
+    path: 'src/chat/lib/markdown.ts',
+    code: importing('markdown-it'),
+  },
+
+  // ── CR-6: Chat API のパスは chat/api と shared/api だけ
+  {
+    title: 'chat/composables に API のパスを書く',
+    path: 'src/chat/composables/sample.ts',
+    code: `export const path = '/api/chat/v1/status'\n`,
+    violation: violates('CR-6', SYNTAX, '/api/chat/v1'),
+  },
+  {
+    title: 'search/queries に Chat API のパスを書く',
+    path: 'src/search/queries/sample.ts',
+    code: `export const path = '/api/chat/v1/status'\n`,
+    violation: violates('CR-6', SYNTAX, '/api/chat/v1'),
+  },
+  {
+    title: 'shared/api に Chat API のパスを書く(許される)',
+    path: 'src/shared/api/sample.ts',
+    code: `export const path = '/api/chat/v1/status'\n`,
   },
 
   // ── Search の未所属: 11 章に無い置き場
@@ -2211,7 +2333,7 @@ async function lintText(sample: Sample) {
   return result?.messages ?? []
 }
 
-describe('依存ルール(R1〜R17・SR-1〜10)の違反サンプル', () => {
+describe('依存ルール(R1〜R17・SR-1〜10・CR-1〜6)の違反サンプル', () => {
   beforeAll(async () => {
     // ESLint の初期化(config の読み込みとパーサー)を、最初のテストの前に済ませる。
     await eslint.lintText('export const warmup = 1\n', {
@@ -2329,6 +2451,23 @@ describe('ゾーンの所属', () => {
     ['tests/e2e/search/smoke.spec.ts', 'tests'],
     ['src/search/lib/keyword.test.ts', 'tests-src-search'],
     ['src/search/api/client.test.ts', 'tests-src-search'],
+    ['src/shared/api/chatStatus.ts', 'shared-api'],
+    ['src/chat/main.ts', 'chat-main'],
+    ['src/chat/app/App.vue', 'chat-app'],
+    ['src/chat/app/setupVuetify.ts', 'chat-app-setup-vuetify'],
+    ['src/chat/api/answerStream.ts', 'chat-api-answer-stream'],
+    ['src/chat/api/events.ts', 'chat-api'],
+    ['src/chat/api/index.ts', 'chat-api'],
+    ['src/chat/lib/markdown.ts', 'chat-lib-markdown'],
+    ['src/chat/lib/conversation.ts', 'chat-lib'],
+    ['src/chat/composables/useConversation.ts', 'chat-composables'],
+    ['src/chat/components/QuestionForm.vue', 'chat-components-vue'],
+    ['src/chat/components/types.ts', 'chat-components-ts'],
+    ['src/chat/pages/ChatPage.vue', 'chat-pages'],
+    ['src/chat/lib/history.test.ts', 'tests-src-chat'],
+    ['tests/support/chat/events.ts', 'tests-support-chat'],
+    ['tests/e2e/chat/chat.spec.ts', 'tests'],
+    ['src/chat/foo/sample.ts', 'unclassified'],
     ['src/admin/foo/sample.ts', 'unclassified'],
     ['src/admin/features/sample.ts', 'unclassified'],
     ['src/admin/lib/Sample.vue', 'unclassified'],
@@ -2387,7 +2526,8 @@ describe('Search の置き場(SFE 11 章)のゾーン', () => {
     ['src/search/lib/pagination.ts', 'search-lib'],
     ['src/search/lib/errorView.ts', 'search-lib'],
     ['src/search/lib/title.ts', 'search-lib'],
-    ['src/search/lib/externalLink.ts', 'search-lib'],
+    ['src/shared/lib/externalLink.ts', 'shared-lib'],
+    ['src/search/queries/chatStatus.ts', 'search-queries'],
     ['src/search/composables/useSearchConditions.ts', 'search-composables'],
     ['src/search/composables/useOutOfRangeRedirect.ts', 'search-composables'],
     ...[
@@ -2395,23 +2535,24 @@ describe('Search の置き場(SFE 11 章)のゾーン', () => {
       'SearchForm',
       'SourceFilter',
       'SourceMenu',
-      'SourceTag',
+      'ChatLink',
       'ResultHeader',
       'ResultList',
       'ResultRow',
       'ResultPagination',
       'PreviewDialog',
       'PreviewBody',
-      'SearchLogo',
-      'MascotImage',
     ].map((name): [string, string] => [
       `src/search/components/${name}.vue`,
       'search-components-vue',
     ]),
     ['src/search/components/types.ts', 'search-components-ts'],
     ['src/search/pages/SearchPage.vue', 'search-pages'],
-    ['src/search/assets/mascot/mascot-jump.jpg', null],
-    ['src/search/assets/mascot/mascot-face-smile.jpg', null],
+    ['src/shared/ui/AppLogo.vue', 'shared-ui-vue'],
+    ['src/shared/ui/MascotImage.vue', 'shared-ui-vue'],
+    ['src/shared/ui/SourceTag.vue', 'shared-ui-vue'],
+    ['src/shared/assets/mascot/mascot-jump.jpg', null],
+    ['src/shared/assets/mascot/mascot-face-smile.jpg', null],
     ['dist-search/assets/index-abc123.js', null],
   ]
 
@@ -2435,11 +2576,11 @@ describe('Search の置き場(SFE 11 章)のゾーン', () => {
 
   // SFE-U-13: 依存ルール(no-restricted-*)とゾーンで拒否されない。
   // X は 1 語の部品名(vue/multi-word-component-names)になるので、依存ルールの報告だけを見る。
-  it('search/components から search/assets の画像を import しても拒否されない(SFE-U-13)', async () => {
+  it('search/components から shared/assets の画像を import しても拒否されない(SFE-U-13)', async () => {
     const messages = await lintText({
       title: 'SFE-U-13',
       path: 'src/search/components/X.vue',
-      code: `<script setup lang="ts">\nimport imageUrl from '@/search/assets/mascot/x.jpg'\n</script>\n<template><img :src="imageUrl" alt="" /></template>\n`,
+      code: `<script setup lang="ts">\nimport imageUrl from '@/shared/assets/mascot/x.jpg'\n</script>\n<template><img :src="imageUrl" alt="" /></template>\n`,
     })
 
     expect(

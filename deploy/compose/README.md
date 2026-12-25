@@ -21,7 +21,7 @@ OpenSearch・Indexer・Crawler・api・web・mcp・chat を起動する compose 
 | `indexer` | `apps/indexer` をビルドして起動。`opensearch` が healthy で、`opensearch-init` が正常終了してから起動する | `127.0.0.1:8000` |
 | `crawler` | `apps/crawler` をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了、`indexer` が healthy になってから起動する。検索対象のディレクトリを `:ro` で mount する(後述の「`crawler` サービス」) | なし(設計書どおり。結合テストの上書き `tests/integration/crawler/compose.test.yaml` だけが `127.0.0.1:8001` に publish する。後述「ループバックのみ公開する理由」) |
 | `api` | `apps/api`(Admin API)をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了してから起動する。`crawler`・`indexer`・`web` は待たない(後述の「`api` サービス」)。**認証がない** | なし(内部ネットワークの `api:8080` だけ。`web` が `/api/` で中継する。結合テストの上書き `tests/integration/api/compose.test.yaml` だけが `127.0.0.1:8080` に publish する) |
-| `web` | `apps/web` をビルドして起動(Nginx。Search View(`/search/`)と Admin View(`/admin/`)の静的配信と、`/api/` の `api` への中継)。`api` が healthy になってから起動する(後述の「`web` サービス」)。**`/api/` を通じて認証なしの破壊的操作ができる** | `127.0.0.1:8090`(コンテナ内は 80 固定) |
+| `web` | `apps/web` をビルドして起動(Nginx。Search View(`/search/`)・Chat View(`/chat/`)・Admin View(`/admin/`)の静的配信と、`/api/` の `api`・`chat` への中継)。`api` が healthy になってから起動する(後述の「`web` サービス」)。**`/api/` を通じて認証なしの破壊的操作ができる** | `127.0.0.1:8090`(コンテナ内は 80 固定) |
 | `mcp` | `apps/mcp` をビルドして起動(AI エージェント向けの MCP Server。Search API を呼ぶ読み取り専用)。`api` が healthy になってから起動する(後述の「`mcp` サービス」)。**認証がない** | `127.0.0.1:8003`(コンテナ内は 8003 固定) |
 | `chat` | `apps/chat` をビルドして起動(Chat API。社内文書についての質問に、外部の LLM と `mcp` の Tool を使って回答する。既定は無効)。`mcp` が healthy になってから起動する(後述の「Chat」)。**認証がない** | なし(`web` が `/api/chat/` で中継する) |
 
@@ -127,7 +127,7 @@ docker compose logs indexer            # 確認。失敗は `llm request failed`
 
 ## Chat
 
-社内文書についての質問に、出典つきで回答する API(`chat`)。**画面(Chat View)はまだ提供していない**。API の契約は [chat-api-v0.1.md](../../docs/v0.x/system-design/api/chat/chat-api-v0.1.md)、安全上の注意は [apps/chat/README.md](../../apps/chat/README.md)。
+社内文書についての質問に、出典つきで回答する Chat。画面(Chat View)は `web` の `/chat/`(既定では <http://127.0.0.1:8090/chat/>)、API は `chat` コンテナ。API の契約は [chat-api-v0.1.md](../../docs/v0.x/system-design/api/chat/chat-api-v0.1.md)、安全上の注意は [apps/chat/README.md](../../apps/chat/README.md)。
 
 既定は無効。無効でも `chat` コンテナは起動し、LLM には接続しない。有効にする前に、次を確認する。
 
@@ -152,7 +152,7 @@ docker compose up -d --build chat   # .env の変更の反映(chat を作り直�
 docker compose logs chat            # 確認。失敗は `llm call failed`・`mcp failed`
 ```
 
-有効になったことと、回答が返ることは、次で確かめる(画面がないので `curl` を使う。`WEB_HOST_PORT` を変えた場合は、URL と `Origin` のポートも変える)。2 つ目は実際に LLM を呼ぶので、有料の接続先では料金がかかる。この手順は LLM のスタブの構成で実行して確かめた。
+有効になったことと、回答が返ることは、次で確かめる(画面では `/chat/` を開いて質問する。ここでは `curl` の手順を示す。`WEB_HOST_PORT` を変えた場合は、URL と `Origin` のポートも変える)。2 つ目は実際に LLM を呼ぶので、有料の接続先では料金がかかる。この手順は LLM のスタブの構成で実行して確かめた。
 
 ```sh
 # 有効なら {"enabled":true,"llm_host":"...","llm_model":"..."} が返る
@@ -305,13 +305,13 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 
 ## `web` サービス
 
-- **役割**: Nginx が、`/search/` で Search View(`apps/web` のビルド成果物 `dist-search/`)を、`/admin/` で Admin View(同 `dist/`)を静的配信し、`/api/` を `api:8080` に中継する。`/api/chat/` だけは `chat:8004` に中継し、回答を断片ごとに届けるためにためない(`proxy_buffering off`)。`chat` の名前解決も実行時に行うので、`chat` が停止中でも `web` は起動でき、`/api/chat/` は 502(停止の直後は 504 のこともある)になる。ブラウザから見て同一オリジンなので CORS は要らない。`/` は 302 で `/search/`、`/search`(スラッシュなし)は 301 で `/search/`、`/admin`(スラッシュなし)は 301 で `/admin/`、`/api`(スラッシュなし)は 301 で `/api/` になる。定義したパス以外(`/index.html`・`/healthz` など)は 404。設定は `apps/web/nginx/default.conf`
-- **公開**: `127.0.0.1:${WEB_HOST_PORT:-8090}`(コンテナ内は 80 固定)。ブラウザで `http://127.0.0.1:8090/search/`(Search View)・`http://127.0.0.1:8090/admin/`(Admin View)を開く
+- **役割**: Nginx が、`/search/` で Search View(`apps/web` のビルド成果物 `dist-search/`)を、`/chat/` で Chat View(同 `dist-chat/`。このパスの応答にだけ CSP を付ける)を、`/admin/` で Admin View(同 `dist/`)を静的配信し、`/api/` を `api:8080` に中継する。`/api/chat/` だけは `chat:8004` に中継し、回答を断片ごとに届けるためにためない(`proxy_buffering off`)。`chat` の名前解決も実行時に行うので、`chat` が停止中でも `web` は起動でき、`/api/chat/` は 502(停止の直後は 504 のこともある)になる。ブラウザから見て同一オリジンなので CORS は要らない。`/` は 302 で `/search/`、`/search`(スラッシュなし)は 301 で `/search/`、`/admin`(スラッシュなし)は 301 で `/admin/`、`/chat`(スラッシュなし。クエリは引き継がない)は 301 で `/chat/`、`/api`(スラッシュなし)は 301 で `/api/` になる。定義したパス以外(`/index.html`・`/healthz` など)は 404。設定は `apps/web/nginx/default.conf`
+- **公開**: `127.0.0.1:${WEB_HOST_PORT:-8090}`(コンテナ内は 80 固定)。ブラウザで `http://127.0.0.1:8090/search/`(Search View)・`http://127.0.0.1:8090/chat/`(Chat View)・`http://127.0.0.1:8090/admin/`(Admin View)を開く
 - **起動順**: `api` が healthy になってから起動する(`depends_on` の `service_healthy`。起動直後の `/api/` が 502 にならないようにするため)。逆に、**`api` は `web` を待たない**(`web` が落ちていても `api` は起動する)。`restart: unless-stopped`。nginx は `api` の名前解決を実行時に行うので、`api` が停止中でも `web` は起動できる
 - **healthcheck**: イメージの `HEALTHCHECK`(`/admin/` の 200)をそのまま使う。`/healthz` の location はない。`api` の Dashboard(EP-13)の `web` の判定も、同じ `/admin/` を確認し、2xx なら normal とする
 - **`api` が止まっているとき**: `/api/` は Nginx の HTML の 502 になる(実機確認済み)。`/admin/` は 200 のまま。`api` が起動すれば `/api/` は復旧する(`web` の再起動は要らない)。`api` の Crawler 待ち(約 63 秒)の結果不明の JSON 504(`crawler_response_lost`)より先に Nginx が切れないよう、`proxy_read_timeout` は 90 秒にしている
 - **再起動**: `docker restart <web のコンテナ>`(実機で確認。`docker compose restart web` は未確認)。なお、compose v2.3.3 の `docker compose up -d --no-deps --force-recreate web` は、`--no-deps` を付けても `depends_on` の `api` を起動する(実機で確認)ので、手順に使わない
-- **イメージのビルド**: `apps/web/Dockerfile` が、Node のステージで `npm ci` → `npm run build`(`vue-tsc` → Admin と Search の `vite build`)を行い、`dist/` と `dist-search/` を Nginx のイメージにコピーする。**ビルドには npm レジストリへの接続が必要**。ベースイメージ(Node・Nginx)はタグとダイジェストで固定している(更新の運用は Dockerfile の冒頭のコメント)。型生成(`gen:api`)はビルドで行わない
+- **イメージのビルド**: `apps/web/Dockerfile` が、Node のステージで `npm ci` → `npm run build`(`vue-tsc` → Admin・Search・Chat の `vite build`)を行い、`dist/`・`dist-search/`・`dist-chat/` を Nginx のイメージにコピーする。**ビルドには npm レジストリへの接続が必要**。ベースイメージ(Node・Nginx)はタグとダイジェストで固定している(更新の運用は Dockerfile の冒頭のコメント)。型生成(`gen:api`)はビルドで行わない
 
 ## `mcp` サービス
 

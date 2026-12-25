@@ -13,7 +13,7 @@ MVPは単一ホスト・単一Crawler・単一Indexer・直列実行・認証な
 - **Search API / Admin API**(`api`): 検索・管理操作の窓口
 - **MCP Server**(`mcp`): AIエージェント向けインターフェース(Streamable HTTP)。Search API を HTTP で呼ぶ読み取り専用のアダプタ。外部の AI エージェントと、`chat` が使う
 - **Chat API**(`chat`): Chat View の質問に、外部の LLM と MCP Server の Tool を使って回答と出典を返す。既定で無効。会話も文書も保存しない
-- **Web UI**(`web`): 利用者向けSearch Viewと管理者向けAdmin View
+- **Web UI**(`web`): 利用者向けSearch View・Chat Viewと、管理者向けAdmin View
 - **OpenSearch**(`opensearch`): 検索インデックスと、Store層(設定・ジョブ・削除記録・抽出済みテキストなどのKVS)のバックエンドを兼ねる。Repositoryインターフェース経由のため将来差し替え可能
 
 CrawlerとIndexerは別コンテナで、メッセージブローカーを介さずHTTPで直接通信する。バックエンドはPython。

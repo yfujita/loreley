@@ -40,7 +40,7 @@ Indexer の要約の設定(`LORELEY_INDEXER_LLM_*`)は読まない。起動時�
 
 ## 4. 起動
 
-compose では `chat` サービスとして起動する(無効でも起動する)。有効化の手順は [deploy/compose の README](../../deploy/compose/README.md#chat)。画面(Chat View)はまだ提供していない。
+compose では `chat` サービスとして起動する(無効でも起動する)。有効化の手順は [deploy/compose の README](../../deploy/compose/README.md#chat)。画面(Chat View)は `web` が `/chat/` で配信する([apps/web](../web/README.md))。
 
 コンテナを使わずに起動する場合(Python 3.12 と uv が必要)は、先に `mcp` を起動する([apps/mcp の README](../mcp/README.md) の 4 章)。
 

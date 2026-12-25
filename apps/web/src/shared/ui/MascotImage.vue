@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // キャラクターの画像(UI v0.2 1.4)。装飾なので名前を付けない。大きさと位置は置く側の CSS が決める。
 // 画像は静的に import して、ビルドでハッシュ付きの資産にする(SFE v0.2 3.8)。
-import facePoutUrl from '@/search/assets/mascot/mascot-face-pout.jpg'
-import faceSmileUrl from '@/search/assets/mascot/mascot-face-smile.jpg'
-import faceSurprisedUrl from '@/search/assets/mascot/mascot-face-surprised.jpg'
-import faceThinkUrl from '@/search/assets/mascot/mascot-face-think.jpg'
-import jumpUrl from '@/search/assets/mascot/mascot-jump.jpg'
+import facePoutUrl from '@/shared/assets/mascot/mascot-face-pout.jpg'
+import faceSmileUrl from '@/shared/assets/mascot/mascot-face-smile.jpg'
+import faceSurprisedUrl from '@/shared/assets/mascot/mascot-face-surprised.jpg'
+import faceThinkUrl from '@/shared/assets/mascot/mascot-face-think.jpg'
+import jumpUrl from '@/shared/assets/mascot/mascot-jump.jpg'
 
 type MascotKind = 'jump' | 'face-smile' | 'face-pout' | 'face-think' | 'face-surprised'
 
