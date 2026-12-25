@@ -3,7 +3,7 @@
 - 版: v0.3(**差分版**。v0.2 に対する変更だけを書く。記載のない事項・節・ID は `ui-search-frontend-v0.2.md`、そこにもなければ `ui-search-frontend-v0.1.md` のまま。読む順は v0.1 → v0.2 → v0.3)
 - 更新日: 2026-12-25
 - 前版: `ui-search-frontend-v0.2.md`(変更しない)
-- 状態: 設計済み・未実装(タスク `20261225_create_chat_view`)。設計判断はすべてユーザーが承認した(「Chat の G1-n・G2」は `../../api/chat/chat-api-v0.1.md` 0 章の凡例による)
+- 状態: 実装済み(タスク `20261225_create_chat_view`)。設計判断はすべてユーザーが承認した(「Chat の G1-n・G2」は `../../api/chat/chat-api-v0.1.md` 0 章の凡例による)
 - 改訂の要点: (1) Chat View への導線を足す。(2) Chat View も使う部品を `search/` から `shared/` に移す。見た目と動作は変えない
 - 変更した節: 1.1・3.8・4.3・11・12.5(新設)・20.3
 - 設計の本文は `../../ui-chat/ui-chat-frontend-v0.1.md`(以下 CFE)が正本。本書は、Search View の既存の判断がどう変わるかだけを書く

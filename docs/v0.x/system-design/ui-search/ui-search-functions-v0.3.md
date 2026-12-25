@@ -3,7 +3,7 @@
 - 版: v0.3(**差分版**。v0.2 に対する変更だけを書く。記載のない事項・節・ID は `ui-search-functions-v0.2.md`、そこにもなければ `ui-search-functions-v0.1.md` のまま。読む順は v0.1 → v0.2 → v0.3)
 - 更新日: 2026-12-25
 - 前版: `ui-search-functions-v0.2.md`(変更しない)
-- 状態: 設計済み・未実装(タスク `20261225_create_chat_view`)。設計判断はユーザーが承認した(「Chat の G1-n・G2」は CA 0 章の凡例による)
+- 状態: 実装済み(タスク `20261225_create_chat_view`)。設計判断はユーザーが承認した(「Chat の G1-n・G2」は CA 0 章の凡例による)
 - 改訂の要点: Chat が有効なときだけ、Chat View への導線を 1 つ出す。検索・プレビュー・URL の扱いは変えない
 - 変更した節: 0 章の「範囲外」・2・3.7(新設)・6・8
 - 関連: Chat View の機能は `../ui-chat/ui-chat-functions-v0.1.md`(以下 CF)、API は `../api/chat/chat-api-v0.1.md`(以下 CA)、位置と見た目は `docs/v0.x/ui-design/search-view-v0.3.md`、実装は `../ui-chat/ui-chat-frontend-v0.1.md` 7 章

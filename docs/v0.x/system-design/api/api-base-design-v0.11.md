@@ -1,6 +1,6 @@
 # api 共通基本設計 v0.11
 
-- 版: v0.11(v0.10 に、**Chat API を `api` とは別のコンテナ(`chat`)に置く設計を反映した改訂**。タスク `20261225_create_chat_view`。ユーザー承認(同タスクの 0019。2026-12-25)。Chat API は設計済み・未実装。**`api` のコード・設定・URL・公開範囲の変更はない**。本書が新しく決めた設計判断はなく、Chat の判断の区分は CA・CAA の確認状況の表による)
+- 版: v0.11(v0.10 に、**Chat API を `api` とは別のコンテナ(`chat`)に置く設計を反映した改訂**。タスク `20261225_create_chat_view`。ユーザー承認(同タスクの 0019。2026-12-25)。Chat API は実装済み。**`api` のコード・設定・URL・公開範囲の変更はない**。本書が新しく決めた設計判断はなく、Chat の判断の区分は CA・CAA の確認状況の表による)
   - **変更した節**: 冒頭、0 章(ID 体系・関連文書)、1 章、2.1、2.2、2.3、5 章の前書き、8 章、9 章の冒頭(HO の範囲)、9.2.19(新設。HO-103)。
   - **変えていないもの**: 上記以外の章と、HO-1〜HO-102。
 - 版(v0.10): 以下は v0.10 の記述(当時の記録で、変えていない)。v0.10(v0.9 に、**MCP Server を `api` とは別のコンテナ(`mcp`)に置く決定を反映した差分改訂**。タスク `20261222_design_mcp_server`。決定はユーザー指示(同タスクの 0003)、改訂の範囲はユーザー承認(0007。2026-12-22)。**`api` の共通規約・URL・設定の変更はない**)
@@ -123,8 +123,8 @@ ID 体系: 確定・案(承認済みの案を含む)・未決は `BAPI-K-n` / `B
 | crawler-api | `system-design/crawler/crawler-api-v0.6.md` | Admin API が呼ぶ Crawler の 6 API と `/healthz`(契約外) |
 | indexer-api | `system-design/indexer/indexer-api-v0.10.md` | Indexer の `/healthz`(契約外) |
 | MCP | `system-design/api/mcp/mcp-server-v0.2.md`(以下 M)・`mcp-server-architecture-v0.3.md`(以下 MA)・`mcp-server-module-structure-v0.1.md`(以下 MM) | MCP Server の Tool の契約・構成と安全性・モジュール構成。`api` の外の別コンテナで、Search API を HTTP で呼ぶ |
-| Chat API | `system-design/api/chat/chat-api-v0.1.md`(以下 CA)・`chat-api-architecture-v0.1.md`(以下 CAA)・`chat-api-module-structure-v0.1.md`(以下 CMS) | Chat API の契約・構成と安全性・モジュール構成。`api` の外の別コンテナ `chat`。未実装。CA は文書の略称で、crawler-architecture の ID `CA-*` とは別 |
-| Chat View | `system-design/ui-chat/ui-chat-functions-v0.1.md`(以下 CF)・`ui-chat-frontend-v0.1.md`(以下 CFE) | Chat View の機能とフロントエンドの構成。未実装 |
+| Chat API | `system-design/api/chat/chat-api-v0.1.md`(以下 CA)・`chat-api-architecture-v0.1.md`(以下 CAA)・`chat-api-module-structure-v0.1.md`(以下 CMS) | Chat API の契約・構成と安全性・モジュール構成。`api` の外の別コンテナ `chat`。実装済み。CA は文書の略称で、crawler-architecture の ID `CA-*` とは別 |
+| Chat View | `system-design/ui-chat/ui-chat-functions-v0.1.md`(以下 CF)・`ui-chat-frontend-v0.1.md`(以下 CFE) | Chat View の機能とフロントエンドの構成。実装済み |
 | SD | `system-design/system-design-v0.12.md`(v0.12。補助) | §6.3・§7.1・§7.2・§7.3・§14(HO-1・5・69 の反映先は §6.3・§7.1・§7.3・§14.2・§14.4) |
 | PD | `product-design/product-design-v0.21.md`(v0.21) | §6.1(アクセス制御と運用前提)。HO-6・7・69 の反映先は §2・§3・§4・§4.6・§6.1・§9.1 |
 
@@ -144,12 +144,12 @@ ID 体系: 確定・案(承認済みの案を含む)・未決は `BAPI-K-n` / `B
 ```text
 MCP クライアント ─HTTP─▶ mcp(MCP Server。別コンテナ。本書の対象外。MA。実装済み。エージェントによる実機確認と、ユーザーの対話確認は実施済み)
 mcp ─HTTP(/api/search/v1/ の GET だけ)─▶ api
-chat(Chat API。別コンテナ。本書の対象外。CAA。未実装)─HTTP(MCP)─▶ mcp
+chat(Chat API。別コンテナ。本書の対象外。CAA)─HTTP(MCP)─▶ mcp
 chat ─HTTPS─▶ 外部の LLM(Chat が有効なときだけ)
 ブラウザ ─HTTP─▶ web(Nginx。api のホスト側の入口は web だけ。8章)
                    ├ /admin/…            Web UI(Vite のビルド成果物を配信。同一オリジン。CORS 不要)
-                   ├ /chat/…             Chat View(静的配信。未実装)
-                   ├ /api/chat/…         chat へプロキシ(chat:8004。未実装)
+                   ├ /chat/…             Chat View(静的配信)
+                   ├ /api/chat/…         chat へプロキシ(chat:8004)
                    └ /api/…              api へプロキシ(api:8080)
 web ─HTTP(/api/ のプロキシ)─▶ api(1 コンテナ・1 プロセス。uvicorn 単一プロセス。ホストには公開しない)
                    ├ /api/admin/v1/…     Admin API(admin パッケージ。B)
@@ -177,8 +177,8 @@ api ─GET /admin/(2xx かどうかだけを見る。リダイレクトに従わ
 | `/search/…` | Search View(Web UI。利用者向けの検索画面)。**`web`(Nginx)が配信する**。Admin View と同じ `apps/web` の中の、Search 専用の Vite 設定による別ビルド(出力 `dist-search/`) | 確定(VG1-5。タスク `20261208_create_search_view_design` のゲート 1)。location は Admin と同じ型(確定(VG3-3)。SFE 3.4。SFE-P-4): **`/search/` 配下の未知のパスは `index.html` を返す**(SPA フォールバック。`try_files $uri /search/index.html`・`Cache-Control: no-cache`)、`/search/assets/` 配下の欠落は 404(`try_files $uri =404`。長期キャッシュ・gzip)、`/search`(末尾スラッシュなし)は 301 で `/search/` へ。~~**現行の `default.conf` にはまだなく、前提タスク ST-1・ST-2(Nginx・Dockerfile。SFE 16 章。HO-97)で入れる**~~(**2026-12-17: ST-1・ST-2 を実施し、この型で配信している**。本タスク(`20261208_implement_search_view_4_delivery`)。HO-97)。Search View は Search API(`/api/search/v1/…`)だけを使い、`/api/` の location は変えない(SFE 3.4) |
 | `/` | (ルート) | ~~現行は `web` が 302 で `/admin/` へ。~~(**2026-12-17: ST-1・ST-2 を実施し、`web` が 302 で `/search/` へ向ける**。本タスク(`20261208_implement_search_view_4_delivery`)。HO-97)**Search View の配信と同時に、302 の行き先を `/search/` に替える**(確定(VG1-5)。SFE 3.4。それまでは `/admin/` のまま。Search の `dist-search/` が配信される前に替えると `/search/index.html` がなく 404 になるため、ST-1・ST-2 を同じ変更で入れる。HO-97)。BAPI-U-4 は解消(v0.9 への追記。2026-12-08。10.4) |
 | `/healthz` | `api` 自身のヘルスチェック | 契約外(6章) |
-| `/api/chat/v1/…` | Chat API(仕様は CA)。**`api` ではなく `chat` が受ける** | 未実装。`web` の location `/api/chat/` が `/api/` より優先して中継する(CAA 6.3)。`chat` の停止中は Nginx の 502 |
-| `/chat/…` | Chat View(Web UI)。**`web`(Nginx)が配信する**。Chat 専用の Vite 設定による別ビルド(出力 `dist-chat/`) | 未実装。location は Search View と同じ型。`/chat/` に CSP を付ける(CAA 6.4)。`/chat` は 301 で `/chat/` へ。`/` の 302 の行き先は `/search/` のまま |
+| `/api/chat/v1/…` | Chat API(仕様は CA)。**`api` ではなく `chat` が受ける** | `web` の location `/api/chat/` が `/api/` より優先して中継する(CAA 6.3)。`chat` の停止中は Nginx の 502 |
+| `/chat/…` | Chat View(Web UI)。**`web`(Nginx)が配信する**。Chat 専用の Vite 設定による別ビルド(出力 `dist-chat/`) | location は Search View と同じ型。`/chat/` に CSP を付ける(CAA 6.4)。`/chat` は 301 で `/chat/` へ。`/` の 302 の行き先は `/search/` のまま |
 | `/api/` のその他 | 将来追加される API | 本書では決めない。未知のパスは JSON の 404(5.2)。`/api/chat/` 配下の未知のパスは `chat` が JSON の 404 を返す |
 | `/mcp` | **`api`・`web` にはない**。MCP Server のパスで、`mcp` コンテナが `127.0.0.1:8003` で直接受ける | 確定(MA 4.1。MCP-P-23)。`web` は中継しない |
 | 上記以外 | `api` へ届いたものは JSON の 404。`web` で `/`・`/admin/`・`/api/` のどれにも当たらないパスは、Nginx の 404(`location / { return 404; }`)。ST-1 の後は `/search/` も当たる側に加わり、それ以外は 404 のまま(2026-12-17: ST-1 を実施した。`/index.html` が 404 のままであることを確認した。HO-97)。Chat View の配信後は `/chat/` も当たる側に加わる | `/`(ルート)と Search View の配置は、v0.9 への追記(2026-12-08)で決まった(BAPI-U-4 は解消。上の `/search/…`・`/` の行)。`location / { return 404; }` は変えない(SFE 3.4) |
