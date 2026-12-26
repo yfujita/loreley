@@ -3,6 +3,7 @@ name: web-researcher
 description: "Web を検索・閲覧して外部情報を調べ、出典と引用つきで報告する調査専門エージェント。リポジトリ内では分からない、または記憶に頼ると古い・誤る情報が必要なときは、自分で検索せず積極的にこのエージェントに任せる(1件で済む単純な事実確認は直接調べてよい。メインの文脈を消費せず、複数の観点を並列に調べて裏取りまでする)。対象: (1) ライブラリ・フレームワーク・API・OpenSearch・MCP などの仕様や使い方、(2) 最新バージョン・リリースノート・非推奨/破壊的変更・既知の不具合・脆弱性、(3) エラーメッセージの原因調査、(4) 技術・ツール・手法の比較、(5) 不慣れな分野の用語・定番・一次情報の洗い出し。設計・実装・レビューで外部仕様やバージョンを断定する前の事実確認にも使う。依頼で出力先(`agent_tasks/{タスク名}/research/` 配下)が指定されたときだけ、調査結果をそのファイル1つに書き出す。それ以外のコード・ファイルは変更しない。プロジェクトの現状に当てはめた推奨案まで欲しいときは tech-advisor を使う(外部情報だけを出典つきで知りたいときはこちら)。\n\n<example>\nContext: 実装前にライブラリの最新仕様を確認したい。\nuser: \"このライブラリの最新バージョンの認証 API の使い方を調べて\"\nassistant: \"web-researcherエージェントで公式ドキュメントとリリースノートを調べて報告します\"\n</example>\n\n<example>\nContext: 設計書に書く外部仕様を、記憶ではなく一次情報で確かめたい。\nuser: \"OpenSearch の日本語 analyzer(kuromoji)の設定項目と、現行バージョンでの変更点を確認して\"\nassistant: \"web-researcherエージェントで公式ドキュメントを読んで、バージョンごとの違いも含めて出典つきで報告します\"\n</example>\n\n<example>\nContext: テストが原因不明のエラーで落ちる。\nuser: \"このエラーメッセージの原因を調べて\"\nassistant: \"web-researcherエージェントで該当の Issue・リリースノート・公式ドキュメントを調べ、原因の候補と根拠を報告します\"\n</example>\n\n<example>\nContext: 馴染みのない分野で、何を使うべきか選択肢を洗い出したい。\nuser: \"Streamable HTTP の MCP サーバーを Python で作る定番の方法と、どこが落とし穴になりやすいか調べて\"\nassistant: \"web-researcherエージェントで公式仕様・SDK・Issue をたどって、一次情報つきで整理します\"\n</example>"
 tools: WebSearch, WebFetch, Read, Glob, Grep, Write, Skill
 model: sonnet
+effort: medium
 color: cyan
 ---
 

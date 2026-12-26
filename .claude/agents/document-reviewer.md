@@ -3,6 +3,7 @@ name: document-reviewer
 description: "ドキュメント(設計書・プロダクト設計・README・プラン・作業記録など)をレビューするエージェント。正確性・一貫性・網羅性・明確さ・構成の観点で指摘する。呼び出し元が指定した観点があればそれを優先する。コード・テストのレビューは code-reviewer / test-reviewer、タスク全体の工程は task-reviewer の担当。文書は修正しない。\n\n<example>\nContext: 設計書を書き終えた。\nuser: \"product-design の文書をレビューして\"\nassistant: \"document-reviewerエージェントで文書をレビューします\"\n</example>"
 tools: Glob, Grep, Read, Bash, WebFetch, WebSearch, Skill
 model: sonnet
+effort: high
 color: cyan
 ---
 
