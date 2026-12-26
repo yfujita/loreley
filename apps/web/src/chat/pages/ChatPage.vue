@@ -13,7 +13,9 @@ import { useChatStatus } from '@/chat/composables/useChatStatus'
 import { useConversation } from '@/chat/composables/useConversation'
 import { scrollToExchange } from '@/chat/composables/useExchangeScroll'
 import type { Exchange } from '@/chat/lib/conversation'
+import { CHAT_FACES } from '@/chat/lib/face'
 import { settledAnnouncement } from '@/chat/lib/outcome'
+import { preloadMascots } from '@/shared/ui/MascotImage.vue'
 
 const DISCLOSURE_ID = 'chat-disclosure'
 
@@ -114,6 +116,7 @@ async function startNewConversation(): Promise<void> {
 }
 
 onMounted(() => {
+  preloadMascots(Object.values(CHAT_FACES))
   window.addEventListener('pagehide', conversation.cancel)
   void chatStatus.load()
 })

@@ -20,6 +20,7 @@ defineProps<{ text: string }>()
   color: rgb(var(--v-theme-on-surface-variant));
 }
 .busy-line__spinner {
+  flex: none;
   width: 16px;
   height: 16px;
   border: 2px solid rgb(var(--v-theme-primary-container));

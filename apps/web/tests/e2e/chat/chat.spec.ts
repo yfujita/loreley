@@ -205,7 +205,7 @@ test('画像・リンク・HTML を含む回答を表示しても、外部への
 
   await expect(exchanges(page)).toContainText('回答の終わり')
   await expect(exchanges(page)).toContainText('詳細(https://evil.example/c)')
-  await expect(exchanges(page).locator('img')).toHaveCount(0)
+  await expect(exchanges(page).locator('img:not(.mascot-image)')).toHaveCount(0) // 話者の顔以外
   await expect(exchanges(page).locator('a')).toHaveCount(1) // 出典の 1 件だけ
   expect(externalRequests).toEqual([])
 })
