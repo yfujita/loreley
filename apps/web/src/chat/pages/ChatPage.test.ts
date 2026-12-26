@@ -3,6 +3,9 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
 import { setupVuetify } from '@/chat/app/setupVuetify'
+import faceChatThinkUrl from '@/shared/assets/mascot/mascot-face-chat-think.jpg'
+import faceSmileUrl from '@/shared/assets/mascot/mascot-face-smile.jpg'
+import faceSurprisedUrl from '@/shared/assets/mascot/mascot-face-surprised.jpg'
 
 import {
   answered,
@@ -185,6 +188,119 @@ describe('質問と回答', () => {
     for (const text of texts) expect(page.text()).toContain(text)
     expect(announcement(page)).toBe(spoken)
     expect(inputValue(page)).toBe('')
+  })
+})
+
+describe('話者の顔', () => {
+  const faces = (page: VueWrapper) =>
+    exchanges(page).map((exchange) => exchange.get('img').attributes('src'))
+  const expectSpeakerName = (page: VueWrapper) =>
+    expect(exchanges(page)[0]!.text()).toContain('Loreley')
+
+  it('開いたときに、会話で使う顔の画像を先に読み込む', async () => {
+    const requested: string[] = []
+    vi.stubGlobal(
+      'Image',
+      class {
+        set src(url: string) {
+          requested.push(url)
+        }
+      },
+    )
+
+    await openPage()
+
+    expect([...requested].sort()).toEqual([faceChatThinkUrl, faceSmileUrl, faceSurprisedUrl].sort())
+  })
+
+  it('生成中は段階が変わっても考え中の顔のままで、完了で笑顔になる', async () => {
+    const page = await openPage()
+    await ask(page, 'q')
+
+    expectSpeakerName(page)
+    expect(exchanges(page)[0]!.get('img').attributes('alt')).toBe('')
+    expect(faces(page)).toEqual([faceChatThinkUrl])
+    for (const frame of [
+      statusFrame('searching'),
+      statusFrame('reading'),
+      deltaFrame('調べます'),
+      statusFrame('thinking'),
+    ]) {
+      await reply(frame)
+      expect(faces(page)).toEqual([faceChatThinkUrl])
+    }
+
+    await reply(doneFrame(answered()))
+    expect(faces(page)).toEqual([faceSmileUrl])
+    expectSpeakerName(page)
+  })
+
+  it.each([
+    ['出典なし', doneFrame(answered({ outcome: 'no_citation', citations: [] })), faceSmileUrl],
+    ['打ち切り', doneFrame(answered({ incomplete: true })), faceSmileUrl],
+    ['見つからない', doneFrame(answered({ outcome: 'not_found' })), faceSurprisedUrl],
+    [
+      '見つからない(打ち切り)',
+      doneFrame(answered({ outcome: 'not_found', incomplete: true, citations: [] })),
+      faceSurprisedUrl,
+    ],
+    ['失敗', errorFrame('search_failed'), faceSurprisedUrl],
+  ])('%s の顔', async (_name, frame, face) => {
+    const page = await openPage()
+    await ask(page, 'q')
+
+    await reply(frame)
+
+    expect(faces(page)).toEqual([face])
+    expectSpeakerName(page)
+  })
+
+  it('中止は笑顔', async () => {
+    const page = await openPage()
+    await ask(page, 'q')
+
+    await button(page, '中止').trigger('click', { detail: 1 })
+
+    expect(faces(page)).toEqual([faceSmileUrl])
+    expectSpeakerName(page)
+  })
+
+  it('409 の読み直しを待つ間は考え中で、読み直したら失敗の顔になる', async () => {
+    const page = await openPage()
+    const resolveStatus = holdStatus()
+    await ask(page, 'q')
+    stub.lastAnswer().reject(409, 'llm_destination_changed')
+    await settle()
+    expect(faces(page)).toEqual([faceChatThinkUrl])
+
+    await resolveStatus(0, chatStatusBody('new.example.com'))
+
+    expect(faces(page)).toEqual([faceSurprisedUrl])
+  })
+
+  it('次の質問をしても、過去のやり取りの顔は変わらない', async () => {
+    const page = await openPage()
+    await ask(page, 'q1')
+    await reply(doneFrame(answered({ outcome: 'not_found', citations: [] })))
+    await ask(page, 'q2')
+
+    expect(faces(page)).toEqual([faceSurprisedUrl, faceChatThinkUrl])
+
+    await reply(doneFrame(answered()))
+    expect(faces(page)).toEqual([faceSurprisedUrl, faceSmileUrl])
+  })
+
+  it('「新しい会話」の後は、前の顔が残らない', async () => {
+    const page = await openPage()
+    await ask(page, 'q1')
+    await reply(errorFrame('search_failed'))
+
+    await startNewConversation(page)
+
+    // 最初の画面の笑顔だけになる。
+    expect(page.findAll('img').map((image) => image.attributes('src'))).toEqual([faceSmileUrl])
+    await ask(page, 'q2')
+    expect(faces(page)).toEqual([faceChatThinkUrl])
   })
 })
 

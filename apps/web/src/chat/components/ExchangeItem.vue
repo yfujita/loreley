@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// やり取り 1 件(CV 4 章)。
+// やり取り 1 件(CV 4 章)。質問の下の「話者の行」(顔・名前・生成中の段階)は CV 4.7。
 import { computed, useTemplateRef } from 'vue'
 
 import AnswerBody from '@/chat/components/AnswerBody.vue'
@@ -8,6 +8,7 @@ import CitationList from '@/chat/components/CitationList.vue'
 import ResultNotice from '@/chat/components/ResultNotice.vue'
 import { exchangeElementId } from '@/chat/composables/useExchangeScroll'
 import type { Exchange } from '@/chat/lib/conversation'
+import { exchangeFace } from '@/chat/lib/face'
 import { FAILURE_TEXTS, failureNote } from '@/chat/lib/failure'
 import {
   CANCELLED_TITLE,
@@ -22,6 +23,7 @@ import {
   mdiPlus,
   mdiStop,
 } from '@/shared/theme/icons'
+import MascotImage from '@/shared/ui/MascotImage.vue'
 
 const props = defineProps<{
   exchange: Exchange
@@ -58,8 +60,16 @@ const headingId = computed(() => `question-${props.exchange.id}`)
       <h2 :id="headingId" class="exchange-item__question">
         <span class="sr-only">質問: </span>{{ exchange.question }}
       </h2>
+      <div class="exchange-item__speaker">
+        <MascotImage :kind="exchangeFace(exchange)" class="exchange-item__face" />
+        <p class="exchange-item__name">Loreley</p>
+        <BusyLine
+          v-if="exchange.state === 'generating'"
+          class="exchange-item__status"
+          :text="PHASE_TEXTS[exchange.phase]"
+        />
+      </div>
       <div class="exchange-item__answer">
-        <BusyLine v-if="exchange.state === 'generating'" :text="PHASE_TEXTS[exchange.phase]" />
         <ResultNotice
           v-if="result?.outcome === 'no_citation'"
           tone="warning"
@@ -136,7 +146,9 @@ const headingId = computed(() => `question-${props.exchange.id}`)
 
 <style scoped>
 .exchange-item__question {
-  margin: 0;
+  width: fit-content;
+  max-width: 85%;
+  margin: 0 0 0 auto;
   padding: 12px 16px;
   border-radius: 8px;
   background: rgb(var(--v-theme-surface-variant));
@@ -146,11 +158,34 @@ const headingId = computed(() => `question-${props.exchange.id}`)
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* 高さは顔と同じ。生成が終わって状態の行が消えても、下の内容が動かない。 */
+.exchange-item__speaker {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  margin-top: 16px;
+}
+.exchange-item__face {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  margin-right: 10px;
+}
+.exchange-item__name {
+  flex: none;
+  margin: 0;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+.exchange-item__status {
+  min-width: 0;
+  margin-left: 12px;
+}
 .exchange-item__answer {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  padding-top: 16px;
+  padding-top: 8px;
 }
 .exchange-item__citations {
   margin-top: 4px;
@@ -189,6 +224,7 @@ p.exchange-item__note {
 }
 @media (max-width: 599px) {
   .exchange-item__question {
+    max-width: 92%;
     padding: 10px 12px;
   }
 }

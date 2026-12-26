@@ -1,8 +1,9 @@
 // Chat View の配置(CV 2〜5 章)。jsdom では確かめられない位置・固定・はみ出し。
 import type { Page } from '@playwright/test'
 
-import { answered, deltaFrame, doneFrame } from '../../support/chat/events'
+import { answered, deltaFrame, doneFrame, errorFrame, statusFrame } from '../../support/chat/events'
 import { mockChatApi } from '../../support/chat/mockApi'
+import { useStreamingAnswers } from '../../support/chat/streamingFetch'
 import { expect, test } from '../../support/shared/e2eTest'
 import { expectNoHorizontalOverflow } from '../../support/shared/layout'
 
@@ -47,6 +48,87 @@ for (const [width, height] of [
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
     await expect(question(page)).toBeInViewport()
     await expect(page.getByRole('button', { name: '新しい会話' })).toBeInViewport()
+  })
+}
+
+test('生成中から完了まで、顔の位置と寸法は変わらず、注意のない完了では本文も動かない', async ({
+  page,
+}) => {
+  await mockChatApi(page)
+  const streams = await useStreamingAnswers(page)
+  await page.goto('./')
+  await question(page).fill('質問')
+  await question(page).press('Enter')
+  const exchange = page.getByRole('article')
+  const face = exchange.locator('.mascot-image')
+  const body = exchange.getByText('本文の段落です。')
+
+  await expect(exchange).toContainText('考えています')
+  const faceBox = await face.boundingBox()
+  expect(faceBox).toMatchObject({ width: 56, height: 56 })
+  // 短い質問の面は、内容の幅で列の右端に寄る。
+  const questionBox = (await exchange.getByRole('heading', { level: 2 }).boundingBox())!
+  const columnBox = (await exchange.boundingBox())!
+  expect(questionBox.x + questionBox.width).toBeCloseTo(columnBox.x + columnBox.width, 0)
+  expect(questionBox.width).toBeLessThan(columnBox.width / 2)
+
+  await streams.send(0, deltaFrame('本文の段落です。'))
+  await expect(body).toBeVisible()
+  const bodyBox = await body.boundingBox()
+
+  await streams.send(0, doneFrame(answered()))
+  await expect(page.getByRole('status')).toContainText('回答が完了しました')
+
+  expect(await face.boundingBox()).toEqual(faceBox)
+  expect(await body.boundingBox()).toEqual(bodyBox)
+})
+
+for (const [name, ending] of [
+  ['出典なし', doneFrame(answered({ outcome: 'no_citation', citations: [] }))],
+  ['見つからない', doneFrame(answered({ outcome: 'not_found', citations: [] }))],
+  ['失敗', errorFrame('search_failed')],
+] as const) {
+  test(`${name}で終わっても、顔の位置と寸法は変わらない`, async ({ page }) => {
+    await mockChatApi(page)
+    const streams = await useStreamingAnswers(page)
+    await page.goto('./')
+    await question(page).fill('質問')
+    await question(page).press('Enter')
+    const exchange = page.getByRole('article')
+    const face = exchange.locator('.mascot-image')
+    await streams.send(0, statusFrame('reading'))
+    await expect(exchange).toContainText('文書を読んでいます')
+    const faceBox = await face.boundingBox()
+
+    await streams.send(0, ending)
+    await expect(exchange).not.toContainText('文書を読んでいます')
+
+    expect(await face.boundingBox()).toEqual(faceBox)
+  })
+}
+
+// 640x360 は、1280x720 を 200% に拡大した相当。
+for (const [width, height] of [
+  [640, 360],
+  [320, 640],
+] as const) {
+  test(`${width}x${height}: 生成中の話者の行も、完了後の回答も、横にはみ出さない`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await mockChatApi(page)
+    const streams = await useStreamingAnswers(page)
+    await page.goto('./')
+    // 区切りのない長い質問(URL など)でも、質問の面が列からはみ出さない。
+    await question(page).fill(`https://wiki.example.com/${'a'.repeat(200)}`)
+    await question(page).press('Enter')
+    await streams.send(0, statusFrame('reading'))
+    await expect(page.getByRole('article')).toContainText('文書を読んでいます')
+    await expectNoHorizontalOverflow(page)
+
+    await streams.send(0, deltaFrame(LONG_ANSWER) + doneFrame(answered()))
+    await expect(page.getByRole('status')).toContainText('回答が完了しました')
+    await expectNoHorizontalOverflow(page)
   })
 }
 
