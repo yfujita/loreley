@@ -9,15 +9,29 @@
   (`internal_error`)にする(削除に関わるため、安全側)
 
 取得に成功したら、取得段階の連続スキップをリセットする。
+
+スキップと原本サイズ超過は、確定した所で WARN を 1 回だけ出す(module 4.5)。
 """
 
+import logging
+
+from loreley_crawler.common.display_text import format_display_text
+from loreley_crawler.common.log_context import ContextLogger, log_context
 from loreley_crawler.connectors.interface import ConnectorError, ErrorCategory, RetryHint
 from loreley_crawler.crawl.constants import LOCAL_CHECKS
 from loreley_crawler.crawl.failure import CrawlFailure
 from loreley_crawler.crawl.outcomes import DocumentOutcomeRecorder
 from loreley_crawler.crawl.skip_counter import ConsecutiveSkipCounter
 from loreley_crawler.documents import DocumentFetcher, EnumeratedDocument, PreparedDocument
-from loreley_crawler.jobs import FailureReason, JobContext, OversizeDetector, SkipStage
+from loreley_crawler.jobs import (
+    FAILURE_DETAIL_MAX_CHARS,
+    FailureReason,
+    JobContext,
+    OversizeDetector,
+    SkipStage,
+)
+
+logger = ContextLogger(logging.getLogger(__name__))
 
 _SKIPPABLE_FETCH_FAILURES = frozenset(
     {
@@ -55,20 +69,26 @@ class FetchStage:
             attempts += 1
             return self._fetcher.fetch(document.ref)
 
-        try:
-            prepared = self._context.retrier(LOCAL_CHECKS).run(
-                fetch_once, is_retryable_error=_is_retryable_fetch_failure
-            )
-        except ConnectorError as error:
-            self._handle_failure(document, error, attempts)
-            return None
-        self._skip_counter.record_success(SkipStage.FETCH)
-        return prepared
+        with log_context(stage="fetch"):
+            try:
+                prepared = self._context.retrier(LOCAL_CHECKS).run(
+                    fetch_once, is_retryable_error=_is_retryable_fetch_failure
+                )
+            except ConnectorError as error:
+                self._handle_failure(document, error, attempts)
+                return None
+            self._skip_counter.record_success(SkipStage.FETCH)
+            return prepared
 
     def _handle_failure(
         self, document: EnumeratedDocument, error: ConnectorError, attempts: int
     ) -> None:
         if error.category is ErrorCategory.OVERSIZE:
+            logger.warning(
+                "document not registered because it is oversized: document_id=%s target=%s",
+                document.document_id,
+                _target_of(document),
+            )
             self._outcomes.record_oversize(
                 document, detected_by=OversizeDetector.CRAWLER, size=document.ref.size_hint
             )
@@ -78,9 +98,29 @@ class FetchStage:
                 FailureReason.INTERNAL_ERROR,
                 f"Connector が取得で契約外の分類を返した: {error.category.value}",
             ) from None
+        logger.warning(
+            "skipped a document: document_id=%s reason=%s attempts=%d target=%s detail=%s",
+            document.document_id,
+            error.category.value,
+            attempts,
+            _target_of(document),
+            _log_text(error.message),
+        )
         self._outcomes.record_skip(
             document, stage=SkipStage.FETCH, failure_name=error.category.value, attempts=attempts
         )
+
+
+def _target_of(document: EnumeratedDocument) -> str:
+    # `external_id` で代用しない(Web の `external_id` はクエリの値を含む)。
+    if document.ref.display_name is None:
+        return "-"
+    return _log_text(document.ref.display_name)
+
+
+def _log_text(value: str) -> str:
+    # Connector の整形漏れがあっても、ログの行を偽造されないように、もう一度通す。
+    return format_display_text(value, max_chars=FAILURE_DETAIL_MAX_CHARS)
 
 
 def _is_retryable_fetch_failure(error: Exception) -> bool:

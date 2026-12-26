@@ -6,10 +6,13 @@
 食い違いを避ける。
 """
 
+import logging
 import os
 import unicodedata
 from datetime import UTC, datetime, timedelta
 
+from loreley_crawler.common.display_text import format_display_text
+from loreley_crawler.common.log_context import ContextLogger
 from loreley_crawler.connectors.filesystem.config import FileSystemConfig
 from loreley_crawler.connectors.filesystem.errors import describe_path, translating_fetch_errors
 from loreley_crawler.connectors.filesystem.fs_ops import FileStat, FsOps
@@ -22,6 +25,8 @@ from loreley_crawler.connectors.interface import (
     ErrorCategory,
     FetchedDocument,
 )
+
+logger = ContextLogger(logging.getLogger(__name__))
 
 # `mtime` の起点。日時として表せない `mtime` の代わりの固定値でもある(取得のたびに値が変わって、
 # メタデータが毎回更新されるのを避ける。5.4)。
@@ -71,6 +76,8 @@ def fetch_document(
             describe_path("文書の場所が不正", relative_path, max_chars=max_chars),
         )
 
+    # 応答しない共有でも対象が分かるように、`open` の前に出す。
+    logger.info("reading a file: path=%s", format_display_text(relative_path, max_chars=max_chars))
     with translating_fetch_errors(relative_path, max_chars=max_chars):
         fd = fs.open(join_path(config.root, relative_path), _open_flags(config))
         try:

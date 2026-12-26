@@ -14,6 +14,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
+from loreley_crawler.common.display_text import format_display_text
+from loreley_crawler.common.log_context import ContextLogger
 from loreley_crawler.connectors.filesystem.config import FileSystemConfig, has_default_extension
 from loreley_crawler.connectors.filesystem.errors import (
     BROKEN_LINK_ERRNOS,
@@ -23,9 +25,22 @@ from loreley_crawler.connectors.filesystem.errors import (
 from loreley_crawler.connectors.filesystem.fs_ops import DirEntryLike, FsOps
 from loreley_crawler.connectors.filesystem.paths import is_inside
 from loreley_crawler.connectors.filesystem.patterns import matches_any
-from loreley_crawler.connectors.interface import Completed, DocumentRef, EnumerationStream
+from loreley_crawler.connectors.interface import (
+    Completed,
+    ConnectorError,
+    DocumentRef,
+    EnumerationStream,
+    ErrorCategory,
+    ErrorScope,
+    to_connector_error,
+)
 
-logger = logging.getLogger(__name__)
+logger = ContextLogger(logging.getLogger(__name__))
+
+# 説明文をログに出せる分類。ほかの分類はルートの読み取りの失敗で、説明文がルートの絶対パスを含む。
+_CATEGORIES_WITH_LOGGABLE_MESSAGE = frozenset(
+    {ErrorCategory.ENUMERATION_INCOMPLETE, ErrorCategory.CONNECTOR_INTERNAL_ERROR}
+)
 
 DeviceAndInode = tuple[int, int]
 
@@ -64,17 +79,20 @@ class EnumerationSummary:
 class _Walker:
     """`FileSystemEnumerationStream` の走査の本体。"""
 
-    source_id: str
     config: FileSystemConfig
     fs: FsOps
     root_real: str | None  # `follow_symlinks=true` のときだけ
     path_max_chars: int
     summary: EnumerationSummary = field(default_factory=EnumerationSummary)
+    # 走査中のディレクトリの、ログに出す相対パス(ルートは `.`)。列挙の失敗のログにも使う。
+    scanning_path: str = "."
 
     def walk(self) -> Iterator[DocumentRef]:
         stack = [self._root_directory()]
         while stack:
             directory = stack.pop()
+            relative_path = directory.relative_prefix.removesuffix("/") or "."
+            self.scanning_path = self._display_path(relative_path)
             entries = self._read_directory(directory)
             self.summary.directories_scanned += 1
             for entry in entries:
@@ -93,6 +111,8 @@ class _Walker:
         return _PendingDirectory(self.config.root, "", is_root=True, ancestors=ancestors)
 
     def _read_directory(self, directory: _PendingDirectory) -> list[DirEntryLike]:
+        # 応答しない共有でも対象が分かるように、読み取りの前に出す。
+        logger.info("scanning a directory: path=%s", self.scanning_path)
         # 全件読み切って閉じる。深い木で、走査の経路の分だけ fd を開いたままにしない(9.2)。
         if directory.is_root:
             with translating_root_errors(self.config.root, max_chars=self.path_max_chars):
@@ -144,7 +164,12 @@ class _Walker:
             self.summary.ignored_not_included += 1
             return None
         # `external_id` も `locator` も OS の名前を加工しない(NFC・置換は共通処理。8.1)。
-        return DocumentRef(external_id=relative_path, locator=relative_path, size_hint=None)
+        return DocumentRef(
+            external_id=relative_path,
+            locator=relative_path,
+            size_hint=None,
+            display_name=self._display_path(relative_path),
+        )
 
     def _classify(self, entry: DirEntryLike) -> _EntryKind | None:
         """通常ファイルとディレクトリだけを対象にする。FIFO などは開くと戻らないので対象外。"""
@@ -196,6 +221,9 @@ class _Walker:
             ancestors=ancestors,
         )
 
+    def _display_path(self, relative_path: str) -> str:
+        return format_display_text(relative_path, max_chars=self.path_max_chars)
+
     def _device_and_inode(self, path: str) -> DeviceAndInode:
         file_stat = self.fs.stat(path)
         return (file_stat.device, file_stat.inode)
@@ -211,13 +239,12 @@ class FileSystemEnumerationStream(EnumerationStream):
     def __init__(
         self,
         *,
-        source_id: str,
         config: FileSystemConfig,
         fs: FsOps,
         root_real: str | None,
         path_max_chars: int,
     ) -> None:
-        self._walker = _Walker(source_id, config, fs, root_real, path_max_chars)
+        self._walker = _Walker(config, fs, root_real, path_max_chars)
         self._documents = self._walker.walk()
         self._terminal: Completed | BaseException | None = None
         self._closed = False
@@ -233,6 +260,8 @@ class FileSystemEnumerationStream(EnumerationStream):
             document = next(self._documents, None)
         except BaseException as error:
             self._terminal = error
+            if isinstance(error, Exception):
+                self._log_failure(error)
             raise
         if document is not None:
             return document
@@ -246,13 +275,27 @@ class FileSystemEnumerationStream(EnumerationStream):
         self._closed = True
         self._documents.close()
 
+    def _log_failure(self, error: Exception) -> None:
+        if not isinstance(error, ConnectorError):
+            # 例外のメッセージは出さず、型名と errno 名だけにする。
+            error = to_connector_error(error, ErrorScope.SOURCE)
+        path = self._walker.scanning_path
+        if error.category in _CATEGORIES_WITH_LOGGABLE_MESSAGE:
+            logger.warning(
+                "enumeration failed: path=%s reason=%s detail=%s",
+                path,
+                error.category.value,
+                error.message,
+            )
+        else:
+            logger.warning("enumeration failed: path=%s reason=%s", path, error.category.value)
+
     def _log_summary(self) -> None:
         summary = self._walker.summary
         logger.info(
-            "file system enumeration completed: source_id=%s directories=%d documents=%d "
+            "file system enumeration completed: directories=%d documents=%d "
             "ignored(hidden=%d symlink=%d other_kind=%d excluded=%d not_included=%d "
             "broken_symlink=%d outside_root=%d ancestor_loop=%d)",
-            self._walker.source_id,
             summary.directories_scanned,
             summary.documents_returned,
             summary.ignored_hidden,

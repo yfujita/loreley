@@ -11,11 +11,14 @@ class DocumentRef:
     - `external_id`: 規則適用前の値(interface 5.1)。規則の適用は `documents` が行う
     - `locator`: Connector が `fetch` で文書を再解決するための値。本体は中身を見ない
     - `size_hint`: 取得前に分かる原本のバイト数(任意)
+    - `display_name`: ログに出してよい対象の表示形(任意)。Connector が秘密を伏せて整形した値を
+      入れる。同一性の判定・取得・記録には使わない
     """
 
     external_id: str
     locator: object
     size_hint: int | None = None
+    display_name: str | None = None
 
 
 @dataclass(frozen=True)

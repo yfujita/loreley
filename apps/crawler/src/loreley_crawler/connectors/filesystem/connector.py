@@ -27,13 +27,11 @@ class FileSystemConnector(Connector):
     def __init__(
         self,
         *,
-        source_id: str,
         config: FileSystemConfig,
         fs: FsOps,
         settings: FileSystemSettings,
         root_real: str | None,
     ) -> None:
-        self._source_id = source_id
         self._config = config
         self._fs = fs
         self._settings = settings
@@ -41,7 +39,6 @@ class FileSystemConnector(Connector):
 
     def enumerate(self) -> EnumerationStream:
         return FileSystemEnumerationStream(
-            source_id=self._source_id,
             config=self._config,
             fs=self._fs,
             root_real=self._root_real,
@@ -96,7 +93,6 @@ class FileSystemConnectorType(ConnectorType):
             root_real = self._fs.realpath(config.root) if config.follow_symlinks else None
 
         return FileSystemConnector(
-            source_id=source_id,
             config=config,
             fs=self._fs,
             settings=self._settings,

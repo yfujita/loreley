@@ -36,6 +36,7 @@ BODY = "SENTINEL_BODY_c1d2e3"
 CONFIG = "SENTINEL_CONFIG_REF_9f8e"
 SECRET = "SENTINEL_SECRET_77aa"
 SENTINELS = (BODY, CONFIG, SECRET)
+QUERY = "SENTINEL_QUERY_51bd"
 
 
 def use_sentinel_config(env: CrawlEnv) -> None:
@@ -172,3 +173,18 @@ def test_no_log_or_record_contains_a_body_a_connector_config_or_a_secret(
         for sentinel in SENTINELS:
             assert sentinel not in logged
             assert sentinel not in dump_job_store(env)
+
+
+@pytest.mark.parametrize("size_hint", [None, 10**12], ids=["skipped-by-fetch-failure", "oversized"])
+def test_the_fetch_warnings_do_not_contain_the_query_of_an_external_id(
+    size_hint: int | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    # `external_id` はスキップ記録には残るので、ログだけを検査する。
+    caplog.set_level(logging.DEBUG)
+    external_id = f"https://example.com/a?key={QUERY}"
+    listed = DocumentRef(external_id, "a", size_hint, display_name="https://example.com/a?…")
+    with crawl_env(items=[listed, Completed()]) as env:
+        run_scenario(env)
+
+    assert "target=https://example.com/a?…" in caplog.text
+    assert QUERY not in caplog.text

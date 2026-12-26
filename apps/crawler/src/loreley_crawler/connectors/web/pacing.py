@@ -8,10 +8,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
+from loreley_crawler.common.log_context import ContextLogger
 from loreley_crawler.common.retry import Sleep, wait_with_checkpoint
 from loreley_crawler.connectors.interface import ConnectorInterrupted
 
-logger = logging.getLogger("loreley_crawler.connectors.web")
+logger = ContextLogger(logging.getLogger("loreley_crawler.connectors.web"))
 
 type Interrupt = Callable[[], bool]
 # (スキーム, ホスト, ポート)

@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Protocol
 
+from loreley_crawler.common.log_context import ContextLogger
 from loreley_crawler.common.retry import RandomSource, RetryPolicy, Sleep
 from loreley_crawler.connectors.web.pacing import (
     RETRY_AFTER_STATUS_CODES,
@@ -24,7 +25,7 @@ from loreley_crawler.connectors.web.pacing import (
 )
 from loreley_crawler.connectors.web.settings import WebSettings
 
-logger = logging.getLogger("loreley_crawler.connectors.web")
+logger = ContextLogger(logging.getLogger("loreley_crawler.connectors.web"))
 
 RETRYABLE_STATUS_CODES = frozenset({408, 429, 502, 503, 504})
 _BACKOFF_MULTIPLIER = 2

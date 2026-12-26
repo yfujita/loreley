@@ -15,10 +15,12 @@ Job Runner がリースを設定した後、次の順に行う。
 `CrawlRun` の状態には出さない(中身は不透明で、認証情報の参照名を含みうる。R11)。
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from loreley_crawler.common.errors import StoreUnexpectedResponseError, is_store_unavailable
+from loreley_crawler.common.log_context import ContextLogger
 from loreley_crawler.common.timestamps import parse_instant
 from loreley_crawler.connectors.interface import (
     Connector,
@@ -41,6 +43,8 @@ from loreley_crawler.jobs import (
     OwnershipLost,
 )
 from loreley_crawler.sources import MalformedSourceRecord, SourceReader, SourceRecord, SourceStatus
+
+logger = ContextLogger(logging.getLogger(__name__))
 
 # `failure_detail` の固定文(architecture 4.8。設定なし・`deleting`・欠落・型違いを区別する)。
 SOURCE_NOT_FOUND_DETAIL = "データソースの設定が存在しない"
@@ -129,11 +133,12 @@ def _create_connector(
             ),
         )
     except ConnectorError as error:
-        reason = (
-            FailureReason.CONFIG_INVALID
-            if error.category is ErrorCategory.CONFIG_INVALID
-            else FailureReason.ENUMERATION_FAILED
-        )
+        if error.category is ErrorCategory.CONFIG_INVALID:
+            reason = FailureReason.CONFIG_INVALID
+        else:
+            reason = FailureReason.ENUMERATION_FAILED
+            # 説明文は出さない(FS のルートの絶対パスを含みうる。詳細は `failure_detail`)。
+            logger.warning("could not open the source: reason=%s", error.category.value)
         raise CrawlFailure(reason, f"{error.category.value}: {error.message}") from None
 
 

@@ -14,6 +14,7 @@ urllib3 の低水準の `HTTPConnection`・`HTTPSConnection` を使い、接続�
 """
 
 import http.client
+import logging
 import re
 import socket
 import ssl
@@ -43,6 +44,7 @@ from urllib3.response import (
 )
 from urllib3.util.response import assert_header_parsing
 
+from loreley_crawler.common.log_context import ContextLogger
 from loreley_crawler.connectors.interface import errno_name
 from loreley_crawler.connectors.web.address_guard import (
     AddressDenied,
@@ -58,8 +60,11 @@ from loreley_crawler.connectors.web.pacing import (
     Pacer,
     parse_retry_after,
 )
+from loreley_crawler.connectors.web.redaction import to_display_url
 from loreley_crawler.connectors.web.retry import FailureKind, TransportError
 from loreley_crawler.connectors.web.settings import WebSettings
+
+logger = ContextLogger(logging.getLogger("loreley_crawler.connectors.web"))
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
@@ -308,6 +313,9 @@ class Transport:
 
     def _request_once(self, target: RequestTarget, body_policy: BodyPolicy) -> Response | _Redirect:
         self._pacer.wait(target.origin)
+        # 待ちの後に出す(まだ送っていない要求を、送ったように見せない)。応答がなくても対象が
+        # 分かるように、通信(名前解決を含む)の前に出し、この時間は期限に数えない。
+        logger.info("要求を送る: %s", to_display_url(target.url))
         deadline = DeadlineGuard(self._settings.request_deadline_seconds)
         try:
             try:
