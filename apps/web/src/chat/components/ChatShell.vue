@@ -3,7 +3,7 @@
 // 入力欄の置き場(`composer`)の要素を作り直すと、フォーカスが外れる。
 import { useTemplateRef } from 'vue'
 
-import { useDockHeight } from '@/chat/composables/useExchangeScroll'
+import { DOCK_ELEMENT_ID, useDockHeight } from '@/chat/composables/useExchangeScroll'
 import { mdiMagnify, mdiOpenInNew, mdiPlus } from '@/shared/theme/icons'
 import AppLogo from '@/shared/ui/AppLogo.vue'
 import MascotImage from '@/shared/ui/MascotImage.vue'
@@ -78,7 +78,7 @@ function focusQuestion(): void {
       <div class="chat-shell__body">
         <slot />
       </div>
-      <div ref="dock" class="chat-shell__dock">
+      <div :id="DOCK_ELEMENT_ID" ref="dock" class="chat-shell__dock">
         <div class="chat-shell__column">
           <slot name="composer" />
         </div>
@@ -246,6 +246,10 @@ function focusQuestion(): void {
 /* 固定した上部バーと入力欄に、フォーカス先や寄せた質問が隠れないようにする(WCAG 2.4.11)。 */
 html:has(.chat-shell[data-view='conversation']) {
   scroll-padding-top: var(--q-bar-h);
+}
+/* 入力欄の中にフォーカスがある間は、下を空けない。固定した入力欄は `scroll-padding-bottom` の範囲から出られず、
+   ブラウザが文字を打つたびにカーソルを出そうとして、ページを下へ動かす。 */
+html:has(.chat-shell[data-view='conversation']):not(:has(.chat-shell__dock:focus-within)) {
   scroll-padding-bottom: var(--q-dock-h, 0px);
 }
 @media (max-width: 599px) {
@@ -255,7 +259,8 @@ html:has(.chat-shell[data-view='conversation']) {
 }
 @media (max-height: 479px) {
   html:has(.chat-shell[data-view='conversation']) {
-    scroll-padding-block: 0;
+    /* 上の `:not(:has())` の指定は詳細度が高いので、`!important` で打ち消す。 */
+    scroll-padding-block: 0 !important;
   }
 }
 </style>
