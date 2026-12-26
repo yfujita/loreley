@@ -2,7 +2,7 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { answered, deltaFrame, doneFrame } from '../../support/chat/events'
-import { mockChatApi } from '../../support/chat/mockApi'
+import { type ChatApiTable, mockChatApi } from '../../support/chat/mockApi'
 import { expect, test } from '../../support/shared/e2eTest'
 
 const LONG_ANSWER = Array.from({ length: 30 }, (_, i) => `段落 ${i + 1} の文です。`).join('\n\n')
@@ -27,11 +27,16 @@ async function expectAtTop(page: Page): Promise<void> {
   expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(header.height - 1)
 }
 
-async function openWithAnswer(page: Page, width: number, height: number): Promise<void> {
+const LONG_ANSWERED = { events: deltaFrame(LONG_ANSWER) + doneFrame(answered()) }
+
+async function openWithAnswer(
+  page: Page,
+  width: number,
+  height: number,
+  answers: ChatApiTable['answers'] = [LONG_ANSWERED],
+): Promise<void> {
   await page.setViewportSize({ width, height })
-  await mockChatApi(page, {
-    answers: [{ events: deltaFrame(LONG_ANSWER) + doneFrame(answered()) }],
-  })
+  await mockChatApi(page, { answers })
   await page.goto('./')
   await ask(page, '質問', 1)
 }
@@ -55,10 +60,18 @@ for (const [width, height] of [
   })
 
   test(`${width}x${height}: 長い質問を送っても、質問は上部バーの下まで寄る`, async ({ page }) => {
-    await openWithAnswer(page, width, height)
+    // 2 回目は応答を返さない。回答の本文があると、`min-height` が足りなくても寄せられてしまう。
+    await openWithAnswer(page, width, height, [LONG_ANSWERED, 'hang'])
+    const heightOf = async () => (await question(page).boundingBox())!.height
+    const oneLine = await heightOf()
 
-    // `ask` が、上部バーの下まで寄ることを確かめる。
-    await ask(page, Array(8).fill('長い質問の行です。').join('\n'), 2)
+    await question(page).fill(Array(8).fill('長い質問の行です。').join('\n'))
+    await expect.poll(heightOf).toBeGreaterThan(oneLine + 100)
+    await question(page).press('Enter')
+
+    await expect(page.getByRole('button', { name: '中止' })).toBeVisible()
+    await expect(page.getByRole('article')).toHaveCount(2)
+    await expectAtTop(page)
   })
 }
 
