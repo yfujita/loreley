@@ -2,20 +2,18 @@
 
 ## 基本情報
 
-- 状態: in_progress
-- 現在工程: フェーズ 7(PR と CI の確認)
+- 状態: done
+- 現在工程: 完了(PR のマージ待ち)
 - 最終更新: 2026-12-26
-- 最新作業記録: 0010-task-review.md
+- 最新作業記録: 0011-pull-request.md
 
 ## 現在の状況
 
-実装・レビュー・タスクレビューが完了した(0008〜0010)。コミットして PR を作る。ブランチは `feat/chat-view-character-design`。
+実装・レビューが完了し、PR https://github.com/yfujita/loreley/pull/155 の CI(`ci-result`)が成功した(0011)。
 
 ## 次のアクション
 
-1. コミット・push・PR の作成
-2. CI(`ci-result`)の成功を確認する
-3. ユーザーにマージを依頼する
+1. ユーザーが PR をマージする
 
 ## 未解決事項
 
