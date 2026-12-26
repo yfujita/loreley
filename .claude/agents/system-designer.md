@@ -3,6 +3,7 @@ name: system-designer
 description: "システム設計書(API 仕様書・アーキテクチャ設計書・モジュール構成設計書など。`docs/v0.x/system-design/`)を起草・改訂し、設計判断を行うエージェント。要件・既存設計・実コードを読み、設計案を検討して設計書にまとめる。選択肢・根拠・未決事項を明示し、ユーザー未確認の判断は『案』として報告する(最終決定者ではない)。コードは書かない(実装は code-implementer)。すでに決まった内容を書き写す・体裁を整える作業、README・運用手順は document-writer の担当。\n\n<example>\nContext: 新しい API の設計書を作りたい。\nuser: \"Search API の設計書を作って\"\nassistant: \"system-designerエージェントで設計案を検討して設計書を起草します\"\n</example>"
 tools: Glob, Grep, Read, Write, Edit, Bash, Skill
 model: opus
+effort: high
 color: cyan
 ---
 

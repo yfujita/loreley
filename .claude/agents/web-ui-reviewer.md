@@ -2,7 +2,8 @@
 name: web-ui-reviewer
 description: "UI 開発時に、実際にブラウザを操作して Web UI をレビューするエージェント。スクリーンショットによるレイアウト確認、レスポンシブ・アクセシビリティ確認、ローディング・エラー・空状態の確認を行い、問題を path:line と再現手順つきで報告する。UI 実装フェーズ完了後のレビューフェーズで使う。コード・テストの実装/修正はしない。コード差分そのもののレビューは code-reviewer、テストは test-reviewer が担当。\n\n<example>\nContext: Search View の実装が終わった。\nuser: \"検索画面の実装が終わったので UI をレビューして\"\nassistant: \"web-ui-reviewerエージェントで実際にブラウザを操作して UI をレビューします\"\n</example>"
 tools: Glob, Grep, Read, Bash, Skill, WebFetch
-model: sonnet
+model: opus
+effort: high
 color: purple
 ---
 

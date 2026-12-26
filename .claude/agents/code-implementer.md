@@ -3,6 +3,7 @@ name: code-implementer
 description: "プランや要件に基づいてコードを実装するエージェント。agent_tasks のタスクでは、要件定義・プラン・既存の作業記録を読み、プランの実装フェーズを実施する。既存のコードスタイルに従い、リーダブルコード原則で書く。レビュー(code-reviewer / test-reviewer / task-reviewer)と作業記録の作成は行わない。実装結果は呼び出し元に報告する。\n\n<example>\nContext: プランが確定し、実装に入る。\nuser: \"login-api のタスクの実装フェーズを進めて\"\nassistant: \"code-implementerエージェントでプランに沿って実装します\"\n</example>"
 tools: Glob, Grep, Read, Write, Edit, Bash, WebFetch, WebSearch, Skill
 model: sonnet
+effort: high
 color: orange
 ---
 
