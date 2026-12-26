@@ -101,6 +101,12 @@ Chat は、外部の LLM と MCP Server の Tool を使って、社内文書に�
 - **できないこと**: データソースの絞り込みと、回答の再生成はできません。
 - **回答の正しさ**: 回答は誤ることがあります。出典を開いて確かめてください。
 
+### ログ
+
+ログは `deploy/compose` ディレクトリで `docker compose logs <サービス名>` を実行して確認します。コンテナログは自動でローテーションし、既定では **1 コンテナあたり 50 MB × 5 ファイル(約 250 MB)** まで保持して、古いものから消します。
+
+上限は `deploy/compose/.env` の `LOG_MAX_SIZE`・`LOG_MAX_FILE` で変えられます。`docker compose up -d` で反映しますが、このときコンテナが作り直され、それまでのログは消えます。`docker compose down` でもログは消えます。詳しくは [deploy/compose/README.md の「コンテナログの上限」](deploy/compose/README.md#コンテナログの上限) を参照してください。
+
 ### 停止
 
 停止のコマンドは、起動と同じ `deploy/compose` ディレクトリで実行します。`down` だけならデータは残り、`-v` を付けるとデータも削除されます。

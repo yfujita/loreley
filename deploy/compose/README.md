@@ -53,6 +53,8 @@ cp .env.example .env
 | `OPENSEARCH_HEAP_SIZE` | `512m` | JVM ヒープ(`-Xms` と `-Xmx` の両方に使う) |
 | `OPENSEARCH_HOST_PORT` | `9203` | OpenSearch のホスト側ポート |
 | `INDEXER_HOST_PORT` | `8000` | Indexer のホスト側ポート |
+| `LOG_MAX_SIZE` | `50m` | コンテナログの 1 ファイルの大きさの上限(`k`・`m`・`g`)。全サービス共通。下の「コンテナログの上限」 |
+| `LOG_MAX_FILE` | `5` | 保持するログファイル数(現在のファイルを含む。1 以上)。全サービス共通 |
 | `INDEXER_LOG_LEVEL` | `INFO` | Indexer のログレベル |
 | `INDEXER_SUMMARY_ENABLED` | `false` | 要約生成の有効化。下の「要約(LLM)」を読むこと |
 | `INDEXER_LLM_BASE_URL` | 空 | LLM の接続先(`/v1` まで)。有効時は必須 |
@@ -87,6 +89,19 @@ cp .env.example .env
 `MCP_ALLOWED_HOSTS` に足すのは、利用者か compose が名前解決を管理している名前だけにする。第三者が解決先を変えられる名前を足すと、その名前を使った DNS rebinding への守りが Origin の検証だけになるので、同じ名前を `MCP_ALLOWED_ORIGINS` に足さない。
 
 秘密値は `INDEXER_LLM_API_KEY` と `CHAT_LLM_API_KEY`。`.env` は `.gitignore` の対象で、コミットしない。コンテナの環境変数として渡すので、`docker inspect` と `docker compose config` の出力に**キーがそのまま出る**(出力を共有しない。Docker を操作できる権限を絞る)。シェルの同名の環境変数は `.env` より優先される。
+
+## コンテナログの上限
+
+全サービスのコンテナログ(標準出力・標準エラー出力)は、`json-file` ドライバでローテーションする。上限がないと、要求数やクロールするファイル数に比例してログが増え続け、ディスクを使い切るおそれがあるためである。
+
+- **既定**: 1 ファイル 50 MB、最大 5 ファイル。**1 コンテナあたり約 250 MB** を保持し、古いものから消える。常駐する 7 サービスの合計は約 1.75 GB が目安(厳密なディスク使用量の上限ではない)
+- **保持できる期間の目安**: ファイルシステムの 10 万ファイルを 1 回クロールすると、Crawler のログは約 20〜40 MB(推定。実測していない)。毎日 1 回なら、約 6〜12 日分が残る
+- **上限を変える**: `.env` に `LOG_MAX_SIZE`・`LOG_MAX_FILE` を書き、`docker compose up -d` を実行する。値は全サービス共通で、サービスごとには指定できない
+- **反映のタイミング**: ログの設定はコンテナの作成時に決まる。`up -d` は設定が変わったコンテナを作り直すので、**作り直す前のログは消える**(この上限がない版から更新するときも同じ)。`docker compose down` でもコンテナが削除され、ログは消える。必要なログは、`up -d` や `down` の前に `docker compose logs --no-color > ~/loreley.log` のようにリポジトリの外へ保存する(URL やファイルパスが含まれるので、コミットしない)
+- **不正な値**: `LOG_MAX_FILE=0` などは、コンテナの起動がエラーになる
+- **現在の設定の確認**: `docker inspect -f '{{.HostConfig.LogConfig}}' $(docker compose ps -q crawler)`
+- **ほかのログドライバを使う**: この設定は、Docker デーモンの既定のログドライバより優先される。`journald` などに送りたい場合は、`compose.override.yaml` で対象サービスの `logging` を指定する(`-f` を指定せずに起動すれば自動で読み込まれる)
+- **ログを減らす**: Indexer・Crawler・api・mcp・chat は、それぞれの `*_LOG_LEVEL` を `WARNING` にすると INFO のログが止まる(web・opensearch・opensearch-init には、この設定はない)。ただし、Crawler のジョブの結果を示す `crawl ended` も出なくなるので、結果は Admin View のジョブの記録で確認する
 
 ## 要約(LLM)
 

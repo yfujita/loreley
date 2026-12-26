@@ -69,6 +69,17 @@
 #   Crawler が起動に失敗する(LORELEY_CRAWLER_WEB_REQUIRE_SELF_IN_DENIED_NETWORKS。`docker compose logs crawler`
 #   で確認する)。
 
+# コンテナログ(重要):
+#   Docker の既定の json-file は、デーモン側で設定しない限りローテーションしないので、全サービスに上限を
+#   指定する。1 コンテナあたり 50 MB × 5 ファイル(約 250 MB)が既定で、.env の LOG_MAX_SIZE と
+#   LOG_MAX_FILE で全サービス共通に変える。変更は、コンテナを作り直したとき(`up -d`)に反映される。
+#   サービスを足すときは、`logging: *default_logging` を付ける。
+x-logging: &default_logging
+  driver: json-file
+  options:
+    max-size: "${LOG_MAX_SIZE:-50m}"
+    max-file: "${LOG_MAX_FILE:-5}"
+
 x-compose-subnet: &compose_subnet ${LORELEY_COMPOSE_SUBNET:-10.231.47.0/24}
 
 networks:
@@ -81,6 +92,7 @@ networks:
 
 services:
   opensearch:
+    logging: *default_logging
     # バージョンは .env の OPENSEARCH_VERSION で変える。既定はパッチまで固定した 3.9.0。
     # `latest` は、取得のたびにバージョンが変わり再現できないため使わない。
     # 3.9.0 は、opensearch-py 3.2.0(Indexer の依存)との組み合わせで、結合テストが通ることを確認した版。
@@ -135,6 +147,7 @@ services:
       start_period: 60s
 
   opensearch-init:
+    logging: *default_logging
     # インデックスを一度だけ作る使い捨てコンテナ。Indexer はインデックスを作らないので、
     # Indexer の起動前に完了させる。HTTP で作るだけで日本語解析のプラグインは要らないので、
     # 公式イメージ(curl と sh が入っている)を使う。
@@ -162,6 +175,7 @@ services:
     restart: "no"
 
   indexer:
+    logging: *default_logging
     build: ../../apps/indexer
     environment:
       # 接続先。認証・TLS なしの OpenSearch に、内部ネットワークのサービス名で接続する。
@@ -205,6 +219,7 @@ services:
     # healthcheck は、イメージの HEALTHCHECK(/healthz、start-period 120 秒)をそのまま使う。
 
   crawler:
+    logging: *default_logging
     build: ../../apps/crawler
     environment:
       # 必須の 3 項目。owner はロックの所有者で、再起動の前後で同じ値にする(単一 Crawler の MVP)。
@@ -261,6 +276,7 @@ services:
     # 起動時の回復(OpenSearch への読み書き)が終わるまで接続できないため、start-period が長い。
 
   api:
+    logging: *default_logging
     build: ../../apps/api
     environment:
       # 接続先。コンテナ間は内部ネットワークのサービス名で通信する(Crawler・Indexer の `/healthz` も読む)。
@@ -293,6 +309,7 @@ services:
     # healthcheck は、イメージの HEALTHCHECK(/healthz、start-period 10 秒)をそのまま使う。
 
   mcp:
+    logging: *default_logging
     build: ../../apps/mcp
     environment:
       # Search API(api)だけを呼ぶ。OpenSearch の接続情報は持たない。
@@ -316,6 +333,7 @@ services:
     # healthcheck は、イメージの HEALTHCHECK(/healthz、start-period 10 秒)をそのまま使う。
 
   chat:
+    logging: *default_logging
     build: ../../apps/chat
     environment:
       # この `ホスト:ポート` が、mcp の許可する Host(MCP_ALLOWED_HOSTS)に入っている必要がある。
@@ -344,6 +362,7 @@ services:
     # healthcheck は、イメージの HEALTHCHECK(/healthz、start-period 10 秒)をそのまま使う。
 
   web:
+    logging: *default_logging
     build: ../../apps/web
     ports:
       # ループバックのみ(ファイル冒頭の「公開範囲」を参照)。認証がないため、0.0.0.0 へは公開しない。
