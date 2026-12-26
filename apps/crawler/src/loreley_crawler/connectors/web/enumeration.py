@@ -22,7 +22,16 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from loreley_crawler.connectors.interface import Completed, DocumentRef, EnumerationStream
+from loreley_crawler.common.log_context import ContextLogger
+from loreley_crawler.connectors.interface import (
+    Completed,
+    ConnectorError,
+    ConnectorInterrupted,
+    DocumentRef,
+    EnumerationStream,
+    ErrorScope,
+    to_connector_error,
+)
 from loreley_crawler.connectors.web.cache import ContentCache
 from loreley_crawler.connectors.web.classify import (
     PageOutcome,
@@ -58,7 +67,7 @@ from loreley_crawler.connectors.web.transport import (
 )
 from loreley_crawler.connectors.web.urls import Exclusion, find_exclusion, link_base_of
 
-logger = logging.getLogger("loreley_crawler.connectors.web")
+logger = ContextLogger(logging.getLogger("loreley_crawler.connectors.web"))
 
 # 件数の重複を除くために覚える URL の数の上限(CW-P-61)。
 _MAX_REMEMBERED_URLS = 10_000
@@ -138,6 +147,8 @@ class WebEnumerationStream(EnumerationStream):
         self._frontier = deque(config.start_urls)
         self._discovered = set(config.start_urls)
         self._processed: set[str] = set()
+        # 処理中の URL。列挙が失敗したときに、どこで失敗したかをログに出すために持つ。
+        self._visiting_url: str | None = None
 
         self._summary = _Summary()
         self._is_summary_logged = False
@@ -164,6 +175,7 @@ class WebEnumerationStream(EnumerationStream):
         except BaseException as error:
             # 取り出し済みの URL は処理し直せないので、中断や想定外の例外の後も続けない。
             self._failure = error
+            self._log_failure(error)
             self._log_summary(type(error).__name__)
             raise
         if isinstance(item, Completed):
@@ -200,7 +212,9 @@ class WebEnumerationStream(EnumerationStream):
             # 失敗にしない)。
             if self._summary.requested_urls >= self._max_pages:
                 return self._completion(truncated_at_page_limit=self._max_pages)
+            self._visiting_url = url
             document = self._visit(url)
+            self._visiting_url = None
             if document is not None:
                 return document
 
@@ -319,7 +333,9 @@ class WebEnumerationStream(EnumerationStream):
             content_length=None if content_length is None else str(content_length),
         )
         self._summary.documents += 1
-        return DocumentRef(external_id=url, locator=url, size_hint=size_hint)
+        return DocumentRef(
+            external_id=url, locator=url, size_hint=size_hint, display_name=to_display_url(url)
+        )
 
     def _enqueue_links(self, page: HtmlPage, page_url: str) -> None:
         base = link_base_of(page_url, page.base_href)
@@ -339,6 +355,20 @@ class WebEnumerationStream(EnumerationStream):
                 self._summary.credential_excluded.add(link.url, exclusion)
             elif exclusion in _FORM_RULES:
                 self._summary.form_excluded.add(link.url, exclusion)
+
+    def _log_failure(self, error: BaseException) -> None:
+        """列挙を失敗させた理由を出す。中断は失敗ではないので出さない。"""
+        if isinstance(error, ConnectorInterrupted) or not isinstance(error, Exception):
+            return
+        if not isinstance(error, ConnectorError):
+            # 例外のメッセージは出さず、型名と errno 名だけにする。
+            error = to_connector_error(error, ErrorScope.SOURCE)
+        logger.warning(
+            "列挙に失敗した: url=%s reason=%s detail=%s",
+            "-" if self._visiting_url is None else to_display_url(self._visiting_url),
+            error.category.value,
+            error.message,
+        )
 
     def _log_summary(self, outcome: str) -> None:
         """終わり方(`Completed`・例外の型名・`closed`)によらず、1 回だけ出す。URL は出さない。"""

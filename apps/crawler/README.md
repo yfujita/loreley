@@ -289,8 +289,53 @@ curl -X POST "http://<crawler>/sources" -H 'Content-Type: application/json' -d '
 
 - **文書の本文・認証情報・`connector_config` の値・Indexer への要請の本文は出さない**。秘密値(`OPENSEARCH_PASSWORD`)は、メッセージに混ざっても伏せる(`***`)。識別子・パス・説明文は、切り詰めと制御文字のエスケープを通して出す
 - アクセスログは、メソッド・**ルートのテンプレート**・ステータス・所要時間だけ(実際のパス(ID を含む)・本文は出さない)。`/healthz` のアクセスログは DEBUG(ヘルスチェックの間隔で、ログが増えすぎないため)
-- `opensearch`・`opensearchpy`・`urllib3` のロガーは ERROR 以上しか出ない(ID を含む URL・本文を出さないため。`LOG_LEVEL=DEBUG` でも同じ)。失敗は、例外のクラス名・固定の理由名・発生箇所(`ファイル:行 関数名`)だけをログに出す
+- `opensearch`・`opensearchpy`・`urllib3` のロガーは ERROR 以上しか出ない(ID を含む URL・本文を出さないため。`LOG_LEVEL=DEBUG` でも同じ)。失敗は、例外のクラス名・固定の理由名・発生箇所(`ファイル:行 関数名`)だけをログに出す(下の「クロールの処理対象」の WARNING は、整形した対象と説明文も出す)
 - Scheduler の見送り(ロック保持中・メンテナンス中・削除中)は DEBUG。`INFO` では出ない
+
+#### クロールの処理対象
+
+`crawl` と Connector がクロールの実行中に出す行は、メッセージの先頭に `[job_id=… source_id=… stage=…] ` が付く。同時に出るほかのログと区別するために使う。`stage` は処理の段階で、`enumerate` は列挙、`fetch` は取得(段階の外の行には付かない)。ハートビート・Job Runner・Store 層の行には、この識別子は付かない。
+
+```text
+INFO loreley_crawler.connectors.web [job_id=J source_id=S stage=enumerate] 要求を送る: https://example.com/docs/index.html
+INFO loreley_crawler.connectors.filesystem.enumeration [job_id=J source_id=S stage=enumerate] scanning a directory: path=.
+INFO loreley_crawler.connectors.filesystem.fetch [job_id=J source_id=S stage=fetch] reading a file: path=documents/manual.pdf
+WARNING loreley_crawler.crawl.fetch_stage [job_id=J source_id=S stage=fetch] document not registered because it is oversized: document_id=D target=big.pdf
+```
+
+**処理対象(INFO)**: 処理を始める前に出る。
+
+- Web は、実際に送る要求ごとに 1 行(リトライの再送、リダイレクトの各段、robots.txt を含む)。取得で、列挙中に保持した内容を使う文書は、要求しないので行が出ない
+- ファイルシステムは、走査するディレクトリと読み取るファイルごとに 1 行。パスは `root` からの相対パス(`root` 自身は `.`)
+
+**WARNING の種類**
+
+- 取得のスキップ(分類・試行回数・対象・説明)
+- 原本サイズ超過(Crawler が検出したもの。スキップではない)
+- 列挙の失敗
+- ソースを開けない失敗(分類だけ。詳細はジョブ記録の `failure_detail`)
+- 列挙中の、その他の 4xx(Web。文書にしない)
+
+**止まっている対象の探し方**: 対象を持つ最後の INFO は、最後に処理を始めた対象を示す。その対象の通信・読み取りで止まっていれば、その行が最後の手がかりになる。ただし**手がかりであって確定ではない**。次のときは、別の処理をしていても新しい行が出ない。
+
+- 待ち: 同じホストへの要求の間隔・`Crawl-delay`・`Retry-After`(Web)、リトライのバックオフ(取得のリトライは、待っていることを示す行が出ない)
+- Indexer の応答待ち(開始通知・`last-seen`・バッチ登録・終了通知・ポーリング)と、OpenSearch の読み書き(ジョブ記録・スキップ記録など)
+- ファイルシステムの列挙の再開: 列挙と取得はチャンクごとに交互に進む。一覧を読み終えたディレクトリの残りのエントリの判定(種別の判定、リンク先の `stat`・`realpath`)では行が出ないので、最後の行は前のチャンクの取得のままになる
+- ファイルシステムの `root` の `stat`(開始時の確認と、`follow_symlinks=true` の列挙の始め)
+- 保持した内容を使う取得と、取得した HTML の解析(Web)
+- 最後の行が、対象を持たない INFO(「列挙を始める」、列挙の終了の件数など)のとき
+
+`crawl started` の後に対象の行がないときは、ソースの設定の読み取り、ファイルシステムの `root` の確認、`follow_symlinks=true` の列挙の始めの `root` の `stat`、開始通知の応答待ちなどのどれかをしている。
+
+**ログの量と、見えなくなるもの**
+
+- INFO の行数は、要求・ファイル・ディレクトリの数に比例する。`LOG_LEVEL=WARNING` で処理対象の INFO を止められる
+- `LOG_LEVEL=WARNING` では、`crawl started`・`crawl ended`(結果と失敗の理由)も出ない。`config_invalid`・識別子の衝突・件数の超過・Indexer 起因(`indexer_unavailable` など)などの失敗はログに残らないので、ジョブ記録(`status`・`failure_reason`・`failure_detail`。Admin View)で確認する
+
+**見分けられないもの**
+
+- URL のパス・ファイル名に書かれた秘密(トークンなど)は伏せられず、そのまま出る(URL のユーザー情報・クエリの値・パスのパラメータは伏せる)
+- クエリだけが違う URL と、200 文字(ファイルシステムは `FS_MESSAGE_PATH_MAX_CHARS` の既定)で切れた長い URL・パスは、INFO では同じ表示になり区別できない(スキップ・原本サイズ超過の WARNING は `document_id` で区別できる)
 
 ## 7. テスト方針
 
@@ -399,7 +444,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 ## 11. Web Connector
 
-`connector_type` が `web` のデータソースは、起点の URL からリンクをたどって、範囲内の HTML・テキスト・Markdown・PDF を取り込む。設計の正本は `docs/v0.x/system-design/crawler/connector/connector-web-v0.x.md`(版番号が最大のもの。以下 web。v0.5・v0.6 は v0.4 への追補なので、3 つを組で読み、食い違う箇所は版番号が大きいものを正とする)。
+`connector_type` が `web` のデータソースは、起点の URL からリンクをたどって、範囲内の HTML・テキスト・Markdown・PDF を取り込む。設計の正本は `docs/v0.x/system-design/crawler/connector/connector-web-v0.x.md`(版番号が最大のもの。以下 web。v0.5〜v0.7 は v0.4 への追補なので、4 つを組で読み、食い違う箇所は版番号が大きいものを正とする)。
 
 - 対象は、**認証なしでアクセスできる HTTP・HTTPS のサイト**だけ。JavaScript は実行しない
 - データソースを登録できる人は、信頼できる人に限る。Crawler から届くホストに、登録した人が接続させられる(11.6 の最初の項目)

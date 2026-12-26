@@ -36,6 +36,7 @@ from loreley_crawler.jobs.cancellation import (
     JobNotFound,
 )
 from loreley_crawler.jobs.context import (
+    FAILURE_DETAIL_MAX_CHARS,
     LOSS_LOCK_NOT_OWNED,
     SETTINGS_SNAPSHOT_KEYS,
     Check,
@@ -77,6 +78,7 @@ from loreley_crawler.jobs.settings import OWNER_MAX_BYTES, JobsSettings
 from loreley_crawler.jobs.wakeup import RunnerWakeup
 
 __all__ = [
+    "FAILURE_DETAIL_MAX_CHARS",
     "LOSS_LOCK_NOT_OWNED",
     "OWNER_MAX_BYTES",
     "SETTINGS_SNAPSHOT_KEYS",

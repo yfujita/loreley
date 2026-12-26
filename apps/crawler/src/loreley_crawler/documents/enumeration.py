@@ -149,6 +149,8 @@ def _check_shape(item: object) -> None:
         raise TypeError("enumeration must return DocumentRef or Completed")
     if not isinstance(item.external_id, str):
         raise TypeError("external_id of a DocumentRef must be a string")
+    if item.display_name is not None and not isinstance(item.display_name, str):
+        raise TypeError("display_name of a DocumentRef must be a string or None")
 
 
 def _check_secret_url_excluded_count(count: object) -> None:

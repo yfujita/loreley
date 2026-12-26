@@ -25,6 +25,7 @@ from datetime import datetime
 from functools import partial
 from typing import Any
 
+from loreley_crawler.common.log_context import ContextLogger, log_context
 from loreley_crawler.connectors.interface import (
     Completed,
     ConnectorError,
@@ -71,7 +72,7 @@ from loreley_crawler.documents import (
 from loreley_crawler.infrastructure.indexer_client import FinishOutcome
 from loreley_crawler.jobs import Check, DocumentRecordType, FailureReason, JobContext
 
-logger = logging.getLogger(__name__)
+logger = ContextLogger(logging.getLogger(__name__))
 
 COUNT_CHECK_FAILED_DETAIL = (
     "列挙した文書の数が、登録・スキップ・原本サイズ超過の合計と一致しない(終了通知を送らない)"
@@ -402,7 +403,7 @@ class CrawlRun:
 
     def _open_enumeration(self) -> DocumentEnumeration:
         try:
-            with converting_unexpected_errors(ErrorScope.SOURCE):
+            with log_context(stage="enumerate"), converting_unexpected_errors(ErrorScope.SOURCE):
                 stream = self._prepared.connector.enumerate()
         except ConnectorError as error:
             raise _enumeration_failure(error) from None
@@ -424,7 +425,8 @@ class CrawlRun:
         while len(chunk) < self._settings.chunk_size:
             self._context.check(LOCAL_CHECKS)
             try:
-                result = enumeration.next()
+                with log_context(stage="enumerate"):
+                    result = enumeration.next()
             except ConnectorError as error:
                 raise _enumeration_failure(error) from None
             except EnumerationTooLargeError as error:

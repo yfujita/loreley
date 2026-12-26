@@ -767,7 +767,9 @@ def test_a_ref_carries_the_normalized_final_url() -> None:
     with site({"/": html("/%7Ea"), "/~a": html()}) as web:
         refs, _ = drain(create_connector(web).enumerate())
 
-    assert refs[1] == DocumentRef(web.url("/~a"), web.url("/~a"), refs[1].size_hint)
+    assert refs[1] == DocumentRef(
+        web.url("/~a"), web.url("/~a"), refs[1].size_hint, display_name=web.url("/~a")
+    )
 
 
 # --- max_pages での打ち切り(6.8) --------------------------------------------------------------

@@ -36,9 +36,11 @@
 """
 
 import logging
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 
 from loreley_crawler.common.errors import StoreUnavailableError, StoreUnexpectedResponseError
+from loreley_crawler.common.log_context import ContextLogger, log_context
 from loreley_crawler.connectors.interface import ConnectorInterrupted
 from loreley_crawler.crawl.constants import LOCAL_CHECKS
 from loreley_crawler.crawl.dependencies import CrawlDependencies
@@ -59,7 +61,7 @@ from loreley_crawler.jobs import (
     loggable_id,
 )
 
-logger = logging.getLogger(__name__)
+logger = ContextLogger(logging.getLogger(__name__))
 
 # `interrupt` と確認点の間で状態が変わった(起きない見込みの競合)ときの説明(architecture 4.7)。
 UNDETECTED_INTERRUPTION_DETAIL = "Connector が中断したが確認点で検出されなかった"
@@ -97,34 +99,38 @@ class CrawlExecutor:
 
     def __call__(self, record: JobRecord, context: JobContext) -> None:
         """`JobExecutor`。最終状態の記録まで行う(上記)。"""
-        _log_start(record, context)
-        run: CrawlRun | None = None
-        try:
-            run = self._begin(record, context)
-            self._run_to_the_end(run, context)
-        except JobNotStartable:
-            raise
-        except Exception as error:
-            self._end_abnormally(context, run, error)
-        finally:
-            if run is not None:
-                run.close()
+        with _job_log_context(record, context):
+            _log_start(record, context)
+            run: CrawlRun | None = None
+            try:
+                run = self._begin(record, context)
+                self._run_to_the_end(run, context)
+            except JobNotStartable:
+                raise
+            except Exception as error:
+                self._end_abnormally(context, run, error)
+            finally:
+                if run is not None:
+                    run.close()
 
     def run_until_finish_notice(self, record: JobRecord, context: JobContext) -> StageResult:
         """実行開始から、登録結果の確定・整理まで(終了通知の手前まで)を実行する(テスト用)。"""
-        _log_start(record, context)
-        run: CrawlRun | None = None
-        try:
-            run = self._begin(record, context)
-            self._run_until_finish_notice(run)
-            return ReadyToFinish(run)
-        except CrawlFailure as failure:
-            changes = {"registration": run.registration_record() if run else _zero_registration()}
-            recorded = _finish_failed(context, failure.reason, failure.detail, changes)
-            return FailureRecorded(failure, recorded, run)
-        finally:
-            if run is not None:
-                run.close()
+        with _job_log_context(record, context):
+            _log_start(record, context)
+            run: CrawlRun | None = None
+            try:
+                run = self._begin(record, context)
+                self._run_until_finish_notice(run)
+                return ReadyToFinish(run)
+            except CrawlFailure as failure:
+                registration = run.registration_record() if run else _zero_registration()
+                recorded = _finish_failed(
+                    context, failure.reason, failure.detail, {"registration": registration}
+                )
+                return FailureRecorded(failure, recorded, run)
+            finally:
+                if run is not None:
+                    run.close()
 
     # --- 正常 ---
 
@@ -250,6 +256,11 @@ def _failure_of(error: Exception) -> tuple[FailureReason, str | None]:
     # 例外のメッセージには、パス・設定値が入りうるので載せない(R11)。型名だけ。
     logger.warning("crawl ended with an unexpected error: error=%s", type(error).__name__)
     return FailureReason.INTERNAL_ERROR, f"想定外の例外: {type(error).__name__}"
+
+
+def _job_log_context(record: JobRecord, context: JobContext) -> AbstractContextManager[None]:
+    """このジョブの実行中のログ(Connector のものを含む)に付ける識別子。"""
+    return log_context(job_id=loggable_id(context.job_id), source_id=loggable_id(record.source_id))
 
 
 def _log_start(record: JobRecord, context: JobContext) -> None:

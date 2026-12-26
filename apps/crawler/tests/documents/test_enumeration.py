@@ -512,3 +512,42 @@ def test_a_four_byte_character_is_kept_and_not_escaped_as_a_lone_surrogate() -> 
     assert document.external_id == name
     assert chr(0xFFFD) not in document.external_id
     assert document.document_id == compute_document_id(SOURCE_ID, name)
+
+
+@pytest.mark.parametrize("display_name", [None, "docs/a.md"])
+def test_a_ref_with_a_text_or_no_display_name_is_returned(display_name: str | None) -> None:
+    listed = DocumentRef("a", "a", display_name=display_name)
+    enumeration, _ = enumeration_of(listed, Completed())
+
+    result = enumeration.next()
+
+    assert isinstance(result, EnumeratedDocument)
+    assert result.ref is listed
+
+
+@pytest.mark.parametrize("bad_name", [1, b"a", object()])
+def test_a_ref_whose_display_name_is_not_a_string_is_an_internal_error(bad_name: object) -> None:
+    enumeration, _ = enumeration_of(DocumentRef("a", "a", display_name=bad_name))  # type: ignore[arg-type]
+
+    with pytest.raises(ConnectorError) as exc_info:
+        enumeration.next()
+
+    assert exc_info.value.category is ErrorCategory.CONNECTOR_INTERNAL_ERROR
+    assert exc_info.value.scope is ErrorScope.SOURCE
+
+
+def test_the_display_name_does_not_change_the_identity_of_a_document() -> None:
+    # 表示名が違っても同じ文書(重複)で、同じでも `external_id` が違えば別の文書。
+    enumeration, _ = enumeration_of(
+        DocumentRef("a", "a", display_name="x"),
+        DocumentRef("a", "a", display_name="y"),
+        DocumentRef("b", "b", display_name="x"),
+        Completed(),
+    )
+
+    results = drain(enumeration)
+
+    assert [result.document_id for result in results[:-1]] == [
+        compute_document_id(SOURCE_ID, "a"),
+        compute_document_id(SOURCE_ID, "b"),
+    ]

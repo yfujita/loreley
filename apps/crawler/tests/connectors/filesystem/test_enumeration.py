@@ -627,21 +627,16 @@ def test_a_summary_without_file_names_is_logged_when_the_enumeration_completes(
     connector = create_connector(tmp_path, exclude_patterns=["SECRET-NAME-skipped"])
     caplog.set_level(logging.INFO, logger=ENUMERATION_LOGGER)
 
-    stream = connector.enumerate()
-    first = stream.next()
-    assert not isinstance(first, Completed)
-    assert caplog.records == []  # 終了するまで出さない
-    drain(stream)
+    drain(connector.enumerate())
 
-    [record] = caplog.records
-    message = record.getMessage()
-    assert record.levelno == logging.INFO
+    [message] = [m for m in caplog.messages if m.startswith("file system enumeration completed")]
     assert "directories=2" in message  # root と sub(除外したディレクトリは開かない)
     assert "documents=2" in message
     assert "hidden=1" in message
     assert "not_included=1" in message
     assert "excluded=1" in message
     assert "SECRET-NAME" not in message
+    assert "SECRET-NAME" not in caplog.text  # 除外・対象外の名前は、どの行にも出ない
 
 
 def test_no_completion_summary_is_logged_for_a_failed_enumeration(
@@ -654,7 +649,7 @@ def test_no_completion_summary_is_logged_for_a_failed_enumeration(
 
     enumeration_failure(create_connector(tmp_path, fs))
 
-    assert caplog.records == []
+    assert not [m for m in caplog.messages if m.startswith("file system enumeration completed")]
 
 
 # --- #5 列挙側の NFC 化 ---
