@@ -2,18 +2,18 @@
 
 ## 基本情報
 
-- 状態: in_progress
-- 現在工程: PR 作成
+- 状態: done
+- 現在工程: 完了(マージ待ち)
 - 最終更新: 2026-12-27
-- 最新作業記録: 0003-review-and-integration-test.md
+- 最新作業記録: 0004-pull-request.md
 
 ## 現在の状況
 
-ブランチ feature/compose-log-rotation で、実装・実機確認・レビュー対応・Indexer の結合テストが完了。
+PR #162 を作成し、CI(`ci-result`)が成功した。
 
 ## 次のアクション
 
-1. PR 作成と CI 確認
+1. PR #162 のマージ(ユーザー)
 
 ## 未解決事項
 
