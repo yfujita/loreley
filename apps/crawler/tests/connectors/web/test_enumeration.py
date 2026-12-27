@@ -85,17 +85,16 @@ def test_max_pages_counts_the_requested_urls_and_not_the_redirect_stages() -> No
 @pytest.mark.parametrize(
     "second_response",
     [
-        error_status("500 Internal Server Error"),
         reply(b"abc", headers=("Content-Length: 30",), content_length=False),
         html("/page-d"),
     ],
-    ids=["error-status", "truncated", "other-links"],
+    ids=["truncated", "other-links"],
 )
-def test_a_response_of_an_already_processed_url_is_discarded(second_response) -> None:
+def test_the_body_of_an_already_processed_url_is_discarded(second_response) -> None:
     pages = {
         "/": html("/page-b", "/page-a"),
         "/page-a": redirect("/page-b"),
-        # 2 回目の応答がどうであれ、結果は最初の応答で決まっている。
+        # 2 回目の本文がどうであれ、文書とリンクは最初の応答で決まっている(状態は判定する)。
         "/page-b": in_turn(html("/page-c"), second_response),
         "/page-c": html(),
     }

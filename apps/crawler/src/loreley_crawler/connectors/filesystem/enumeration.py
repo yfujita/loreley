@@ -254,7 +254,12 @@ class _Walker:
         if kind is None:
             return None
         if kind is _EntryKind.DIRECTORY:
-            return self._pending_directory(entry, directory, relative_path)
+            pending = self._pending_directory(entry, directory, relative_path)
+            if self.config.follow_symlinks:  # `stat` まで成功した(FS 4.6)
+                self.consecutive_skips = 0
+            return pending
+        if entry.is_symlink():  # リンクの先を読めた(FS 4.6)
+            self.consecutive_skips = 0
         included = has_default_extension(entry.name) or matches_any(
             self.config.include_patterns, match_key
         )
@@ -291,10 +296,8 @@ class _Walker:
                 self.summary.ignored_outside_root += 1
                 return None
             if entry.is_dir():
-                self.consecutive_skips = 0
                 return _EntryKind.DIRECTORY
             if entry.is_file():
-                self.consecutive_skips = 0
                 return _EntryKind.FILE
         except OSError as error:
             if error.errno not in BROKEN_LINK_ERRNOS:
@@ -309,7 +312,6 @@ class _Walker:
         ancestors: tuple[DeviceAndInode, ...] = ()
         if self.config.follow_symlinks:
             device_and_inode = self._device_and_inode(entry.path)
-            self.consecutive_skips = 0
             # 祖先へのループは、リンクで入るディレクトリだけが起こす。
             if entry.is_symlink() and device_and_inode in directory.ancestors:
                 self.summary.ignored_ancestor_loop += 1

@@ -324,6 +324,47 @@ def test_a_redirect_to_a_page_already_judged_is_not_a_skip_and_resets_the_count(
     assert consecutive_counts(skips) == [1, 1]
 
 
+def test_a_judged_page_that_starts_failing_is_skipped_for_each_redirect_to_it() -> None:
+    pages = {
+        "/": html("/target", "/a", "/b"),
+        "/target": in_turn(html(), UNAVAILABLE, UNAVAILABLE, UNAVAILABLE, FORBIDDEN),
+        "/a": redirect("/target"),
+        "/b": redirect("/target"),
+    }
+    with site(pages) as web:
+        skips = skips_of(web)
+
+    assert [skip.reason for skip in skips] == [R.UNREACHABLE, R.ACCESS_DENIED]
+    assert consecutive_counts(skips) == [1, 2]
+    assert [skip.display_name for skip in skips] == [web.url("/a"), web.url("/b")]
+
+
+def test_a_judged_page_that_starts_returning_another_4xx_keeps_the_count() -> None:
+    pages = {
+        "/": html("/target", "/x", "/moved", "/y"),
+        "/target": in_turn(html(), error_status("400 Bad Request")),
+        "/x": FORBIDDEN,
+        "/moved": redirect("/target"),
+        "/y": FORBIDDEN,
+    }
+    with site(pages) as web:
+        skips = skips_of(web)
+
+    assert consecutive_counts(skips) == [1, 2]
+
+
+def test_a_start_url_redirected_to_a_judged_page_that_starts_failing_fails() -> None:
+    pages = {
+        "/target": in_turn(html(), FORBIDDEN),
+        "/second": redirect("/target"),
+    }
+    with site(pages) as web:
+        connector = create_connector(web, start_urls=[web.url("/target"), web.url("/second")])
+        error = enumeration_failure(connector)
+
+    assert error.category is ErrorCategory.SOURCE_ACCESS_DENIED
+
+
 # --- Crawler の側の障害は、列挙の失敗 ----------------------------------------------------------
 
 
@@ -447,6 +488,7 @@ def raising_net(error: Exception) -> WebNet:
     ("error", "is_shortage"),
     [
         (socket.gaierror(socket.EAI_MEMORY, "x"), True),
+        (MemoryError(), True),
         (OSError(errno.EMFILE, "x"), True),
         (OSError(errno.ENOMEM, "x"), True),
         (socket.gaierror(socket.EAI_NONAME, "x"), False),

@@ -199,6 +199,8 @@ def _is_out_of_resources(error: Exception) -> bool:
     # `gaierror` の `errno` は `EAI_*` の値で、OS の errno と数値が重なりうるので、分けて比べる。
     if isinstance(error, socket.gaierror):
         return error.errno == socket.EAI_MEMORY
+    if isinstance(error, MemoryError):
+        return True
     return isinstance(error, OSError) and error.errno in RESOURCE_EXHAUSTED_ERRNOS
 
 

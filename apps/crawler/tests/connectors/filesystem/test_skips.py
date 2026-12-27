@@ -382,6 +382,18 @@ def test_a_directory_whose_stat_succeeded_resets_the_count(tmp_path: Path) -> No
     assert consecutive_counts(tmp_path, fs, follow_symlinks=True) == [1, 1]
 
 
+def test_links_whose_stat_keeps_failing_count_up(tmp_path: Path) -> None:
+    # リンクの先の種別は分かっても、`stat` に失敗したエントリでは数え直さない。
+    (tmp_path / "directory").mkdir()
+    names = ["link1", "link2", "link3"]
+    for name in names:
+        os.symlink(tmp_path / "directory", tmp_path / name)
+    fs = OrderedOps([*names, "directory"])
+    deny(fs, STAT, *(tmp_path / name for name in names))
+
+    assert consecutive_counts(tmp_path, fs, follow_symlinks=True) == [1, 2, 3]
+
+
 # --- 除外の順 --------------------------------------------------------------------------------
 
 

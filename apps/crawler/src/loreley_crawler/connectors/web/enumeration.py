@@ -271,7 +271,12 @@ class WebEnumerationStream(EnumerationStream):
         earlier_failure = self._skipped_by_final_url.get(final_url)
         if earlier_failure is not None:
             raise PageSkipped(earlier_failure, url)
-        if final_url in self._processed:  # 結果は、先に処理したときに決まっている
+        if final_url in self._processed:
+            # 文書にするかは先に処理したときに決まっているが、今回の応答の状態は判定する
+            # (途中からエラーを返し始めた転送先を、正常とみなさないため)。
+            outcome = judge_enumeration_status(response.status, url, start_index=start_index)
+            if outcome is PageOutcome.NOT_DOCUMENT_WITH_WARNING:
+                _warn_not_document(response)
             return None
         self._discovered.add(final_url)
         self._processed.add(final_url)
@@ -307,7 +312,7 @@ class WebEnumerationStream(EnumerationStream):
 
     def _read_html_body(self, head: ResponseHead) -> BodyLimit | None:
         """列挙で本文を読むのは、リンクを抽出する HTML だけ(6.6)。"""
-        # 処理済みの URL の応答は捨てるので、読まない(途中切断などをスキップに数えない)。
+        # 処理済みの URL の本文は使わないので、読まない(途中切断などをスキップに数えない)。
         if head.status != 200 or head.url in self._processed:
             return None
         if resolve_mime_type(head.header("content-type"), url=head.url) != HTML_MIME_TYPE:
@@ -321,11 +326,7 @@ class WebEnumerationStream(EnumerationStream):
             if response.status in _NOT_FOUND_STATUS_CODES:
                 self._summary.not_found += 1
             if outcome is PageOutcome.NOT_DOCUMENT_WITH_WARNING:
-                logger.warning(
-                    "文書にしない(HTTP %d): %s",
-                    response.status,
-                    to_display_url(response.target.url),
-                )
+                _warn_not_document(response)
             return None
 
         mime_type = resolve_mime_type(response.header("content-type"), url=response.target.url)
@@ -440,3 +441,9 @@ class WebEnumerationStream(EnumerationStream):
             self._retrier.retries_used,
             "なし" if page_limit is None else f"max_pages={page_limit}",
         )
+
+
+def _warn_not_document(response: Response) -> None:
+    logger.warning(
+        "文書にしない(HTTP %d): %s", response.status, to_display_url(response.target.url)
+    )
