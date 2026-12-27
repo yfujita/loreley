@@ -17,6 +17,7 @@ from tests.connectors.web.site_support import (
     Site,
     create_connector,
     drain,
+    drain_all,
     enumerate_paths,
     enumeration_failure,
     error_status,
@@ -202,15 +203,15 @@ def test_a_ref_has_the_display_form_of_the_url(caplog: pytest.LogCaptureFixture)
     [
         ({"/": error_status("404 Not Found")}, "/", ErrorCategory.SOURCE_NOT_FOUND),
         (
-            {"/": html("/a"), "/a": error_status("503 Service Unavailable")},
-            "/a",
-            ErrorCategory.ENUMERATION_INCOMPLETE,
+            {"/": error_status("503 Service Unavailable")},
+            "/",
+            ErrorCategory.SOURCE_UNREACHABLE,
         ),
         # 転送先で失敗しても、取り出した URL を出す。
         (
-            {"/": html("/a"), "/a": redirect("/b"), "/b": error_status("403 Forbidden")},
-            "/a",
-            ErrorCategory.ENUMERATION_INCOMPLETE,
+            {"/": redirect("/b"), "/b": error_status("403 Forbidden")},
+            "/",
+            ErrorCategory.SOURCE_ACCESS_DENIED,
         ),
     ],
     ids=["start-url", "retries-exhausted", "redirect-target"],
@@ -284,17 +285,25 @@ def test_an_unexpected_exception_is_warned_without_its_message(
 
 
 def test_the_failure_warning_does_not_contain_secrets(caplog: pytest.LogCaptureFixture) -> None:
+    start_path = "/a;v=SECRET1?q=SECRET2"
     pages = {
-        "/": html("/a;v=SECRET1?q=SECRET2"),
-        "/a;v=SECRET1?q=SECRET2": reply(
-            "SECRET3", status="403 Forbidden", content_type="text/plain"
-        ),
+        start_path: reply("SECRET3", status="403 Forbidden", content_type="text/plain"),
     }
     with site(pages) as web:
-        enumeration_failure(create_connector(web, obey_robots=False))
+        enumeration_failure(create_connector(web, start_path, obey_robots=False))
 
     assert len(failure_warnings(caplog)) == 1
     assert "SECRET" not in caplog.text
+
+
+def test_skipped_pages_are_not_warned_by_the_connector(caplog: pytest.LogCaptureFixture) -> None:
+    # スキップの WARN は `crawl` が出す。
+    pages = {"/": html("/a", "/b"), "/a": error_status("403 Forbidden"), "/b": html()}
+    with site(pages) as web:
+        _, skips, terminal = drain_all(create_connector(web, obey_robots=False).enumerate())
+
+    assert (len(skips), terminal) == (1, Completed())
+    assert warnings_in_logs(caplog) == []
 
 
 def test_excluded_pages_are_not_warned(caplog: pytest.LogCaptureFixture) -> None:

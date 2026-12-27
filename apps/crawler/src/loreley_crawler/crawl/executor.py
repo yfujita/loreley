@@ -3,8 +3,8 @@
 `__call__`(`JobExecutor`)は、実行開始から最終状態の記録までを行う(architecture 4.5 の手順 6〜13)。
 
 正常: 開始通知 -> チャンク処理 -> 登録結果の確定・整理 -> 終了通知(`enumeration_completed`)->
-削除結果のポーリング -> 最終状態(`succeeded`。スキップ・識別子エラーがあれば
-`partially_succeeded`)。
+削除結果のポーリング -> 最終状態(`succeeded`。識別子エラーがあれば `partially_succeeded`。
+列挙・取得・登録のスキップは状態を変えない)。
 
 異常(最終状態は、終端にできたら Job Runner の最後の手段が上書きしない。4.8):
 - `CrawlFailure`: その理由コードの `failed`
@@ -157,11 +157,10 @@ class CrawlExecutor:
         run.close()
         run.send_finish_notice()
         polling = run.poll_deletion_status()
-        has_skips_or_invalid_ids = bool(run.tally.skipped_document_ids) or (
-            run.tally.invalid_id_count > 0
-        )
-        status = JobStatus.PARTIALLY_SUCCEEDED if has_skips_or_invalid_ids else JobStatus.SUCCEEDED
-        # 原本サイズ超過・抽出失敗・削除結果(`skipped_by_ratio` など)は、status を変えない(4.2)。
+        has_invalid_ids = run.tally.invalid_id_count > 0
+        status = JobStatus.PARTIALLY_SUCCEEDED if has_invalid_ids else JobStatus.SUCCEEDED
+        # スキップ・原本サイズ超過・抽出失敗・削除結果(`skipped_by_ratio` など)は、status を
+        # 変えない(4.2)。識別子エラーは、毎回登録できない文書なので区別する。
         # False は、すでに終端(他者が終端にした)。実行結果を再判定しない。
         recorded = context.finish(status, changes=run.final_changes(polling))
         _log_ended(context, status.value, recorded)

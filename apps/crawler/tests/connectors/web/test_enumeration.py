@@ -7,8 +7,8 @@ import pytest
 
 from loreley_crawler.connectors.interface import (
     Completed,
-    ConnectorError,
     DocumentRef,
+    EnumerationSkipReason,
     ErrorCategory,
 )
 from loreley_crawler.connectors.web.enumeration import DistinctUrlCounter
@@ -18,6 +18,7 @@ from tests.connectors.web.site_support import (
     REFUSED_REDIRECT_TARGETS,
     create_connector,
     drain,
+    drain_all,
     enumerate_paths,
     enumeration_failure,
     error_status,
@@ -31,6 +32,7 @@ from tests.connectors.web.site_support import (
 )
 
 C = ErrorCategory
+R = EnumerationSkipReason
 
 
 def robots(body: str):
@@ -83,17 +85,16 @@ def test_max_pages_counts_the_requested_urls_and_not_the_redirect_stages() -> No
 @pytest.mark.parametrize(
     "second_response",
     [
-        error_status("500 Internal Server Error"),
         reply(b"abc", headers=("Content-Length: 30",), content_length=False),
         html("/page-d"),
     ],
-    ids=["error-status", "truncated", "other-links"],
+    ids=["truncated", "other-links"],
 )
-def test_a_response_of_an_already_processed_url_is_discarded(second_response) -> None:
+def test_the_body_of_an_already_processed_url_is_discarded(second_response) -> None:
     pages = {
         "/": html("/page-b", "/page-a"),
         "/page-a": redirect("/page-b"),
-        # 2 回目の応答がどうであれ、結果は最初の応答で決まっている。
+        # 2 回目の本文がどうであれ、文書とリンクは最初の応答で決まっている(状態は判定する)。
         "/page-b": in_turn(html("/page-c"), second_response),
         "/page-c": html(),
     }
@@ -195,42 +196,47 @@ def test_the_start_table_applies_to_the_url_that_was_requested() -> None:
     assert found == ["/"]
 
 
-# --- 判定できないものは列挙の失敗(Completed にしない) -----------------------------------------
+# --- 起点以外の判定できないページは、スキップして続ける ----------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("page", "phrase"),
+    ("page", "reason", "phrase"),
     [
-        (error_status("500 Internal Server Error"), "判定できない(HTTP 500)"),
-        (error_status("403 Forbidden"), "アクセスする権限がない(HTTP 403)"),
-        (error_status("503 Service Unavailable"), "再試行の上限"),
-        (error_status("304 Not Modified"), "HTTP 304"),
-        (error_status("302 Found"), "HTTP 302"),
-        (redirect("http://elsewhere.example/x"), "範囲外へ転送された"),
-        (redirect("ftp://site.test/x"), "範囲外へ転送された"),
-        (redirect("/a"), "リダイレクトがループした"),
-        (reply(b"<html>", headers=("Content-Encoding: br",)), "decode_error"),
-        (reply(b"abc", content_type="text/html", headers=("Content-Length: 9",)), "bad_response"),
-        (html(head="<b>" * 300), "HTML を解析できない"),
+        (
+            error_status("500 Internal Server Error"),
+            R.UNREACHABLE,
+            "判定できない(HTTP 500)",
+        ),
+        (error_status("403 Forbidden"), R.ACCESS_DENIED, "アクセスする権限がない(HTTP 403)"),
+        (error_status("503 Service Unavailable"), R.UNREACHABLE, "再試行の上限"),
+        (error_status("304 Not Modified"), R.OTHER, "HTTP 304"),
+        (error_status("302 Found"), R.OTHER, "HTTP 302"),
+        (redirect("http://elsewhere.example/x"), R.REDIRECT_REFUSED, "範囲外へ転送された"),
+        (redirect("ftp://site.test/x"), R.REDIRECT_REFUSED, "範囲外へ転送された"),
+        (redirect("/a"), R.REDIRECT_REFUSED, "リダイレクトがループした"),
+        (reply(b"<html>", headers=("Content-Encoding: br",)), R.UNPARSABLE, "decode_error"),
+        (
+            reply(b"abc", content_type="text/html", headers=("Content-Length: 9",)),
+            R.OTHER,
+            "bad_response",
+        ),
+        (html(head="<b>" * 300), R.UNPARSABLE, "HTML を解析できない"),
     ],
 )
-def test_a_page_that_cannot_be_judged_fails_the_enumeration(page, phrase: str) -> None:
+def test_a_page_that_cannot_be_judged_is_skipped(
+    page, reason: EnumerationSkipReason, phrase: str
+) -> None:
     pages = {"/": html("/a", "/b"), "/a": page, "/b": html()}
     with site(pages) as web:
-        connector = create_connector(web)
-        stream = connector.enumerate()
-        refs, error = drain(stream)
+        refs, skips, terminal = drain_all(create_connector(web).enumerate())
 
-        assert isinstance(error, ConnectorError), (refs, error)
-        assert error.category is C.ENUMERATION_INCOMPLETE
-        assert phrase in error.message
-        assert error.__cause__ is None
-        assert error.__suppress_context__ or error.__context__ is None
-        # 失敗の後に続きを求めても、残りの URL を要求して完了することはない。
-        with pytest.raises(ConnectorError) as again:
-            stream.next()
-    assert again.value is error
-    assert "/b" not in web.requested_paths
+    assert terminal == Completed()
+    assert paths_of(web, refs) == ["/", "/b"]
+    [skip] = skips
+    assert (skip.reason, skip.consecutive_count) == (reason, 1)
+    assert phrase in skip.message
+    assert skip.message.endswith(web.url("/a"))
+    assert skip.display_name == web.url("/a")
 
 
 @pytest.mark.parametrize(
@@ -242,39 +248,46 @@ def test_a_page_that_cannot_be_judged_fails_the_enumeration(page, phrase: str) -
     ],
     ids=["closed-without-response", "read-timeout"],
 )
-def test_a_page_that_does_not_answer_fails_the_enumeration(
+def test_a_page_that_does_not_answer_is_retried_and_skipped(
     page, phrase: str, settings: dict[str, object]
 ) -> None:
     pages = {"/": html("/a", "/b"), "/a": page, "/b": html()}
     with site(pages) as web:
-        error = enumeration_failure(create_connector(web, settings=settings))
+        refs, [skip], terminal = drain_all(create_connector(web, settings=settings).enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
-    assert phrase in error.message
-    assert "再試行の上限" in error.message
-    assert web.requested_paths == ["/", "/a", "/a", "/a"]
+    assert terminal == Completed()
+    assert paths_of(web, refs) == ["/", "/b"]
+    assert skip.reason is R.UNREACHABLE
+    assert phrase in skip.message
+    assert "再試行の上限" in skip.message
+    assert web.requested_paths == ["/", "/a", "/a", "/a", "/b"]
 
 
-@pytest.mark.parametrize("obey_robots", [True, False], ids=["at-robots-txt", "at-the-page"])
 @pytest.mark.parametrize(
-    ("host", "phrase"),
-    [("unknown.test", "connect"), ("denied.test", "接続できないアドレス")],
-    ids=["unresolvable", "denied-address"],
+    ("host", "obey_robots", "reason", "phrase"),
+    [
+        ("unknown.test", True, R.ROBOTS_UNAVAILABLE, "connect"),
+        ("unknown.test", False, R.UNREACHABLE, "connect"),
+        ("denied.test", True, R.CONNECTION_NOT_ALLOWED, "接続できないアドレス"),
+        ("denied.test", False, R.CONNECTION_NOT_ALLOWED, "接続できないアドレス"),
+    ],
 )
-def test_a_link_to_a_host_that_cannot_be_reached_fails_the_enumeration(
-    host: str, phrase: str, obey_robots: bool
+def test_a_link_to_a_host_that_cannot_be_reached_is_skipped(
+    host: str, obey_robots: bool, reason: EnumerationSkipReason, phrase: str
 ) -> None:
     other_url = f"http://{host}/x"
     with site({"/": html(other_url, "/b"), "/b": html()}) as web:
         connector = create_connector(
             web, include_prefixes=[web.url("/"), f"http://{host}/"], obey_robots=obey_robots
         )
-        error = enumeration_failure(connector)
+        refs, [skip], terminal = drain_all(connector.enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
-    assert phrase in error.message
-    assert error.message.endswith(other_url)
-    assert web.requested_paths == ["/"]
+    assert terminal == Completed()
+    assert paths_of(web, refs) == ["/", "/b"]
+    assert skip.reason is reason
+    assert phrase in skip.message
+    assert skip.message.endswith(other_url)
+    assert web.requested_paths == ["/", "/b"]
 
 
 @pytest.mark.parametrize("target", REFUSED_REDIRECT_TARGETS)
@@ -285,23 +298,25 @@ def test_a_redirect_to_a_url_excluded_by_the_scope_rules_is_not_requested(
     pages = {"/docs/": html("/docs/a"), "/docs/a": redirect(target), target: html()}
     with site(pages) as web:
         connector = create_connector(web, "/docs/", exclude_prefixes=[web.url("/docs/skip/")])
-        error = enumeration_failure(connector)
+        _, [skip], terminal = drain_all(connector.enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
-    assert error.message.startswith("範囲外へ転送された: ")
+    assert terminal == Completed()
+    assert skip.reason is R.REDIRECT_REFUSED
+    assert skip.message.startswith("範囲外へ転送された: ")
     assert web.requested_paths == ["/docs/", "/docs/a"]
-    assert "S3CRET" not in error.message
+    assert "S3CRET" not in skip.message
     assert "S3CRET" not in caplog.text
 
 
-def test_a_redirect_to_the_login_page_fails_the_enumeration() -> None:
+def test_a_redirect_to_the_login_page_is_skipped_as_access_denied() -> None:
     pages = {"/": html("/a"), "/a": redirect("http://sso.example/login?back=a")}
     with site(pages) as web:
         connector = create_connector(web, login_url_prefixes=["http://sso.example/login"])
-        error = enumeration_failure(connector)
+        _, [skip], terminal = drain_all(connector.enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
-    assert error.message.startswith("ログイン画面へ転送された: ")
+    assert terminal == Completed()
+    assert skip.reason is R.ACCESS_DENIED
+    assert skip.message.startswith("ログイン画面へ転送された: ")
 
 
 def test_a_start_url_redirected_to_the_login_page_is_access_denied() -> None:
@@ -316,19 +331,20 @@ def test_a_start_url_redirected_to_the_login_page_is_access_denied() -> None:
 def test_an_out_of_scope_redirect_target_is_not_requested() -> None:
     pages = {"/docs/": html("/docs/a"), "/docs/a": redirect("/private/b"), "/private/b": html()}
     with site(pages) as web:
-        error = enumeration_failure(create_connector(web, "/docs/"))
+        _, [skip], terminal = drain_all(create_connector(web, "/docs/").enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
+    assert (skip.reason, terminal) == (R.REDIRECT_REFUSED, Completed())
     assert web.requested_paths == ["/docs/", "/docs/a"]
 
 
-def test_too_many_redirects_fail_the_enumeration() -> None:
+def test_too_many_redirects_are_skipped() -> None:
     pages = {f"/r{index}": redirect(f"/r{index + 1}") for index in range(4)}
     with site({"/": html("/r0"), **pages}) as web:
-        error = enumeration_failure(create_connector(web, settings={"max_redirects": 2}))
+        connector = create_connector(web, settings={"max_redirects": 2})
+        _, [skip], terminal = drain_all(connector.enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
-    assert "回数が上限を超えた" in error.message
+    assert (skip.reason, terminal) == (R.REDIRECT_REFUSED, Completed())
+    assert "回数が上限を超えた" in skip.message
     assert web.requested_paths == ["/", "/r0", "/r1", "/r2"]
 
 
@@ -340,22 +356,23 @@ def test_a_redirect_to_a_processed_url_is_not_a_loop() -> None:
     assert found == ["/", "/a"]
 
 
-def test_an_html_page_over_the_limit_fails_the_enumeration() -> None:
+def test_an_html_page_over_the_limit_is_skipped() -> None:
     pages = {"/": html("/a"), "/a": reply(b"x" * 2000)}
     with site(pages) as web:
-        error = enumeration_failure(create_connector(web, settings={"max_body_bytes": 1000}))
+        connector = create_connector(web, settings={"max_body_bytes": 1000})
+        _, [skip], terminal = drain_all(connector.enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
-    assert "HTML が上限を超えリンクを抽出できない" in error.message
+    assert (skip.reason, terminal) == (R.UNPARSABLE, Completed())
+    assert "HTML が上限を超えリンクを抽出できない" in skip.message
 
 
-def test_a_truncated_page_is_retried_and_then_fails() -> None:
+def test_a_truncated_page_is_retried_and_then_skipped() -> None:
     broken = reply(b"abc", headers=("Content-Length: 30",), content_length=False)
     with site({"/": html("/a"), "/a": broken}) as web:
-        error = enumeration_failure(create_connector(web))
+        _, [skip], terminal = drain_all(create_connector(web).enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
-    assert "再試行の上限" in error.message
+    assert (skip.reason, terminal) == (R.UNREACHABLE, Completed())
+    assert "再試行の上限" in skip.message
     assert web.requested_paths == ["/", "/a", "/a", "/a"]
 
 
@@ -372,12 +389,12 @@ def test_temporary_failures_are_retried_without_counting_against_max_pages() -> 
     assert web.requested_paths == ["/", "/a", "/a", "/a"]
 
 
-def test_a_retry_after_over_the_limit_fails_without_retrying() -> None:
+def test_a_retry_after_over_the_limit_is_skipped_without_retrying() -> None:
     limited = error_status("429 Too Many Requests", headers=("Retry-After: 3600",))
     with site({"/": html("/a"), "/a": limited}) as web:
-        error = enumeration_failure(create_connector(web))
+        _, [skip], terminal = drain_all(create_connector(web).enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
+    assert (skip.reason, terminal) == (R.UNREACHABLE, Completed())
     assert web.requested_paths == ["/", "/a"]
 
 
@@ -626,7 +643,7 @@ def test_an_unavailable_robots_txt_fails_the_enumeration() -> None:
     assert web.requested_paths == []
 
 
-def test_an_unavailable_robots_txt_of_a_redirect_target_fails_the_enumeration() -> None:
+def test_an_unavailable_robots_txt_of_a_redirect_target_is_skipped() -> None:
     def robots_of(exchange) -> None:
         is_other = exchange.request.headers["Host"].startswith("other.test")
         status = "500 Internal Server Error" if is_other else "404 Not Found"
@@ -635,10 +652,12 @@ def test_an_unavailable_robots_txt_of_a_redirect_target_fails_the_enumeration() 
     with site({"/robots.txt": robots_of, "/": html("/a")}) as web:
         web.pages["/a"] = redirect(web.url("/x", host="other.test"))
         include = [web.url("/"), web.url("/", host="other.test")]
-        error = enumeration_failure(create_connector(web, include_prefixes=include))
+        connector = create_connector(web, include_prefixes=include)
+        _, [skip], terminal = drain_all(connector.enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
-    assert "robots.txt を取得できない" in error.message
+    assert (skip.reason, terminal) == (R.ROBOTS_UNAVAILABLE, Completed())
+    assert "robots.txt を取得できない" in skip.message
+    assert skip.display_name == web.url("/a")
     assert web.requested_paths == ["/", "/a"]
 
 
@@ -911,12 +930,15 @@ def test_only_urls_robots_disallows_left_at_max_pages_still_counts_as_truncated(
     assert terminal == Completed(truncated_at_page_limit=2)
 
 
-def test_a_page_within_max_pages_that_cannot_be_judged_still_fails_the_enumeration() -> None:
+def test_a_skipped_page_counts_against_max_pages_and_can_be_truncated_too() -> None:
     pages = {"/": html("/a", "/b"), "/a": error_status("500 Internal Server Error"), "/b": html()}
     with site(pages) as web:
-        error = enumeration_failure(create_connector(web, max_pages=2))
+        refs, [skip], terminal = drain_all(create_connector(web, max_pages=2).enumerate())
 
-    assert error.category is C.ENUMERATION_INCOMPLETE
+    assert terminal == Completed(truncated_at_page_limit=2)
+    assert paths_of(web, refs) == ["/"]
+    assert skip.reason is R.UNREACHABLE
+    assert web.requested_paths == ["/", "/a"]
 
 
 @pytest.mark.parametrize(
@@ -964,8 +986,8 @@ def test_logs_the_urls_excluded_by_the_form_rules_once_each_without_urls(caplog)
 
 def test_logs_the_summary_once_when_the_enumeration_fails(caplog) -> None:
     caplog.set_level(logging.INFO)
-    with site({"/": html(DEEP_PATH, "/a"), "/a": error_status("403 Forbidden")}) as web:
-        stream = create_connector(web).enumerate()
+    with site({"/": html(DEEP_PATH), "/a": error_status("403 Forbidden")}) as web:
+        stream = create_connector(web, "/", "/a").enumerate()
         drain(stream)
         drain(stream)
         stream.close()

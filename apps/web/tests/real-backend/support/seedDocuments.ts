@@ -42,7 +42,7 @@ export const CRAWLED_SOURCE_DOCUMENTS: readonly SeedDocument[] = [
  * 登録は note-1・note-2・broken.pdf の 3 件(broken.pdf は抽出失敗でも、タイトルとメタデータで登録される)。
  */
 export const CRAWLED_SOURCE_EXPECTED = {
-  jobStatus: 'partially_succeeded',
+  jobStatus: 'succeeded',
   registration: {
     enumerated_count: 5,
     created_count: 3,

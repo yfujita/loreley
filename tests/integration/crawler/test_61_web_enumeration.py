@@ -1,10 +1,11 @@
-"""CIT-70〜CIT-76: Web Connector の列挙の失敗と、リトライ・上限・期限(connector-web 13.4)。
+"""CIT-70〜CIT-78: Web Connector の列挙の失敗と、リトライ・上限・期限(connector-web 13.4)。
 
 目的:
-    列挙が不完全に終わったとき(一時的でない障害、範囲外への転送)に、ジョブが `failed` になって
-    既存の文書が削除されないことと、一時的な障害はリトライで回復することを、実 Indexer とテスト用の
-    HTTP サーバで確かめる。`max_pages` に達した列挙は例外で、打ち切って完了し、通常の成功と同じように
-    削除の判断が行われることを確かめる。
+    起点以外のページを判定できないときは、そのページだけを飛ばして列挙を続け、件数と対象がジョブ記録の
+    警告に残ることと、一時的な障害はリトライで回復することを、実 Indexer とテスト用の HTTP サーバで
+    確かめる。飛ばしたページの既存の文書は、通常の期限と割合ルールに従って削除されうる。起点の失敗と、
+    失敗が続くときは、ジョブが `failed` になって何も削除されない。`max_pages` に達した列挙は、打ち切って
+    完了し、通常の成功と同じように削除の判断が行われる。
 
     「削除されない」は、全文書を期限切れにしてから失敗するクロールを実行して確かめる
     (期限内の文書は、列挙が誤って完了しても削除されないので、確認にならない)。
@@ -13,14 +14,23 @@
     - connector-web-v0.4.md 6.3(robots)、7.3〜7.6(ペーシング・期限・リトライ・リダイレクト)、
       8章(判定表)、13.4(結合テストのケース 5〜7・9・10・18)
     - connector-web-v0.6.md 6.5・6.8(`max_pages` による打ち切り)、13.4(ケース 14a〜14d)
+    - connector-web-v0.8.md 6.9(ページのスキップ)、8.2、13.4
+    - crawler-architecture-v0.9.md 3.3.1(警告)、6.3(連続の上限)
 
 扱うシナリオ: CIT-70(一時的な失敗)、CIT-71(継続的な失敗)、CIT-72(`Retry-After`)、
-CIT-73(範囲外への転送・ループ)、CIT-74(robots.txt)、CIT-75(`max_pages`)、CIT-76(期限)
+CIT-73(範囲外への転送・ループ)、CIT-74(robots.txt)、CIT-75(`max_pages`)、CIT-76(期限)、
+CIT-77(飛ばしたページの文書の削除)、CIT-78(連続の失敗)
 """
 
 import pytest
 
-from support import CrawlerApi, OpenSearchProbe, poll_until, run_crawl
+from support import (
+    CrawlerApi,
+    OpenSearchProbe,
+    enumeration_skip_warning,
+    poll_until,
+    run_crawl,
+)
 from web_support import (
     OTHER_HOST,
     ROBOTS_HOST,
@@ -42,6 +52,8 @@ SLOW_RESPONSE_SECONDS = 5.0
 REQUEST_DEADLINE_SECONDS = 10.0
 # 最初の 1 回を含む試行の回数(Crawler の既定)。
 MAX_ATTEMPTS = 3
+# 列挙を打ち切る、連続の失敗の件数(Crawler の既定)。
+CONSECUTIVE_SKIP_LIMIT = 20
 # 起点と、起点からリンクする 4 ページ(上限の内と外に分けるサイト)。幅優先なので、この順に要求する。
 FIVE_PAGES = ("index.html", "a.html", "b.html", "c.html", "d.html")
 
@@ -110,42 +122,49 @@ def test_transient_failures_during_the_enumeration_are_retried(
 
 
 @pytest.mark.parametrize(
-    ("failure", "detail", "attempts"),
+    ("failure", "reason", "attempts"),
     [
-        pytest.param(respond(503), "HTTP 503", MAX_ATTEMPTS, id="503-continues"),
-        pytest.param(respond(403), "HTTP 403", 1, id="403-in-scope"),
+        pytest.param(respond(503), "unreachable", MAX_ATTEMPTS, id="503-continues"),
+        pytest.param(respond(403), "access_denied", 1, id="403-in-scope"),
         pytest.param(
-            html_page(delay_secs=SLOW_RESPONSE_SECONDS), "timeout", MAX_ATTEMPTS, id="timeout"
+            html_page(delay_secs=SLOW_RESPONSE_SECONDS),
+            "unreachable",
+            MAX_ATTEMPTS,
+            id="timeout",
         ),
     ],
 )
-def test_a_persistent_failure_fails_the_job_and_deletes_nothing(
+def test_a_persistently_failing_page_is_skipped_and_the_crawl_continues(
     crawler_api: CrawlerApi,
     opensearch: OpenSearchProbe,
     web_site: WebSite,
     source_id: str,
     failure: Response,
-    detail: str,
+    reason: str,
     attempts: int,
 ) -> None:
     """【何を確認するか】(ケース 6)
-    範囲内のページが 503 を返し続ける・403・タイムアウトのとき、ジョブが `failed` になり、期限切れの
-    既存の文書が削除されないこと。
+    起点以外のページが 503 を返し続ける・403・タイムアウトのとき、そのページを飛ばして後のページを
+    取り込み、ジョブが `succeeded` になって、警告に件数・分類・対象が残ること。
 
     【期待する結果とその根拠】
-    列挙の失敗(`enumeration_incomplete`。8.2)。503 とタイムアウトは 3 回まで試し、403 は
-    リトライしない(7.5)。
+    503 とタイムアウトは 3 回まで試してから、403 は再試行せずに飛ばす(7.5・8.2)。
     """
-    document_ids = _crawl_three_pages(crawler_api, opensearch, web_site)
-    web_site.define("b.html", failure)
-    requests_before = len(web_site.requests_to("b.html"))
+    web_site.define("index.html", html_page("broken.html", "after.html"))
+    web_site.define("broken.html", failure)
+    web_site.define("after.html", html_page(text="page after the broken one"))
+    register_web_source(crawler_api, source_id, [web_site.url("index.html")])
 
-    job = run_crawl_that_fails(
-        crawler_api, opensearch, source_id, "enumeration_incomplete:", detail
+    job = run_crawl(crawler_api, opensearch, source_id)
+
+    assert len(web_site.requests_to("broken.html")) == attempts
+    assert job["warnings"] == [enumeration_skip_warning(reason, [web_site.url("broken.html")])], (
+        job["warnings"]
     )
-
-    assert len(web_site.requests_to("b.html")) - requests_before == attempts
-    assert_nothing_was_deleted(opensearch, job, document_ids)
+    assert set(indexed_documents(opensearch, source_id)) == {
+        web_site.url("index.html"),
+        web_site.url("after.html"),
+    }
 
 
 def test_retry_after_of_a_429_is_waited_before_the_next_request(
@@ -171,38 +190,126 @@ def test_retry_after_of_a_429_is_waited_before_the_next_request(
     assert waited_secs >= 2.0, f"Retry-After must be honoured: waited {waited_secs}s"
 
 
-@pytest.mark.parametrize(
-    ("kind", "detail"),
-    [("out_of_scope", "範囲外へ転送された"), ("loop", "リダイレクトがループした")],
-    ids=["out_of_scope", "loop"],
-)
-def test_a_redirect_out_of_scope_or_in_a_loop_fails_the_job_and_deletes_nothing(
+@pytest.mark.parametrize("kind", ["out_of_scope", "loop"])
+def test_a_redirect_out_of_scope_or_in_a_loop_is_skipped_and_the_crawl_continues(
     crawler_api: CrawlerApi,
     opensearch: OpenSearchProbe,
     web_site: WebSite,
     source_id: str,
     kind: str,
-    detail: str,
 ) -> None:
     """【何を確認するか】(ケース 9)
-    範囲内のページが範囲外へ転送される(一時的な SSO の障害を模す)・リダイレクトがループすると、
-    ジョブが `failed` になり、期限切れの既存の文書が削除されないこと。
+    起点以外のページが範囲外へ転送される(SSO の障害を模す)・リダイレクトがループすると、そのページを
+    飛ばして後のページを取り込み、ジョブが `succeeded` になること。範囲外の転送先には通信しないこと。
 
     【期待する結果とその根拠】
-    判定できないので列挙の失敗にする(8.2。確定 CW-K-15)。範囲外の転送先には通信しない(7.6)。
+    判定できないので飛ばす(分類は `redirect_refused`。8.2)。範囲外の転送先には通信しない(7.6)。
+    """
+    web_site.define("index.html", html_page("moved.html", "after.html"))
+    web_site.define("after.html", html_page(text="page after the moved one"))
+    if kind == "out_of_scope":
+        web_site.define("moved.html", redirect(web_site.url("login", host=OTHER_HOST)))
+    else:
+        web_site.define("moved.html", redirect("loop.html"))
+        web_site.define("loop.html", redirect("moved.html"))
+    register_web_source(crawler_api, source_id, [web_site.url("index.html")])
+
+    job = run_crawl(crawler_api, opensearch, source_id)
+
+    assert web_site.requests_to("moved.html"), "the positive control: the requests are recorded"
+    assert not any(request["host"] == OTHER_HOST for request in web_site.requests())
+    assert job["warnings"] == [
+        enumeration_skip_warning("redirect_refused", [web_site.url("moved.html")])
+    ], job["warnings"]
+    assert set(indexed_documents(opensearch, source_id)) == {
+        web_site.url("index.html"),
+        web_site.url("after.html"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("broken_names", "deletion_status", "remaining_names"),
+    [
+        pytest.param(("b.html",), "deleted", ("index.html", "a.html"), id="within-ratio"),
+        pytest.param(
+            ("a.html", "b.html"),
+            "skipped_by_ratio",
+            ("index.html", "a.html", "b.html"),
+            id="over-ratio",
+        ),
+    ],
+)
+def test_documents_of_skipped_pages_are_deleted_only_within_the_ratio_rule(
+    crawler_api: CrawlerApi,
+    opensearch: OpenSearchProbe,
+    web_site: WebSite,
+    source_id: str,
+    broken_names: tuple[str, ...],
+    deletion_status: str,
+    remaining_names: tuple[str, ...],
+) -> None:
+    """【何を確認するか】(CIT-77)
+    飛ばしたページの期限切れの文書は、削除の割合が閾値以下なら削除され、超えれば削除されないこと。
+
+    【前提と手順】
+    3 ページをクロールする → 全文書を期限切れにする → 1 ページまたは 2 ページを 403 にして再クロール
+    する。
+
+    【期待する結果とその根拠】
+    飛ばしがあっても列挙は完了するので、削除の判断は通常どおり行う(13.4)。対象 1 件 / 3 件は閾値 0.5
+    以下なので削除し、2 件 / 3 件は超えるので `skipped_by_ratio`。どちらもジョブは `succeeded`。
+    """
+    _crawl_three_pages(crawler_api, opensearch, web_site)
+    for name in broken_names:
+        web_site.define(name, respond(403))
+
+    job = run_crawl(crawler_api, opensearch, source_id)
+
+    assert job["warnings"] == [
+        enumeration_skip_warning("access_denied", [web_site.url(name) for name in broken_names])
+    ], job["warnings"]
+    result = opensearch.fetch_deletion_result(job["job_id"])
+    assert result is not None and result["status"] == deletion_status, result
+    assert (result["target_count"], result["denominator"]) == (len(broken_names), 3), result
+    assert set(indexed_documents(opensearch, source_id)) == {
+        web_site.url(name) for name in remaining_names
+    }
+
+
+def test_consecutive_failures_fail_the_job_and_delete_nothing(
+    crawler_api: CrawlerApi, opensearch: OpenSearchProbe, web_site: WebSite, source_id: str
+) -> None:
+    """【何を確認するか】(CIT-78)
+    起点以外のページが 20 件続けて失敗すると、ジョブが `failed` になって列挙をそこで打ち切り、期限切れの
+    既存の文書が削除されないこと。それまでに飛ばした件数は警告に残ること。
+
+    【前提と手順】
+    3 ページをクロールする → 全文書を期限切れにする → 起点のリンクを `a.html` と 403 の 21 ページに
+    して再クロールする(`b.html` はリンクされなくなり、列挙が完了すれば削除の対象になる)。
+
+    【期待する結果とその根拠】
+    サイト全体の障害とみなして打ち切る(architecture 6.3)。20 件目で止まり、21 件目は要求しない。
     """
     document_ids = _crawl_three_pages(crawler_api, opensearch, web_site)
-    if kind == "out_of_scope":
-        web_site.define("b.html", redirect(web_site.url("login", host=OTHER_HOST)))
-    else:
-        web_site.define("b.html", redirect("loop.html"))
-        web_site.define("loop.html", redirect("b.html"))
+    broken_names = [f"broken{number:02}.html" for number in range(CONSECUTIVE_SKIP_LIMIT + 1)]
+    web_site.define("index.html", html_page("a.html", *broken_names))
+    for name in broken_names:
+        web_site.define(name, respond(403))
 
     job = run_crawl_that_fails(
-        crawler_api, opensearch, source_id, "enumeration_incomplete:", detail
+        crawler_api,
+        opensearch,
+        source_id,
+        "enumeration_incomplete:",
+        f"列挙中のエラーが {CONSECUTIVE_SKIP_LIMIT} 件続いた",
     )
 
-    assert not any(request["host"] == OTHER_HOST for request in web_site.requests())
+    skipped_names = broken_names[:CONSECUTIVE_SKIP_LIMIT]
+    assert all(len(web_site.requests_to(name)) == 1 for name in skipped_names)
+    assert web_site.requests_to(broken_names[CONSECUTIVE_SKIP_LIMIT]) == []
+    assert job["warnings"] == [
+        enumeration_skip_warning("access_denied", [web_site.url(name) for name in skipped_names])
+    ], job["warnings"]
     assert_nothing_was_deleted(opensearch, job, document_ids)
 
 

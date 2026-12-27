@@ -16,7 +16,7 @@
 - **他モジュールとの関係**: Indexer と HTTP で直接通信する(メッセージブローカーなし)。OpenSearch の `loreley-sources`(データソース設定。Crawler だけが書く)と `loreley-jobs`(ジョブ・ロック・スキップ記録・原本サイズ超過記録。Crawler が書く。メンテナンスフラグは**読み取りのみ**)に読み書きする。検索インデックスと `loreley-deletions` は読まない・書かない(Indexer だけが書く)。**索引とマッピングは作らない**(作成は `opensearch-init`。9 章)
 - **削除の判断・実行はしない**: 削除は Indexer の Deletion Manager が行う。Crawler は終了通知(列挙の完了と件数)を送り、結果を確認するだけ
 - **Web サイトの取り込み**: 設定・使い方・既知の制約は 11 章。infra の前提作業(9 章)と結合テスト(8 章)は、別タスクで実施した
-- **現在のステータス**: 単体テストに加え、結合テスト(`tests/integration/crawler`。compose で実 OpenSearch・実 Indexer・実 FileSystem(Docker の bind mount)に接続。2026-11-16 に OpenSearch 3.9.0 で 13 件成功(結果記録の時点)。その後テストを足し、現在は 17 件で、2026-12-02 に 17 passed。結果は `docs/v0.x/test-results/crawler-integration.md`)を実施した。主要フロー・件数照合・TTL 削除・ソース削除・メンテナンスフラグは実機で確認済み。**権限エラー(`skip` 記録・`partially_succeeded`)・10,001 件超・並行時の原子性・`docker stop`・起動時の回復・実 NFS/SMB などは未実施**(8 章)。infra の前提作業(索引定義・compose の `crawler` サービス)は済み(9 章)
+- **現在のステータス**: 単体テストに加え、結合テスト(`tests/integration/crawler`。compose で実 OpenSearch・実 Indexer・実 FileSystem(Docker の bind mount)に接続。2026-11-16 に OpenSearch 3.9.0 で 13 件成功(結果記録の時点)。その後テストを足し、現在は 18 件で、2026-12-27 に全件成功。結果記録は `docs/v0.x/test-results/crawler-integration.md`)を実施した。主要フロー・件数照合・TTL 削除・ソース削除・メンテナンスフラグは実機で確認済み。**権限エラー(`skip` 記録)・10,001 件超・並行時の原子性・`docker stop`・起動時の回復・実 NFS/SMB などは未実施**(8 章)。infra の前提作業(索引定義・compose の `crawler` サービス)は済み(9 章)
 
 ## 2. 構成
 
@@ -78,7 +78,7 @@ docker run --restart unless-stopped \
 - **認証がないので、外部に公開しない**(1 章)。上の例は、ポートを publish していない。Crawler の HTTP API を呼ぶ側(Admin API など)と同じ Docker ネットワークに置く。ホストから確認するなら、ループバックだけに publish する(`-p 127.0.0.1:8001:8001`)。`0.0.0.0` への publish(`-p 8001:8001`)はしない
 - `--rm` は、再起動ポリシーと併用できない(Docker がエラーにする)ので付けていない。`--network` は、`http://opensearch:9200` のような名前を解決するために指定する
 - **`FileSystem Connector` が読むディレクトリは `:ro` でマウントする**(上の例の `-v ...:ro`)。Crawler は検索対象のファイルを書き換えない。マウント先のパスは、データソース設定の `connector_config` の `root` に書く(Connector 文書 `connector-file-system-v0.3.md`。5 章の例)
-- **マウントしたファイルの権限**: Crawler は uid/gid 10001 で動く。マウントするディレクトリ・ファイルは、uid 10001(または others)が読める権限にする(ディレクトリは実行権限も)。ディレクトリが `0700`(他の所有者)だと列挙が失敗し、`0600` のファイルは `fetch_permission_denied` で、その文書だけスキップ(記録を残す)になる。ホスト側の権限を変えたくなければ、compose の `user:`(`docker run --user`)で、ファイルの所有者に合わせる
+- **マウントしたファイルの権限**: Crawler は uid/gid 10001 で動く。マウントするディレクトリ・ファイルは、uid 10001(または others)が読める権限にする(ディレクトリは実行権限も)。`root` が読めなければ(他の所有者の `0700` など)ジョブが失敗し、配下のディレクトリが読めなければ、そのディレクトリをスキップする(ジョブの警告 `enumeration_errors_skipped`)。`0600` のファイルは `fetch_permission_denied` で、その文書だけスキップ(記録を残す)になる。ホスト側の権限を変えたくなければ、compose の `user:`(`docker run --user`)で、ファイルの所有者に合わせる
 - OpenSearch に到達できない・設定が不正だと、起動時の処理(6 章)が失敗してプロセスが異常終了(終了コード非 0)する。再起動ポリシー(`--restart unless-stopped` など)を付ける。Compose なら、OpenSearch の `depends_on`(`condition: service_healthy`)と、索引を作る `opensearch-init` の正常終了(`service_completed_successfully`)で起動を待たせる。Indexer の起動は待たない(接続エラーはリトライの対象。arch 2.4)
 - イメージは Python 3.12(slim。ベースイメージはタグとダイジェストで固定。Indexer と同じ値。運用は `Dockerfile` の冒頭のコメント)で、依存は `uv.lock` から入れる(dev 依存は含まない)。**非 root(uid 10001、ユーザー名 `crawler`)** で動く。ビルドツールは最終イメージに含まれない
 - コンテナでは `LORELEY_CRAWLER_HTTP_HOST=0.0.0.0` が設定済み(既定の `127.0.0.1` では外から届かない)。`LORELEY_CRAWLER_HTTP_PORT` を変えたら、公開するポートも合わせる
@@ -167,7 +167,7 @@ Indexer のリクエストの上限(超えるとリクエスト全体が 400 に
 | `CHUNK_SIZE` | `500` | チャンクの文書数 |
 | `LAST_SEEN_MAX_IDS` | `500` | 1 回の `last-seen` の `document_ids` の件数 |
 | `BATCH_MAX_DOCUMENTS` / `BATCH_MAX_RAW_BYTES` | `20` / `33554432`(32 MiB) | バッチ登録 1 回の文書数・原本の合計バイト数 |
-| `CONSECUTIVE_SKIP_LIMIT` | `20` | 連続スキップでジョブを `failed` にする件数 |
+| `CONSECUTIVE_SKIP_LIMIT` | `20` | 連続スキップでジョブを `failed` にする件数。列挙・取得・登録の 3 つの段階に同じ値を使い、段階ごとに別々に数える。失敗理由は、列挙が `enumeration_failed`、取得・登録が `skip_limit_exceeded` |
 | `INVALID_ID_EXAMPLE_LIMIT` | `20` | 識別子エラーの例として記録する件数 |
 | `FINISH_ID_LIST_WARNING_THRESHOLD` | `8000` | 終了通知の ID 一覧(スキップ・サイズ超過)の合算件数の警告閾値 |
 | `POLLING_INTERVAL_SECONDS` / `POLLING_TIMEOUT_SECONDS` / `POLLING_MAX_CONSECUTIVE_FAILURES` | `5.0` / `1800.0` / `3` | 削除結果(Status)のポーリング |
@@ -205,6 +205,7 @@ Indexer のリクエストの上限(超えるとリクエスト全体が 400 に
 - 設定の取得・一覧、ジョブの状態の取得、メンテナンスフラグの操作、設定レコードだけの削除の API はない(ジョブ状態・削除結果は、Admin API が `loreley-jobs`・`loreley-deletions` を読み取りのみで直接読む設計。api 1章)。**データソース設定の取得・一覧の経路は未決**(CAPI-U-2)。確認の手段は 6 章の curl の例(OpenSearch への直接の読み取り)
 - 取り消しの対象は `crawl` ジョブだけ。`source_delete` ジョブは状態を問わず 409 `job_not_cancellable`(終了済みのジョブは 409 `job_already_finished`、存在しなければ 404 `job_not_found`)。ロック解放は**実行中でない**ロック(リース切れ・孤児ロック)だけで、実行中のジョブのロックは 409 `lock_in_use`(api 4.2・4.3)
 - 定期起動は Scheduler が内部で行い、API ではない。定期起動は `force_delete`・`rewrite_mode` を常に `false` にする
+- **クロールのジョブの `succeeded` と `partially_succeeded`**: `partially_succeeded` は、識別子エラー(`invalid_external_id`)があるときだけ。列挙・取得・登録のスキップだけなら `succeeded` で、スキップは登録結果の `skipped_count`(取得・登録)と、ジョブの警告 `enumeration_errors_skipped`(列挙)で確認する
 
 ### 最初の一歩: データソースの登録とクロールの起動
 
@@ -312,7 +313,8 @@ WARNING loreley_crawler.crawl.fetch_stage [job_id=J source_id=S stage=fetch] doc
 
 - 取得のスキップ(分類・試行回数・対象・説明)
 - 原本サイズ超過(Crawler が検出したもの。スキップではない)
-- 列挙の失敗
+- 列挙中のスキップ(分類・連続の件数・対象・説明)。1 件につき 1 行
+- 列挙の失敗(起点の失敗などで、列挙が終わったときだけ)
 - ソースを開けない失敗(分類だけ。詳細はジョブ記録の `failure_detail`)
 - 列挙中の、その他の 4xx(Web。文書にしない)
 
@@ -372,7 +374,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 ## 8. fake だけでは検証できないこと(結合テストの結果と持ち越し)
 
-**単体テストは fake・スタブ・一時ディレクトリで通っているが、次は実 OpenSearch・実 Indexer・実機のファイルシステム・実コンテナでしか確認できない。** 結合テスト(`tests/integration/crawler`。compose で OpenSearch・Indexer・Crawler を起動して行う。arch 12 章)を 2026-11-16 に OpenSearch 3.9.0 で実施し(13 件成功。その後テストを足し、現在は 17 件で、2026-12-02 に 17 passed。手順は `tests/integration/crawler/README.md`、結果は `docs/v0.x/test-results/crawler-integration.md`)、確認できた項目と、**未確認・未実施のまま残る項目**を分けて示す(項目別の判定の正本は結果記録の 4.3。同じ項目には同じ語を使う)。
+**単体テストは fake・スタブ・一時ディレクトリで通っているが、次は実 OpenSearch・実 Indexer・実機のファイルシステム・実コンテナでしか確認できない。** 結合テスト(`tests/integration/crawler`。compose で OpenSearch・Indexer・Crawler を起動して行う。arch 12 章)を 2026-11-16 に OpenSearch 3.9.0 で実施し(13 件成功。その後テストを足し、現在は 18 件で、2026-12-27 に全件成功。手順は `tests/integration/crawler/README.md`、結果は `docs/v0.x/test-results/crawler-integration.md`)、確認できた項目と、**未確認・未実施のまま残る項目**を分けて示す(項目別の判定の正本は結果記録の 4.3。同じ項目には同じ語を使う)。
 
 **用語**: 未実施=テストを作っていない / 未確認=実機で見ていない(「一部確認」の項目の、見ていない部分にも使う)。
 
@@ -394,7 +396,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 **実機のファイルシステム(FileSystem Connector)**
 
-- 実際の NFS/SMB での**errno・マウント外れの症状**(集合 T の妥当性)、`st_ino` の信頼性、取得中の変更の検出: **未実施**。Docker Desktop(macOS)の bind mount での列挙・取得は確認し、マウントの可視性の遅れは観測されなかった(10 回)。権限エラー(`fetch_permission_denied`・`skip` 記録・`partially_succeeded`)は**未実施**
+- 実際の NFS/SMB での**errno・マウント外れの症状**(集合 T の妥当性)、`st_ino` の信頼性、取得中の変更の検出: **未実施**。Docker Desktop(macOS)の bind mount での列挙・取得は確認し、マウントの可視性の遅れは観測されなかった(10 回)。権限エラー(`fetch_permission_denied`・`skip` 記録)は**未実施**
 - **ブロッキング I/O 中のスレッド挙動**(CFS-U-4): ハードマウントの停止などで Job Runner が戻らなくなっても、ハートビートが進み続けるか。**未実施**(結合テストを作っていない)。macOS・Linux コンテナ・NFS/SMB のいずれでも未確認。GIL を長く保持する処理の間のハートビートも同じ
 - **実運用イメージの FS エンコーディング**(`python:3.12-slim-bookworm` では UTF-8): **一部確認**(非 ASCII のファイル名は未実施)。`:ro` マウントの実機での動作は、Docker Desktop(macOS)の bind mount で確認した(uid 10001 が 0644 / 0755 のファイルを読めた)
 
@@ -415,7 +417,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 | **既存の環境への反映** | **対応済み**(`loreley-jobs`・`loreley-sources`)。`init-indices.sh` は索引を作り直さないが、`loreley-jobs` と `loreley-sources` には `extend_mapping`(`PUT _mapping`)で、スキーマファイルにあって索引にない項目を足す。既存環境では、更新後に `opensearch-init` を再実行する。**再実行しないと、`loreley-sources`(`dynamic: strict`)に `description` が無いため、説明つきの登録・更新が 500 になる**(OpenSearch の 400 拒否からの導出。Crawler が 500 を返すことまでは実機で確認していない)。`extend_mapping` の実機確認は済み(`tests/integration/crawler/test_01_startup.py` の新規テスト。旧定義の strict の `loreley-sources` が説明つきの書き込みを 400 で拒否し、`init-indices.sh` の再実行で `description` が `text`・`index: false` で足され、strict のまま、説明つきの書き込みが 201 で通る。2026-12-02) |
 | **compose の `crawler` サービス** | **済み**。`deploy/compose/compose.yaml`: イメージの `HEALTHCHECK`(`start-period` 180 秒)を継承、`stop_grace_period: 30s`、検索対象ディレクトリの `:ro` マウント(`CRAWLER_DOCUMENTS_DIR`)、Indexer の上限 6 項目を Indexer と Crawler に同じ変数で受け渡し(4 章)、`JOBS_INDEX_NAME` を Indexer・`opensearch-init`・Crawler で同値、ループバックのみ publish。実行中のジョブがある状態での `docker stop` は未実施(8 章) |
 | **OpenSearch の `action.auto_create_index` の無効化の判断** | **未対応のまま**。OpenSearch 3.9.0 は、存在しない索引への書き込みで索引を自動作成する(実機の使い捨て確認)。Crawler は索引を作らない前提のため、`opensearch-init` が作る前に Crawler が書くと、意図しないマッピングで索引ができうる(compose では `opensearch-init` の完了を待つので、通常は起きない)。無効化するかは infra 側の判断 |
-| **結合テスト**(8 章) | **済み**(`tests/integration/crawler`。17 件。2026-12-02 に 17 passed)。未確認の項目は 8 章 |
+| **結合テスト**(8 章) | **済み**(`tests/integration/crawler`。18 件。2026-12-27 に全件成功)。未確認の項目は 8 章 |
 | メンテナンスフラグの書き込み手段の確定(arch U-24) | **未決のまま**。現状は 6 章の手動手順(承認済みの案) |
 
 拡張前の `jobs.json`(4 項目だけ)や、`loreley-sources` の索引がない状態で Crawler を動かしたときの挙動は、実機では確認していない(拡張後の定義で結合テストを行ったため)。
@@ -430,6 +432,8 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 - **終了通知 `failed` は、Store 層が使えないと送れない**: 終了通知の内容は、最初の送信の前に Store 層へ保存する。Store 層が使えないと保存できず、送れない。最終状態を記録できなかったジョブは、次回の起動時の回復まで `running` のまま残る(0014 §7)
 - **回復中(`uvicorn.run` の前)の SIGTERM**: 停止処理を通らず、プロセスがそのまま終わる(`main.py` の docstring)。回復は冪等で、`running` のジョブは次回の回復が `failed(crawler_restart)` にする
 - **ロック解放の応答喪失・ロックのない `running` ジョブ**: 管理者のロック解放で、削除の応答が失われると `released` の真偽が曖昧になりうる(孤児ロックのとき)。ロックを削除した後でジョブの更新が Store 異常で失敗すると、ロックのない `running` のジョブが次回の起動時の回復まで残る(ロックがないのでそのソースは新規に受け付けられる。0011 §7)
+- **読めないディレクトリが続くと失敗する(ファイルシステム)**: 列挙で読めないディレクトリは飛ばして続けるが、間に読めるディレクトリ(先を読めたリンクを含む)を挟まずに 20 個(`CONSECUTIVE_SKIP_LIMIT`)続くと、ジョブは `failed`(`enumeration_failed`)になり、何も削除しない。`exclude_patterns` で除く。一時的なエラーは、飛ばす前に再試行する(OS の呼び出し 1 回につき最大 3 回まで試し、再試行は 1 回の列挙で合計 100 回まで)。再試行の間は、新しいログの行が出ない
+- **ディレクトリ以外の失敗(ファイルシステム)**: リンク先を判定できないエントリも飛ばし、連続の件数に入る。走査中に `root` が読めなくなったときと、Crawler の資源の不足(`EMFILE` など)は、飛ばさずにジョブの失敗にする
 - **一覧の上限**: 実行中ジョブとロックの一覧は 10,000 件に達すると例外になる(`lock_list_truncated` など。想定規模では起きない。0011 §7)
 - **`ttl`・`min_delete_count` の範囲**: 設計書は値の範囲を検証しないとしており、`api` は型(整数)だけを検証する。int64 を超える整数は、400 ではなく Store 層の書き込み失敗(500)や Indexer 側の 400 になりうる(0012 §1)。ユーザー判断(2026-11-16)で、範囲外になるケースは考えない(検証を足さない。CAPI-U-11 を解消)
 - **終了通知の ID 一覧による記録の肥大**: `finish_notice`(ID 一覧を含み、最大約 8,000〜10,000 件の SHA-256)をジョブ記録に 2 回書く。HTTP API の応答には ID 一覧を含めない(0015 §6)
@@ -474,7 +478,7 @@ curl -X POST http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
 | `start_urls` | ○ | | 巡回の起点(1〜20 件)。`http`・`https` の絶対 URL。ユーザー情報(`user:pass@`)、フラグメント、空白、セッション ID や認証値のパラメータは含められない |
 | `include_prefixes` | | 起点から導出 | 範囲に含める URL の接頭辞(50 件まで)。指定すると、導出した既定を**置き換える**。`[]` は省略と同じ |
 | `exclude_prefixes` | | `[]` | 範囲から除く接頭辞(100 件まで)。包含より優先する |
-| `login_url_prefixes` | | `[]` | ログイン画面の URL の接頭辞(20 件まで)。ここへの転送は、説明文が「ログイン画面へ転送された」の失敗になる |
+| `login_url_prefixes` | | `[]` | ログイン画面の URL の接頭辞(20 件まで)。ここへの転送は、説明文が「ログイン画面へ転送された」になる(起点の URL ならジョブの失敗、それ以外はそのページのスキップ) |
 | `request_interval_seconds` | | `1.0` | 同じホストへの要求の最小間隔(0.5〜60) |
 | `max_pages` | | `10000` | 1 回の列挙で要求する範囲内の URL の数の上限(1〜100,000)。達すると、そこで打ち切って成功にする(11.2) |
 | `obey_robots` | | `true` | robots.txt・`<meta name="robots">`・`X-Robots-Tag` に従うか。`false` はサイトの管理者の了解を得て使う |
@@ -485,13 +489,20 @@ curl -X POST http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
 
 ### 11.2 失敗と削除
 
-列挙の途中で「存在する・しない」を判定できないものがあると、ジョブは `failed` になり、**何も削除しない**。主な例は、接続の失敗・タイムアウト・429・5xx(列挙中の Connector 内のリトライの後)、401・403、範囲外への転送、リダイレクトのループ、robots.txt を取得できない、解析できない HTML。404・410、対象外の形式、robots の拒否、`noindex` は「文書にしない」で、以前に取り込んだ文書は期限(TTL)の後に削除される。列挙の後の取り直しで `noindex` が見つかった文書は、登録せずに `fetch_not_found` にする。
+列挙の途中で「存在する・しない」を判定できないページは、起点かどうかで扱いが変わる。主な例は、接続の失敗・タイムアウト・429・5xx(列挙中の Connector 内のリトライの後)、401・403、範囲外への転送、リダイレクトのループ、robots.txt を取得できない、解析できない HTML。
 
-- 恒久的に 403 を返すページや、意図して範囲外へ転送するページは、`exclude_prefixes` で除く(ジョブの失敗の説明に URL が出る)
+- **起点の URL**(`start_urls` のどれか)で起きたときと、起点以外の失敗が連続して上限(`CONSECUTIVE_SKIP_LIMIT`。既定 20)に達したときは、ジョブは `failed` になり、**何も削除しない**
+- **起点以外のページ**は、そのページをスキップして続ける。スキップだけならジョブは `succeeded` で、件数・分類・例がジョブの警告 `enumeration_errors_skipped` に残る。**スキップしたページと、そこからしかたどれないページは、以前に取り込んでいれば、期限(TTL)の後に削除されうる**(削除の割合のしきい値と最小件数は働く)
+- Crawler の資源の不足(`EMFILE` など、名前解決のスレッドの上限)は、起点以外のページで起きてもスキップにせず、ジョブの失敗にする
+- 起点と別のオリジンの robots.txt を取得できないと、そのオリジンの URL ごとに取り直してスキップする。これらは要求した URL の数に数えないので、`max_pages` では要求の数と実行時間が抑えられない。正常なページと交互に現れると連続の上限にも達しないので、`exclude_prefixes` などで範囲から外す
+
+404・410、対象外の形式、robots の拒否、`noindex` は「文書にしない」で(スキップに数えない)、以前に取り込んだ文書は期限(TTL)の後に削除される。列挙の後の取り直しで `noindex` が見つかった文書は、登録せずに `fetch_not_found` にする。
+
+- 毎回 403 を返すページや、意図して範囲外へ転送するページは、`exclude_prefixes` で除くと、スキップの件数を減らせる(対象の URL は、ジョブの警告の例と Crawler のログに出る)
 - 1 回のクロールは、要求の数 ×(間隔 + 応答時間)かかる(5,000 ページで約 2 時間の見積もり。実測ではない)。定期起動の間隔と TTL は、これより十分長くする(例: 1 日ごとのクロールに TTL 7 日)
 - `start_urls`・`include_prefixes`・サイトのホスト名やスキームを変えると、文書の識別子が変わる。旧 URL の文書は TTL の後に削除され、その間は新旧が二重に検索される。範囲を狭めると、外れた文書が削除される
 
-**`max_pages` での打ち切り**: 要求した URL の数(robots.txt、転送の各段、リトライは数えない)が `max_pages` に達し、まだ要求していない URL が残るときは、失敗にせず、そこで列挙を打ち切る。ジョブは `succeeded`(スキップなどがあれば `partially_succeeded`)になり、ジョブの警告 `page_limit_reached`(`max_pages`)が残る。見つけた URL の数は、上限にも失敗の条件にもしない。
+**`max_pages` での打ち切り**: 要求した URL の数(robots.txt、転送の各段、リトライは数えない)が `max_pages` に達し、まだ要求していない URL が残るときは、失敗にせず、そこで列挙を打ち切る。ジョブは `succeeded`(識別子エラーがあれば `partially_succeeded`)になり、ジョブの警告 `page_limit_reached`(`max_pages`)が残る。見つけた URL の数は、上限にも失敗の条件にもしない。
 
 - 打ち切るまでに列挙した文書は登録する。削除も通常の成功と同じように行うので、**上限の外の文書は登録されず、以前に登録していれば期限(TTL)の後に削除されうる**(削除の割合のしきい値と最小件数は働く)
 - 残りが robots で拒否される URL だけでも、警告が出ることがある。起点の数が `max_pages` を超えるときは、先頭から `max_pages` 件だけを要求し、残りの起点の設定の誤りはそのクロールでは現れない
@@ -512,14 +523,14 @@ curl -X POST http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
 | `WEB_RETRY_MAX_ATTEMPTS` | `3` | 1〜5 | 列挙中の要求の試行回数(最初の 1 回を含む) |
 | `WEB_RETRY_BACKOFF_INITIAL_SECONDS` / `WEB_RETRY_BACKOFF_MAX_SECONDS` | `1` / `30` | 0.1〜10 / 1〜120 | 列挙中のリトライの待ち |
 | `WEB_RETRY_AFTER_MAX_SECONDS` | `120` | 1〜3600 | 従う `Retry-After` の上限 |
-| `WEB_ENUMERATION_RETRY_BUDGET` | `100` | 0〜10,000 | 1 回の列挙のリトライの総数 |
+| `WEB_ENUMERATION_RETRY_BUDGET` | `100` | 0〜10,000 | 1 回の列挙のリトライの総数。使い切った後は、再試行せずに失敗とする(起点以外はスキップ。使い切ったこと自体では、ジョブを失敗にしない) |
 | `WEB_CRAWL_DELAY_MAX_SECONDS` | `30` | 1〜600 | 従う `Crawl-delay` の上限 |
 | `WEB_ROBOTS_MAX_BYTES` | `524288` | 65536〜4194304 | robots.txt を読む上限 |
 | `WEB_CONTENT_CACHE_MAX_BYTES` | `33554432` | 0〜536870912 | 列挙で読んだ HTML を取得まで保持する上限 |
 | `WEB_CA_BUNDLE_PATH` | 未設定 | 読める絶対パス | 社内 CA の証明書(PEM)。システムの信頼ストアに追加する。証明書の検証は無効にできない |
 | `WEB_DENIED_NETWORKS` | 空 | CIDR のカンマ区切り 100 件まで | 固定の拒否範囲に追加して、接続を拒否する範囲 |
 | `WEB_REQUIRE_SELF_IN_DENIED_NETWORKS` | `false` | 真偽値 | `true` のとき、このホストのアドレス(ループバックを除く)が 1 つも `WEB_DENIED_NETWORKS` に入らなければ起動しない |
-| `WEB_MAX_PENDING_DNS_THREADS` | `4` | 1〜32 | 期限切れの後も残る名前解決のスレッドの上限 |
+| `WEB_MAX_PENDING_DNS_THREADS` | `4` | 1〜32 | 期限切れの後も残る名前解決のスレッドの上限。上限に達すると、特定のホストの名前解決が遅いだけでも、列挙が失敗しうる(スキップにしない) |
 
 ### 11.4 接続先の拒否
 
@@ -543,7 +554,7 @@ curl -X POST http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
 - 固定の拒否範囲は外せない。`100.64.0.0/10` を社内網に使う環境(一部の VPN など)のサイトは取り込めない
 - `?key=<値>`・`?auth=<値>` で秘密を渡す URL は範囲内になり、索引とジョブ記録に残りうる(`key`・`auth` はページの識別に使うサイトがあるため)
 - パスに埋め込まれたトークン(`/share/<token>/`)は判別できない。`exclude_prefixes` で除く。設定値に書くと、そのまま保存される
-- クエリの `;` を含む部分にセッション ID がある URL(`?a=1;jsessionid=x`・`?session=x;a=1`)は、除いて扱うことができないので、要求しない(`;` が区切りかどうかはサーバによる。設定値は登録時に拒否する)。こうしたリンクだけでたどれるページは取り込めない。サイトがこうした URL へ**転送**する場合は、範囲外への転送になり、クロールが失敗する(何も削除しない)。転送元を `exclude_prefixes` で除くと避けられる(転送元が起点の URL のときは、別の起点を指定する。`exclude_prefixes` にクエリは書けない)
+- クエリの `;` を含む部分にセッション ID がある URL(`?a=1;jsessionid=x`・`?session=x;a=1`)は、除いて扱うことができないので、要求しない(`;` が区切りかどうかはサーバによる。設定値は登録時に拒否する)。こうしたリンクだけでたどれるページは取り込めない。サイトがこうした URL へ**転送**する場合は、範囲外への転送になり、転送元のページをスキップする(転送元が起点の URL のときは、クロールが失敗し、何も削除しない)。起点以外の転送元は `exclude_prefixes` で除くとスキップを避けられる(起点のときは、別の起点を指定する。`exclude_prefixes` にクエリは書けない)
 
 **取り込みと削除**
 
@@ -553,10 +564,10 @@ curl -X POST http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
   - 起点以外のページの転送先が robots.txt で拒否されている(ジョブは失敗にしない)
   - ページが、200 で「見つかりません」やログイン画面を返すようになる(検知できない。削除の割合しきい値が最後の防御になる)
 - 起点の URL が文書にならない応答(範囲外への転送、robots の拒否、404 など)を返すと、ジョブは失敗する
-- TLS の終了の通知(close_notify)を送らないサーバが、本文の長さを示さずに応答すると、途中切断とみなして失敗する
+- TLS の終了の通知(close_notify)を送らないサーバが、本文の長さを示さずに応答すると、途中切断とみなす(起点以外はそのページのスキップ、起点はクロールの失敗)
 - 平文の HTTP で本文の長さを示さない応答は、途中で切れても検知できない。切れた先のリンクの文書が削除されうる
 - 閉じられていないコメント・`<script>`・属性値の引用符で HTML の後ろが読めなくなっても、検知できない
-- タグの入れ子が約 256 段に達するページ(`<div>`・`<span>`・`<b>` などの閉じ忘れの積み重ねを含む)や、大きなテキストの塊が合計約 10 MB を超えるページは解析が打ち切られ、1 ページでジョブ全体が失敗する。`exclude_prefixes` で除く
+- タグの入れ子が約 256 段に達するページ(`<div>`・`<span>`・`<b>` などの閉じ忘れの積み重ねを含む)や、大きなテキストの塊が合計約 10 MB を超えるページは解析が打ち切られ、起点以外はそのページのスキップ、起点はクロールの失敗になる。`exclude_prefixes` で除く
 
 **文字コードと未対応の機能**
 

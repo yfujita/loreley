@@ -3,26 +3,38 @@
 呼び出しの規則:
 - 同じ `Connector` への呼び出し(`close` を含む)は、Job Runner のスレッドだけが直列に行う
   (module R9)。並行呼び出しへの対応は要らない。
-- Connector は内部でリトライしない(CI-P-5。列挙中の HTTP 取得は例外。3.1)。失敗は
-  `ConnectorError` で表す。`create` の `interrupt` が真を返したための中断は `ConnectorInterrupted`
-  で表す(失敗ではない)。
+- Connector は内部でリトライしない(CI-P-5。列挙中の HTTP 取得と OS の呼び出しは例外。3.1)。
+  失敗は `ConnectorError` で表す。`create` の `interrupt` が真を返したための中断は
+  `ConnectorInterrupted` で表す(失敗ではない)。
 """
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 
-from loreley_crawler.connectors.interface.models import Completed, DocumentRef, FetchedDocument
+from loreley_crawler.connectors.interface.models import (
+    Completed,
+    DocumentRef,
+    EnumerationSkip,
+    FetchedDocument,
+)
 
 
 class EnumerationStream(ABC):
-    """列挙。0 件以上の `DocumentRef` のあと、必ず `Completed` か `ConnectorError` で終わる。
+    """列挙。0 件以上の `DocumentRef`・`EnumerationSkip` のあと、必ず `Completed` か
+    `ConnectorError` で終わる。
+
+    起点以外の個別の対象を列挙できないときは、対象ごとに `EnumerationSkip` を返して続ける。
+    すべて申告していれば `Completed` にしてよい(interface 3.3 の 2b)。
 
     終端なしで途切れた列挙(`close` された、プロセスが終了した)は完了とみなさない。
     """
 
     @abstractmethod
-    def next(self) -> DocumentRef | Completed:
-        """次の 1 件か、完了の目印を返す。列挙の失敗(Failed)は `ConnectorError` の送出で表す。"""
+    def next(self) -> DocumentRef | EnumerationSkip | Completed:
+        """次の 1 件(文書か、飛ばした対象)か、完了の目印を返す。
+
+        列挙の失敗(Failed)は `ConnectorError` の送出で表す。
+        """
 
     @abstractmethod
     def close(self) -> None:

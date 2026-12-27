@@ -14,6 +14,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from enum import StrEnum
 
+# プロセス・ホストの資源の不足。個別の対象の失敗ではないので、列挙中はスキップにせず失敗にする。
+RESOURCE_EXHAUSTED_ERRNOS = frozenset({errno.EMFILE, errno.ENFILE, errno.ENOMEM})
+
 
 class ErrorCategory(StrEnum):
     CONFIG_INVALID = "config_invalid"

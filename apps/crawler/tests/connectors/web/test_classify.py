@@ -2,9 +2,14 @@
 
 import pytest
 
-from loreley_crawler.connectors.interface import ConnectorError, ErrorCategory
+from loreley_crawler.connectors.interface import (
+    ConnectorError,
+    EnumerationSkipReason,
+    ErrorCategory,
+)
 from loreley_crawler.connectors.web.classify import (
     PageOutcome,
+    PageSkipped,
     Refusal,
     RequestFailure,
     RequestRefused,
@@ -35,23 +40,33 @@ URL = "https://wiki.example/docs/a?page=1"
 DISPLAY_URL = "https://wiki.example/docs/a?…"
 
 C = ErrorCategory
+R = EnumerationSkipReason
 DOCUMENT = PageOutcome.HAS_CONTENT
 SKIP = PageOutcome.NOT_DOCUMENT
 WARN = PageOutcome.NOT_DOCUMENT_WITH_WARNING
 
 
-def enumeration_result(status: int, start_index: int | None) -> PageOutcome | ErrorCategory:
+# 列挙の判定の結果。`PageOutcome` は続行、`ErrorCategory` は列挙の失敗、`EnumerationSkipReason` は
+# そのページのスキップ。
+type Judgement = PageOutcome | ErrorCategory | EnumerationSkipReason
+
+
+def enumeration_result(status: int, start_index: int | None) -> Judgement:
     try:
         return judge_enumeration_status(status, URL, start_index=start_index)
     except ConnectorError as error:
         return error.category
+    except PageSkipped as skipped:
+        return skipped.failure.reason
 
 
-def failure_result(failure: RequestFailure, start_index: int | None) -> PageOutcome | ErrorCategory:
+def failure_result(failure: RequestFailure, start_index: int | None) -> Judgement:
     try:
         return judge_enumeration_failure(failure, URL, start_index=start_index)
     except ConnectorError as error:
         return error.category
+    except PageSkipped as skipped:
+        return skipped.failure.reason
 
 
 def fetch_result(status: int, final_url: str = URL) -> ErrorCategory | None:
@@ -62,7 +77,6 @@ def fetch_result(status: int, final_url: str = URL) -> ErrorCategory | None:
     return None
 
 
-INCOMPLETE = C.ENUMERATION_INCOMPLETE
 UNREACHABLE = C.SOURCE_UNREACHABLE
 
 
@@ -75,31 +89,31 @@ UNREACHABLE = C.SOURCE_UNREACHABLE
         (206, UNREACHABLE, SKIP),
         (404, C.SOURCE_NOT_FOUND, SKIP),
         (410, C.SOURCE_NOT_FOUND, SKIP),
-        (401, C.SOURCE_ACCESS_DENIED, INCOMPLETE),
-        (403, C.SOURCE_ACCESS_DENIED, INCOMPLETE),
-        (407, C.SOURCE_ACCESS_DENIED, INCOMPLETE),
+        (401, C.SOURCE_ACCESS_DENIED, R.ACCESS_DENIED),
+        (403, C.SOURCE_ACCESS_DENIED, R.ACCESS_DENIED),
+        (407, C.SOURCE_ACCESS_DENIED, R.ACCESS_DENIED),
         (400, UNREACHABLE, WARN),
         (405, UNREACHABLE, WARN),
         (406, UNREACHABLE, WARN),
         (414, UNREACHABLE, WARN),
         (418, UNREACHABLE, WARN),
         (451, UNREACHABLE, WARN),
-        (408, UNREACHABLE, INCOMPLETE),
-        (423, UNREACHABLE, INCOMPLETE),
-        (425, UNREACHABLE, INCOMPLETE),
-        (429, UNREACHABLE, INCOMPLETE),
-        (500, UNREACHABLE, INCOMPLETE),
-        (501, UNREACHABLE, INCOMPLETE),
-        (502, UNREACHABLE, INCOMPLETE),
-        (503, UNREACHABLE, INCOMPLETE),
-        (504, UNREACHABLE, INCOMPLETE),
-        (505, UNREACHABLE, INCOMPLETE),
-        (599, UNREACHABLE, INCOMPLETE),
+        (408, UNREACHABLE, R.UNREACHABLE),
+        (423, UNREACHABLE, R.UNREACHABLE),
+        (425, UNREACHABLE, R.UNREACHABLE),
+        (429, UNREACHABLE, R.UNREACHABLE),
+        (500, UNREACHABLE, R.UNREACHABLE),
+        (501, UNREACHABLE, R.UNREACHABLE),
+        (502, UNREACHABLE, R.UNREACHABLE),
+        (503, UNREACHABLE, R.UNREACHABLE),
+        (504, UNREACHABLE, R.UNREACHABLE),
+        (505, UNREACHABLE, R.UNREACHABLE),
+        (599, UNREACHABLE, R.UNREACHABLE),
         # `Location` のない 3xx(`transport` が辿らなかったもの)、1xx。
-        (101, UNREACHABLE, INCOMPLETE),
-        (300, UNREACHABLE, INCOMPLETE),
-        (302, UNREACHABLE, INCOMPLETE),
-        (304, UNREACHABLE, INCOMPLETE),
+        (101, UNREACHABLE, R.OTHER),
+        (300, UNREACHABLE, R.OTHER),
+        (302, UNREACHABLE, R.OTHER),
+        (304, UNREACHABLE, R.OTHER),
     ],
 )
 def test_judges_enumeration_statuses(status: int, start: object, page: object) -> None:
@@ -108,16 +122,18 @@ def test_judges_enumeration_statuses(status: int, start: object, page: object) -
 
 
 FAILURE_ROWS = {
-    FailureKind.CONNECT: UNREACHABLE,
-    FailureKind.TIMEOUT: UNREACHABLE,
-    FailureKind.TRUNCATED: UNREACHABLE,
-    FailureKind.TLS_VERIFICATION: UNREACHABLE,
-    FailureKind.ADDRESS_DENIED: C.SOURCE_ACCESS_DENIED,
-    FailureKind.BAD_RESPONSE: UNREACHABLE,
-    FailureKind.DECODE_ERROR: UNREACHABLE,
-    FailureKind.BODY_TOO_LARGE: UNREACHABLE,
-    FailureKind.REDIRECT_LOOP: UNREACHABLE,
-    FailureKind.TOO_MANY_REDIRECTS: UNREACHABLE,
+    FailureKind.CONNECT: (UNREACHABLE, R.UNREACHABLE),
+    FailureKind.TIMEOUT: (UNREACHABLE, R.UNREACHABLE),
+    FailureKind.TRUNCATED: (UNREACHABLE, R.UNREACHABLE),
+    FailureKind.TLS_VERIFICATION: (UNREACHABLE, R.CONNECTION_NOT_ALLOWED),
+    FailureKind.ADDRESS_DENIED: (C.SOURCE_ACCESS_DENIED, R.CONNECTION_NOT_ALLOWED),
+    FailureKind.BAD_RESPONSE: (UNREACHABLE, R.OTHER),
+    FailureKind.DECODE_ERROR: (UNREACHABLE, R.UNPARSABLE),
+    FailureKind.BODY_TOO_LARGE: (UNREACHABLE, R.UNPARSABLE),
+    FailureKind.REDIRECT_LOOP: (UNREACHABLE, R.REDIRECT_REFUSED),
+    FailureKind.TOO_MANY_REDIRECTS: (UNREACHABLE, R.REDIRECT_REFUSED),
+    # Crawler の側の障害は、起点以外でもスキップにしない。
+    FailureKind.RESOURCE_EXHAUSTED: (UNREACHABLE, C.CONNECTOR_INTERNAL_ERROR),
 }
 
 
@@ -125,26 +141,30 @@ FAILURE_ROWS = {
 def test_judges_enumeration_transport_failures(kind: FailureKind) -> None:
     failure = TransportError(kind, "SomeError", URL)
 
-    assert failure_result(failure, 1) == FAILURE_ROWS[kind]
-    assert failure_result(failure, None) == INCOMPLETE
+    assert (failure_result(failure, 1), failure_result(failure, None)) == FAILURE_ROWS[kind]
 
 
 @pytest.mark.parametrize(
     ("failure", "start", "page"),
     [
-        (RequestRefused(Refusal.OUT_OF_SCOPE), UNREACHABLE, INCOMPLETE),
-        (RequestRefused(Refusal.LOGIN_PAGE), C.SOURCE_ACCESS_DENIED, INCOMPLETE),
+        (RequestRefused(Refusal.OUT_OF_SCOPE), UNREACHABLE, R.REDIRECT_REFUSED),
+        (RequestRefused(Refusal.LOGIN_PAGE), C.SOURCE_ACCESS_DENIED, R.ACCESS_DENIED),
         (RequestRefused(Refusal.ROBOTS_DENIED), C.SOURCE_ACCESS_DENIED, SKIP),
-        (RobotsUnavailable("HTTP 503"), UNREACHABLE, INCOMPLETE),
+        (RobotsUnavailable("HTTP 503"), UNREACHABLE, R.ROBOTS_UNAVAILABLE),
         (
             RobotsUnavailable("x", failure_kind=FailureKind.TLS_VERIFICATION),
             UNREACHABLE,
-            INCOMPLETE,
+            R.ROBOTS_UNAVAILABLE,
         ),
         (
             RobotsUnavailable("x", failure_kind=FailureKind.ADDRESS_DENIED),
             C.SOURCE_ACCESS_DENIED,
-            INCOMPLETE,
+            R.CONNECTION_NOT_ALLOWED,
+        ),
+        (
+            RobotsUnavailable("x", failure_kind=FailureKind.RESOURCE_EXHAUSTED),
+            UNREACHABLE,
+            C.CONNECTOR_INTERNAL_ERROR,
         ),
     ],
 )
@@ -156,8 +176,11 @@ def test_judges_refusals_and_unavailable_robots(
 
 
 def test_judges_unparsable_html() -> None:
-    assert unparsable_html_error(URL, start_index=0).category == UNREACHABLE
-    assert unparsable_html_error(URL, start_index=None).category == INCOMPLETE
+    start = unparsable_html_error(URL, start_index=0)
+    page = unparsable_html_error(URL, start_index=None)
+
+    assert isinstance(start, ConnectorError) and start.category == UNREACHABLE
+    assert isinstance(page, PageSkipped) and page.failure.reason == R.UNPARSABLE
 
 
 @pytest.mark.parametrize(
@@ -226,9 +249,14 @@ def test_uses_the_same_oversize_error_as_the_content_check() -> None:
 
 
 def raised_message(status: int, url: str = URL, start_index: int | None = None) -> str:
-    with pytest.raises(ConnectorError) as error:
+    """起点は列挙の失敗の、起点以外はスキップの説明文。"""
+    try:
         judge_enumeration_status(status, url, start_index=start_index)
-    return error.value.message
+    except ConnectorError as error:
+        return error.message
+    except PageSkipped as skipped:
+        return skipped.failure.message_for(skipped.url)
+    pytest.fail(f"HTTP {status} is judged")
 
 
 def test_describes_a_failure_with_the_fixed_phrase_and_the_displayed_url() -> None:
@@ -277,10 +305,10 @@ def test_never_puts_secrets_or_the_failing_url_in_the_message() -> None:
     requested = "https://wiki.example/a;jsessionid=S3CRET?token=S3CRET"
     failure = TransportError(FailureKind.TIMEOUT, "ReadTimeoutError", "https://other.test/x")
 
-    with pytest.raises(ConnectorError) as error:
+    with pytest.raises(PageSkipped) as skipped:
         judge_enumeration_failure(failure, requested, start_index=None)
 
-    assert error.value.message == (
+    assert skipped.value.failure.message_for(skipped.value.url) == (
         "範囲内のページを判定できない(timeout: ReadTimeoutError、再試行の上限): "
         "https://wiki.example/a;…?…"
     )
@@ -302,6 +330,15 @@ def test_keeps_the_message_within_the_length_limit_on_one_line() -> None:
 CUT_OFF_RESPONSES = {
     "chunked": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\nshort",
     "content-length": b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nshort",
+}
+# 起点以外のページのスキップの理由。展開の失敗は解析できない応答、ほかはその他。
+MALFORMED_SKIP_REASONS = {
+    "invalid-content-length": R.OTHER,
+    "conflicting-content-length": R.OTHER,
+    "corrupt-gzip": R.UNPARSABLE,
+    "six-encodings": R.UNPARSABLE,
+    "header-line": R.OTHER,
+    "status-line": R.OTHER,
 }
 MALFORMED_RESPONSES = {
     "invalid-content-length": b"HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\n",
@@ -347,7 +384,7 @@ def test_fails_a_cut_off_response_after_retries(name: str) -> None:
 
     assert (failure.kind, num_requests) == (FailureKind.TRUNCATED, 3)
     assert failure_result(failure, 0) == UNREACHABLE
-    assert failure_result(failure, None) == INCOMPLETE
+    assert failure_result(failure, None) == R.UNREACHABLE
 
 
 @pytest.mark.parametrize("name", list(MALFORMED_RESPONSES))
@@ -356,7 +393,7 @@ def test_fails_a_malformed_response_without_retry(name: str) -> None:
 
     assert num_requests == 1
     assert failure_result(failure, 0) == UNREACHABLE
-    assert failure_result(failure, None) == INCOMPLETE
+    assert failure_result(failure, None) == MALFORMED_SKIP_REASONS[name]
 
 
 @pytest.mark.parametrize("name", [*CUT_OFF_RESPONSES, *MALFORMED_RESPONSES])
@@ -374,7 +411,7 @@ def test_does_not_count_an_oversized_page_as_cut_off() -> None:
     failure, num_requests = request_failure(response, retrier=new_retrier(), body_limit=10)
 
     assert (failure.kind, num_requests) == (FailureKind.BODY_TOO_LARGE, 1)
-    assert failure_result(failure, None) == INCOMPLETE
+    assert failure_result(failure, None) == R.UNPARSABLE
 
 
 def test_receives_a_refusal_raised_while_following_a_redirect() -> None:
@@ -390,4 +427,4 @@ def test_receives_a_refusal_raised_while_following_a_redirect() -> None:
         )
 
     assert len(server.requests) == 1
-    assert failure_result(refused.value, None) == INCOMPLETE
+    assert failure_result(refused.value, None) == R.REDIRECT_REFUSED

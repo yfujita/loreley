@@ -196,23 +196,17 @@ def test_an_unclassified_os_error_on_the_root_is_raised_as_it_is(tmp_path: Path)
     assert exc_info.value.errno == errno.ENOSPC
 
 
-def test_create_accepts_an_interrupt_and_never_calls_it(tmp_path: Path) -> None:
-    # FS は `interrupt` を受け取って使わない(FS 設計書 10章 #27。CFS-P-32)。
+def test_the_interrupt_is_not_called_by_create_or_fetch(tmp_path: Path) -> None:
+    # `interrupt` を使うのは列挙だけ(FS 設計書 10章 #27。CFS-P-40)。
     write_file(tmp_path, "a.txt")
-    write_file(tmp_path, "docs/b.txt")
     interrupt_calls: list[None] = []
 
     def interrupt() -> bool:
         interrupt_calls.append(None)
-        return True  # 常に真でも、結果は変わらない
+        return True
 
     with_interrupt = FileSystemConnectorType().create(
         SOURCE_ID, {"root": str(tmp_path)}, interrupt=interrupt
-    )
-    without_interrupt = create_connector(tmp_path)
-
-    assert (
-        enumerate_ids(with_interrupt) == enumerate_ids(without_interrupt) == {"a.txt", "docs/b.txt"}
     )
     fetched = with_interrupt.fetch(DocumentRef("a.txt", "a.txt"), max_bytes=1024)
     assert fetched.content == b"content"

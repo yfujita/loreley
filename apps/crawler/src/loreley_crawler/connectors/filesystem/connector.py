@@ -1,10 +1,16 @@
 """FileSystem の `ConnectorType` と `Connector`(FS 設計書 1.3・3.2・9.1)。"""
 
 import codecs
+import random
+import time
 from collections.abc import Callable
 
+from loreley_crawler.common.retry import RandomSource, Sleep
 from loreley_crawler.connectors.filesystem.config import FileSystemConfig, parse_config
-from loreley_crawler.connectors.filesystem.enumeration import FileSystemEnumerationStream
+from loreley_crawler.connectors.filesystem.enumeration import (
+    FileSystemEnumerationStream,
+    OsCallRetrier,
+)
 from loreley_crawler.connectors.filesystem.errors import describe_path, translating_root_errors
 from loreley_crawler.connectors.filesystem.fetch import fetch_document
 from loreley_crawler.connectors.filesystem.fs_ops import FsOps, OsFsOps
@@ -31,11 +37,17 @@ class FileSystemConnector(Connector):
         fs: FsOps,
         settings: FileSystemSettings,
         root_real: str | None,
+        interrupt: Callable[[], bool] | None,
+        sleep: Sleep,
+        random_source: RandomSource,
     ) -> None:
         self._config = config
         self._fs = fs
         self._settings = settings
         self._root_real = root_real
+        self._interrupt = interrupt
+        self._sleep = sleep
+        self._random_source = random_source
 
     def enumerate(self) -> EnumerationStream:
         return FileSystemEnumerationStream(
@@ -43,6 +55,11 @@ class FileSystemConnector(Connector):
             fs=self._fs,
             root_real=self._root_real,
             path_max_chars=self._settings.message_path_max_chars,
+            retrier=OsCallRetrier(
+                interrupt=self._interrupt,
+                sleep=self._sleep,
+                random_source=self._random_source,
+            ),
         )
 
     def fetch(self, ref: DocumentRef, max_bytes: int) -> FetchedDocument:
@@ -53,11 +70,20 @@ class FileSystemConnector(Connector):
 
 
 class FileSystemConnectorType(ConnectorType):
-    """`fs_ops` は OS 呼び出しの窓口(既定は `os`。テストは偽の `FsOps` を渡す。module CM-P-9)。"""
+    """`fs_ops` は OS 呼び出しの窓口(既定は `os`。テストは偽の `FsOps` を渡す。module CM-P-9)。
+    `sleep`・`random_source` は、列挙中の再試行の待ちとジッタ(テスト用)。
+    """
 
     def __init__(
-        self, fs_ops: FsOps | None = None, settings: FileSystemSettings | None = None
+        self,
+        fs_ops: FsOps | None = None,
+        settings: FileSystemSettings | None = None,
+        *,
+        sleep: Sleep = time.sleep,
+        random_source: RandomSource = random.random,
     ) -> None:
+        self._sleep = sleep
+        self._random_source = random_source
         self._fs = fs_ops if fs_ops is not None else OsFsOps()
         self._settings = settings if settings is not None else FileSystemSettings()
 
@@ -73,8 +99,7 @@ class FileSystemConnectorType(ConnectorType):
     ) -> Connector:
         """ルートを確認する(3.2)。失敗は、開始通知の前にジョブを `failed` にする根拠になる。
 
-        `interrupt` は使わない。走査は 1 件ごとに戻り待ちを含まないので、共通処理の確認点で
-        取り消しが反映される(FS 文書 9.1。CFS-P-32)。
+        `interrupt` は列挙だけで使う(再試行の待ちで `next()` が戻らないことがあるため。FS 9.1)。
         """
         config = parse_config(connector_config, self._settings)
         self._check_filesystem_encoding()
@@ -97,6 +122,9 @@ class FileSystemConnectorType(ConnectorType):
             fs=self._fs,
             settings=self._settings,
             root_real=root_real,
+            interrupt=interrupt,
+            sleep=self._sleep,
+            random_source=self._random_source,
         )
 
     def _check_filesystem_encoding(self) -> None:

@@ -13,13 +13,12 @@ from loreley_crawler.connectors.filesystem import FileStat
 from loreley_crawler.connectors.interface import (
     Completed,
     ConnectorError,
-    ErrorCategory,
-    ErrorScope,
-    RetryHint,
+    EnumerationSkipReason,
 )
 from tests.connectors.filesystem.support import (
     create_connector,
     drain,
+    drain_all,
     enumerate_ids,
     enumeration_failure,
     run_with_deadline,
@@ -172,16 +171,15 @@ def test_an_excluded_directory_is_never_opened(tmp_path: Path) -> None:
 
 
 @skip_if_root
-def test_excluding_an_unreadable_directory_avoids_the_failure(tmp_path: Path) -> None:
+def test_excluding_an_unreadable_directory_avoids_the_skip(tmp_path: Path) -> None:
     write_file(tmp_path, "keep.md")
     write_file(tmp_path, "locked/a.md")
     (tmp_path / "locked").chmod(0o000)
     try:
         assert enumerate_ids(create_connector(tmp_path, exclude_patterns=["locked"])) == {"keep.md"}
-        # 除外しなければ、読めないディレクトリは列挙の失敗になる(#12)。
-        assert enumeration_failure(create_connector(tmp_path)).category is (
-            ErrorCategory.ENUMERATION_INCOMPLETE
-        )
+        # 除外しなければ、読めないディレクトリはスキップになる(#12)。
+        _, [skip], _ = drain_all(create_connector(tmp_path).enumerate())
+        assert skip.display_name == "locked"
     finally:
         (tmp_path / "locked").chmod(0o755)
 
@@ -329,35 +327,39 @@ def test_a_link_to_a_directory_that_is_not_an_ancestor_is_walked_without_looping
 
 
 @skip_if_root
-def test_a_link_whose_target_parent_is_not_traversable_fails_the_enumeration(
-    tmp_path: Path,
-) -> None:
+def test_a_link_whose_target_parent_is_not_traversable_is_skipped(tmp_path: Path) -> None:
     root = tmp_path / "root"
     write_file(root, "ok.md")
     write_file(root, "locked-inside/target.md")
     os.symlink(root / "locked-inside" / "target.md", root / "link-inside.md")
     (root / "locked-inside").chmod(0o000)
     try:
-        failure = enumeration_failure(create_connector(root, follow_symlinks=True))
+        refs, skips, terminal = drain_all(create_connector(root, follow_symlinks=True).enumerate())
     finally:
         (root / "locked-inside").chmod(0o755)
 
-    assert failure.category is ErrorCategory.ENUMERATION_INCOMPLETE
+    assert terminal == Completed()
+    assert [ref.external_id for ref in refs] == ["ok.md"]
+    # リンクと、読めないディレクトリ自身の 2 件。
+    assert sorted(skip.display_name for skip in skips) == ["link-inside.md", "locked-inside"]
+    assert {skip.reason for skip in skips} == {EnumerationSkipReason.ACCESS_DENIED}
 
 
-def test_an_unexpected_error_on_a_followed_link_fails_the_enumeration(tmp_path: Path) -> None:
-    """EACCES など、壊れたリンクの印でない errno は無視せず列挙の失敗にする(権限なしで再現)。"""
+def test_an_unexpected_error_on_a_followed_link_skips_the_link(tmp_path: Path) -> None:
+    """EACCES など、壊れたリンクの印でない errno は、無視せずスキップにする(権限なしで再現)。"""
     write_file(tmp_path, "real.md")
     os.symlink(tmp_path / "real.md", tmp_path / "link.md")
     fs = ScriptedFsOps()
     fs.behavior.inject(IS_FILE, PermissionError(13, "denied"), key=str(tmp_path / "link.md"))
     connector = create_connector(tmp_path, fs, follow_symlinks=True)
 
-    failure = enumeration_failure(connector)
+    refs, [skip], terminal = drain_all(connector.enumerate())
 
-    assert failure.category is ErrorCategory.ENUMERATION_INCOMPLETE
-    assert "EACCES" in failure.message
-    assert "link.md" in failure.message
+    assert terminal == Completed()
+    assert [ref.external_id for ref in refs] == ["real.md"]
+    assert skip.reason is EnumerationSkipReason.ACCESS_DENIED
+    assert skip.message == "エントリを判定できない: EACCES: `link.md`"
+    assert skip.display_name == "link.md"
 
 
 def test_root_slash_treats_every_link_as_inside_and_never_produces_double_slashes(
@@ -486,10 +488,10 @@ def test_a_failed_enumeration_never_turns_into_completed_on_the_next_call(
     tmp_path: Path,
 ) -> None:
     write_file(tmp_path, "ok.md")
-    write_file(tmp_path, "sub/a.md")
     fs = ScriptedFsOps()
-    fs.behavior.inject(SCANDIR, PermissionError(13, "denied"), key=str(tmp_path / "sub"))
-    stream = create_connector(tmp_path, fs).enumerate()
+    connector = create_connector(tmp_path, fs)
+    fs.behavior.inject(SCANDIR, PermissionError(13, "denied"), key=str(tmp_path))
+    stream = connector.enumerate()
 
     _, terminal = drain(stream)
     assert isinstance(terminal, ConnectorError)
@@ -511,71 +513,53 @@ def test_the_connector_can_fetch_after_the_stream_is_closed(tmp_path: Path) -> N
     connector.close()
 
 
-# --- #12 列挙の失敗 ---
+# --- #12 個別の失敗 ---
 
 
 @skip_if_root
-def test_an_unreadable_subdirectory_fails_the_enumeration_with_the_path_and_errno(
-    tmp_path: Path,
-) -> None:
+def test_an_unreadable_subdirectory_is_skipped_with_the_path_and_errno(tmp_path: Path) -> None:
     write_file(tmp_path, "ok.md")
     write_file(tmp_path, "docs/locked/a.md")
     (tmp_path / "docs" / "locked").chmod(0o000)
     try:
-        failure = enumeration_failure(create_connector(tmp_path))
+        refs, [skip], terminal = drain_all(create_connector(tmp_path).enumerate())
     finally:
         (tmp_path / "docs" / "locked").chmod(0o755)
 
-    assert failure.category is ErrorCategory.ENUMERATION_INCOMPLETE
-    assert failure.scope is ErrorScope.SOURCE
-    assert failure.retry is RetryHint.UNKNOWN
-    assert "EACCES" in failure.message
-    assert "`docs/locked`" in failure.message
+    assert terminal == Completed()
+    assert [ref.external_id for ref in refs] == ["ok.md"]
+    assert skip.reason is EnumerationSkipReason.ACCESS_DENIED
+    assert skip.message == "ディレクトリを読み取れない: EACCES: `docs/locked`"
+    assert skip.display_name == "docs/locked"
 
 
-def test_a_subdirectory_that_cannot_be_read_fails_the_enumeration_as_root_would_not(
-    tmp_path: Path,
-) -> None:
-    """権限を使わずに(root でも)、配下の失敗が `enumeration_incomplete` になることを確かめる。"""
-    write_file(tmp_path, "docs/a.md")
+def test_the_other_directories_are_walked_after_a_skip(tmp_path: Path) -> None:
+    """権限を使わずに(root でも)、配下の失敗の後も続くことを確かめる。"""
+    for name in ["a.md", "docs/b.md", "other/c.md", "z/d.md"]:
+        write_file(tmp_path, name)
     fs = ScriptedFsOps()
     fs.behavior.inject(SCANDIR, PermissionError(13, "denied"), key=str(tmp_path / "docs"))
 
-    failure = enumeration_failure(create_connector(tmp_path, fs))
+    refs, [skip], terminal = drain_all(create_connector(tmp_path, fs).enumerate())
 
-    assert failure.category is ErrorCategory.ENUMERATION_INCOMPLETE
-    assert "EACCES" in failure.message
-    assert "`docs`" in failure.message
+    assert terminal == Completed()
+    assert {ref.external_id for ref in refs} == {"a.md", "other/c.md", "z/d.md"}
+    assert skip.display_name == "docs"
 
 
-def test_a_directory_removed_during_the_walk_fails_the_enumeration(tmp_path: Path) -> None:
+def test_a_directory_removed_during_the_walk_is_skipped_as_not_found(tmp_path: Path) -> None:
     write_file(tmp_path, "docs/a.md")
     fs = ScriptedFsOps()
-    # 一覧を得てから開くまでの間に、ディレクトリが消える(マウント外れと区別できない)。
+    # 一覧を得てから開くまでの間に、ディレクトリが消える。
     fs.behavior.before(
         SCANDIR, lambda: shutil.rmtree(tmp_path / "docs"), key=str(tmp_path / "docs")
     )
 
-    failure = enumeration_failure(create_connector(tmp_path, fs))
+    _, [skip], terminal = drain_all(create_connector(tmp_path, fs).enumerate())
 
-    assert failure.category is ErrorCategory.ENUMERATION_INCOMPLETE
-    assert "ENOENT" in failure.message
-
-
-def test_a_failure_stops_the_walk_but_documents_found_before_it_were_returned(
-    tmp_path: Path,
-) -> None:
-    write_file(tmp_path, "a.md")
-    write_file(tmp_path, "docs/b.md")
-    fs = ScriptedFsOps()
-    fs.behavior.inject(SCANDIR, OSError(5, "io"), key=str(tmp_path / "docs"))
-
-    refs, terminal = drain(create_connector(tmp_path, fs).enumerate())
-
-    assert isinstance(terminal, ConnectorError)
-    # 返す順序は規定しない(4.5)ので、失敗の前に `a.md` を返したかどうかは決まらない。
-    # 失敗した `docs` の中の文書(`docs/b.md`)だけは、返されない。
-    assert {ref.external_id for ref in refs} <= {"a.md"}
+    assert terminal == Completed()
+    assert skip.reason is EnumerationSkipReason.NOT_FOUND
+    assert "ENOENT" in skip.message
 
 
 def test_the_path_in_the_message_is_escaped_and_truncated(tmp_path: Path) -> None:
@@ -583,13 +567,15 @@ def test_the_path_in_the_message_is_escaped_and_truncated(tmp_path: Path) -> Non
     directory = "/".join(["x\ny" + "z" * 97, "z" * 100, "z" * 100])
     write_file(tmp_path, f"{directory}/a.md")
     fs = ScriptedFsOps()
-    fs.behavior.inject(SCANDIR, OSError(5, "io"), key=str(tmp_path / directory))
+    fs.behavior.inject(SCANDIR, PermissionError(13, "denied"), key=str(tmp_path / directory))
 
-    failure = enumeration_failure(create_connector(tmp_path, fs))
+    _, [skip], _ = drain_all(create_connector(tmp_path, fs).enumerate())
 
-    assert "\n" not in failure.message
-    assert "x\\ny" in failure.message
-    assert "z" * 201 not in failure.message
+    for text in (skip.message, skip.display_name):
+        assert "\n" not in text
+        assert "x\\ny" in text
+        assert "z" * 201 not in text
+        assert str(tmp_path) not in text
 
 
 # --- #13 列挙中に消えたファイル ---
@@ -642,12 +628,12 @@ def test_a_summary_without_file_names_is_logged_when_the_enumeration_completes(
 def test_no_completion_summary_is_logged_for_a_failed_enumeration(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    write_file(tmp_path, "docs/a.md")
     fs = ScriptedFsOps()
-    fs.behavior.inject(SCANDIR, OSError(5, "io"), key=str(tmp_path / "docs"))
+    connector = create_connector(tmp_path, fs)
+    fs.behavior.inject(SCANDIR, PermissionError(13, "denied"), key=str(tmp_path))
     caplog.set_level(logging.INFO, logger=ENUMERATION_LOGGER)
 
-    enumeration_failure(create_connector(tmp_path, fs))
+    enumeration_failure(connector)
 
     assert not [m for m in caplog.messages if m.startswith("file system enumeration completed")]
 
@@ -735,8 +721,11 @@ def test_no_scandir_stays_open_after_a_failed_or_closed_enumeration(tmp_path: Pa
     write_file(tmp_path, "a/b/c.md")
     write_file(tmp_path, "z/x.md")
     fs = ScriptedFsOps()
-    fs.behavior.inject(SCANDIR, OSError(5, "io"), key=str(tmp_path / "a" / "b"))
+    fs.behavior.inject(SCANDIR, PermissionError(13, "denied"), key=str(tmp_path / "a" / "b"))
     connector = create_connector(tmp_path, fs)
+    drain_all(connector.enumerate())
+    assert fs.open_scandir_count == 0
+    fs.behavior.inject(SCANDIR, PermissionError(13, "denied"), key=str(tmp_path))
     enumeration_failure(connector)
     assert fs.open_scandir_count == 0
 

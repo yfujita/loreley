@@ -8,6 +8,7 @@
   1 つに載る(件数照合の恒等式)
 - `skipped_document_ids` と `oversize_document_ids` は、期待する文書の集合と一致する
 - 整理の後は、今回の結果と同じ種類の記録だけが残り、消えた文書の記録は残らない
+- 列挙中のスキップは、件数照合・ID 集合・status を変えず、件数が警告に残る
 """
 
 import random
@@ -24,7 +25,7 @@ from loreley_crawler.crawl import CrawlSettings
 from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import FailureType
 from tests.crawl.support import CrawlEnv, crawl_env, document_id_of, finish_calls, run_full
-from tests.fakes.fake_connector import FETCH, fetched_document
+from tests.fakes.fake_connector import FETCH, enumeration_skip, fetched_document
 from tests.jobs.support import SOURCE_ID
 
 KINDS = (
@@ -83,7 +84,9 @@ def test_a_random_crawl_keeps_the_counts_the_id_sets_and_the_purged_records_cons
             refs.append(DocumentRef(f"/invalid{index}", index))  # 識別子エラー
         too_big = kinds[name] == "oversize_at_fetch"
         documents[name] = fetched_document(b"x" * 100 if too_big else b"hello")
-    rnd.shuffle(refs)
+    skips = [enumeration_skip(f"unlisted{index}") for index in range(rnd.randint(0, 3))]
+    items = [*refs, *skips]
+    rnd.shuffle(items)
     settings = CrawlSettings(
         chunk_size=rnd.randint(1, 6),
         batch_max_documents=rnd.randint(1, 4),
@@ -91,7 +94,7 @@ def test_a_random_crawl_keeps_the_counts_the_id_sets_and_the_purged_records_cons
         consecutive_skip_limit=1_000,
     )
     with crawl_env(
-        items=[*refs, Completed()],
+        items=[*items, Completed()],
         documents=documents,
         settings=settings,
         documents_settings=DocumentsSettings(max_raw_bytes=MAX_RAW_BYTES),
@@ -104,7 +107,16 @@ def test_a_random_crawl_keeps_the_counts_the_id_sets_and_the_purged_records_cons
 
         body = run_full(env)
 
-        assert body["status"] in ("succeeded", "partially_succeeded"), (seed, body)
+        has_invalid_ids = any(ref.external_id.startswith("/") for ref in refs)
+        expected_status = "partially_succeeded" if has_invalid_ids else "succeeded"
+        assert body["status"] == expected_status, (seed, body)
+        skipped_targets = [
+            warning["count"]
+            # 警告がないジョブは、項目を持たない。
+            for warning in body.get("warnings", [])
+            if warning["code"] == "enumeration_errors_skipped"
+        ]
+        assert skipped_targets == ([len(skips)] if skips else []), seed
         (sent,) = finish_calls(env)
         registration = body["registration"]
         assert sent["enumerated_count"] == registration["enumerated_count"] == len(kinds)

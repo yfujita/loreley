@@ -141,6 +141,108 @@ describe('describeWarning(jobs 2.7。警告コードは Crawler 設計の案 CA-
     })
   })
 
+  describe('enumeration_errors_skipped(jobs v0.5 2.7)', () => {
+    const title = '読み取れずに飛ばした対象があります'
+    const lead =
+      '取得元のページ・ファイル・ディレクトリを読み取れず、飛ばしました(件数は文書の数ではありません)。'
+    const guidance =
+      '飛ばした対象と、その先にある文書のうち、以前に取り込んだものは、期限(TTL)を過ぎると削除されることがあります。取得元のアクセス権と状態を確認してください。取り込まなくてよい対象は、データソースの設定で除外できます。すべての対象は、Crawler のログで確認できます。'
+    const describeSkipped = (fields: Record<string, unknown>) =>
+      describeWarning({ code: 'enumeration_errors_skipped', ...fields }, 0)
+
+    it('件数・内訳・例を 1 つの段落にする。例の前だけ空白を入れ、リンクは置かない', () => {
+      const item = describeSkipped({
+        count: 1234,
+        reasons: [
+          { reason: 'access_denied', count: 1200 },
+          { reason: 'unreachable', count: 34 },
+        ],
+        examples: [
+          { reason: 'access_denied', target: 'https://wiki.example/private/a' },
+          { reason: 'unreachable', target: 'https://wiki.example/docs/b?…' },
+        ],
+      })
+
+      expect(item).toEqual({
+        key: 'warning-0-enumeration_errors_skipped',
+        code: 'enumeration_errors_skipped',
+        title: `${title}(1,234 件)`,
+        detail: `${lead}内訳: アクセス権がない・ログインが必要 1,200 件、接続できない・応答エラー 34 件。${guidance} 例: https://wiki.example/private/a(アクセス権がない・ログインが必要)、https://wiki.example/docs/b?…(接続できない・応答エラー)`,
+      })
+    })
+
+    it.each([
+      ['access_denied', 'アクセス権がない・ログインが必要'],
+      ['unreachable', '接続できない・応答エラー'],
+      ['not_found', 'クロール中に見つからなくなった'],
+      ['redirect_refused', '範囲外への転送・転送の繰り返し'],
+      ['robots_unavailable', 'robots.txt を取得できない'],
+      ['connection_not_allowed', '接続先の制限・証明書のエラー'],
+      ['unparsable', '内容を解析できない・大きすぎる'],
+      ['other', 'その他'],
+      ['brand_new_reason', 'brand_new_reason'],
+      ['constructor', 'constructor'],
+    ])('分類 %s は「%s」と出す', (reason, label) => {
+      const item = describeSkipped({
+        reasons: [{ reason, count: 2 }],
+        examples: [{ reason, target: 'docs/a' }],
+      })
+
+      expect(item.detail).toContain(`内訳: ${label} 2 件。`)
+      expect(item.detail).toContain(`例: docs/a(${label})`)
+    })
+
+    it.each([undefined, null, '3', 0, -1, 1.5, Number.NaN])(
+      '件数が正の整数でない(%s)ときは、見出しに件数を出さない',
+      (count) => {
+        expect(describeSkipped({ count }).title).toBe(title)
+      },
+    )
+
+    it.each([
+      ['項目がない', {}],
+      ['配列でない', { reasons: 'oops', examples: { target: 'docs/a' } }],
+      [
+        '使える要素がない',
+        {
+          reasons: [
+            null,
+            'other',
+            { count: 1 },
+            { reason: 7, count: 1 },
+            { reason: 'other' },
+            { reason: 'other', count: 0 },
+            { reason: 'other', count: 1.5 },
+            { reason: 'other', count: '1' },
+          ],
+          examples: [null, 'docs/a', { reason: 'other' }, { reason: 'other', target: 7 }],
+        },
+      ],
+    ])('内訳・例が%sときは、固定の文だけを出す', (_name, fields) => {
+      expect(describeSkipped(fields).detail).toBe(`${lead}${guidance}`)
+    })
+
+    it('使えない要素は飛ばし、分類が読めない例は括弧を付けない', () => {
+      const item = describeSkipped({
+        reasons: [{ reason: 'other' }, { reason: 'not_found', count: 1 }],
+        examples: [{ reason: 'other' }, { target: 'docs/a' }, { reason: 7, target: 'docs/b' }],
+      })
+
+      expect(item.detail).toBe(
+        `${lead}内訳: クロール中に見つからなくなった 1 件。${guidance} 例: docs/a、docs/b`,
+      )
+    })
+
+    it('例は先頭から 3 件まで', () => {
+      const item = describeSkipped({
+        examples: ['a', 'b', 'c', 'd'].map((name) => ({ reason: 'other', target: `docs/${name}` })),
+      })
+
+      expect(item.detail).toContain('例: docs/a(その他)、docs/b(その他)、docs/c(その他)')
+      expect(item.detail).not.toContain('docs/d')
+    })
+  })
+
   it('finish_id_list_over_threshold: 件数としきい値', () => {
     const item = describeWarning(
       { code: 'finish_id_list_over_threshold', count: 12000, threshold: 10000 },

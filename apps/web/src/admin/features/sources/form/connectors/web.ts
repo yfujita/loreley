@@ -126,7 +126,7 @@ export const WEB_FIELDS = {
   loginUrlPrefixes: {
     label: 'ログイン画面の URL(先頭部分)',
     help: [
-      `範囲内のページがここへ転送されたとき、「ログイン画面へ転送された」としてクロールを失敗にします(原因が分かりやすくなります)。範囲の外のホストを書けます(そこへは接続しません)。${PREFIX_UNWRITABLE}`,
+      `範囲内のページがここへ転送されたとき、そのページを飛ばし、ジョブの警告に「アクセス権がない・ログインが必要」として出します(原因が分かりやすくなります)。起点の URL が転送されたときは、クロールが失敗します。範囲の外のホストを書けます(そこへは接続しません)。${PREFIX_UNWRITABLE}`,
     ],
     placeholder: '例: https://sso.example/login',
     testid: 'source-form-login-url-prefixes',

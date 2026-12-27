@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 
 import { apiErrorResponse, jsonResponse } from '../../../support/admin/apiErrors'
 import { expect, test } from '../../../support/shared/e2eTest'
+import { expectNoHorizontalOverflow } from '../../../support/shared/layout'
 import {
   deletion as deletionOf,
   jobDetail,
@@ -316,6 +317,49 @@ test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
     await expect(warnings.getByText('page_limit_reached', { exact: true })).toHaveCount(2)
     await expect(warnings.getByText('未知の警告')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).toContainText('成功')
+  })
+
+  test('警告 enumeration_errors_skipped: 件数・分類ごとの内訳・例+コード。状態は成功のまま。375px で長いパスの例が横にはみ出さない', async ({
+    page,
+  }) => {
+    const longPath = `docs/${'very_long_file_name'.repeat(20)}.md`
+    await page.setViewportSize({ width: 375, height: 800 })
+    await openJob(
+      page,
+      'job-warn',
+      crawl('job-warn', {
+        ...jobDetails.succeeded(),
+        warnings: [
+          {
+            code: 'enumeration_errors_skipped',
+            count: 23,
+            reasons: [
+              { reason: 'access_denied', count: 21 },
+              { reason: 'unreachable', count: 2 },
+            ],
+            examples: [{ reason: 'access_denied', target: longPath }],
+          },
+        ],
+      }),
+    )
+
+    const warnings = page.getByTestId('j2-warnings')
+    await expect(
+      warnings.getByText('読み取れずに飛ばした対象があります(23 件)', { exact: true }),
+    ).toBeVisible()
+    await expect(warnings).toContainText(
+      '内訳: アクセス権がない・ログインが必要 21 件、接続できない・応答エラー 2 件。',
+    )
+    await expect(warnings).toContainText(`例: ${longPath}(アクセス権がない・ログインが必要)`)
+    await expect(warnings.getByText('enumeration_errors_skipped', { exact: true })).toBeVisible()
+    await expect(warnings.getByText('未知の警告')).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1 }).locator('.status-tag')).toHaveText('成功')
+    await expectNoHorizontalOverflow(page)
+    // カードがはみ出しを隠すと、ページの横スクロールには現れないので、段落の右端も確かめる。
+    const detailRight = await warnings
+      .locator('.warning-list__detail')
+      .evaluate((el) => el.getBoundingClientRect().right)
+    expect(detailRight).toBeLessThanOrEqual(375)
   })
 
   test('警告のない成功したジョブには、警告カードを出さない', async ({ page }) => {

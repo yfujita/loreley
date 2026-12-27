@@ -19,6 +19,7 @@ from loreley_crawler.connectors.interface import (
     Connector,
     ConnectorError,
     DocumentRef,
+    EnumerationSkip,
     EnumerationStream,
 )
 
@@ -77,9 +78,13 @@ def create_connector(
     fs: FsOps | None = None,
     *,
     settings: FileSystemSettings | None = None,
+    sleep: Callable[[float], None] = lambda _secs: None,
+    interrupt: Callable[[], bool] | None = None,
     **config: Any,
 ) -> Connector:
-    return FileSystemConnectorType(fs, settings).create(SOURCE_ID, {"root": str(root), **config})
+    """列挙の再試行の待ちはしない(`sleep` で待ちを観測できる。ジッタはなし)。"""
+    connector_type = FileSystemConnectorType(fs, settings, sleep=sleep, random_source=lambda: 0.0)
+    return connector_type.create(SOURCE_ID, {"root": str(root), **config}, interrupt=interrupt)
 
 
 def write_file(root: Path, relative_path: str, content: bytes = b"content") -> Path:
@@ -89,17 +94,30 @@ def write_file(root: Path, relative_path: str, content: bytes = b"content") -> P
     return path
 
 
-def drain(stream: EnumerationStream) -> tuple[list[DocumentRef], Completed | ConnectorError]:
+def drain_all(
+    stream: EnumerationStream,
+) -> tuple[list[DocumentRef], list[EnumerationSkip], Completed | ConnectorError]:
     """終端(`Completed` か列挙の失敗)まで `next()` を呼ぶ。"""
     refs: list[DocumentRef] = []
+    skips: list[EnumerationSkip] = []
     while True:
         try:
             item = stream.next()
         except ConnectorError as error:
-            return refs, error
+            return refs, skips, error
         if isinstance(item, Completed):
-            return refs, item
-        refs.append(item)
+            return refs, skips, item
+        if isinstance(item, EnumerationSkip):
+            skips.append(item)
+        else:
+            refs.append(item)
+
+
+def drain(stream: EnumerationStream) -> tuple[list[DocumentRef], Completed | ConnectorError]:
+    """`drain_all` のうち、スキップがないことも確かめる(スキップを期待しないテスト用)。"""
+    refs, skips, terminal = drain_all(stream)
+    assert skips == [], skips
+    return refs, terminal
 
 
 def enumerate_ids(connector: Connector) -> set[str]:
