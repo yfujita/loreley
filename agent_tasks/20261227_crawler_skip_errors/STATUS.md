@@ -2,23 +2,24 @@
 
 ## 基本情報
 
-- 状態: in_progress
-- 現在工程: PR 作成・CI・タスクレビュー
+- 状態: done
+- 現在工程: 完了(PR #167 のマージはユーザー)
 - 最終更新: 2026-12-27
-- 最新作業記録: 0004-review-fixes.md
+- 最新作業記録: 0005-pull-request.md
 
 ## 現在の状況
 
-設計・実装・結合テスト・レビュー対応が完了。ブランチ feat/crawler-skip-enumeration-errors。
+PR #167 を作成し、レビュー対応済み。
 
 ## 次のアクション
 
-1. コミット・push・PR 作成、`ci-result` の確認、task-reviewer
+1. ユーザーが PR #167 を確認してマージする
 
 ## 未解決事項
 
-- indexer-architecture の「スキップのみの partially_succeeded」の記述は未改訂(申し送り)
+- indexer-architecture の記述、test-results の追記(0005)
+- `fess-opensearch` コンテナの消失(原因不明。ユーザー確認)
 
 ## ユーザー判断待ち
 
-- なし
+- なし(PR の「ユーザー確認なしで決めた判断」は確認を推奨)
