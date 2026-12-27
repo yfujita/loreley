@@ -15,6 +15,7 @@ from loreley_crawler.connectors.interface import (
     Connector,
     ConnectorError,
     DocumentRef,
+    EnumerationSkip,
     EnumerationStream,
 )
 from loreley_crawler.connectors.web import WebConnectorType
@@ -141,16 +142,30 @@ def create_connector(
     return web_type.create("src-web", {"start_urls": start_urls, **config}, interrupt=interrupt)
 
 
-def drain(stream: EnumerationStream) -> tuple[list[DocumentRef], Completed | ConnectorError]:
+def drain_all(
+    stream: EnumerationStream,
+) -> tuple[list[DocumentRef], list[EnumerationSkip], Completed | ConnectorError]:
+    """終端(`Completed` か列挙の失敗)まで `next()` を呼ぶ。"""
     refs: list[DocumentRef] = []
+    skips: list[EnumerationSkip] = []
     while True:
         try:
             item = stream.next()
         except ConnectorError as error:
-            return refs, error
+            return refs, skips, error
         if isinstance(item, Completed):
-            return refs, item
-        refs.append(item)
+            return refs, skips, item
+        if isinstance(item, EnumerationSkip):
+            skips.append(item)
+        else:
+            refs.append(item)
+
+
+def drain(stream: EnumerationStream) -> tuple[list[DocumentRef], Completed | ConnectorError]:
+    """`drain_all` のうち、スキップがないことも確かめる(スキップを期待しないテスト用)。"""
+    refs, skips, terminal = drain_all(stream)
+    assert skips == [], skips
+    return refs, terminal
 
 
 def paths_of(web_site: Site, refs: list[DocumentRef]) -> list[str]:

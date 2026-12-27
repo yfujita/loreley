@@ -26,7 +26,7 @@ defineProps<{ items: readonly WarningItem[] }>()
       <v-icon :icon="mdiAlertOutline" color="warning" size="20" />
       <div>
         <p class="text-body-strong">{{ item.title }}</p>
-        <p v-if="item.detail" class="text-body">{{ item.detail }}</p>
+        <p v-if="item.detail" class="text-body warning-list__detail">{{ item.detail }}</p>
         <p v-if="item.link" class="text-body">
           <router-link :to="item.link.to">{{ item.link.label }}</router-link>
         </p>
@@ -59,6 +59,10 @@ defineProps<{ items: readonly WarningItem[] }>()
 }
 .warning-list__item p {
   margin: 0;
+}
+.warning-list__detail {
+  /* 取得元が決める URL・パスは区切りがないことがあり、狭い画面で横にはみ出す */
+  overflow-wrap: anywhere;
 }
 .warning-list__code {
   font-size: 0.75rem;

@@ -5,7 +5,7 @@ FS・Web の Connector と偽の Connector(`tests/fakes/fake_connector.py`)に�
 頼れる。実装ごとの観点(エラー分類など)は `tests/connectors/filesystem/`・`web/` にある。
 
 対応する観点: #5(`content_hash`・`size`)、#6(列挙の終端)、#9(取得)、#8(ストリーミング。
-FS・Web)、#10・#11 の一部。#1〜#4・#7 は `tests/documents/`。
+FS・Web)、#10・#11 の一部、#19(スキップの後の継続)。#1〜#4・#7・#20・#21 は `tests/documents/`。
 """
 
 import gc
@@ -22,13 +22,15 @@ from loreley_crawler.connectors.interface import (
     Connector,
     ConnectorError,
     DocumentRef,
+    EnumerationSkip,
     EnumerationStream,
     ErrorCategory,
+    ErrorScope,
 )
 from loreley_crawler.documents import DocumentFetcher, DocumentsSettings
 from tests.connectors.filesystem.support import create_connector, drain, write_file
 from tests.connectors.web import site_support as web_support
-from tests.fakes.fake_connector import FakeConnector
+from tests.fakes.fake_connector import FakeConnector, enumeration_skip
 from tests.fakes.fake_fs_ops import SCANDIR, ScriptedFsOps
 
 CONTENTS = {"a.txt": b"alpha", "docs/b.md": b"# beta", "empty.txt": b""}
@@ -39,7 +41,7 @@ class ContractSubject:
     name: str
     # `CONTENTS` の文書を列挙・取得できる Connector。
     create_connector: Callable[[], Connector]
-    # 列挙が途中で失敗する(`Failed`)Connector。
+    # 起点を読めず、列挙が失敗する(`Failed`)Connector。
     create_failing_connector: Callable[[], Connector]
     # `CONTENTS` の名前の文書の `external_id`。
     external_id: Callable[[str], str] = lambda name: name
@@ -61,7 +63,7 @@ def file_system_subject(tmp_path: Path) -> ContractSubject:
     def failing() -> Connector:
         fs = ScriptedFsOps()
         connector = create_connector(tmp_path, fs)
-        fs.behavior.inject(SCANDIR, PermissionError(13, "denied"), key=str(tmp_path / "docs"))
+        fs.behavior.inject(SCANDIR, PermissionError(13, "denied"), key=str(tmp_path))
         return connector
 
     return ContractSubject("file_system", lambda: create_connector(tmp_path), failing)
@@ -107,11 +109,7 @@ def subject(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Contract
         f"/{name}": web_support.reply(content, content_type="text/plain")
         for name, content in CONTENTS.items()
     }
-    failing_pages = {
-        "/": web_index("a.txt", "docs/b.md"),
-        "/a.txt": pages["/a.txt"],
-        "/docs/b.md": web_support.error_status("403 Forbidden"),
-    }
+    failing_pages = {"/": web_support.error_status("403 Forbidden")}
     with (
         web_support.site({"/": web_index(*CONTENTS), **pages}) as web,
         web_support.site(failing_pages) as failing_web,
@@ -150,7 +148,7 @@ def test_an_enumeration_that_cannot_list_everything_fails_instead_of_completing(
     _, terminal = drain(stream)
 
     assert isinstance(terminal, ConnectorError)
-    assert terminal.category is ErrorCategory.ENUMERATION_INCOMPLETE
+    assert terminal.scope is ErrorScope.SOURCE
     # 失敗の後に続きを求めても、完了にはならない。
     with pytest.raises(ConnectorError):
         stream.next()
@@ -179,6 +177,62 @@ def test_the_connector_fetches_after_the_stream_is_closed_and_enumerates_again(
     assert connector.fetch(ref, 1024).content == subject.contents[ref.external_id]
     refs, terminal = drain(connector.enumerate())
     assert (external_ids(refs), terminal) == (set(subject.contents), Completed())
+
+
+# --- #19 スキップの後の継続 ---
+
+
+def fake_skipping_connector() -> Connector:
+    return FakeConnector(
+        [
+            DocumentRef("a.txt", "a.txt"),
+            enumeration_skip("docs"),
+            DocumentRef("b", "b"),
+            Completed(),
+        ]
+    )
+
+
+def file_system_skipping_connector(tmp_path: Path) -> Connector:
+    for name in ["a.txt", "b.txt", "docs/c.txt"]:
+        write_file(tmp_path, name)
+    fs = ScriptedFsOps()
+    fs.behavior.inject(SCANDIR, PermissionError(13, "denied"), key=str(tmp_path / "docs"))
+    return create_connector(tmp_path, fs)
+
+
+# 起点以外の 1 件だけを列挙できず、ほかの文書(2 件)は列挙できる Connector。
+@pytest.fixture(params=["file_system", "fake", "web"])
+def skipping_connector(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Connector]:
+    if request.param == "file_system":
+        yield file_system_skipping_connector(tmp_path)
+        return
+    if request.param == "fake":
+        yield fake_skipping_connector()
+        return
+
+    pages = {
+        "/": web_index("a.txt", "docs", "b.txt"),
+        "/a.txt": web_support.reply(b"a", content_type="text/plain"),
+        "/docs": web_support.error_status("403 Forbidden"),
+        "/b.txt": web_support.reply(b"b", content_type="text/plain"),
+    }
+    with web_support.site(pages) as web:
+        yield web_support.create_connector(web)
+
+
+def test_the_enumeration_continues_after_a_skip_and_completes(
+    skipping_connector: Connector,
+) -> None:
+    stream = skipping_connector.enumerate()
+    items = []
+    while (item := stream.next()) != Completed():
+        items.append(item)
+
+    skips = [item for item in items if isinstance(item, EnumerationSkip)]
+    assert [skip.consecutive_count for skip in skips] == [1]
+    assert len(items) == 3
+    assert stream.next() == Completed()
 
 
 # --- #9 取得 / #5 content_hash・size ---

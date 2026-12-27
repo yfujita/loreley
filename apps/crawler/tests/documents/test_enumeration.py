@@ -7,6 +7,8 @@ from loreley_crawler.connectors.interface import (
     ConnectorError,
     ConnectorInterrupted,
     DocumentRef,
+    EnumerationSkip,
+    EnumerationSkipReason,
     ErrorCategory,
     ErrorScope,
     RetryHint,
@@ -20,14 +22,14 @@ from loreley_crawler.documents import (
     InvalidExternalId,
     compute_document_id,
 )
-from tests.fakes.fake_connector import NEXT, FakeConnector
+from tests.fakes.fake_connector import NEXT, FakeConnector, enumeration_skip
 
 SOURCE_ID = "src-fs"
 LONE_SURROGATE = chr(0xDC80)
 
 
 def enumeration_of(
-    *items: DocumentRef | Completed | BaseException,
+    *items: DocumentRef | EnumerationSkip | Completed | BaseException,
     settings: DocumentsSettings | None = None,
 ) -> tuple[DocumentEnumeration, FakeConnector]:
     connector = FakeConnector(items)
@@ -551,3 +553,62 @@ def test_the_display_name_does_not_change_the_identity_of_a_document() -> None:
         compute_document_id(SOURCE_ID, "a"),
         compute_document_id(SOURCE_ID, "b"),
     ]
+
+
+# --- 列挙中のスキップ(interface 3.3 の 10) ---
+
+
+def test_a_skip_is_passed_through_and_the_enumeration_continues() -> None:
+    skip = enumeration_skip("docs/private")
+    enumeration, _ = enumeration_of(ref("a"), skip, ref("b"), Completed())
+
+    first, second, third, last = drain(enumeration)
+
+    assert second is skip
+    assert [first.external_id, third.external_id] == ["a", "b"]
+    assert last == Completed()
+
+
+def test_skips_are_not_counted_deduplicated_or_limited() -> None:
+    skip = enumeration_skip("a")
+    enumeration, _ = enumeration_of(
+        skip, skip, ref("a"), skip, Completed(), settings=DocumentsSettings(1_000, 1)
+    )
+
+    results = drain(enumeration)
+
+    assert [result for result in results if result is skip] == [skip, skip, skip]
+    assert enumeration.enumerated_count == 1
+
+
+@pytest.mark.parametrize(
+    "skip",
+    [
+        EnumerationSkip("access_denied", "m", "d", 1),
+        EnumerationSkip(None, "m", "d", 1),
+        EnumerationSkip(EnumerationSkipReason.OTHER, None, "d", 1),
+        EnumerationSkip(EnumerationSkipReason.OTHER, "m", None, 1),
+        EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", 0),
+        EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", -1),
+        EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", True),
+        EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", 1.0),
+    ],
+    ids=[
+        "reason-string",
+        "reason-none",
+        "message-none",
+        "display-name-none",
+        "count-zero",
+        "count-negative",
+        "count-bool",
+        "count-float",
+    ],
+)
+def test_a_malformed_skip_is_an_internal_error_of_scope_source(skip: EnumerationSkip) -> None:
+    enumeration, _ = enumeration_of(skip, Completed())
+
+    with pytest.raises(ConnectorError) as exc_info:
+        enumeration.next()
+
+    assert exc_info.value.category is ErrorCategory.CONNECTOR_INTERNAL_ERROR
+    assert exc_info.value.scope is ErrorScope.SOURCE

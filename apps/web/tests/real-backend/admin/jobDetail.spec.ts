@@ -4,7 +4,7 @@ import { definitionOf } from '../support/definitionList'
 import { expect, test } from '../support/realBackendTest'
 import { CRAWLED_SOURCE_EXPECTED } from '../support/seedDocuments'
 
-test('準備のクロールの J2 に、種別・起動・状態「一部成功」・日時と、EP-10 と一致する登録結果が表示される', async ({
+test('準備のクロールの J2 に、種別・起動・状態「成功」・日時と、EP-10 と一致する登録結果が表示される', async ({
   page,
   adminApi,
   crawledSource,
@@ -23,7 +23,8 @@ test('準備のクロールの J2 に、種別・起動・状態「一部成功�
 
   const heading = page.getByRole('heading', { level: 1 })
   await expect(heading).toContainText(jobId)
-  await expect(heading).toContainText('一部成功')
+  // 完全一致で確かめる(部分一致では「一部成功」も「成功」として通ってしまう)。
+  await expect(heading.locator('.status-tag')).toHaveText('成功')
   await expect(page.getByRole('link', { name: sourceId })).toHaveAttribute(
     'href',
     `/admin/sources/${sourceId}`,

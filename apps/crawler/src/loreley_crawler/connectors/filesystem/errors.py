@@ -4,8 +4,9 @@
 `docs/a`」)。パスは長さを切り詰め、制御文字をエスケープする(R11。ログの行の偽造を防ぐ)。
 ファイルの内容・認証情報は入れない。
 
-表にない errno の `OSError` は分類せず、そのまま送出する(呼び出し側の `documents` が
-`connector_internal_error` に変換する)。
+列挙の起点と取得では、表にない errno の `OSError` は分類せず、そのまま送出する(呼び出し側の
+`documents` が `connector_internal_error` に変換する)。列挙の起点以外の失敗は、表にない errno も
+`other` のスキップにする。
 
 分類した `ConnectorError` は元の `OSError` を連鎖に残さない(`from None`)。`OSError` はファイル名の
 repr(制御文字を含みうる未加工のパス)を持ち、`logger.exception` で出るとログの行の偽造になる
@@ -17,7 +18,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from loreley_crawler.common.display_text import format_display_text
-from loreley_crawler.connectors.interface import ConnectorError, ErrorCategory, errno_name
+from loreley_crawler.connectors.interface import (
+    ConnectorError,
+    EnumerationSkipReason,
+    ErrorCategory,
+    errno_name,
+)
 
 # 集合 T: 到達不能・一時障害の errno(暫定。実機での確認後に見直す。CFS-U-4)。
 UNREACHABLE_ERRNOS = frozenset(
@@ -50,7 +56,7 @@ def describe_path(message: str, path: str, *, max_chars: int) -> str:
     return f"{message}: `{format_display_text(path, max_chars=max_chars)}`"
 
 
-def _describe_os_error(message: str, error: OSError, path: str, *, max_chars: int) -> str:
+def describe_os_error(message: str, error: OSError, path: str, *, max_chars: int) -> str:
     return describe_path(f"{message}: {errno_name(error)}", path, max_chars=max_chars)
 
 
@@ -65,9 +71,7 @@ def classify_root_error(error: OSError, root: str, *, max_chars: int) -> Connect
         category, message = ErrorCategory.SOURCE_UNREACHABLE, "ルートに到達できない"
     else:
         return None
-    return ConnectorError.of(
-        category, _describe_os_error(message, error, root, max_chars=max_chars)
-    )
+    return ConnectorError.of(category, describe_os_error(message, error, root, max_chars=max_chars))
 
 
 def classify_fetch_error(
@@ -84,16 +88,20 @@ def classify_fetch_error(
     else:
         return None
     return ConnectorError.of(
-        category, _describe_os_error(message, error, relative_path, max_chars=max_chars)
+        category, describe_os_error(message, error, relative_path, max_chars=max_chars)
     )
 
 
-def enumeration_incomplete(error: OSError, relative_path: str, *, max_chars: int) -> ConnectorError:
-    """`root` 以外の読み取りの失敗。errno を問わず、完全な列挙を保証できない(4.4)。"""
-    message = _describe_os_error(
-        "ディレクトリを読み取れない", error, relative_path, max_chars=max_chars
-    )
-    return ConnectorError.of(ErrorCategory.ENUMERATION_INCOMPLETE, message)
+def classify_enumeration_skip(error: OSError) -> EnumerationSkipReason:
+    """列挙の `root` 以外の失敗を、スキップの理由にする(7.1)。資源の不足は渡さないこと。"""
+    code = error.errno
+    if code in ACCESS_DENIED_ERRNOS:
+        return EnumerationSkipReason.ACCESS_DENIED
+    if code in UNREACHABLE_ERRNOS:
+        return EnumerationSkipReason.UNREACHABLE
+    if code in (errno.ENOENT, errno.ENOTDIR):
+        return EnumerationSkipReason.NOT_FOUND
+    return EnumerationSkipReason.OTHER
 
 
 @contextmanager

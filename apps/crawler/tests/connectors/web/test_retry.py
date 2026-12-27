@@ -60,7 +60,12 @@ def failure(kind: FailureKind) -> TransportError:
     return TransportError(kind, "detail", "http://site.test/page")
 
 
-RETRYABLE_KINDS = {FailureKind.CONNECT, FailureKind.TIMEOUT, FailureKind.TRUNCATED}
+RETRYABLE_KINDS = {
+    FailureKind.CONNECT,
+    FailureKind.TIMEOUT,
+    FailureKind.TRUNCATED,
+    FailureKind.RESOURCE_EXHAUSTED,
+}
 
 
 @pytest.mark.parametrize("kind", list(FailureKind))

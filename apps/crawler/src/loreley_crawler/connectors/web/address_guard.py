@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address
 
+from loreley_crawler.connectors.interface import RESOURCE_EXHAUSTED_ERRNOS
 from loreley_crawler.connectors.web.settings import IpNetwork, WebSettings
 
 type IpAddress = IPv4Address | IPv6Address
@@ -54,11 +55,15 @@ class AddressDenied(Exception):
 
 
 class ResolutionFailed(Exception):
-    """名前を解決できない(接続の失敗と同じ扱い)。`reason` は型名などで、ホスト名を含まない。"""
+    """名前を解決できない。`reason` は型名などで、ホスト名を含まない。
 
-    def __init__(self, reason: str) -> None:
+    `is_resource_exhausted` は、ホストではなく Crawler の側の資源が足りないとき。
+    """
+
+    def __init__(self, reason: str, *, is_resource_exhausted: bool = False) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.is_resource_exhausted = is_resource_exhausted
 
 
 class PendingDnsThreads:
@@ -136,7 +141,9 @@ class AddressGuard:
             raise ResolutionFailed("名前解決の期限切れ")
         pending = self._net.pending_dns_threads
         if not pending.try_add(limit=self._max_pending_dns_threads):
-            raise ResolutionFailed("名前解決のスレッドが上限に達している")
+            raise ResolutionFailed(
+                "名前解決のスレッドが上限に達している", is_resource_exhausted=True
+            )
 
         answers: list[Sequence[AddrInfo] | Exception] = []
         done = threading.Event()
@@ -158,13 +165,17 @@ class AddressGuard:
             thread.start()
         except RuntimeError:
             pending.remove()
-            raise ResolutionFailed("名前解決のスレッドを開始できない") from None
+            raise ResolutionFailed(
+                "名前解決のスレッドを開始できない", is_resource_exhausted=True
+            ) from None
 
         if not done.wait(timeout_secs):
             raise ResolutionFailed("名前解決の期限切れ")
         answer = answers[0]
         if isinstance(answer, Exception):
-            raise ResolutionFailed(type(answer).__name__)
+            raise ResolutionFailed(
+                type(answer).__name__, is_resource_exhausted=_is_out_of_resources(answer)
+            )
         addresses = tuple(dict.fromkeys(ip_address(info[4][0]) for info in answer))
         if not addresses:
             raise ResolutionFailed("解決結果が空")
@@ -182,6 +193,13 @@ class AddressGuard:
         if self._net.allow_loopback and address.is_loopback:
             return False
         return _is_in(address, _DENIED_IPV4 if address.version == 4 else _DENIED_IPV6)
+
+
+def _is_out_of_resources(error: Exception) -> bool:
+    # `gaierror` の `errno` は `EAI_*` の値で、OS の errno と数値が重なりうるので、分けて比べる。
+    if isinstance(error, socket.gaierror):
+        return error.errno == socket.EAI_MEMORY
+    return isinstance(error, OSError) and error.errno in RESOURCE_EXHAUSTED_ERRNOS
 
 
 def _parse_ip_literal(host: str) -> IpAddress | None:

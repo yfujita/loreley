@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,36 @@ class FetchedDocument:
 
     content: bytes
     metadata: DocumentMetadata
+
+
+class EnumerationSkipReason(StrEnum):
+    """列挙できずに飛ばした理由(interface 3.2)。どの観測がどれになるかは各 Connector が決める。"""
+
+    ACCESS_DENIED = "access_denied"
+    UNREACHABLE = "unreachable"
+    NOT_FOUND = "not_found"
+    REDIRECT_REFUSED = "redirect_refused"
+    ROBOTS_UNAVAILABLE = "robots_unavailable"
+    CONNECTION_NOT_ALLOWED = "connection_not_allowed"
+    UNPARSABLE = "unparsable"
+    OTHER = "other"
+
+
+@dataclass(frozen=True)
+class EnumerationSkip:
+    """列挙できずに飛ばした対象 1 件(interface 3.2・3.3 の 2b・10)。列挙の終端ではない。
+
+    - `message`: 理由の説明文。ログと `failure_detail` に出してよい文字列
+    - `display_name`: 対象の表示形。作り方は `DocumentRef.display_name` と同じ
+    - `consecutive_count`: この対象を含む、連続してスキップした件数(1 以上)。データソースから
+      正常に読めたら Connector が数え直す(データソースに触れない判定では戻さない)。上限との
+      比較は `crawl` がするので、Connector は上限を知らずに申告を続ける
+    """
+
+    reason: EnumerationSkipReason
+    message: str
+    display_name: str
+    consecutive_count: int
 
 
 @dataclass(frozen=True)

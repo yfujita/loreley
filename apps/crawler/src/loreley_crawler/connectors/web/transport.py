@@ -45,7 +45,7 @@ from urllib3.response import (
 from urllib3.util.response import assert_header_parsing
 
 from loreley_crawler.common.log_context import ContextLogger
-from loreley_crawler.connectors.interface import errno_name
+from loreley_crawler.connectors.interface import RESOURCE_EXHAUSTED_ERRNOS, errno_name
 from loreley_crawler.connectors.web.address_guard import (
     AddressDenied,
     AddressGuard,
@@ -230,6 +230,9 @@ class _PinnedConnection:
                 return self._connect_to(address, wait_secs)
             except OSError as error:
                 last_error = error
+                # 後のアドレスの失敗(タイムアウトなど)で、資源の不足が隠れないようにする。
+                if _is_out_of_resources(error):
+                    break
         if isinstance(last_error, TimeoutError):
             raise ConnectTimeoutError(self, "connect timed out") from last_error
         raise NewConnectionError(self, "failed to connect") from last_error
@@ -530,6 +533,10 @@ def _is_decoding_complete(decoder: object) -> bool:
     return False
 
 
+def _is_out_of_resources(error: BaseException | None) -> bool:
+    return isinstance(error, OSError) and error.errno in RESOURCE_EXHAUSTED_ERRNOS
+
+
 def _as_transport_error(error: Exception, url: str) -> TransportError | None:
     """通信の例外を `TransportError` にする。通信の例外でなければ None。"""
     if isinstance(error, TransportError):
@@ -542,8 +549,12 @@ def _as_transport_error(error: Exception, url: str) -> TransportError | None:
             kind = FailureKind.ADDRESS_DENIED
         case ResolutionFailed():
             kind, detail = FailureKind.CONNECT, error.reason
+            if error.is_resource_exhausted:
+                kind = FailureKind.RESOURCE_EXHAUSTED
         case NewConnectionError():
             kind = FailureKind.CONNECT
+            if _is_out_of_resources(error.__cause__):
+                kind = FailureKind.RESOURCE_EXHAUSTED
             if isinstance(error.__cause__, OSError):
                 detail = f"{detail} {errno_name(error.__cause__)}"
         case Urllib3TimeoutError() | TimeoutError():
@@ -569,6 +580,8 @@ def _as_transport_error(error: Exception, url: str) -> TransportError | None:
             kind = FailureKind.CONNECT
         case OSError():
             kind, detail = FailureKind.CONNECT, f"{detail} {errno_name(error)}"
+            if _is_out_of_resources(error):
+                kind = FailureKind.RESOURCE_EXHAUSTED
         case _:
             return None
     return TransportError(kind, detail, url)

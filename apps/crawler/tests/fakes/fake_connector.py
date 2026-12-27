@@ -1,8 +1,9 @@
 """`Connector`・`ConnectorType` の偽物(テスト用)。列挙・取得・失敗・`close` の記録を制御できる。
 
-- 列挙は台本(`items`)で決める。`DocumentRef` を返し、`Completed` で完了し、例外の項目は送出する
-  (列挙の `Failed`)。台本が尽きた後の `next()` は `AssertionError`(終端のない台本のテスト用の
-  誤りを、完了と取り違えない)。`enumerate()` のたびに、同じ台本を最初から返す。
+- 列挙は台本(`items`)で決める。`DocumentRef`・`EnumerationSkip` を返し、`Completed` で完了し、
+  例外の項目は送出する(列挙の `Failed`)。台本が尽きた後の `next()` は `AssertionError`
+  (終端のない台本のテスト用の誤りを、完了と取り違えない)。`enumerate()` のたびに、同じ台本を
+  最初から返す。
 - 取得は `documents`(`locator` → `FetchedDocument`)で決める。`max_bytes` を超える原本は
   `oversize` にする。一時的な失敗などは `behavior.inject(FETCH, error, key=str(locator))`。
 - `FakeBehavior` の操作名: `NEXT`・`FETCH`・`CONNECTOR_CLOSE`・`STREAM_CLOSE`・
@@ -19,6 +20,8 @@ from loreley_crawler.connectors.interface import (
     ConnectorType,
     DocumentMetadata,
     DocumentRef,
+    EnumerationSkip,
+    EnumerationSkipReason,
     EnumerationStream,
     ErrorCategory,
     FetchedDocument,
@@ -32,7 +35,7 @@ STREAM_CLOSE = "stream_close"
 VALIDATE_CONFIG = "validate_config"
 CREATE = "create"
 
-StreamItem = DocumentRef | Completed | BaseException
+StreamItem = DocumentRef | EnumerationSkip | Completed | BaseException
 
 FIXED_MODIFIED_AT = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
@@ -45,6 +48,15 @@ def fetched_document(
     )
 
 
+def enumeration_skip(
+    name: str,
+    *,
+    reason: EnumerationSkipReason = EnumerationSkipReason.ACCESS_DENIED,
+    consecutive_count: int = 1,
+) -> EnumerationSkip:
+    return EnumerationSkip(reason, f"cannot list: {name}", name, consecutive_count)
+
+
 class FakeEnumerationStream(EnumerationStream):
     """終端(`Completed` か例外)に達した後の `next()` は、同じ終端を繰り返す(実装の契約)。"""
 
@@ -54,17 +66,17 @@ class FakeEnumerationStream(EnumerationStream):
         self._terminal: Completed | BaseException | None = None
         self.closed = False
 
-    def next(self) -> DocumentRef | Completed:
+    def next(self) -> DocumentRef | EnumerationSkip | Completed:
         if self.closed:
             raise RuntimeError("enumeration stream is closed")
         outcome = self._connector.behavior.enter(NEXT)
         if outcome is not None:
             return outcome.value
         if self._terminal is None:
-            self._terminal = self._advance()
-            if isinstance(self._terminal, DocumentRef):
-                item, self._terminal = self._terminal, None
+            item = self._advance()
+            if isinstance(item, DocumentRef | EnumerationSkip):
                 return item
+            self._terminal = item
         if isinstance(self._terminal, BaseException):
             raise self._terminal
         return self._terminal
@@ -73,7 +85,7 @@ class FakeEnumerationStream(EnumerationStream):
         self._connector.behavior.enter(STREAM_CLOSE)
         self.closed = True
 
-    def _advance(self) -> DocumentRef | Completed | BaseException:
+    def _advance(self) -> StreamItem:
         if not self._items:
             raise AssertionError("the scripted enumeration has no terminal item")
         return self._items.pop(0)

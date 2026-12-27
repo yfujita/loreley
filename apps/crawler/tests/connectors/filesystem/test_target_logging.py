@@ -14,7 +14,12 @@ from loreley_crawler.connectors.interface import (
     DocumentRef,
     ErrorCategory,
 )
-from tests.connectors.filesystem.support import create_connector, drain, write_file
+from tests.connectors.filesystem.support import (
+    create_connector,
+    drain,
+    drain_all,
+    write_file,
+)
 from tests.fakes.fake_fs_ops import IS_DIR, OPEN, SCANDIR, STAT, ScriptedFsOps
 
 LOGGER_PREFIX = "loreley_crawler.connectors.filesystem."
@@ -131,37 +136,39 @@ def test_every_line_of_the_connector_carries_the_log_context(
 # --- #31 列挙の失敗 ---
 
 
-@pytest.mark.parametrize("code", [errno.EIO, errno.EMFILE])
-def test_a_failed_subdirectory_is_warned_once_with_its_relative_path(
-    code: int, tmp_path: Path, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    ("operation", "path"), [(SCANDIR, "docs/private"), (IS_DIR, "docs/private/a.md")]
+)
+def test_a_shortage_below_the_root_is_warned_once_with_the_directory_being_scanned(
+    operation: str, path: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     write_file(tmp_path, "docs/private/a.md")
     fs = ScriptedFsOps()
     connector = create_connector(tmp_path, fs)
-    fs.behavior.inject(SCANDIR, OSError(code, "SECRET message"), key=str(tmp_path / "docs/private"))
+    fs.behavior.inject(operation, OSError(errno.EMFILE, "SECRET message"), key=str(tmp_path / path))
 
     fail_twice(connector)
 
     assert warnings(caplog) == [
-        "enumeration failed: path=docs/private reason=enumeration_incomplete "
-        f"detail=ディレクトリを読み取れない: {errno.errorcode[code]}: `docs/private`"
+        "enumeration failed: path=docs/private reason=connector_internal_error "
+        "detail=想定外の例外: OSError EMFILE"
     ]
 
 
-def test_a_failed_entry_is_warned_with_the_directory_being_scanned(
+def test_skipped_targets_are_not_warned_by_the_connector(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    # スキップの WARN は `crawl` が出す。走査の行は、再試行と root の再確認では増えない。
     write_file(tmp_path, "docs/a.md")
     fs = ScriptedFsOps()
     connector = create_connector(tmp_path, fs)
-    fs.behavior.inject(IS_DIR, OSError(errno.EIO, "io"), key=str(tmp_path / "docs/a.md"))
+    fs.behavior.inject(SCANDIR, OSError(errno.EIO, "io"), key=str(tmp_path / "docs"), times=None)
 
-    fail_twice(connector)
+    drain_all(connector.enumerate())
 
-    assert warnings(caplog) == [
-        "enumeration failed: path=docs reason=enumeration_incomplete "
-        "detail=ディレクトリを読み取れない: EIO: `docs/a.md`"
-    ]
+    assert warnings(caplog) == []
+    assert targets(caplog, SCANNING) == [".", "docs"]
+    assert "directories=1 documents=0 skipped=1 retries=2 " in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -189,9 +196,12 @@ def test_a_failed_root_is_warned_without_its_absolute_path(
 ) -> None:
     fs = ScriptedFsOps()
     connector = create_connector(tmp_path, fs, **config)
-    fs.behavior.inject(operation, OSError(code, "SECRET message"), key=str(tmp_path))
+    fs.behavior.inject(operation, OSError(code, "SECRET message"), key=str(tmp_path), times=None)
 
-    fail_twice(connector)
+    stream = connector.enumerate()
+    for _ in range(2):
+        with pytest.raises((ConnectorError, OSError)):
+            stream.next()
 
     assert warnings(caplog) == [f"enumeration failed: path=. {logged}"]
     assert str(tmp_path) not in caplog.text

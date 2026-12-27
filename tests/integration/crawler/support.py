@@ -477,6 +477,19 @@ def wait_for_lock_released(opensearch: OpenSearchProbe, source_id: str) -> None:
     )
 
 
+# --- 警告 ---
+
+
+def enumeration_skip_warning(reason: str, targets: list[str]) -> dict[str, Any]:
+    """`targets` を 1 種類の理由 `reason` で列挙できなかったジョブの警告(architecture 3.3.1)。"""
+    return {
+        "code": "enumeration_errors_skipped",
+        "count": len(targets),
+        "reasons": [{"reason": reason, "count": len(targets)}],
+        "examples": [{"reason": reason, "target": target} for target in targets],
+    }
+
+
 # --- 検索対象のディレクトリ ---
 
 

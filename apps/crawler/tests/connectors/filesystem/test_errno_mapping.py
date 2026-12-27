@@ -8,14 +8,22 @@ import pytest
 from loreley_crawler.connectors.filesystem import FileSystemConnectorType
 from loreley_crawler.connectors.filesystem.errors import UNREACHABLE_ERRNOS
 from loreley_crawler.connectors.interface import (
+    Completed,
     Connector,
     ConnectorError,
     DocumentRef,
+    EnumerationSkipReason,
     ErrorCategory,
     ErrorScope,
     RetryHint,
 )
-from tests.connectors.filesystem.support import SOURCE_ID, create_connector, drain, write_file
+from tests.connectors.filesystem.support import (
+    SOURCE_ID,
+    create_connector,
+    drain,
+    drain_all,
+    write_file,
+)
 from tests.error_text import logged_text
 from tests.fakes.fake_fs_ops import IS_DIR, OPEN, READ, SCANDIR, STAT, ScriptedFsOps
 
@@ -79,7 +87,7 @@ def enumeration_root_failures(code: int, root: Path) -> list[BaseException]:
         fs = ScriptedFsOps()
         connector = create_connector(root, fs, follow_symlinks=follow_symlinks)
         # create の後(列挙の最初の `root` の読み取り)で失敗させる。
-        fs.behavior.inject(operation, OSError(code, "injected"), key=str(root))
+        fs.behavior.inject(operation, OSError(code, "injected"), key=str(root), times=None)
         try:
             _, terminal = drain(connector.enumerate())
         except OSError as error:  # 分類されない errno は、そのまま送出される
@@ -244,22 +252,44 @@ def test_the_file_is_closed_even_when_a_read_fails(tmp_path: Path) -> None:
     assert operations == [OPEN, READ, "close"]
 
 
-@pytest.mark.parametrize("code", [*SET_T, errno.ENOENT, errno.EACCES, errno.ENOSPC])
-def test_any_os_error_below_the_root_fails_the_enumeration(tmp_path: Path, code: int) -> None:
+SKIP_REASONS = [
+    *((code, EnumerationSkipReason.ACCESS_DENIED) for code in DENIED),
+    *((code, EnumerationSkipReason.UNREACHABLE) for code in SET_T),
+    (errno.ENOENT, EnumerationSkipReason.NOT_FOUND),
+    (errno.ENOTDIR, EnumerationSkipReason.NOT_FOUND),
+    (errno.ELOOP, EnumerationSkipReason.OTHER),
+    (errno.ENAMETOOLONG, EnumerationSkipReason.OTHER),
+    (errno.ENOSPC, EnumerationSkipReason.OTHER),
+]
+
+
+@pytest.mark.parametrize(
+    ("operation", "path", "phrase"),
+    [
+        (SCANDIR, "docs", "ディレクトリを読み取れない"),
+        (IS_DIR, "docs/a.md", "エントリを判定できない"),
+    ],
+    ids=["directory", "entry"],
+)
+@pytest.mark.parametrize(("code", "reason"), SKIP_REASONS)
+def test_an_os_error_below_the_root_is_skipped_with_its_reason(
+    tmp_path: Path,
+    code: int,
+    reason: EnumerationSkipReason,
+    operation: str,
+    path: str,
+    phrase: str,
+) -> None:
     write_file(tmp_path, "docs/a.md")
     fs = ScriptedFsOps()
     connector = create_connector(tmp_path, fs)
-    fs.behavior.inject(SCANDIR, OSError(code, "injected"), key=str(tmp_path / "docs"))
+    fs.behavior.inject(operation, OSError(code, "injected"), key=str(tmp_path / path), times=None)
 
-    _, terminal = drain(connector.enumerate())
+    _, [skip], terminal = drain_all(connector.enumerate())
 
-    assert isinstance(terminal, ConnectorError)
-    assert (terminal.category, terminal.scope, terminal.retry) == (
-        ErrorCategory.ENUMERATION_INCOMPLETE,
-        ErrorScope.SOURCE,
-        RetryHint.UNKNOWN,
-    )
-    assert "`docs`" in terminal.message
+    assert terminal == Completed()
+    assert skip.reason is reason
+    assert skip.message == f"{phrase}: {errno.errorcode[code]}: `{path}`"
 
 
 # --- 分類した例外が、元の OSError を連鎖に残さない(R11) ---
@@ -284,18 +314,22 @@ def test_classified_errors_do_not_leak_the_original_os_error_into_the_logged_tra
     fs = ScriptedFsOps()
     fs.behavior.inject(STAT, injected(), key=str(tmp_path))
     errors.append(create_error(fs, tmp_path))
-    # 列挙の root と、root 以外のディレクトリの読み取り
-    for directory in (tmp_path, tmp_path / "sub"):
-        fs = ScriptedFsOps()
-        connector = create_connector(tmp_path, fs)
-        fs.behavior.inject(SCANDIR, injected(), key=str(directory))
-        _, terminal = drain(connector.enumerate())
-        assert isinstance(terminal, ConnectorError)
-        errors.append(terminal)
-    # 列挙のループ内(エントリの種別の判定)
+    # 列挙の root の読み取り
     fs = ScriptedFsOps()
     connector = create_connector(tmp_path, fs)
-    fs.behavior.inject(IS_DIR, injected(), key=str(tmp_path / "sub"))
+    fs.behavior.inject(SCANDIR, injected(), key=str(tmp_path), times=None)
+    _, terminal = drain(connector.enumerate())
+    assert isinstance(terminal, ConnectorError)
+    errors.append(terminal)
+    # スキップの前の root の再確認
+    fs = ScriptedFsOps()
+    connector = create_connector(tmp_path, fs)
+    fs.behavior.before(
+        SCANDIR,
+        lambda: fs.behavior.inject(SCANDIR, injected(), key=str(tmp_path), times=None),
+        key=str(tmp_path / "sub"),
+    )
+    fs.behavior.inject(SCANDIR, injected(), key=str(tmp_path / "sub"), times=None)
     _, terminal = drain(connector.enumerate())
     assert isinstance(terminal, ConnectorError)
     errors.append(terminal)
@@ -307,7 +341,7 @@ def test_classified_errors_do_not_leak_the_original_os_error_into_the_logged_tra
         connector.fetch(DocumentRef("sub/a.md", "sub/a.md"), 100)
     errors.append(exc_info.value)
 
-    assert len(errors) == 5
+    assert len(errors) == 4
     for error in errors:
         assert error.category is not ErrorCategory.CONNECTOR_INTERNAL_ERROR
         assert "EIO" in error.message

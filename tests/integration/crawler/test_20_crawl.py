@@ -1,4 +1,4 @@
-"""CIT-20〜CIT-23: クロール(`POST /sources/{source_id}/crawl-jobs`)の主要フロー。
+"""CIT-20〜CIT-24: クロール(`POST /sources/{source_id}/crawl-jobs`)の主要フロー。
 
 目的:
     実 OpenSearch・実 Indexer(別コンテナ、HTTP 直接通信)・実 FileSystem(Docker のバインドマウント)で、
@@ -7,16 +7,19 @@
       - CIT-21: Crawler 側の原本サイズ超過。記録され、件数照合に載る
       - CIT-22: 実行中のロックが `loreley-jobs` に存在し、終了後に解放される
       - CIT-23: 原本サイズ超過だったファイルを削除して再クロールすると、その記録が整理される
+      - CIT-24: 読めないサブディレクトリは飛ばして、ほかの文書を取り込む
 
 参照する設計書の章:
     - crawler-architecture-v0.6.md 4.5(ジョブの実行)、5.1(ロック)、6.4・6.5(スキップ・原本サイズ超過)、
       7.4〜7.7(Indexer への要請、終了通知、削除結果のポーリング、登録結果)
     - crawler-api-v0.6.md 4.1(クロール起動)
     - connector-file-system-v0.3.md(列挙の対象: 既定の拡張子、隠しファイルは対象外)
+    - connector-file-system-v0.6.md 4.4・4.6(`root` 以外の読み取りの失敗は飛ばして続ける)
     - indexer-architecture-v0.11.md 9.6(件数照合 `enumerated_count == N_seen + E_missing`)
     - apps/crawler/README.md 8 章(実 Indexer が必要な項目: バッチ応答の `document_id` の照合、件数照合の独立検証)
 
-扱うシナリオ: CIT-20(列挙〜件数照合)、CIT-21(原本サイズ超過)、CIT-22(ロックの実体)、CIT-23(原本サイズ超過記録の整理)
+扱うシナリオ: CIT-20(列挙〜件数照合)、CIT-21(原本サイズ超過)、CIT-22(ロックの実体)、CIT-23(原本サイズ超過記録の整理)、
+CIT-24(読めないサブディレクトリ)
 """
 
 from datetime import timedelta
@@ -24,6 +27,7 @@ from typing import Any
 
 from support import (
     CRAWLER_OWNER,
+    EXPIRED_AGE,
     JOBS_INDEX,
     LOCK_POLL_INTERVAL_SECONDS,
     LOCK_WAIT_TIMEOUT_SECONDS,
@@ -33,6 +37,7 @@ from support import (
     OpenSearchProbe,
     SourceDirectory,
     assert_job_succeeded,
+    enumeration_skip_warning,
     parse_instant,
     poll_until,
     run_crawl,
@@ -334,3 +339,54 @@ def test_lock_exists_while_the_crawl_runs_and_is_released_afterwards(
 
     # 終了後: ロックが解放される
     wait_for_lock_released(opensearch, source_id)
+
+
+def test_an_unreadable_subdirectory_is_skipped_and_the_other_documents_are_indexed(
+    crawler_api: CrawlerApi, opensearch: OpenSearchProbe, registered_source: SourceDirectory
+) -> None:
+    """【何を確認するか】(CIT-24)
+    読めないサブディレクトリがあっても、ジョブが `succeeded` になり、ほかのファイルが取り込まれ、
+    飛ばした対象が警告に残ること。列挙できなかった既存の文書は、期限の後に削除されること。
+
+    【前提と手順】
+    前提: 登録済みのソースに `top.txt`・`open/open.txt`・`locked/inside.txt` を置いて 1 回クロールする。
+    手順: 全文書の `last_seen_at` を 2 時間前にする → `locked` の権限を 000 にし、`later/new.txt` を
+    足す → 再度クロールする。
+
+    【期待する結果とその根拠】
+    - ジョブは `succeeded` で、警告は `enumeration_errors_skipped`(`access_denied`、対象は `root` からの
+      相対パス `locked`)。`root` 以外の失敗は飛ばして走査を続ける(FS 4.4)。
+    - `new.txt` が取り込まれる。
+    - 削除の判断は通常どおり行う。対象 1 件 / 4 件は割合ルールの閾値 0.5 以下なので、
+      `locked/inside.txt` だけが削除される。
+
+    【fake では確認できず実機で確認する点】
+    uid 10001 の Crawler が、バインドマウントの権限のないディレクトリで実際に `EACCES` を受けること。
+    """
+    source_id = registered_source.source_id
+    for relative_path in ("top.txt", "open/open.txt", "locked/inside.txt"):
+        registered_source.write(relative_path, f"text of {relative_path}".encode())
+    run_crawl(crawler_api, opensearch, source_id)
+    assert opensearch.force_last_seen_at(source_id, utc_now() - EXPIRED_AGE) == 3
+    registered_source.write("later/new.txt", b"text of the new file")
+
+    locked_directory = registered_source.host_path / "locked"
+    locked_directory.chmod(0o000)
+    try:
+        job = run_crawl(crawler_api, opensearch, source_id)
+    finally:
+        # 戻さないと、テストと実行スクリプトの後片付けが `data/` を消せない。
+        locked_directory.chmod(0o755)
+
+    assert job["warnings"] == [enumeration_skip_warning("access_denied", ["locked"])], job[
+        "warnings"
+    ]
+    result = opensearch.fetch_deletion_result(job["job_id"])
+    assert result is not None and result["status"] == "deleted", result
+    assert (result["target_count"], result["denominator"], result["deleted_count"]) == (1, 4, 1), (
+        result
+    )
+    assert opensearch.source_document_ids(source_id) == {
+        registered_source.external_id_to_document_id(relative_path)
+        for relative_path in ("top.txt", "open/open.txt", "later/new.txt")
+    }

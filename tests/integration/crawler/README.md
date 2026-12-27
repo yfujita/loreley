@@ -12,8 +12,8 @@ Crawler の単体テストは、OpenSearch・Indexer・ファイルシステム�
 
 - compose で起動した Crawler が、実 OpenSearch に接続して起動時の回復を終え、`healthy` になること
 - 主要フロー(設定の登録 → クロール起動 → 列挙・取得 → Indexer へのバッチ登録・終了通知 → 削除結果の確認)が、実 Indexer との間で通り、件数照合(`enumerated_count == n_seen + e_missing`)が成立すること
-- 2 回目のクロールでの TTL 削除、ソース削除ジョブ、原本サイズ超過、ロックの実体、メンテナンスフラグ
-- Web Connector: テスト用の HTTP サーバに対する登録・クロール・検索、列挙が不完全なときに削除しないこと、`max_pages` で打ち切ったクロールが完了して通常どおり削除を判断すること、範囲外・内部サービスに接続しないこと、認証値が残らないこと、取り消しと期限(「Web Connector のテスト」を参照)
+- 2 回目のクロールでの TTL 削除、ソース削除ジョブ、原本サイズ超過、ロックの実体、メンテナンスフラグ、読めないサブディレクトリを飛ばして続けること
+- Web Connector: テスト用の HTTP サーバに対する登録・クロール・検索、起点以外の失敗を飛ばして続けること、起点の失敗・連続の失敗では削除しないこと、`max_pages` で打ち切ったクロールが完了して通常どおり削除を判断すること、範囲外・内部サービスに接続しないこと、認証値が残らないこと、取り消しと期限(「Web Connector のテスト」を参照)
 
 Web のテストは外部のサイトに接続しない。
 
@@ -122,7 +122,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【fake では確認できず実機で確認する点】がある。表の「設計書」は、期待値の根拠にした章(arch = `crawler-architecture-v0.6.md`、api = `crawler-api-v0.6.md`、FS = `connector/connector-file-system-v0.3.md`、Indexer arch = `indexer-architecture-v0.11.md`)。この表は FileSystem Connector の分で、17 テスト。Web Connector のテストは次の節(docstring の項目は、テストごとに必要なものを書く)。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【fake では確認できず実機で確認する点】がある。表の「設計書」は、期待値の根拠にした章(arch = `crawler-architecture-v0.6.md`、api = `crawler-api-v0.6.md`、FS = `connector/connector-file-system-v0.3.md`(CIT-24 は `-v0.6.md`)、Indexer arch = `indexer-architecture-v0.11.md`)。この表は FileSystem Connector の分で、18 テスト。Web Connector のテストは次の節(docstring の項目は、テストごとに必要なものを書く)。
 
 | ID | ファイル | テスト関数 | 何を確認するか | 設計書 |
 | --- | --- | --- | --- | --- |
@@ -140,6 +140,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 | CIT-21 | `test_20_crawl.py` | `test_crawl_records_an_oversize_document_and_the_counts_still_reconcile` | Crawler 側の原本サイズ超過(70,000 バイト)が `oversize` 記録になり、`oversize_document_ids` に載って、索引されない。ジョブは `succeeded`、件数照合は 2 == 1 + 1 | arch 6.5・7.5 |
 | CIT-22 | `test_20_crawl.py` | `test_lock_exists_while_the_crawl_runs_and_is_released_afterwards` | 実行中に `lock-{source_id}` が実在し(`owner=crawler-1`、`job_id`、未来の `lease_expires_at`)、終了後に消える | arch 5.1・4.5 |
 | CIT-23 | `test_20_crawl.py` | `test_oversize_record_is_purged_when_the_file_is_removed` | (当初案にない追加)サイズ超過のファイルを消して再クロールすると、その `oversize` 記録が整理される | arch 6.4 の (b) |
+| CIT-24 | `test_20_crawl.py` | `test_an_unreadable_subdirectory_is_skipped_and_the_other_documents_are_indexed` | 権限 000 のサブディレクトリがあっても `succeeded` で、ほかのファイルを取り込む。警告 `enumeration_errors_skipped`(`access_denied`、対象は相対パス)。列挙できなかった期限切れの文書は削除される | FS 4.4・4.6 |
 | CIT-30 | `test_30_ttl_deletion.py` | `test_files_that_disappeared_are_deleted_and_the_files_that_remain_survive` | 2 回目のクロール(B)で、消えたファイルの文書だけが TTL 削除され、残ったファイル・新しいファイルの文書は残る。他のソースは残る。`T=2`・`D=6`・`deleted_count=2` | arch 4.6・7.5・7.6、Indexer arch 9.3・9.6〜9.8 |
 | CIT-40 | `test_40_source_deletion.py` | `test_source_delete_removes_everything_of_the_source_and_leaves_the_other_source` | ソース削除ジョブ(順 0〜6)で、対象ソースの文書・記録・`oversize` 記録・設定・ロックが消え、他のソースは残る。削除後のクロール起動は 404 | arch 8.1・8.3、api 4.1・4.6 |
 | CIT-50 | `test_50_maintenance.py` | `test_crawl_is_rejected_while_the_maintenance_flag_is_set` | メンテナンスフラグがあるとクロール起動が 409 `maintenance_enabled`(ジョブ記録・ロックなし)。フラグを削除すると 202 で `succeeded` | arch 7.9・4.3、api 4.1 |
@@ -155,7 +156,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 ## Web Connector のテスト
 
-設計書は `connector-web-v0.4.md`(以下 web)。「ケース」は web 13.4 の番号(14a〜14d は、v0.4 のケース 14 を置き換えた `connector-web-v0.6.md` 13.4 の番号)。26 テスト(パラメータ違いを 1 件ずつ数える)で、ケース 19(FileSystem の回帰)は上の 17 テスト。
+設計書は `connector-web-v0.4.md`(以下 web。ページのスキップは `connector-web-v0.8.md` 6.9・8.2・13.4)。「ケース」は web 13.4 の番号(14a〜14d は、v0.4 のケース 14 を置き換えた `connector-web-v0.6.md` 13.4 の番号)。29 テスト(パラメータ違いを 1 件ずつ数える)で、ケース 19(FileSystem の回帰)は上の 18 テスト。
 
 | ID | ケース | ファイル・テスト関数 | 何を確認するか |
 | --- | --- | --- | --- |
@@ -166,15 +167,17 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 | CIT-64 | 13 | 同 `::test_url_variants_that_normalize_or_redirect_together_become_one_document` | `%7E` と `~`・ホストの大文字・既定のポート・`docs` → `docs/` は 1 件。リダイレクトのない `other` と `other/` は別 |
 | CIT-65 | 15 | 同 `::test_japanese_encodings_are_converted_and_an_undeclared_euc_jp_page_fails_to_extract` | Shift_JIS(`<meta>` の宣言・HTTP の `charset`)は正しい本文。宣言のない EUC-JP は `extract_failed` |
 | CIT-70 | 5 | `test_61_web_enumeration.py::test_transient_failures_during_the_enumeration_are_retried` | 503 を 1 回・途中の切断を 1 回は、リトライで `succeeded` |
-| CIT-71 | 6 | 同 `::test_a_persistent_failure_fails_the_job_and_deletes_nothing`(3 件) | 503 が続く・範囲内の 403・タイムアウトは `failed` で、削除しない |
+| CIT-71 | 6 | 同 `::test_a_persistently_failing_page_is_skipped_and_the_crawl_continues`(3 件) | 503 が続く・範囲内の 403・タイムアウトのページは飛ばして `succeeded`。後のページを取り込み、警告 `enumeration_errors_skipped` に件数・分類・対象が残る |
 | CIT-72 | 7 | 同 `::test_retry_after_of_a_429_is_waited_before_the_next_request` | `Retry-After` の秒数を待つ |
-| CIT-73 | 9 | 同 `::test_a_redirect_out_of_scope_or_in_a_loop_fails_the_job_and_deletes_nothing`(2 件) | 範囲外への転送・ループは `failed` で、削除しない |
+| CIT-73 | 9 | 同 `::test_a_redirect_out_of_scope_or_in_a_loop_is_skipped_and_the_crawl_continues`(2 件) | 範囲外への転送・ループは飛ばして `succeeded`(`redirect_refused`)。範囲外の相手に要求しない |
 | CIT-74 | 10 | 同 `::test_pages_disallowed_by_robots_txt_are_not_requested` / `::test_an_unavailable_robots_txt_fails_the_job_and_deletes_nothing` | 拒否は要求せず `succeeded`。robots.txt の 503 は `failed` で、削除しない |
 | CIT-75 | 14a | 同 `::test_reaching_max_pages_completes_the_job_with_a_warning` | `max_pages` に達すると `succeeded` で、上限内の文書を検索でき、警告 `page_limit_reached` が残る |
 | CIT-75 | 14b | 同 `::test_a_page_with_far_more_links_than_max_pages_does_not_fail_the_job` | `max_pages` の 10 倍を超えるリンクがあっても `succeeded`(Issue #126 の再現) |
 | CIT-75 | 14c | 同 `::test_documents_beyond_max_pages_are_deleted_after_the_ttl` | 上限の外に出た文書は期限の後に削除され、上限内は残る。ちょうど `max_pages` ページのクロールには警告が出ない |
 | CIT-75 | 14d | 同 `::test_the_ratio_rule_stops_the_deletion_of_a_crawl_cut_at_max_pages` | 打ち切った回も、削除の割合が閾値を超えると `skipped_by_ratio` で削除しない |
 | CIT-76 | 18 | 同 `::test_headers_sent_one_byte_at_a_time_are_cut_at_the_request_deadline` | 終わらないヘッダを送る応答が、期限(10 秒)+ 1 秒以内に切れる(Linux の `shutdown`。回帰) |
+| CIT-77 | - | 同 `::test_documents_of_skipped_pages_are_deleted_only_within_the_ratio_rule`(2 件) | 飛ばしたページの期限切れの文書は、割合ルールの範囲内なら削除し、超えれば `skipped_by_ratio` で削除しない |
+| CIT-78 | - | 同 `::test_consecutive_failures_fail_the_job_and_delete_nothing` | 起点以外が 20 件続けて失敗すると `failed`(`enumeration_failed`)で、21 件目は要求せず、削除しない |
 | CIT-80 | 8 | `test_62_web_boundaries.py::test_links_out_of_scope_are_never_requested` | 範囲外のパス・別のホストに要求しない |
 | CIT-81 | 11 | 同 `::test_urls_with_credentials_are_not_requested_nor_recorded` | 認証値が要求・索引・ジョブ記録・ログに出ない。`secret_urls_excluded` の件数 |
 | CIT-82 | 16 | 同 `::test_internal_services_of_the_compose_network_are_refused`(2 件) | `opensearch`・`indexer` を起点にすると `source_access_denied` |
@@ -199,7 +202,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 次は、このテストでは確認していない主なもの。**未実施・未確認の完全な一覧は [crawler-integration.md](../../../docs/v0.x/test-results/crawler-integration.md) の 6 章、項目別の判定の正本は同 4.3**(用語は同じで、未実施=テストを作っていない、未確認=実機で見ていない)。
 
-- `fetch_permission_denied` / `skip` 記録 / `partially_succeeded`(権限エラー)、ソース削除の順 3 の `skip` 記録の削除
+- `fetch_permission_denied` / `skip` 記録(取得時の権限エラー)、ソース削除の順 3 の `skip` 記録の削除
 - 10,001 件超の全件走査、`create` の並行時の原子性、スレッド安全性
 - 運用系: 起動時の回復、`docker stop` の所要時間、ロック解放 API・取り消し API、定期起動
 - ソース削除ジョブ起動時のメンテナンス 409、メンテナンスフラグを `enabled: false` で下ろす手順

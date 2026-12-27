@@ -1,10 +1,11 @@
 """幅優先の列挙(Web 設計書 6.1・6.5・6.8。CW-P-14・61・82、CW-K-36)。
 
 `Completed` は「範囲内の到達できる文書を取りこぼさず返した」ことを表し、返さなかった文書は
-期限で削除される。判定できないものが 1 つでもあれば列挙を失敗にし、どんな例外で抜けた後も、
-続きから `Completed` に到達しないようにする。
+期限で削除される。起点以外のページを判定できなければ、`EnumerationSkip` で申告して続ける
+(interface 3.3 の 2b)。起点の失敗などは列挙を失敗にし、どんな例外で抜けた後も、続きから
+`Completed` に到達しないようにする。
 
-例外は、要求した URL の数が `max_pages` に達したときだけで、打ち切ったことを `Completed` に
+打ち切りは、要求した URL の数が `max_pages` に達したときだけで、打ち切ったことを `Completed` に
 載せて返す。上限の外の文書が削除されうることは、許容されている(CW-K-39)。見つけた URL の数は
 上限にせず、保持にも上限を置かない(CW-K-41)。`Completed` に達したら、下の URL の状態は手放す。
 
@@ -13,6 +14,9 @@ URL の状態(すべて正規化後の URL):
 - `processed`: 応答を処理し終えた URL(リダイレクトの途中と最終を含む)
 
 `DocumentRef` は URL を `processed` にするときにしか返さないので、同じ URL の文書を 2 回返さない。
+
+応答を得てからスキップにした最終 URL は、理由を覚える。そこへ転送する別のページも、同じ理由の
+スキップにする(処理済みとして黙って捨てると、件数に残らず、連続の件数も戻ってしまうため)。
 """
 
 import hashlib
@@ -28,13 +32,16 @@ from loreley_crawler.connectors.interface import (
     ConnectorError,
     ConnectorInterrupted,
     DocumentRef,
+    EnumerationSkip,
     EnumerationStream,
     ErrorScope,
     to_connector_error,
 )
 from loreley_crawler.connectors.web.cache import ContentCache
 from loreley_crawler.connectors.web.classify import (
+    PageFailure,
     PageOutcome,
+    PageSkipped,
     Refusal,
     RequestFailure,
     RequestRefused,
@@ -107,6 +114,7 @@ class _Summary:
     documents: int = 0
     robots_excluded: int = 0
     not_found: int = 0
+    skipped: int = 0
     credential_excluded: DistinctUrlCounter = field(default_factory=DistinctUrlCounter)
     session_id_removed: DistinctUrlCounter = field(default_factory=DistinctUrlCounter)
     form_excluded: DistinctUrlCounter = field(default_factory=DistinctUrlCounter)
@@ -147,6 +155,9 @@ class WebEnumerationStream(EnumerationStream):
         self._frontier = deque(config.start_urls)
         self._discovered = set(config.start_urls)
         self._processed: set[str] = set()
+        self._skipped_by_final_url: dict[str, PageFailure] = {}
+        # サイトから正常に読めたことが確かな応答で 0 に戻す(Web 6.9)。
+        self._consecutive_skips = 0
         # 処理中の URL。列挙が失敗したときに、どこで失敗したかをログに出すために持つ。
         self._visiting_url: str | None = None
 
@@ -162,7 +173,7 @@ class WebEnumerationStream(EnumerationStream):
             config.obey_robots,
         )
 
-    def next(self) -> DocumentRef | Completed:
+    def next(self) -> DocumentRef | EnumerationSkip | Completed:
         if self._is_closed:
             raise RuntimeError("enumeration stream is closed")
         self._ensure_connector_open()
@@ -198,8 +209,9 @@ class WebEnumerationStream(EnumerationStream):
         self._frontier.clear()
         self._discovered.clear()
         self._processed.clear()
+        self._skipped_by_final_url.clear()
 
-    def _advance(self) -> DocumentRef | Completed:
+    def _advance(self) -> DocumentRef | EnumerationSkip | Completed:
         while True:
             raise_if_interrupted(self._interrupt)
             if not self._frontier:
@@ -208,15 +220,27 @@ class WebEnumerationStream(EnumerationStream):
             if url in self._processed:  # 別の URL の転送先として処理済み
                 continue
             # 処理済みの URL は予算を使わないので、飛ばした後に判定する。robots の判定より前に
-            # 置くので、予算を使い切った後は robots.txt を新しく取得しない(取得の失敗で列挙を
-            # 失敗にしない)。
+            # 置くので、予算を使い切った後は robots.txt を新しく取得しない(取得の失敗を数えない)。
             if self._summary.requested_urls >= self._max_pages:
                 return self._completion(truncated_at_page_limit=self._max_pages)
             self._visiting_url = url
-            document = self._visit(url)
+            try:
+                result = self._visit(url)
+            except PageSkipped as skipped:
+                result = self._skip(skipped)
             self._visiting_url = None
-            if document is not None:
-                return document
+            if result is not None:
+                return result
+
+    def _skip(self, skipped: PageSkipped) -> EnumerationSkip:
+        self._summary.skipped += 1
+        self._consecutive_skips += 1
+        return EnumerationSkip(
+            reason=skipped.failure.reason,
+            message=skipped.failure.message_for(skipped.url),
+            display_name=to_display_url(skipped.url),
+            consecutive_count=self._consecutive_skips,
+        )
 
     def _completion(self, *, truncated_at_page_limit: int | None) -> Completed:
         return Completed(
@@ -235,15 +259,33 @@ class WebEnumerationStream(EnumerationStream):
         for passed in response.redirected_from:
             self._discovered.add(passed.url)
             self._processed.add(passed.url)
+        document = self._settle(response, url, start_index)
+        # その他の 4xx では戻さない(広く 4xx を返し始めた状態を、正常とみなさないため)。
+        if 200 <= response.status < 300 or response.status in _NOT_FOUND_STATUS_CODES:
+            self._consecutive_skips = 0
+        return document
+
+    def _settle(self, response: Response, url: str, start_index: int | None) -> DocumentRef | None:
+        """応答の最終 URL を処理済みにして、文書なら返す。飛ばすときは `PageSkipped`。"""
         final_url = response.target.url
+        earlier_failure = self._skipped_by_final_url.get(final_url)
+        if earlier_failure is not None:
+            raise PageSkipped(earlier_failure, url)
         if final_url in self._processed:  # 結果は、先に処理したときに決まっている
             return None
         self._discovered.add(final_url)
         self._processed.add(final_url)
-        return self._judge(response, url, start_index)
+        try:
+            return self._judge(response, url, start_index)
+        except PageSkipped as skipped:
+            self._skipped_by_final_url[final_url] = skipped.failure
+            raise
 
     def _request(self, url: str, start_index: int | None) -> Response | None:
-        """`url` の応答を返す。要求しないと決まった(robots の拒否)ときは None。"""
+        """`url` の応答を返す。要求しないと決まった(robots の拒否)ときは None。
+
+        応答が得られなければ、起点は `ConnectorError`、起点以外は `PageSkipped`。
+        """
         failure: RequestFailure
         try:
             if not self._robots.is_allowed(url, retrier=self._retrier):
@@ -265,7 +307,7 @@ class WebEnumerationStream(EnumerationStream):
 
     def _read_html_body(self, head: ResponseHead) -> BodyLimit | None:
         """列挙で本文を読むのは、リンクを抽出する HTML だけ(6.6)。"""
-        # 処理済みの URL の応答は捨てるので、読まない(途中切断などで列挙を失敗させない)。
+        # 処理済みの URL の応答は捨てるので、読まない(途中切断などをスキップに数えない)。
         if head.status != 200 or head.url in self._processed:
             return None
         if resolve_mime_type(head.header("content-type"), url=head.url) != HTML_MIME_TYPE:
@@ -273,7 +315,7 @@ class WebEnumerationStream(EnumerationStream):
         return BodyLimit(self._max_body_bytes)
 
     def _judge(self, response: Response, url: str, start_index: int | None) -> DocumentRef | None:
-        """応答を分類し、文書なら返す。判定できなければ `ConnectorError`。"""
+        """応答を分類し、文書なら返す。判定できなければ `ConnectorError` か `PageSkipped`。"""
         outcome = judge_enumeration_status(response.status, url, start_index=start_index)
         if outcome is not PageOutcome.HAS_CONTENT:
             if response.status in _NOT_FOUND_STATUS_CODES:
@@ -380,7 +422,7 @@ class WebEnumerationStream(EnumerationStream):
         page_limit = None if self._completed is None else self._completed.truncated_at_page_limit
         logger.info(
             "列挙を終えた(%s): 要求した URL=%d 文書=%d robots で除外=%d 404・410=%d "
-            "認証値で範囲外=%d セッション ID を除去=%d "
+            "エラーでスキップ=%d 認証値で範囲外=%d セッション ID を除去=%d "
             "長さで範囲外=%d セグメント数で範囲外=%d 繰り返しで範囲外=%d%s リトライ=%d "
             "上限で打ち切り=%s",
             outcome,
@@ -388,6 +430,7 @@ class WebEnumerationStream(EnumerationStream):
             summary.documents,
             summary.robots_excluded,
             summary.not_found,
+            summary.skipped,
             summary.credential_excluded.counts.total(),
             summary.session_id_removed.counts.total(),
             form_counts[Exclusion.URL_TOO_LONG],

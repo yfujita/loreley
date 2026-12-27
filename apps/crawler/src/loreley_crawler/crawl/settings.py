@@ -12,7 +12,7 @@ class CrawlSettings:
       `MAX_LAST_SEEN_IDS` 以下。`config.py` の整合性検査の対象)
     - `batch_max_documents`・`batch_max_raw_bytes`: バッチを閉じる条件(Indexer の
       `MAX_BATCH_DOCUMENTS`・`MAX_BATCH_BYTES` 以下。同上)。保持する原本はバッチ 1 つ分まで
-    - `consecutive_skip_limit`: 連続スキップの打ち切り件数(取得段階・登録段階それぞれ)
+    - `consecutive_skip_limit`: 連続スキップの打ち切り件数(列挙・取得・登録の段階それぞれ)
     - `invalid_id_example_limit`: 識別子エラーの例として保持する件数の上限(`warnings` 用)
     - `finish_id_list_warning_threshold`: 終了通知の ID 一覧(`skipped_document_ids` +
       `oversize_document_ids`)の件数がこれを超えたら警告する(Indexer の `SKIP_OVERSIZE_ID_LIMIT`

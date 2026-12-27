@@ -255,7 +255,7 @@ def test_an_id_list_over_the_threshold_leaves_a_warning_and_is_still_sent_in_ful
             {"code": "finish_id_list_over_threshold", "count": 3, "threshold": 2}
         ]
         assert finish_content(env)["skipped_document_ids"] == [document_id_of(n) for n in names]
-        assert body["status"] == "partially_succeeded"
+        assert body["status"] == "succeeded"
 
 
 def test_an_id_list_at_the_threshold_leaves_no_warning() -> None:

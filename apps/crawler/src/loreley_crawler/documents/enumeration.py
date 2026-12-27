@@ -3,6 +3,8 @@
 `EnumerationStream.next()` の結果に `document_id` を付け、重複を除き、衝突を検出する。
 Connector の想定外の例外は `connector_internal_error`(source)に変換する(CI-P-12)。
 `ConnectorInterrupted` は失敗ではないので、変換も記憶もせず、そのまま上へ抜ける。
+`EnumerationSkip` は文書と決まっていない対象なので、形だけを確かめて素通しする(ID の集合・
+件数・上限に入れない。interface 3.3 の 10)。
 
 列挙した文書について、`document_id` と、元の `external_id`(規則適用前)の SHA-256 を持つ
 (architecture CA-P-26。interface CI-U-10 への回答)。同じ `document_id` で元の値の SHA-256 が
@@ -20,6 +22,8 @@ from loreley_crawler.connectors.interface import (
     Completed,
     ConnectorError,
     DocumentRef,
+    EnumerationSkip,
+    EnumerationSkipReason,
     EnumerationStream,
     ErrorCategory,
     ErrorScope,
@@ -52,7 +56,7 @@ class InvalidExternalId:
     display_external_id: str
 
 
-EnumerationResult = EnumeratedDocument | InvalidExternalId | Completed
+EnumerationResult = EnumeratedDocument | InvalidExternalId | EnumerationSkip | Completed
 
 
 class DocumentEnumeration:
@@ -90,6 +94,8 @@ class DocumentEnumeration:
                 if isinstance(item, Completed):
                     self._completed = item
                     return item
+                if isinstance(item, EnumerationSkip):
+                    return item
                 result = self._admit(item)
                 if result is not None:
                     return result
@@ -101,7 +107,7 @@ class DocumentEnumeration:
         """列挙だけを打ち切る(`Connector` は `fetch` に使い続けられる)。"""
         self._stream.close()
 
-    def _next_item(self) -> DocumentRef | Completed:
+    def _next_item(self) -> DocumentRef | EnumerationSkip | Completed:
         with converting_unexpected_errors(ErrorScope.SOURCE):
             item = self._stream.next()
             _check_shape(item)
@@ -137,7 +143,7 @@ class DocumentEnumeration:
 
 
 def _check_shape(item: object) -> None:
-    """Connector の戻り値が契約の形(`DocumentRef` か `Completed`)かを確かめる。
+    """Connector の戻り値が契約の形(`DocumentRef`・`EnumerationSkip`・`Completed`)かを確かめる。
 
     形が違うものを、完了や文書と取り違えない。違反は呼び出し側で `connector_internal_error` になる。
     """
@@ -145,12 +151,24 @@ def _check_shape(item: object) -> None:
         _check_secret_url_excluded_count(item.secret_url_excluded_count)
         _check_truncated_at_page_limit(item.truncated_at_page_limit)
         return
+    if isinstance(item, EnumerationSkip):
+        _check_enumeration_skip(item)
+        return
     if not isinstance(item, DocumentRef):
-        raise TypeError("enumeration must return DocumentRef or Completed")
+        raise TypeError("enumeration must return DocumentRef, EnumerationSkip or Completed")
     if not isinstance(item.external_id, str):
         raise TypeError("external_id of a DocumentRef must be a string")
     if item.display_name is not None and not isinstance(item.display_name, str):
         raise TypeError("display_name of a DocumentRef must be a string or None")
+
+
+def _check_enumeration_skip(skip: EnumerationSkip) -> None:
+    if not isinstance(skip.reason, EnumerationSkipReason):
+        raise TypeError("reason of an EnumerationSkip must be an EnumerationSkipReason")
+    if not isinstance(skip.message, str) or not isinstance(skip.display_name, str):
+        raise TypeError("message and display_name of an EnumerationSkip must be strings")
+    if type(skip.consecutive_count) is not int or skip.consecutive_count < 1:
+        raise TypeError("consecutive_count of an EnumerationSkip must be a positive int")
 
 
 def _check_secret_url_excluded_count(count: object) -> None:

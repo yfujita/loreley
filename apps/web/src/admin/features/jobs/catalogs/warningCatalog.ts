@@ -9,6 +9,18 @@ type RawWarning = { [key: string]: unknown }
 
 const MAX_EXAMPLES = 3
 
+// 分類の値は Crawler の `EnumerationSkipReason`(jobs v0.5 2.7)。
+const SKIP_REASON_LABELS: Readonly<Record<string, string>> = {
+  access_denied: 'アクセス権がない・ログインが必要',
+  unreachable: '接続できない・応答エラー',
+  not_found: 'クロール中に見つからなくなった',
+  redirect_refused: '範囲外への転送・転送の繰り返し',
+  robots_unavailable: 'robots.txt を取得できない',
+  connection_not_allowed: '接続先の制限・証明書のエラー',
+  unparsable: '内容を解析できない・大きすぎる',
+  other: 'その他',
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -36,6 +48,35 @@ function examplesOf(raw: RawWarning): string[] {
     .flatMap((example: unknown) =>
       isRecord(example) && typeof example.external_id === 'string' ? [example.external_id] : [],
     )
+    .slice(0, MAX_EXAMPLES)
+}
+
+/** 知らない分類はコードをそのまま出す。 */
+function skipReasonLabelOf(reason: string): string {
+  const label = Object.hasOwn(SKIP_REASON_LABELS, reason) ? SKIP_REASON_LABELS[reason] : undefined
+  return label ?? reason
+}
+
+/** 分類ごとの内訳(記録の順)。分類か件数が読めない要素は飛ばす。 */
+function skipReasonCountsOf(raw: RawWarning): string[] {
+  const reasons = raw.reasons
+  if (!Array.isArray(reasons)) return []
+  return reasons.flatMap((entry: unknown) => {
+    if (!isRecord(entry) || typeof entry.reason !== 'string') return []
+    const count = positiveIntegerOf(entry, 'count')
+    return count === null ? [] : [`${skipReasonLabelOf(entry.reason)} ${formatCount(count)} 件`]
+  })
+}
+
+function skippedTargetExamplesOf(raw: RawWarning): string[] {
+  const examples = raw.examples
+  if (!Array.isArray(examples)) return []
+  return examples
+    .flatMap((example: unknown) => {
+      if (!isRecord(example) || typeof example.target !== 'string') return []
+      if (typeof example.reason !== 'string') return [example.target]
+      return [`${example.target}(${skipReasonLabelOf(example.reason)})`]
+    })
     .slice(0, MAX_EXAMPLES)
 }
 
@@ -122,6 +163,25 @@ function pollingAborted(raw: RawWarning): Omit<WarningItem, 'key' | 'code'> {
   return { title: '削除の確認を打ち切りました', detail }
 }
 
+function enumerationErrorsSkipped(raw: RawWarning): Omit<WarningItem, 'key' | 'code'> {
+  const count = positiveIntegerOf(raw, 'count')
+  const reasonCounts = skipReasonCountsOf(raw)
+  const examples = skippedTargetExamplesOf(raw)
+  const title = '読み取れずに飛ばした対象があります'
+  // 登録結果の「スキップ」(文書の件数)と別の数なので、「飛ばした」と書き分ける。
+  return {
+    title: count === null ? title : `${title}(${formatCount(count)} 件)`,
+    detail: [
+      '取得元のページ・ファイル・ディレクトリを読み取れず、飛ばしました(件数は文書の数ではありません)。',
+      reasonCounts.length === 0 ? '' : `内訳: ${reasonCounts.join('、')}。`,
+      '飛ばした対象と、その先にある文書のうち、以前に取り込んだものは、期限(TTL)を過ぎると削除されることがあります。',
+      '取得元のアクセス権と状態を確認してください。取り込まなくてよい対象は、データソースの設定で除外できます。',
+      'すべての対象は、Crawler のログで確認できます。',
+      examples.length === 0 ? '' : ` 例: ${examples.join('、')}`,
+    ].join(''),
+  }
+}
+
 const KNOWN_WARNINGS: Readonly<
   Record<string, (raw: RawWarning) => Omit<WarningItem, 'key' | 'code'>>
 > = {
@@ -135,6 +195,7 @@ const KNOWN_WARNINGS: Readonly<
   polling_aborted: pollingAborted,
   secret_urls_excluded: secretUrlsExcluded,
   page_limit_reached: pageLimitReached,
+  enumeration_errors_skipped: enumerationErrorsSkipped,
 }
 
 /** 警告 1 件を `WarningList` の項目にする。未知のコードは見出しを「未知の警告」にして詳細は空(コードは補足に出す。見出しと重ねない)。 */

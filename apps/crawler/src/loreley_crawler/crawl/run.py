@@ -2,7 +2,8 @@
 
 実行開始(`prepare_crawl`)が整えたものを受けて、次の段階を進める。段階の順は architecture 4.5:
 - 手順 9: `send_start_notice`(開始通知)
-- 手順 10: `process_chunks`(チャンク処理: `last-seen` -> 取得 -> バッチ登録を、取得と登録を交互に)
+- 手順 10: `process_chunks`(チャンク処理: `last-seen` -> 取得 -> バッチ登録を、取得と登録を交互に。
+  列挙中のスキップは集計して続け、連続が上限に達したら打ち切る)
 - 手順 11: `finalize_registration`(0 件列挙の警告と、登録結果を `partial=false` で確定する)、
   `purge_document_records`(スキップ記録・原本サイズ超過記録の整理)、`send_finish_notice`
   (終了通知の固定・送信。202 は受理の確認ではない)
@@ -10,7 +11,8 @@
 - 手順 13: 最終状態の記録は呼び出し側(`CrawlExecutor`)。`final_changes` が記録の内容を作る
 
 状態: 登録結果の集計と ID 集合(`tally`)、列挙の包み(`enumeration`)、識別子エラーの例
-(`invalid_id_examples`)、警告(`warnings`)、設定スナップショット(`snapshot`)、開始通知の成否
+(`invalid_id_examples`)、列挙中のスキップの集計、警告(`warnings`)、設定スナップショット
+(`snapshot`)、開始通知の成否
 (`start_notice_sent`)、`enumeration_completed` の送信の開始(`finish_send_started`)。
 `connector_config` は持たない(`prepare_crawl` の局所変数。R11)。
 
@@ -25,10 +27,12 @@ from datetime import datetime
 from functools import partial
 from typing import Any
 
+from loreley_crawler.common.display_text import format_display_text
 from loreley_crawler.common.log_context import ContextLogger, log_context
 from loreley_crawler.connectors.interface import (
     Completed,
     ConnectorError,
+    EnumerationSkip,
     ErrorCategory,
     ErrorScope,
     converting_unexpected_errors,
@@ -40,6 +44,7 @@ from loreley_crawler.crawl.batch_registration import (
 )
 from loreley_crawler.crawl.constants import LOCAL_CHECKS, NO_CHECKS
 from loreley_crawler.crawl.dependencies import CrawlDependencies
+from loreley_crawler.crawl.enumeration_skips import EnumerationSkipLog
 from loreley_crawler.crawl.failure import CrawlFailure
 from loreley_crawler.crawl.fetch_stage import FetchStage
 from loreley_crawler.crawl.finish_notice import FinishNotice, fixed_instant
@@ -56,6 +61,7 @@ from loreley_crawler.crawl.status_polling import (
 from loreley_crawler.crawl.tally import RegistrationTally
 from loreley_crawler.crawl.warning_log import (
     ENUMERATED_ZERO_AFTER_NONZERO,
+    ENUMERATION_ERRORS_SKIPPED,
     FINISH_ID_LIST_OVER_THRESHOLD,
     INVALID_EXTERNAL_ID,
     PAGE_LIMIT_REACHED,
@@ -70,7 +76,13 @@ from loreley_crawler.documents import (
     InvalidExternalId,
 )
 from loreley_crawler.infrastructure.indexer_client import FinishOutcome
-from loreley_crawler.jobs import Check, DocumentRecordType, FailureReason, JobContext
+from loreley_crawler.jobs import (
+    FAILURE_DETAIL_MAX_CHARS,
+    Check,
+    DocumentRecordType,
+    FailureReason,
+    JobContext,
+)
 
 logger = ContextLogger(logging.getLogger(__name__))
 
@@ -127,6 +139,7 @@ class CrawlRun:
         self._is_closed = False
         self._enumeration: DocumentEnumeration | None = None
         self._invalid_id_examples: list[InvalidExternalId] = []
+        self._enumeration_skips = EnumerationSkipLog()
         self._flushed_registration: dict[str, Any] | None = None
         self._flushed_warnings: list[dict[str, Any]] | None = None
 
@@ -319,6 +332,8 @@ class CrawlRun:
         登録結果は、確定前なら `partial=true` のまま(確定後は `false`。CA-K-15)。
         `polling` が None なら、確認結果の区分は書かない(確認に入っていない・終えられなかった)。
         """
+        # 列挙を終える前の失敗・取り消しでも、それまでのスキップを残す(architecture 3.3.1)。
+        self._warn_about_enumeration_skips()
         changes: dict[str, Any] = {"registration": self.registration_record()}
         if polling is not None:
             changes["confirmation"] = polling.confirmation.value
@@ -362,6 +377,11 @@ class CrawlRun:
                 for example in self._invalid_id_examples
             ],
         )
+
+    def _warn_about_enumeration_skips(self) -> None:
+        details = self._enumeration_skips.to_warning_details()
+        if details is not None:
+            self._warnings.add(ENUMERATION_ERRORS_SKIPPED, **details)
 
     def _warn_about_page_limit(self, completed: Completed) -> None:
         """列挙が処理量の上限で打ち切られていれば、上限の値を警告に残す。"""
@@ -435,12 +455,16 @@ class CrawlRun:
                     f"列挙した文書数が上限 {error.max_enumerated_documents} 件を超えた",
                 ) from None
             if isinstance(result, Completed):
-                # 打ち切りのほうが対処を要するので、画面で先に並ぶように先に足す。
+                # 対処を要するものほど画面で先に並ぶように、その順に足す。
+                self._warn_about_enumeration_skips()
                 self._warn_about_page_limit(result)
                 self._warn_about_secret_urls(result)
                 return chunk, True
             if isinstance(result, InvalidExternalId):
                 self._record_invalid_id(result)
+                continue
+            if isinstance(result, EnumerationSkip):
+                self._record_enumeration_skip(result)
                 continue
             chunk.append(result)
         return chunk, False
@@ -450,6 +474,30 @@ class CrawlRun:
         self._tally.record_invalid_id()
         if len(self._invalid_id_examples) < self._settings.invalid_id_example_limit:
             self._invalid_id_examples.append(invalid)
+
+    def _record_enumeration_skip(self, skip: EnumerationSkip) -> None:
+        """集計と WARN。連続が上限に達したら `CrawlFailure`(architecture 4.5・6.3)。
+
+        取得・登録の連続スキップとは別に数える。件数は Connector が持つ(文書にならない正常な
+        判定は `crawl` から見えないため)。
+        """
+        self._enumeration_skips.record(skip)
+        with log_context(stage="enumerate"):
+            logger.warning(
+                "skipped an enumeration target: reason=%s consecutive=%d target=%s detail=%s",
+                skip.reason.value,
+                skip.consecutive_count,
+                _log_text(skip.display_name),
+                _log_text(skip.message),
+            )
+        limit = self._settings.consecutive_skip_limit
+        if skip.consecutive_count >= limit:
+            # スキップ記録を持たないので、`skip_limit_exceeded`(文書の確認へ導く)にしない。
+            raise CrawlFailure(
+                FailureReason.ENUMERATION_FAILED,
+                f"{ErrorCategory.ENUMERATION_INCOMPLETE.value}: "
+                f"列挙中のエラーが {limit} 件続いた(直近: {skip.message})",
+            )
 
     def _process_chunk(self, chunk: list[EnumeratedDocument]) -> None:
         """`last-seen` -> 取得 -> バッチ登録の順に処理する(`last-seen` は取得より前。4.6)。
@@ -503,6 +551,11 @@ def _enumeration_failure(error: ConnectorError) -> CrawlFailure:
     return CrawlFailure(
         FailureReason.ENUMERATION_FAILED, f"{error.category.value}: {error.message}"
     )
+
+
+def _log_text(value: str) -> str:
+    # Connector の整形漏れがあっても、ログの行を偽造されないように、もう一度通す。
+    return format_display_text(value, max_chars=FAILURE_DETAIL_MAX_CHARS)
 
 
 def _close_quietly(close: Callable[[], None], name: str) -> None:

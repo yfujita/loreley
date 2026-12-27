@@ -9,7 +9,12 @@ from typing import Any
 import pytest
 
 from loreley_crawler.common.timestamps import format_instant
-from loreley_crawler.connectors.interface import Completed, DocumentRef
+from loreley_crawler.connectors.interface import (
+    Completed,
+    ConnectorError,
+    DocumentRef,
+    ErrorCategory,
+)
 from loreley_crawler.crawl import CrawlSettings
 from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import (
@@ -24,7 +29,7 @@ from loreley_crawler.infrastructure.indexer_client import (
 from tests.crawl.support import crawl_env, document_id_of, finish_calls, run_full
 from tests.fakes import in_memory_repository as ops
 from tests.fakes.clock import DEFAULT_NOW
-from tests.fakes.fake_connector import fetched_document
+from tests.fakes.fake_connector import FETCH, fetched_document
 from tests.fakes.fake_indexer_client import (
     FINISH_CRAWL,
     GET_CRAWL_STATUS,
@@ -167,11 +172,19 @@ def test_a_failed_status_with_an_outcome_reason_counts_as_receipt() -> None:
 # --- 最終状態 ---
 
 
-def test_a_skipped_document_makes_the_job_partially_succeeded() -> None:
+@pytest.mark.parametrize("stage", ["fetch", "register"])
+def test_a_skipped_document_leaves_the_job_succeeded(stage: str) -> None:
     with crawl_env(files={"a": b"1", "b": b"2"}) as env:
-        env.indexer.registration_failures["b"] = FailureType.DOCUMENT_REJECTED
+        if stage == "fetch":
+            error = ConnectorError.of(ErrorCategory.FETCH_NOT_FOUND, "gone")
+            env.connector.behavior.inject(FETCH, error, key="b")
+        else:
+            env.indexer.registration_failures["b"] = FailureType.DOCUMENT_REJECTED
 
-        assert run_full(env)["status"] == "partially_succeeded"
+        body = run_full(env)
+
+        assert body["status"] == "succeeded"
+        assert body["registration"]["skipped_count"] == 1
 
 
 def test_an_invalid_id_alone_makes_the_job_partially_succeeded() -> None:  # 観点 #38
@@ -184,6 +197,17 @@ def test_an_invalid_id_alone_makes_the_job_partially_succeeded() -> None:  # 観
         assert body["status"] == "partially_succeeded"
         assert body["registration"]["skipped_count"] == 0
         assert finish_calls(env)[0]["enumerated_count"] == 1  # 識別子エラーは数えない
+
+
+def test_an_invalid_id_with_a_skipped_document_is_still_partially_succeeded() -> None:
+    with crawl_env(
+        items=[DocumentRef("a", "a"), DocumentRef("/bad", "bad"), Completed()],
+        documents={},
+    ) as env:
+        body = run_full(env)
+
+        assert body["status"] == "partially_succeeded"
+        assert body["registration"]["skipped_count"] == 1
 
 
 def test_oversize_and_extract_failure_do_not_change_the_status() -> None:  # 観点 #22

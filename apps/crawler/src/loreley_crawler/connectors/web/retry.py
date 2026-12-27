@@ -45,10 +45,17 @@ class FailureKind(StrEnum):
     BODY_TOO_LARGE = "body_too_large"
     REDIRECT_LOOP = "redirect_loop"
     TOO_MANY_REDIRECTS = "too_many_redirects"
+    # Crawler の側の資源の不足(ソケット・名前解決のスレッドなど)。対象の失敗と区別する。
+    RESOURCE_EXHAUSTED = "resource_exhausted"
 
     @property
     def is_retryable(self) -> bool:
-        return self in (FailureKind.CONNECT, FailureKind.TIMEOUT, FailureKind.TRUNCATED)
+        return self in (
+            FailureKind.CONNECT,
+            FailureKind.TIMEOUT,
+            FailureKind.TRUNCATED,
+            FailureKind.RESOURCE_EXHAUSTED,
+        )
 
 
 class TransportError(Exception):
