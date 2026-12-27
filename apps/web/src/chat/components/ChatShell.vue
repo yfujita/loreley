@@ -78,9 +78,11 @@ function focusQuestion(): void {
       <div class="chat-shell__body">
         <slot />
       </div>
-      <div :id="DOCK_ELEMENT_ID" ref="dock" class="chat-shell__dock">
-        <div class="chat-shell__column">
-          <slot name="composer" />
+      <div class="chat-shell__dock-slot">
+        <div :id="DOCK_ELEMENT_ID" ref="dock" class="chat-shell__dock">
+          <div class="chat-shell__column">
+            <slot name="composer" />
+          </div>
         </div>
       </div>
     </main>
@@ -164,10 +166,19 @@ function focusQuestion(): void {
 .chat-shell[data-view='conversation'] .chat-shell__body {
   flex: 1;
 }
-.chat-shell[data-view='conversation'] .chat-shell__dock {
+/* 固定する帯がページ上で占める高さは、最後の項目の `min-height` と同じ `--q-dock-h` にする。帯の実際の高さに
+   すると、入力欄が縮んでから値が反映されるまでの 1 フレームだけページが短くなり、スクロール位置が切り詰められる。
+   その間、帯は下端をそろえたまま、枠の上へはみ出すか、下に寄る。 */
+.chat-shell[data-view='conversation'] .chat-shell__dock-slot {
   position: sticky;
   bottom: 0;
   z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: var(--q-dock-h, auto);
+}
+.chat-shell[data-view='conversation'] .chat-shell__dock {
   padding-block: 12px calc(12px + env(safe-area-inset-bottom));
   border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   background: rgb(var(--v-theme-surface));
@@ -233,8 +244,12 @@ function focusQuestion(): void {
 /* 高さがないと、固定した上部バーと入力欄で本文が隠れる(200% 拡大)。 */
 @media (max-height: 479px) {
   .chat-shell[data-view='conversation'] .chat-shell__bar,
-  .chat-shell[data-view='conversation'] .chat-shell__dock {
+  .chat-shell[data-view='conversation'] .chat-shell__dock-slot {
     position: static;
+  }
+  /* 固定しないので、下端ではなく上端をそろえる(下端のままだと、行を増減するたびに 1 フレームだけ逆向きに動く)。 */
+  .chat-shell[data-view='conversation'] .chat-shell__dock-slot {
+    justify-content: flex-start;
   }
 }
 </style>
