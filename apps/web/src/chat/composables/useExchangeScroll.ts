@@ -8,7 +8,7 @@ function setDockHeight(height: number): void {
   document.documentElement.style.setProperty('--q-dock-h', `${height}px`)
 }
 
-/** 固定した入力欄の高さを CSS に渡す(フォーカス先が隠れないための `scroll-padding-bottom` と、最後の項目の高さ)。 */
+/** 固定した入力欄の高さを CSS に渡す(フォーカス先が隠れないための `scroll-padding-bottom` と、最後の項目の高さ、固定する帯の枠の高さ)。 */
 export function useDockHeight(dock: () => HTMLElement | null): void {
   const root = document.documentElement
   let frame = 0

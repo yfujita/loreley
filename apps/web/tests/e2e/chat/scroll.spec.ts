@@ -59,6 +59,36 @@ for (const [width, height] of [
     expect(await scrollY(page)).toBe(before)
   })
 
+  test(`${width}x${height}: 短い回答で入力欄の行を消しても、ページは動かない`, async ({ page }) => {
+    await openWithAnswer(page, width, height, [
+      { events: deltaFrame('短い回答') + doneFrame(answered()) },
+    ])
+    // 高さの反映(CSS 変数)が追いつくまで待つ。
+    const settled = () =>
+      expect
+        .poll(() =>
+          page.locator('#chat-dock').evaluate((dock) => {
+            const applied = document.documentElement.style.getPropertyValue('--q-dock-h')
+            return parseFloat(applied) - dock.getBoundingClientRect().height
+          }),
+        )
+        .toBe(0)
+    const heightOf = async () => (await question(page).boundingBox())!.height
+    const before = await scrollY(page)
+    expect(before).toBeGreaterThan(0)
+
+    await question(page).pressSequentially('a')
+    await question(page).press('Shift+Enter')
+    await question(page).press('Shift+Enter')
+    await settled()
+    const threeLines = await heightOf()
+    await question(page).press('Backspace')
+    await expect.poll(heightOf).toBeLessThan(threeLines)
+    await settled()
+
+    expect(await scrollY(page)).toBe(before)
+  })
+
   test(`${width}x${height}: 長い質問を送っても、質問は上部バーの下まで寄る`, async ({ page }) => {
     // 2 回目は応答を返さない。回答の本文があると、`min-height` が足りなくても寄せられてしまう。
     await openWithAnswer(page, width, height, [LONG_ANSWERED, 'hang'])
