@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 
 import type { AnswerRequest } from '@/chat/api'
 
-import { chatStatusBody } from './events'
+import { chatStatusBody, defaultSourcesBody } from './events'
 
 type Mocked = { status?: number; body: unknown } | { status?: number; events: string } | 'hang'
 
@@ -13,6 +13,8 @@ export type ChatApiTable = {
   status?: Mocked
   /** CEP-01。要求ごとに、順に使う(最後のものは使い続ける) */
   answers?: Mocked[]
+  /** SEP-03(データソースの一覧)。指定しなければ 2 件を返す */
+  sources?: Mocked
 }
 
 export async function mockChatApi(page: Page, table: ChatApiTable = {}) {
@@ -20,7 +22,18 @@ export async function mockChatApi(page: Page, table: ChatApiTable = {}) {
   const answers = [...(table.answers ?? [])]
   const answerRequests: AnswerRequest[] = []
   let statusRequests = 0
+  let sources: Mocked = table.sources ?? { body: defaultSourcesBody() }
+  let sourceRequests = 0
 
+  await page.route(
+    (url) => url.pathname === '/api/search/v1/sources',
+    (route) => {
+      sourceRequests++
+      if (sources === 'hang') return
+      if ('events' in sources) return route.fallback()
+      return route.fulfill({ status: sources.status ?? 200, json: sources.body })
+    },
+  )
   await page.route(
     (url) => url.pathname === '/api/chat/v1/status',
     (route) => {
@@ -51,6 +64,12 @@ export async function mockChatApi(page: Page, table: ChatApiTable = {}) {
     },
     setStatus(next: Mocked): void {
       status = next
+    },
+    get sourceRequests() {
+      return sourceRequests
+    },
+    setSources(next: Mocked): void {
+      sources = next
     },
   }
 }

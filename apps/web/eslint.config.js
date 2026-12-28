@@ -97,7 +97,7 @@ const SEARCH_API_PATH = '/api/search/v1'
 const CHAT_API_PATH = '/api/chat/v1'
 const API_PATH_PLACES = {
   [ADMIN_API_PATH]: 'admin/api/ と shared/api/',
-  [SEARCH_API_PATH]: 'search/api/',
+  [SEARCH_API_PATH]: 'search/api/ と chat/api/',
   [CHAT_API_PATH]: 'chat/api/ と shared/api/',
 }
 const HTTP_PLACES = 'admin/api/・search/api/・chat/api/・shared/api/'
@@ -895,7 +895,8 @@ const sourceZones = [
       {
         allow: ['chatApi', 'sharedApi'],
         allowHttp: true,
-        allowApiPaths: [CHAT_API_PATH],
+        // Search API は、データソースの一覧(SEP-03)だけを読む(CFE 3 章)。
+        allowApiPaths: [CHAT_API_PATH, SEARCH_API_PATH],
         allowEventSourceParser: parser,
         allowGenerated: true,
         banVueRouter: true,

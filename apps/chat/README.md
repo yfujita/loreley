@@ -2,7 +2,7 @@
 
 社内文書についての質問に、出典つきで回答する API。LLM(Responses API)が検索と本文の取得を選び、`mcp` の Tool を使って調べる。会話も文書も保存せず、OpenSearch と Search API には直接接続しない。
 
-設計は `docs/v0.x/system-design/api/chat/`(`chat-api-v0.1.md` が契約、`chat-api-architecture-v0.1.md` が処理方式・安全性・運用、`chat-api-module-structure-v0.1.md` がコードの構成)。
+設計は `docs/v0.x/system-design/api/chat/`(`chat-api-v0.1.md` が契約、`chat-api-architecture-v0.1.md` が処理方式・安全性・運用、`chat-api-module-structure-v0.1.md` がコードの構成)。それぞれの `v0.2` は追補で、v0.1 と組で読む。
 
 ## 1. 安全上の注意(必ず読むこと)
 
@@ -36,7 +36,15 @@ Indexer の要約の設定(`LORELEY_INDEXER_LLM_*`)は読まない。起動時�
 
 ## 3. API
 
-契約は `chat-api-v0.1.md`。`POST /api/chat/v1/answers`(回答を SSE 形式で返す)、`GET /api/chat/v1/status`(有効かと送り先)、`GET /healthz`(何にも接続しない死活確認)。
+契約は `chat-api-v0.1.md` と `chat-api-v0.2.md`。`POST /api/chat/v1/answers`(回答を SSE 形式で返す)、`GET /api/chat/v1/status`(有効かと送り先)、`GET /healthz`(何にも接続しない死活確認)。
+
+`POST /api/chat/v1/answers` の任意の項目 `source_ids` で、検索・取得の対象をデータソースに限定できる。
+
+- 1〜50 件(重複を含めて数える)。各要素の形式は Search API の `source_ids` と同じ。
+- 絞り込まないときは項目を省略する。`[]` と `null` は 400 になる。
+- 存在しない ID はエラーにならず、0 件になる。全データソースには広がらない。
+- その要求だけに効く。後続の質問にも使うときは、毎回指定する。
+- LLM が Tool の引数を変えても、範囲の外の文書は LLM にも出典にも渡さない。ただし、アクセス制御ではない。`history` の内容がどの範囲で作られたかは検査しない。
 
 ## 4. 起動
 

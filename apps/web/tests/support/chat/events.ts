@@ -41,3 +41,15 @@ export const chatStatusBody = (llmHost = 'llm.example.com', llmModel = 'demo-mod
 })
 
 export const disabledStatusBody = { enabled: false, llm_host: null, llm_model: null }
+
+/** SEP-03 `GET /api/search/v1/sources` のうち、Chat View が使う項目。 */
+export const sourcesBody = (...sourceIds: string[]) => ({
+  items: sourceIds.map((source_id) => ({
+    source_id,
+    status: 'active',
+    description: null,
+    document_count: 1,
+  })),
+})
+
+export const defaultSourcesBody = () => sourcesBody('demo-handbook', 'demo-wiki')

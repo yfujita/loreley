@@ -1,11 +1,7 @@
 // SEP-03 の取得の状態を、データソースの絞り込みが表示する形にまとめる(UI 5.4)。
 import type { SearchSourceItem } from '@/search/api'
-import { describeSearchError, type SearchErrorView } from '@/search/lib/errorView'
-
-export type SourceListState =
-  | { status: 'loading' }
-  | { status: 'ready'; sources: readonly SearchSourceItem[] }
-  | { status: 'error'; error: SearchErrorView; isRetrying: boolean }
+import { describeSearchError } from '@/search/lib/errorView'
+import type { SourceListState } from '@/shared/lib/sourceFilter'
 
 export function toSourceListState({
   sources,
@@ -28,9 +24,4 @@ export function toSourceListState({
     error: describeSearchError(shownError, 'sources'),
     isRetrying: retryingError !== null,
   }
-}
-
-/** データソースが 1 件も登録されていない(取得に成功して 0 件)。 */
-export function hasNoSources(state: SourceListState): boolean {
-  return state.status === 'ready' && state.sources.length === 0
 }

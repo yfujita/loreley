@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ApiError } from '@/shared/api/apiError'
 
-import { hasNoSources, toSourceListState } from './sourceListState'
+import { toSourceListState } from './sourceListState'
 
 const UNAVAILABLE = apiError(503, 'unavailable')
 const BAD_REQUEST = apiError(400, 'invalid_request')
@@ -44,17 +44,5 @@ describe('toSourceListState', () => {
     expect(
       toSourceListState({ sources: undefined, error: null, retryingError: UNAVAILABLE }),
     ).toMatchObject({ status: 'error', error: { kind: 'unavailable' }, isRetrying: true })
-  })
-})
-
-describe('hasNoSources', () => {
-  it('取得に成功して 0 件のときだけ true', () => {
-    expect(hasNoSources({ status: 'ready', sources: [] })).toBe(true)
-    expect(hasNoSources({ status: 'loading' })).toBe(false)
-    expect(
-      hasNoSources(
-        toSourceListState({ sources: undefined, error: UNAVAILABLE, retryingError: null }),
-      ),
-    ).toBe(false)
   })
 })

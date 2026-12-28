@@ -47,7 +47,7 @@ for (const [width, height] of [
 
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
     await expect(question(page)).toBeInViewport()
-    await expect(page.getByRole('button', { name: '新しい会話' })).toBeInViewport()
+    await expect(page.getByRole('button', { name: '新しい会話', exact: true })).toBeInViewport()
   })
 }
 
@@ -166,7 +166,7 @@ for (const width of [401, 381, 375, 360, 320]) {
     for (const item of [
       bar.locator('.app-logo'),
       bar.getByRole('link', { name: /文書を検索/ }),
-      bar.getByRole('button', { name: '新しい会話' }),
+      bar.getByRole('button', { name: '新しい会話', exact: true }),
     ]) {
       const box = (await item.boundingBox())!
       expect(box.x).toBeGreaterThanOrEqual(16)

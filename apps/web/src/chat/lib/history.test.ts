@@ -13,7 +13,7 @@ import { toHistory } from './history'
 
 function ask(conversation: Conversation, question: string, answer: string): Conversation {
   const id = conversation.length + 1
-  return appendDelta(startExchange(conversation, id, question), answer)
+  return appendDelta(startExchange(conversation, id, question, []), answer)
 }
 
 describe('toHistory', () => {
@@ -23,7 +23,7 @@ describe('toHistory', () => {
     conversation = cancelExchange(ask(conversation, 'q2', '途中'))
     conversation = failExchange(ask(conversation, 'q3', '途中'), 'server')
     conversation = completeExchange(
-      startExchange(conversation, 4, 'q4'),
+      startExchange(conversation, 4, 'q4', []),
       answered({ outcome: 'not_found', citations: [] }),
     )
     conversation = ask(conversation, 'q5', '生成中')

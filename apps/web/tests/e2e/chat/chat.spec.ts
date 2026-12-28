@@ -69,7 +69,7 @@ test('追加質問は会話を引き継ぎ、「新しい会話」で最初の�
   ])
 
   await question(page).fill('書きかけ')
-  await page.getByRole('button', { name: '新しい会話' }).click()
+  await page.getByRole('button', { name: '新しい会話', exact: true }).click()
 
   await expect(exchanges(page)).toHaveCount(0)
   await expect(question(page)).toBeFocused()
@@ -149,7 +149,7 @@ test('会話の途中で無効になったら、会話を残して入力欄を�
   await expect(exchanges(page)).toHaveCount(2)
   await expect(question(page)).toHaveCount(0)
   await expect(disclosure(page)).toHaveCount(0)
-  await page.getByRole('button', { name: '新しい会話' }).click()
+  await page.getByRole('button', { name: '新しい会話', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'チャットは無効になっています' })).toBeVisible()
 })
 

@@ -20,6 +20,12 @@ INSTRUCTIONS = """\
   (半角の角括弧と数字)。複数なら [出典1][出典2] と並べる。コードの中には書かない。
 - Tool の説明に url や path を示すとあっても、出典はこの形だけで示す。
 
+対象の範囲:
+- selected_source_ids があれば、利用者はそのデータソースだけを対象に選んでいる。
+  Tool で調べられるのはその範囲だけである。
+- その場合に見つからなければ、選択したデータソースの中では見つからなかったと書く。
+  範囲の外に文書があるかのように書かない。
+
 失敗と根拠の不足:
 - Tool が一時的に失敗したら、別の語や別の文書に移る前に、まず同じ引数のまま 1 回試し直す。
   引数の誤りを指摘されたら、直して呼ぶ。同じ失敗が続いたら、試し直しを繰り返さない。
@@ -41,10 +47,12 @@ FINAL_CALL_MESSAGE = (
 
 def build_initial_input(request: AnswerRequest) -> list[dict[str, Any]]:
     """会話は、LLM 自身の発言ではなく、非信頼のデータとして 1 つの `user` メッセージで渡す。"""
-    content = {
+    content: dict[str, Any] = {
         "history": [_history_entry(turn) for turn in request.history],
         "question": request.question,
     }
+    if request.source_ids is not None:
+        content["selected_source_ids"] = sorted(set(request.source_ids))
     return [{"role": "user", "content": json.dumps(content, ensure_ascii=False)}]
 
 

@@ -165,6 +165,20 @@ def invalid_bodies() -> list[Any]:
         {key: value for key, value in body.items() if key != "llm_host"},
         {key: value for key, value in body.items() if key != "llm_model"},
         {key: value for key, value in body.items() if key != "history"},
+        body | {"source_ids": []},
+        body | {"source_ids": None},
+        body | {"source_ids": "hr-docs"},
+        body | {"source_ids": [1]},
+        body | {"source_ids": [None]},
+        body | {"source_ids": [""]},
+        body | {"source_ids": [".hidden"]},
+        body | {"source_ids": ["hr docs"]},
+        body | {"source_ids": ["人事"]},
+        body | {"source_ids": ["hr-docs\n"]},
+        body | {"source_ids": ["a" * 257]},
+        body | {"source_ids": ["wiki", "-x"]},
+        body | {"source_ids": [f"s{number}" for number in range(51)]},
+        body | {"source_ids": ["wiki"] * 51},
     ]
 
 
@@ -172,6 +186,19 @@ def invalid_bodies() -> list[Any]:
 def test_an_invalid_body_is_rejected(client: TestClient, stubs: Stubs, body: Any) -> None:
     assert_refused(post(client, body), 400, "invalid_request")
     assert stubs.is_untouched
+
+
+@pytest.mark.parametrize(
+    "source_ids",
+    [
+        ["hr-docs"],
+        ["A1._-", "a" * 256],
+        [f"s{number}" for number in range(50)],
+        ["wiki", "wiki"],
+    ],
+)
+def test_valid_source_ids_are_accepted(client: TestClient, source_ids: list[str]) -> None:
+    assert post(client, answer_body(source_ids=source_ids)).status_code == 200
 
 
 @pytest.mark.parametrize(
