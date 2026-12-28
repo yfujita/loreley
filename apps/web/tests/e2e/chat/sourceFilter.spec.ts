@@ -168,9 +168,7 @@ test('読み直した一覧にないデータソースは、外さずに示す',
   await changeButton(page).click()
 
   await expect(chosenList(page)).toContainText('一覧にありません')
-  await expect(sourceRow(page)).toContainText(
-    '一覧にないデータソースからは、文書が見つかりません。',
-  )
+  await expect(sourceRow(page)).toContainText('一覧にないデータソースも、対象に含めたままです。')
   await ask(page, '質問2')
   expect(api.answerRequests.at(-1)!.source_ids).toEqual(['demo-wiki'])
   await expect(sourceRow(page)).toContainText('一覧にありません')

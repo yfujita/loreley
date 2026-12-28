@@ -206,8 +206,28 @@ describe('選択と送信', () => {
 
     expect(sourceRow(page)?.text()).toContain('demo-wiki')
     expect(sourceRow(page)?.text()).toContain('一覧にありません')
-    expect(page.text()).toContain('一覧にないデータソースからは、文書が見つかりません。')
+    expect(page.text()).toContain('一覧にないデータソースも、対象に含めたままです。')
     await ask(page, 'q2')
+    expect(stub.lastAnswer().body.source_ids).toEqual(['demo-wiki'])
+  })
+
+  it('チェックした後に読み直しの 0 件が届いても、チェックを失わずに送る', async () => {
+    const page = await openPage()
+    let respond!: (response: Response) => void
+    await complete(page, 'q0')
+    stub.respondSourcesBy(() => new Promise<Response>((resolve) => (respond = resolve)))
+    await button(page, '新しい会話').trigger('click')
+    await settle()
+    await check(page, 'demo-wiki')
+
+    respond(new Response(JSON.stringify(sourcesBody())))
+    await settle()
+
+    expect(sourceRow(page)?.text()).toContain('demo-wiki')
+    expect(sourceRow(page)?.text()).toContain('一覧にありません')
+    expect(findButton(page, 'データソースを選ぶ')).toBeUndefined()
+    expect(document.activeElement).toBe(input(page).element)
+    await ask(page, 'q')
     expect(stub.lastAnswer().body.source_ids).toEqual(['demo-wiki'])
   })
 })

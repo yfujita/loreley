@@ -261,7 +261,7 @@ onUnmounted(() => window.removeEventListener('pagehide', conversation.cancel))
             selected: '選んだデータソースだけを対象に回答します。',
           }"
           :unlisted-ids="sourceScope.unlistedIds.value"
-          unlisted-note="一覧にないデータソースからは、文書が見つかりません。外すには「データソースの選択を外す」を押して、選び直してください。"
+          unlisted-note="一覧にないデータソースも、対象に含めたままです。外すには「データソースの選択を外す」を押して、選び直してください。"
           @apply="selectSources"
           @clear="clearSources"
           @retry="sourceScope.retry()"

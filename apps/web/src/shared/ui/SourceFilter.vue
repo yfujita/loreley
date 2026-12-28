@@ -2,7 +2,7 @@
 // データソースの絞り込みの行(Search View は UI 5.4、Chat View は CV3 2・3 章)。選択中のタグ、選ぶメニュー、
 // 選択を外す操作、SEP-03 の状態。文言の既定値は Search View のもの。
 // 「データソースの選択を外す」は SEP-03 に依存しないので、選択がある限り、一覧の状態によらず出す。
-import { computed, useId, useTemplateRef, type ComponentPublicInstance } from 'vue'
+import { computed, useId, useTemplateRef, watch, type ComponentPublicInstance } from 'vue'
 
 import {
   hasNoSources,
@@ -74,6 +74,16 @@ const failure = computed(() => {
     isRetrying,
   }
 })
+
+// 開いている間の読み直しで 0 件になると、メニューは消える。チェックが黙って失われ、次の質問が全件に
+// 広がらないように、消える前(`flush: 'pre'`)に反映する。
+watch(
+  isMenuShown,
+  (isShown) => {
+    if (!isShown) commit()
+  },
+  { flush: 'pre' },
+)
 
 // `aria-disabled` のボタンは押せてしまうので、送信中はここで無視する。
 function retry(): void {
