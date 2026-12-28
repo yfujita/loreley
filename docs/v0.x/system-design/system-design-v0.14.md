@@ -23,7 +23,7 @@ Chatの3行を、次に置き換える。どれもv0.1と、その追補v0.2を�
 
 | 対象 | 正本 | 実装 |
 | --- | --- | --- |
-| Chat View | `../ui-chat/ui-chat-functions-v0.1.md`・`v0.2`（機能）、`../ui-chat/ui-chat-frontend-v0.1.md`・`v0.2`（コードの構成） | v0.1は実装済み |
+| Chat View | `../ui-chat/ui-chat-functions-v0.1.md`・`v0.2`（機能）、`../ui-chat/ui-chat-frontend-v0.1.md`・`v0.2`（コードの構成） | v0.1・v0.2とも実装済み |
 | Chat APIの仕様 | `chat/chat-api-v0.1.md`・`v0.2` | 同上 |
 | Chat APIの構成、処理方式、上限、安全性、運用 | `chat/chat-api-architecture-v0.1.md`・`v0.2`（以下「Chat APIアーキテクチャ設計書」）、`chat/chat-api-module-structure-v0.1.md`・`v0.2` | 同上 |
 
