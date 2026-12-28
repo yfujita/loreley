@@ -11,7 +11,7 @@ declare global {
 // スタブは質問の文を検索語にする。共有のデータソース(crawledSource)の文書の本文にある語にする。
 const QUESTION = '実バックエンドのスモークテスト用の文書'
 
-test('質問から出典まで表示でき、CSP の違反がなく、外部の画像は CSP で止まる', async ({
+test('データソースを選んで出典まで表示でき、CSP の違反がなく、外部の画像は CSP で止まる', async ({
   page,
   crawledSource,
 }) => {
@@ -34,13 +34,29 @@ test('質問から出典まで表示でき、CSP の違反がなく、外部の�
     await expect.poll(heightOf).toBeGreaterThan(oneLine + 40)
   })
 
-  await test.step(`回答と出典が出る(データソース ${crawledSource.sourceId} の登録後)`, async () => {
+  // 他のテストのデータソースにも同じ本文の文書があるので、選んだ範囲の出典になることを確かめられる。
+  await test.step(`データソース ${crawledSource.sourceId} を選ぶ`, async () => {
+    await page.getByRole('button', { name: 'データソースを選ぶ' }).click()
+    await page
+      .getByTestId(`q1-source-option-${crawledSource.sourceId}`)
+      .getByRole('checkbox')
+      .check()
+    const menu = page.getByTestId('q1-source-menu')
+    await menu.getByRole('button', { name: '閉じる' }).click()
+    await expect(menu).toBeHidden()
+  })
+
+  await test.step('選んだデータソースの中から、回答と出典が出る', async () => {
     await question.fill(QUESTION)
+    const answerRequest = page.waitForRequest('**/api/chat/v1/answers')
     await question.press('Enter')
+    expect((await answerRequest).postDataJSON()).toMatchObject({
+      source_ids: [crawledSource.sourceId],
+    })
     await expect(page.getByRole('status')).toContainText('回答が完了しました。出典 1 件')
     await expect(page.getByRole('article')).toContainText('月末までに申請します。')
     await expect(page.getByRole('button', { name: /^出典1: / })).toBeVisible()
-    await expect(page.locator('li[data-number="1"]')).toBeVisible()
+    await expect(page.locator('li[data-number="1"]')).toContainText(crawledSource.sourceId)
   })
 
   expect(await page.evaluate(() => window.cspViolations)).toEqual([])

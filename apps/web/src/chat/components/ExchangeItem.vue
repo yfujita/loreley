@@ -15,6 +15,7 @@ import {
   INCOMPLETE_TITLE,
   NO_CITATION_TITLE,
   NOT_FOUND_TITLE,
+  SCOPED_SEARCH_NOTE,
 } from '@/chat/lib/outcome'
 import {
   mdiAlertCircleOutline,
@@ -92,6 +93,7 @@ const headingId = computed(() => `question-${props.exchange.id}`)
           :icon="mdiMagnify"
           :title="NOT_FOUND_TITLE"
         >
+          <p v-if="exchange.sourceIds.length > 0">{{ SCOPED_SEARCH_NOTE }}。</p>
           <p>言葉を言い換えるか、文書名や用語を入れて質問してください。</p>
           <div v-if="result.queries.length > 0" class="exchange-item__queries">
             <span>検索した語</span>

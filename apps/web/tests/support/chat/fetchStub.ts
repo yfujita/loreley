@@ -1,10 +1,10 @@
-// Vitest 用: `fetch` を差し替え、Chat API の 2 本を代役にする。回答の配信は、テストが好きな時点で
+// Vitest 用: `fetch` を差し替え、Chat API の 2 本と、データソースの一覧(SEP-03)を代役にする。回答の配信は、テストが好きな時点で
 // 送る・終える。差し替えの後始末は vite.config.ts の `unstubGlobals` が行う。
 import { beforeEach, vi } from 'vitest'
 
 import type { AnswerRequest } from '@/chat/api'
 
-import { chatStatusBody } from './events'
+import { chatStatusBody, defaultSourcesBody } from './events'
 
 const encoder = new TextEncoder()
 
@@ -78,16 +78,24 @@ export function useChatFetchStub() {
   const answers: PendingAnswer[] = []
   let statusRequests = 0
   let respondStatus: () => Response | Promise<Response> = () => jsonResponse(chatStatusBody())
+  let sourceRequests = 0
+  let respondSources: () => Response | Promise<Response> = () => jsonResponse(defaultSourcesBody())
 
   beforeEach(() => {
     answers.length = 0
     statusRequests = 0
     respondStatus = () => jsonResponse(chatStatusBody())
+    sourceRequests = 0
+    respondSources = () => jsonResponse(defaultSourcesBody())
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input)
       if (url.endsWith('/status')) {
         statusRequests++
         return respondStatus()
+      }
+      if (url.endsWith('/sources')) {
+        sourceRequests++
+        return respondSources()
       }
       const { answer, response } = createPendingAnswer(
         JSON.parse(String(init?.body)) as AnswerRequest,
@@ -102,6 +110,15 @@ export function useChatFetchStub() {
     answers,
     get statusRequests() {
       return statusRequests
+    },
+    get sourceRequests() {
+      return sourceRequests
+    },
+    respondSourcesWith(body: unknown, status = 200): void {
+      respondSources = () => jsonResponse(body, status)
+    },
+    respondSourcesBy(next: () => Response | Promise<Response>): void {
+      respondSources = next
     },
     /** 最後の CEP-01 の要求。 */
     lastAnswer(): PendingAnswer {

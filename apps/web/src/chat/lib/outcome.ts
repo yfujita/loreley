@@ -7,13 +7,19 @@ import { FAILURE_TEXTS } from './failure'
 export const NO_CITATION_TITLE = '根拠になる文書を示せませんでした'
 export const INCOMPLETE_TITLE = '見落としがあるかもしれません'
 export const NOT_FOUND_TITLE = '回答に使える文書が見つかりませんでした'
+/** 絞り込んで見つからなかったときに添える(絞り込みが原因かもしれないと分かるように)。 */
+export const SCOPED_SEARCH_NOTE = '選択したデータソースの中だけを探しました'
 export const CANCELLED_TITLE = '中止しました。出典は確認できていません'
 
-function completionAnnouncement({ outcome, incomplete, citations }: DoneData): string {
+function completionAnnouncement(
+  { outcome, incomplete, citations }: DoneData,
+  isScoped: boolean,
+): string {
   const sentences =
     outcome === 'not_found'
       ? [NOT_FOUND_TITLE]
       : ['回答が完了しました', `出典 ${citations.length} 件`]
+  if (outcome === 'not_found' && isScoped) sentences.push(SCOPED_SEARCH_NOTE)
   if (outcome === 'no_citation') sentences.push(NO_CITATION_TITLE)
   if (incomplete) sentences.push(INCOMPLETE_TITLE)
   return sentences.join('。')
@@ -25,7 +31,7 @@ export function settledAnnouncement(exchange: Exchange): string {
     case 'generating':
       return ''
     case 'completed':
-      return completionAnnouncement(exchange.result)
+      return completionAnnouncement(exchange.result, exchange.sourceIds.length > 0)
     case 'cancelled':
       return '中止しました'
     case 'failed':

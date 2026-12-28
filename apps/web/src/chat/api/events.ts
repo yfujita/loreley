@@ -33,6 +33,8 @@ export type AnswerRequest = {
   history: HistoryTurn[]
   llm_host: string
   llm_model: string
+  /** 絞り込まないときは、項目ごと送らない(空の配列は 400 になる) */
+  source_ids?: string[]
 }
 
 export type ChatEvent =

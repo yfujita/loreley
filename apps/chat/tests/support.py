@@ -160,8 +160,13 @@ def document(document_id: str = DOC_ID, **overrides: Any) -> dict[str, Any]:
     return values | overrides
 
 
-def search_page(*document_ids: str, total: int | None = None) -> dict[str, Any]:
-    items = [{"document_id": document_id, "title": "文書"} for document_id in document_ids]
+def search_page(
+    *document_ids: str, total: int | None = None, source_id: str = "hr-docs"
+) -> dict[str, Any]:
+    items = [
+        {"document_id": document_id, "source_id": source_id, "title": "文書"}
+        for document_id in document_ids
+    ]
     return {"items": items, "total": len(items) if total is None else total}
 
 
@@ -188,9 +193,12 @@ class FakeMcp:
             return behavior(given)
 
         async def search_documents(
-            query: str, limit: int | None = None, offset: int | None = None
+            query: str,
+            source_ids: list[str] | None = None,
+            limit: int | None = None,
+            offset: int | None = None,
         ) -> dict[str, Any]:
-            arguments = {"query": query, "limit": limit, "offset": offset}
+            arguments = {"query": query, "source_ids": source_ids, "limit": limit, "offset": offset}
             return run("search_documents", self.search, arguments)
 
         async def get_document(document_id: str, offset: int | None = None) -> dict[str, Any]:

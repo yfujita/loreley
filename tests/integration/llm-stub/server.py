@@ -6,6 +6,7 @@
 
     lookup       検索 → 先頭の文書を読む → 出典つきで回答(0 件・Tool の失敗は、その旨を回答する)
     reread       会話(history)の最後の出典の文書を読み直して回答
+    read_all     検索 → 見つかった文書をすべて読み、全部を出典にする(1 件以上見つかる質問用)
     burst        1 回の応答で多数の検索を呼んで `mcp` の回数の制限に当て、lookup と同じく読んで回答
     echo_key     受け取った `Authorization` をエラーの文に入れて、500 を返す
     slow         lookup と同じで、回答の断片を 1 秒おきに送る
@@ -104,6 +105,9 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._answer(ANSWER_DELTAS)
             return
+        if scenario == "read_all":
+            self._read_all(query, outputs)
+            return
 
         num_searches = NUM_BURST_SEARCHES if scenario == "burst" else 1
         if not outputs:
@@ -126,6 +130,17 @@ class Handler(BaseHTTPRequestHandler):
             self._call_tools([("get_document", {"document_id": found})], len(outputs))
             return
         self._answer_with_scenario(scenario)
+
+    def _read_all(self, query: str, outputs: list[str]) -> None:
+        if not outputs:
+            self._call_tools([("search_documents", {"query": query})])
+        elif len(outputs) == 1:
+            found = parse_json(outputs[0])["items"]
+            reads = [("get_document", {"document_id": item["document_id"]}) for item in found]
+            self._call_tools(reads, len(outputs))
+        else:
+            # 1 件目は検索の結果。2 件目以降の読んだ文書の数だけ、出典の印を並べる。
+            self._answer([f"[出典{number}]" for number in range(1, len(outputs))])
 
     def _answer_with_scenario(self, scenario: str) -> None:
         if scenario == "slow":

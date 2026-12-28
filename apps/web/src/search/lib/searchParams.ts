@@ -1,8 +1,8 @@
 // URL のクエリ(`q`・`source`・`page`)と検索の条件の変換(SFE 4.3・5.5・5.6)。URL が条件の正。
 import { normalizeKeyword } from '@/search/lib/keyword'
 import { MAX_PAGE, PAGE_SIZE, pageOffset } from '@/search/lib/pagination'
+import { MAX_SOURCE_IDS } from '@/shared/lib/sourceFilter'
 
-export const MAX_SOURCE_IDS = 50
 const SOURCE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/
 
 /** 読み込む URL のクエリ。vue-router の `LocationQuery` を渡せる形(search/lib は vue-router を import しない。SR-4)。 */

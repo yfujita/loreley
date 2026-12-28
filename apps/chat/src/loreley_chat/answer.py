@@ -87,6 +87,8 @@ class _Conversation:
         self._max_llm_calls = max_llm_calls
         self._emit = emit
         self._input = prompt.build_initial_input(request)
+        # `None` は絞り込みなし。範囲は質問ごとにここで 1 回だけ作る(CAA 3.1)。
+        self._source_ids = None if request.source_ids is None else frozenset(request.source_ids)
         self._citations = CitationRegistry()
         self.num_llm_calls = 0
         self.runner: tools.ToolRunner | None = None
@@ -94,7 +96,7 @@ class _Conversation:
     async def run(self, session: McpSession) -> tuple[str | None, DoneEvent]:
         """最後にまとめて送る文(なければ `None`)と、終端のイベントを返す。"""
         function_tools = tools.to_function_tools(await session.list_tools())
-        self.runner = tools.ToolRunner(session)
+        self.runner = tools.ToolRunner(session, self._source_ids)
         while True:
             self.num_llm_calls += 1
             is_last_call = self.num_llm_calls == self._max_llm_calls

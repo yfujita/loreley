@@ -11,7 +11,7 @@ import ResultSkeleton from '@/search/components/ResultSkeleton.vue'
 import SearchErrorState from '@/search/components/SearchErrorState.vue'
 import type { PageCorrectionNotice } from '@/search/composables/useOutOfRangeRedirect'
 import { hasResultArea, shownResponse, type ResultState } from '@/search/lib/resultState'
-import { MAX_SOURCE_IDS } from '@/search/lib/searchParams'
+import { MAX_SOURCE_IDS } from '@/shared/lib/sourceFilter'
 import PageAlert from '@/shared/ui/PageAlert.vue'
 import TopProgress from '@/shared/ui/TopProgress.vue'
 

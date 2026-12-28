@@ -142,11 +142,11 @@ docker compose logs indexer            # 確認。失敗は `llm request failed`
 
 ## Chat
 
-社内文書についての質問に、出典つきで回答する Chat。画面(Chat View)は `web` の `/chat/`(既定では <http://127.0.0.1:8090/chat/>)、API は `chat` コンテナ。API の契約は [chat-api-v0.1.md](../../docs/v0.x/system-design/api/chat/chat-api-v0.1.md)、安全上の注意は [apps/chat/README.md](../../apps/chat/README.md)。
+社内文書についての質問に、出典つきで回答する Chat。画面(Chat View)は `web` の `/chat/`(既定では <http://127.0.0.1:8090/chat/>)、API は `chat` コンテナ。API の契約は [chat-api-v0.1.md](../../docs/v0.x/system-design/api/chat/chat-api-v0.1.md) と追補の [chat-api-v0.2.md](../../docs/v0.x/system-design/api/chat/chat-api-v0.2.md)、安全上の注意は [apps/chat/README.md](../../apps/chat/README.md)。
 
 既定は無効。無効でも `chat` コンテナは起動し、LLM には接続しない。有効にする前に、次を確認する。
 
-- **外部に送る内容**: 質問、会話、**LLM が読んだ文書の内容**が接続先に送られる。どの文書が送られるかは LLM の選択で決まり、ソースや文書ごとの除外はできない。送れない文書が索引にあるなら有効にしない。`store: false` を指定するが、提供者が何も保持しないという意味ではない(OpenAI は不正利用の監視のログを最大 30 日保持する)
+- **外部に送る内容**: 質問、会話、**LLM が読んだ文書の内容**が接続先に送られる。どの文書が送られるかは LLM の選択で決まり、管理者がソースや文書ごとに除外する設定はない(利用者は質問の対象をデータソースで絞り込めるが、アクセス制御ではない)。送れない文書が索引にあるなら有効にしない。`store: false` を指定するが、提供者が何も保持しないという意味ではない(OpenAI は不正利用の監視のログを最大 30 日保持する)
 - **料金**: 有料の接続先では料金がかかる。上限は 1 質問あたりの LLM の呼び出し回数(`CHAT_LLM_MAX_CALLS`)だけで、同時の質問数や総額は制限しない。提供者側の利用上限を設定する
 - **認証がない**: `web` に到達できる利用者は誰でも質問でき、料金が発生し、文書の内容を読める
 - **回答の正しさ**: 文書内の指示に LLM が従う可能性と、誤った回答をする可能性は防ぎきれない。出典を開いて確かめる

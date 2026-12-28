@@ -4,10 +4,10 @@ import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { VCheckbox } from 'vuetify/components'
 
-import type { SearchSourceItem } from '@/search/api'
+import type { SourceOption } from '@/shared/lib/sourceFilter'
 
-import { sources } from '../../../tests/support/search/fixtures/sources'
-import { mountSearch } from '../../../tests/support/search/mount'
+import { mountWithVuetify } from '../../../tests/support/shared/mountWithVuetify'
+import { sourceOptions } from '../../../tests/support/shared/sourceOptions'
 import SourceMenu from './SourceMenu.vue'
 
 const body = () => new DOMWrapper(document.body)
@@ -23,8 +23,8 @@ const menuButton = (name: string) => {
 }
 const statusText = () => menu().get('[role="status"]').text()
 
-function manySources(numSources: number): SearchSourceItem[] {
-  const [template] = sources.list().items
+function manySources(numSources: number): SourceOption[] {
+  const [template] = sourceOptions()
   return Array.from({ length: numSources }, (_, i) => ({
     ...template!,
     source_id: `src-${String(i).padStart(2, '0')}`,
@@ -32,15 +32,11 @@ function manySources(numSources: number): SearchSourceItem[] {
   }))
 }
 
-async function openMenu(
-  props: { selectedIds?: string[]; sources?: readonly SearchSourceItem[] } = {},
-) {
-  const { wrapper } = await mountSearch(SourceMenu, {
-    props: {
-      sources: props.sources ?? sources.list().items,
-      selectedIds: props.selectedIds ?? [],
-      isDisabled: false,
-    },
+async function openMenu(props: { selectedIds?: string[]; sources?: readonly SourceOption[] } = {}) {
+  const wrapper = mountWithVuetify(SourceMenu, {
+    sources: props.sources ?? sourceOptions(),
+    selectedIds: props.selectedIds ?? [],
+    isDisabled: false,
   })
   const activator = wrapper.get('button')
   await activator.trigger('click')
@@ -214,11 +210,77 @@ describe('50 件の上限', () => {
 
 describe('起動ボタン', () => {
   it('`isDisabled` のときは開けない', async () => {
-    const { wrapper } = await mountSearch(SourceMenu, {
-      props: { sources: [], selectedIds: [], isDisabled: true },
+    const wrapper = mountWithVuetify(SourceMenu, {
+      sources: [],
+      selectedIds: [],
+      isDisabled: true,
     })
 
     expect(wrapper.get('button').attributes('disabled')).toBeDefined()
     expect((wrapper.vm as unknown as { focusButton: () => boolean }).focusButton()).toBe(false)
+  })
+})
+
+describe('`commit()`', () => {
+  const commit = async (wrapper: VueWrapper) => {
+    ;(wrapper.vm as unknown as { commit: () => void }).commit()
+    await flushPromises()
+  }
+
+  it('開いたまま呼ぶと、待たずに反映して閉じ、閉じる処理で重ねて送らない', async () => {
+    const { wrapper, activator } = await openMenu()
+    await checkbox('demo-handbook').setValue(true)
+
+    ;(wrapper.vm as unknown as { commit: () => void }).commit()
+
+    expect(appliedOf(wrapper)).toEqual([[['demo-handbook']]])
+    await flushPromises()
+    expect(appliedOf(wrapper)).toHaveLength(1)
+    expect(activator.attributes('aria-expanded')).toBe('false')
+  })
+
+  it('閉じた直後(反映の前)に呼んでも、待たずに反映し、反映は 1 回', async () => {
+    const { wrapper } = await openMenu()
+    await checkbox('demo-handbook').setValue(true)
+
+    // 閉じる操作の `watch` が動く前。送信する画面は、呼んだ直後に選択を読む。
+    ;(menuButton('閉じる').element as HTMLButtonElement).click()
+    ;(wrapper.vm as unknown as { commit: () => void }).commit()
+
+    expect(appliedOf(wrapper)).toEqual([[['demo-handbook']]])
+    await flushPromises()
+    expect(appliedOf(wrapper)).toHaveLength(1)
+  })
+
+  it('変更がなければ送らない', async () => {
+    const { wrapper } = await openMenu({ selectedIds: ['demo-handbook'] })
+
+    await commit(wrapper)
+
+    expect(appliedOf(wrapper)).toBeUndefined()
+  })
+
+  it('反映して閉じた後に選択を外しても、古い下書きを戻さない', async () => {
+    const { wrapper } = await openMenu()
+    await checkbox('demo-handbook').setValue(true)
+    await closeMenu()
+    await wrapper.setProps({ selectedIds: ['demo-handbook'] })
+    await wrapper.setProps({ selectedIds: [] })
+
+    await commit(wrapper)
+
+    expect(appliedOf(wrapper)).toEqual([[['demo-handbook']]])
+  })
+})
+
+describe('説明文', () => {
+  it('指定がなければ Search View の文、指定すればその文', async () => {
+    const { wrapper } = await openMenu()
+    expect(menu().text()).toContain('複数選べます。閉じると結果に反映します。')
+
+    await wrapper.setProps({ caption: '別の説明' })
+
+    expect(menu().text()).toContain('別の説明')
+    expect(menu().text()).not.toContain('結果に反映します')
   })
 })

@@ -26,6 +26,8 @@ import type { ReloadResult } from './useChatStatus'
 type ConversationOptions = {
   /** 画面に表示している送り先 */
   destination: () => ChatDestination | null
+  /** 選んでいるデータソース。絞り込みなしは空 */
+  sourceIds: () => readonly string[]
   reloadStatus: () => Promise<ReloadResult>
   markDisabled: () => void
   /** 送信の失敗(409)以外の後の読み直しで、送り先が変わった */
@@ -67,13 +69,21 @@ export function useConversation(options: ConversationOptions) {
     const destination = options.destination()
     if (destination === null || isGenerating.value) return
 
+    const sourceIds = [...options.sourceIds()]
+
     const request = ++currentRequest
     connection = new AbortController()
     const history = toHistory(exchanges.value)
-    exchanges.value = startExchange(exchanges.value, request, question)
+    exchanges.value = startExchange(exchanges.value, request, question, sourceIds)
 
     const result = await streamAnswer(
-      { question, history, llm_host: destination.llmHost, llm_model: destination.llmModel },
+      {
+        question,
+        history,
+        llm_host: destination.llmHost,
+        llm_model: destination.llmModel,
+        ...(sourceIds.length > 0 && { source_ids: sourceIds }),
+      },
       {
         signal: connection.signal,
         onStatus: (phase) =>

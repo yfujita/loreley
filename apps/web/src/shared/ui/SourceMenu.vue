@@ -1,26 +1,28 @@
 <script setup lang="ts">
-// 「データソースを選ぶ」と選択のメニュー(UI 5.4)。チェックの変更はここにだけ持ち、閉じたときに 1 回だけ反映する。
+// 「データソースを選ぶ」と選択のメニュー(UI 5.4)。チェックの変更はここにだけ持ち、閉じたとき(か `commit()`)に
+// 1 回だけ反映する。
 // `attach` は指定しない(body 直下に描くので、メニューの中の操作が検索の `form` を送信しない。SFE v0.2 4.3)。
 import { computed, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch } from 'vue'
 
-import type { SearchSourceItem } from '@/search/api'
-import { MAX_SOURCE_IDS } from '@/search/lib/searchParams'
 import { formatCount } from '@/shared/lib/number'
+import { MAX_SOURCE_IDS, type SourceOption } from '@/shared/lib/sourceFilter'
 import { mdiChevronDown, mdiChevronUp } from '@/shared/theme/icons'
 import PageAlert from '@/shared/ui/PageAlert.vue'
 import StatusTag from '@/shared/ui/StatusTag.vue'
 
 const props = withDefaults(
   defineProps<{
-    sources: readonly SearchSourceItem[]
-    /** 反映済みの選択(URL の値) */
+    sources: readonly SourceOption[]
+    /** 反映済みの選択 */
     selectedIds: readonly string[]
+    /** メニューの説明文 */
+    caption?: string
     /** 一覧を読み込んでいて、まだ選べない */
     isDisabled: boolean
     /** 起動ボタンの説明の id */
     describedBy?: string
   }>(),
-  { describedBy: undefined },
+  { caption: '複数選べます。閉じると結果に反映します。', describedBy: undefined },
 )
 
 const emit = defineEmits<{ apply: [sourceIds: string[]] }>()
@@ -33,7 +35,8 @@ const optionList = useTemplateRef<HTMLElement>('optionList')
 
 const isOpen = ref(false)
 const draftIds = ref<ReadonlySet<string>>(new Set())
-let draftStartKey = ''
+/** 下書きを反映する必要があるかを比べる基準 */
+let draftBaseKey = ''
 
 const isLimitReached = computed(() => draftIds.value.size >= MAX_SOURCE_IDS)
 
@@ -43,16 +46,21 @@ function selectionKey(sourceIds: Iterable<string>): string {
 
 function startDraft(): void {
   draftIds.value = new Set(props.selectedIds)
-  draftStartKey = selectionKey(props.selectedIds)
+  draftBaseKey = selectionKey(props.selectedIds)
+}
+
+function applyDraft(): void {
+  const draftKey = selectionKey(draftIds.value)
+  if (draftKey === draftBaseKey) return
+  // `commit()` の後の閉じる処理などで、同じ下書き(その後に外した選択を含む)をもう一度送らない。
+  draftBaseKey = draftKey
+  emit('apply', [...draftIds.value].sort())
 }
 
 // `update:modelValue` は「閉じる」のように値を直接変える閉じ方では出ないので、値を監視する。
 watch(isOpen, (isNowOpen) => {
-  if (isNowOpen) {
-    startDraft()
-    return
-  }
-  if (selectionKey(draftIds.value) !== draftStartKey) emit('apply', [...draftIds.value].sort())
+  if (isNowOpen) startDraft()
+  else applyDraft()
 })
 
 // 開いている間に反映済みの選択が変わったとき(メニューの外の「選択を外す」を押すと、選択が変わってから
@@ -93,6 +101,13 @@ function open(): void {
   if (!props.isDisabled) isOpen.value = true
 }
 
+// メニューの外を押したときは、閉じる処理が後になり、反映は `watch` でさらに後になる。その前に送信する画面が使う。
+// 外側を押した時点で `isOpen` だけが先に下りていることがあるので、開いているかは見ない。
+function commit(): void {
+  applyDraft()
+  isOpen.value = false
+}
+
 // VMenu は開いてもフォーカスを中に移さない。
 function focusFirstOption(): void {
   optionList.value?.querySelector('input')?.focus()
@@ -111,7 +126,7 @@ function discardAndClose(): void {
 onMounted(() => window.addEventListener('popstate', discardAndClose))
 onBeforeUnmount(() => window.removeEventListener('popstate', discardAndClose))
 
-defineExpose({ focusButton, open })
+defineExpose({ commit, focusButton, open })
 </script>
 
 <template>
@@ -152,7 +167,7 @@ defineExpose({ focusButton, open })
     >
       <div class="source-menu__head">
         <p :id="titleId" class="source-menu__title">データソースを選ぶ</p>
-        <p class="source-menu__caption">複数選べます。閉じると結果に反映します。</p>
+        <p class="source-menu__caption">{{ caption }}</p>
         <p class="source-menu__caption num" role="status">
           {{ draftIds.size }} 件を選択中(最大 {{ MAX_SOURCE_IDS }} 件)
         </p>

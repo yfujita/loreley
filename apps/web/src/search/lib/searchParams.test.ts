@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
+import { MAX_SOURCE_IDS } from '@/shared/lib/sourceFilter'
+
 import {
   isSearchTarget,
-  MAX_SOURCE_IDS,
   readConditions,
   toSearchApiQuery,
   toUrlQuery,

@@ -4,12 +4,16 @@ import re
 from enum import StrEnum
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 # 出典の印。サーバーと画面で同じ定義を使う(CA 3.3)。
 CITATION_MARKER = re.compile(r"\[出典([1-9][0-9]*)\]")
 
 NonEmptyText = Annotated[str, StringConstraints(min_length=1)]
+
+# データソースの ID の形と件数の上限は、Search API の `source_ids` と同じにする(CA 2 章)。
+SourceId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$")]
+MAX_SOURCE_IDS = 50
 
 
 class _RequestModel(BaseModel):
@@ -34,6 +38,9 @@ class AnswerRequest(_RequestModel):
     history: list[HistoryTurn]
     llm_host: NonEmptyText
     llm_model: NonEmptyText
+    # 絞り込みなしを表すのは項目の省略だけ。型に `None` を含めないことで `null` を拒否し、
+    # 選択が壊れた要求を黙って全データソースに広げない。
+    source_ids: Annotated[list[SourceId], Field(min_length=1, max_length=MAX_SOURCE_IDS)] = None
 
 
 class StatusResponse(BaseModel):

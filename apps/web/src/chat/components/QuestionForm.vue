@@ -6,7 +6,7 @@ import { mdiStop } from '@/shared/theme/icons'
 
 const props = defineProps<{
   isGenerating: boolean
-  /** 入力欄の説明(外部送信の説明)の id */
+  /** 入力欄の説明(対象のデータソース・外部送信の説明)の id。空白区切り */
   describedBy: string
 }>()
 

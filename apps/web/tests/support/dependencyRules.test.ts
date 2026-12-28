@@ -2276,7 +2276,24 @@ const SAMPLES: Sample[] = [
     code: importing('markdown-it'),
   },
 
-  // ── CR-6: Chat API のパスは chat/api と shared/api だけ
+  // ── CR-6: Chat API のパスは chat/api と shared/api だけ。Search API のパス(一覧の取得)は chat/api にも書ける
+  {
+    title: 'chat/api に Search API のパスを書く(許される)',
+    path: 'src/chat/api/sample.ts',
+    code: `export const path = '/api/search/v1/sources'\n`,
+  },
+  {
+    title: 'chat/lib に Search API のパスを書く',
+    path: 'src/chat/lib/sample.ts',
+    code: `export const path = '/api/search/v1/sources'\n`,
+    violation: violates('CR-6', SYNTAX, '/api/search/v1'),
+  },
+  {
+    title: 'chat/components に Search API のパスを書く',
+    path: 'src/chat/components/sample.ts',
+    code: `export const path = '/api/search/v1/sources'\n`,
+    violation: violates('CR-6', SYNTAX, '/api/search/v1'),
+  },
   {
     title: 'chat/composables に API のパスを書く',
     path: 'src/chat/composables/sample.ts',
@@ -2458,6 +2475,7 @@ describe('ゾーンの所属', () => {
     ['src/chat/api/answerStream.ts', 'chat-api-answer-stream'],
     ['src/chat/api/events.ts', 'chat-api'],
     ['src/chat/api/index.ts', 'chat-api'],
+    ['src/chat/api/sources.ts', 'chat-api'],
     ['src/chat/lib/markdown.ts', 'chat-lib-markdown'],
     ['src/chat/lib/conversation.ts', 'chat-lib'],
     ['src/chat/composables/useConversation.ts', 'chat-composables'],
@@ -2533,8 +2551,6 @@ describe('Search の置き場(SFE 11 章)のゾーン', () => {
     ...[
       'SearchShell',
       'SearchForm',
-      'SourceFilter',
-      'SourceMenu',
       'ChatLink',
       'ResultHeader',
       'ResultList',
@@ -2551,6 +2567,10 @@ describe('Search の置き場(SFE 11 章)のゾーン', () => {
     ['src/shared/ui/AppLogo.vue', 'shared-ui-vue'],
     ['src/shared/ui/MascotImage.vue', 'shared-ui-vue'],
     ['src/shared/ui/SourceTag.vue', 'shared-ui-vue'],
+    ['src/shared/ui/SourceFilter.vue', 'shared-ui-vue'],
+    ['src/shared/ui/SourceMenu.vue', 'shared-ui-vue'],
+    ['src/shared/ui/SourceTagList.vue', 'shared-ui-vue'],
+    ['src/shared/lib/sourceFilter.ts', 'shared-lib'],
     ['src/shared/assets/mascot/mascot-jump.jpg', null],
     ['src/shared/assets/mascot/mascot-face-smile.jpg', null],
     ['dist-search/assets/index-abc123.js', null],
