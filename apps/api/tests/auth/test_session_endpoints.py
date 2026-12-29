@@ -8,6 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from loreley_api.common.access import Role
+from loreley_api.common.concurrency import (
+    CATEGORY_PASSWORD_HASH,
+    DEFAULT_CATEGORY_LIMITS,
+    BlockingRunner,
+)
 from loreley_api.identity import CredentialKind
 from tests.auth.conftest import PASSWORD, PUBLIC_ORIGIN, AuthWorld
 from tests.log_records import server_side_text
@@ -168,6 +173,28 @@ def test_a_store_failure_at_login_is_503_without_a_cookie(tanaka: AuthWorld) -> 
     response = log_in(tanaka.client())
 
     assert (response.status_code, error_of(response)["code"]) == (503, "unavailable")
+    assert "set-cookie" not in response.headers
+
+
+def test_logging_in_is_a_retryable_503_while_the_hash_queue_is_full(
+    make_world: Callable[..., AuthWorld],
+) -> None:
+    # 枠も待ちも 0 にして、埋まっている状態にする。
+    runner = BlockingRunner(
+        {**DEFAULT_CATEGORY_LIMITS, CATEGORY_PASSWORD_HASH: 0},
+        queue_limits={CATEGORY_PASSWORD_HASH: 0},
+    )
+    world = make_world(runner=runner)
+    world.add_user("tanaka")
+
+    response = log_in(world.client())
+
+    assert response.status_code == 503
+    assert response.json()["error"] == {
+        "code": "unavailable",
+        "message": "the server is busy",
+        "retryable": True,
+    }
     assert "set-cookie" not in response.headers
 
 

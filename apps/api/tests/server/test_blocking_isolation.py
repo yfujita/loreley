@@ -81,7 +81,7 @@ def app(slow_crawler: LocalHttpServer) -> Iterator[FastAPI]:
     )
     yield create_app(
         routers=[create_health_router()],
-        mounts=[SubAppMount(ADMIN_API_PREFIX, create_admin_app(deps))],
+        mounts=[SubAppMount(ADMIN_API_PREFIX, create_admin_app(deps), guard=None)],
     )
     crawler.close()
 
@@ -219,8 +219,8 @@ async def search_client(
     app = create_app(
         routers=[create_health_router()],
         mounts=[
-            SubAppMount(ADMIN_API_PREFIX, create_admin_app(admin)),
-            SubAppMount(SEARCH_API_PREFIX, create_search_app(search)),
+            SubAppMount(ADMIN_API_PREFIX, create_admin_app(admin), guard=None),
+            SubAppMount(SEARCH_API_PREFIX, create_search_app(search), guard=None),
         ],
     )
     transport = httpx2.ASGITransport(app=PrincipalLayer(app))

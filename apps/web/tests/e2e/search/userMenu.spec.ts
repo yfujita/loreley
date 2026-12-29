@@ -6,6 +6,7 @@ import { sources } from '../../support/search/fixtures/sources'
 import { apiError, mockSearchApi } from '../../support/search/mockApi'
 import { expect, test } from '../../support/shared/e2eTest'
 import { expectNoHorizontalOverflow, expectNoOverlap } from '../../support/shared/layout'
+import { expectReloadWhenRestored } from '../../support/shared/pageRestore'
 
 const menuButton = (page: Page) => page.getByTestId('user-menu')
 // 名前を省略して出すときの、いちばん幅の広い状態で確かめる。
@@ -99,4 +100,12 @@ test('API が 401 を返したら、next を付けてログイン画面へペー
   await page.goto('./?q=a')
 
   await page.waitForURL('**/account/login?next=/search/?q=a')
+})
+
+test('「戻る」で画面がメモリごと復元されたら、読み直す', async ({ page }) => {
+  await mockSearch(page)
+  await page.goto('./?q=a')
+  await expect(menuButton(page)).toBeVisible()
+
+  await expectReloadWhenRestored(page)
 })

@@ -1,4 +1,4 @@
-"""EP-03 の前処理: 未登録の ID を登録する前に、その ID の閲覧権限を利用者から取り除く。"""
+"""EP-03 の前処理: 未登録か削除中の ID を登録する前に、その ID の閲覧権限を利用者から取り除く。"""
 
 from typing import Any
 
@@ -61,6 +61,20 @@ def test_registering_an_existing_source_keeps_the_permissions(
 
     assert permitted_sources(auth_store) == {"docs-share", "other"}
     assert auth_store.calls == []
+    assert [request.operation for request in crawler.requests] == ["register_source"]
+
+
+def test_registering_a_source_that_is_being_deleted_removes_the_permissions(
+    client: TestClient,
+    auth_store: InMemoryAuthStore,
+    readers: InMemoryReaders,
+    crawler: FakeCrawlerClient,
+) -> None:
+    readers.put_source("docs-share", status="deleting")
+
+    register(client)
+
+    assert permitted_sources(auth_store) == {"other"}
     assert [request.operation for request in crawler.requests] == ["register_source"]
 
 

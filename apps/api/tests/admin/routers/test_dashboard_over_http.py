@@ -81,7 +81,7 @@ def make_client(
             opensearch=OpenSearchHealthProbe(ReadOnlyOpenSearch(fake_opensearch)),
         ),
     )
-    app = create_app(mounts=[SubAppMount(ADMIN_PREFIX, create_admin_app(deps))])
+    app = create_app(mounts=[SubAppMount(ADMIN_PREFIX, create_admin_app(deps), guard=None)])
     return TestClient(app), http_probe
 
 

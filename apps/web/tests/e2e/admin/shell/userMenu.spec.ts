@@ -7,6 +7,7 @@ import { meta } from '../../../support/admin/fixtures/meta'
 import { mockApi } from '../../../support/admin/mockApi'
 import { expect, test } from '../../../support/shared/e2eTest'
 import { expectNoHorizontalOverflow } from '../../../support/shared/layout'
+import { expectReloadWhenRestored } from '../../../support/shared/pageRestore'
 
 const menuButton = (page: Page) => page.getByTestId('user-menu')
 
@@ -53,4 +54,11 @@ test('ログアウトすると、ログイン画面へ移る', async ({ page }) 
   await page.getByRole('menuitem', { name: 'ログアウト' }).click()
 
   await page.waitForURL('**/account/login')
+})
+
+test('「戻る」で画面がメモリごと復元されたら、読み直す', async ({ page }) => {
+  await page.goto('./')
+  await expect(menuButton(page)).toBeVisible()
+
+  await expectReloadWhenRestored(page)
 })

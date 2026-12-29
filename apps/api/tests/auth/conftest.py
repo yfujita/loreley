@@ -108,7 +108,12 @@ class AuthWorld:
         return token
 
 
-def build_world(*, public_origin: str | None = None, is_setup_complete: bool = True) -> AuthWorld:
+def build_world(
+    *,
+    public_origin: str | None = None,
+    is_setup_complete: bool = True,
+    runner: BlockingRunner | None = None,
+) -> AuthWorld:
     store = InMemoryAuthStore()
     clock = FixedClock()
     hasher = FakePasswordHasher()
@@ -121,7 +126,7 @@ def build_world(*, public_origin: str | None = None, is_setup_complete: bool = T
     )
     if is_setup_complete:
         identity.setup_state.mark_complete()
-    runner = BlockingRunner()
+    runner = runner or BlockingRunner()
     gate = AccessGate(
         setup_state=identity.setup_state,
         authenticator=identity.authenticator,

@@ -569,7 +569,7 @@ def test_a_call_without_a_token_is_rejected_without_a_request(
 
     text = error_text(harness.call("list_sources"))
 
-    assert "The access token is missing, expired, or revoked." in text
+    assert "The credential is missing, expired, or revoked." in text
     assert backend.requests == []
     assert harness.limits.num_token_buckets == 0
 

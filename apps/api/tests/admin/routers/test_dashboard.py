@@ -35,7 +35,9 @@ def make_client(probes: FakeProbes, **settings: object) -> TestClient:
         ),
         probes=probes.as_admin_probes(),
     )
-    return TestClient(create_app(mounts=[SubAppMount(ADMIN_PREFIX, create_admin_app(deps))]))
+    return TestClient(
+        create_app(mounts=[SubAppMount(ADMIN_PREFIX, create_admin_app(deps), guard=None)])
+    )
 
 
 def test_the_response_is_the_documented_shape_with_eight_components_in_order() -> None:

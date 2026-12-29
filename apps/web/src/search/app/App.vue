@@ -1,5 +1,8 @@
 <script setup lang="ts">
 // Search のルート。画面の形は pages の `SearchShell` が持つ(SFE v0.2 4.3)。
+import { reloadWhenRestoredFromHistory } from '@/shared/lib/pageNavigation'
+
+reloadWhenRestoredFromHistory()
 </script>
 
 <template>

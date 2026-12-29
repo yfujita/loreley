@@ -18,7 +18,7 @@ def make_client(**settings: object) -> tuple[TestClient, InMemoryReaders]:
     deps = make_admin_dependencies(
         readers, FixedClock(), InlineRunner(), make_admin_settings(**settings)
     )
-    app = create_app(mounts=[SubAppMount(ADMIN_PREFIX, create_admin_app(deps))])
+    app = create_app(mounts=[SubAppMount(ADMIN_PREFIX, create_admin_app(deps), guard=None)])
     return TestClient(app), readers
 
 

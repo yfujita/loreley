@@ -81,8 +81,8 @@ api ── OpenSearch: loreley-users, loreley-sessions, loreley-sources …
 
 同じ `source_id` を再登録したとき、削除前の権限が生き返るのを防ぐ。`POST /api/admin/v1/sources`(EP-03)は、Crawler に中継する前に次を行う。
 
-1. `loreley-sources` を ID で読む(`mget`。リアルタイム)。設定があれば何もせず中継する。
-2. なければ、`loreley-users` を refresh し、`source_ids` にその ID を持つ利用者から取り除く(7.4 の条件付き更新)。
+1. `loreley-sources` を ID で `status` も含めて読む(`mget`。リアルタイム)。設定があり `deleting` でなければ、何もせず中継する。
+2. なければ(または `deleting` なら。読んだ直後に削除が終わると、中継した登録が新規になるため)、`loreley-users` を refresh し、`source_ids` にその ID を持つ利用者から取り除く(7.4 の条件付き更新)。
 3. 1・2 が失敗したら 503 `unavailable` で、Crawler には中継しない。
 
 ## 4. 保存形式(OpenSearch)
@@ -243,6 +243,7 @@ api ── OpenSearch: loreley-users, loreley-sessions, loreley-sources …
 - 60 秒は、5 回目を予約した時刻から数える。
 - `PUT /password` の現在のパスワードの照合も、同じ数に入れる。存在しないユーザー名も同じく数える。
 - 状態は `api` のメモリに持つ(単一プロセス。事実。`main.py`)。最大 10,000 名で、超えたら最も古いものから捨てる。再起動で消えることは許容する。
+- ハッシュの計算を含む操作(AU-01・04、EP-17・20)は、`password_hash` の枠の空きを待てる数を 20 件までにする。超えたら照合せずに 503 `unavailable`(`retryable: true`)。ユーザー名を変えながらの大量のログインで、待ちが積み上がらないようにするため。
 - 接続元 IP では制限しない。`web` や前段のプロキシ越しでは信頼できる値が得られないため。第三者が `admin` のログインを断続的に妨げうるが、遮断は 60 秒単位で、既存のセッションには影響しない。
 
 ### 5.7 失効と反映
@@ -552,6 +553,7 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 
 - **利用者メニュー**(`shared/ui/UserMenu.vue`): 3 つの View と、`/account/` の通常の画面(ログインと要変更のときを除く)に置く。ユーザー名、管理画面(**`admin` のときだけ**。確定)、検索画面(Admin View だけ)、API トークン、パスワード変更、ログアウト。`shared/api/currentUser.ts` が `me` を読む。Auth API のクライアントは、`shared/api/chatStatus.ts` と同じ形の手書きにする。
 - ログアウトは、成功したらページごと `/account/login` に移り、メモリ上の検索結果と会話を消す。503 なら画面に残って失敗を示す。
+- 4 つのアプリ(`App.vue`)は、起動時に 1 回、「戻る」で画面がメモリごと復元(bfcache)されたら読み直す登録をする(`shared/lib/pageNavigation.ts`)。ログアウトの後に、別の画面の履歴から前の利用者の内容が現れないようにするため。
 - **API の 401・403 の扱い**(`shared/api/authRedirect.ts`。Admin・Search・Chat と、手書きの Auth API の各クライアントから呼ぶ。**例外はログイン画面の `me` だけ**で、401 ならフォームを出す。変更画面とトークン画面の `me` は移る): 401 `unauthenticated` は `/account/login?next=…`、403 `password_change_required` は `/account/password?next=…` へページごと移る。それ以外の 403 は通常のエラーとして表示する。Admin の書き込み中も同じ(401 は処理の前に返るので、結果不明にはならない)。
 - Search・Chat の「データソースなし」の文言は、「閲覧できるデータソースがありません。必要なら管理者に依頼してください」に変える。データソースが未登録の場合と区別しない。
 
@@ -603,7 +605,7 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 | 検査の順 | アクセスログ → Bearer → SDK の Host・Origin の検査(変更なし)→ Tool。Bearer の検査は SDK のアプリを外から包む ASGI の層にする。Bearer も Host も不正な要求は 401 になる |
 | 有効性 | `mcp` では確かめない。Tool の一覧は秘密ではなく、データは Search API が守る |
 | 伝播 | Tool は要求のヘッダー(SDK の `ctx.headers`。事実。`mcp` 2.x の `mcpserver/context.py`)から取り、Search API クライアントの各メソッドに引数で渡す。共有のクライアントの既定ヘッダーには入れない(利用者の混線を防ぐ) |
-| 失敗 | Search API の 401・403 を、新しい分類 `unauthenticated` の Tool エラーにする。文は「The access token is missing, expired, or revoked. Do not retry; tell the user to issue a new API token.」 |
+| 失敗 | Search API の 401・403 を、新しい分類 `unauthenticated` の Tool エラーにする。文は「The credential is missing, expired, or revoked. Do not retry; tell the user to sign in again or issue a new API token.」(`chat` 経由ではセッションの失効もここに来るので、API トークンに限った文にしない) |
 | Claude Code の登録 | `claude mcp add --transport http loreley http://127.0.0.1:8003/mcp --header "Authorization: Bearer lrly_…"` |
 
 **回数の制限**(D19)。今の制限は全体で 1 つの枠(事実。`apps/mcp/src/loreley_mcp/limits.py`)なので、1 人の連続呼び出しがほかの利用者の検索と Chat を止める。次のように分ける。

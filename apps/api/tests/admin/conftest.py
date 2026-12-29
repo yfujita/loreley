@@ -58,4 +58,4 @@ def client(
     )
     admin_app = create_admin_app(deps)
     admin_app.add_middleware(PrincipalLayer)
-    return TestClient(create_app(mounts=[SubAppMount(ADMIN_PREFIX, admin_app)]))
+    return TestClient(create_app(mounts=[SubAppMount(ADMIN_PREFIX, admin_app, guard=None)]))

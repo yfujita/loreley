@@ -5,6 +5,7 @@ import { answered, deltaFrame, doneFrame } from '../../support/chat/events'
 import { mockChatApi } from '../../support/chat/mockApi'
 import { expect, test } from '../../support/shared/e2eTest'
 import { expectNoHorizontalOverflow, expectNoOverlap } from '../../support/shared/layout'
+import { expectReloadWhenRestored } from '../../support/shared/pageRestore'
 
 const menuButton = (page: Page) => page.getByTestId('user-menu')
 
@@ -56,4 +57,12 @@ test('会話の画面では、リンクを別のタブで開く(会話を残す)
   const links = page.getByRole('menu', { name: 'アカウントメニュー' }).locator('a')
   await expect(links).toHaveCount(3)
   for (const link of await links.all()) await expect(link).toHaveAttribute('target', '_blank')
+})
+
+test('「戻る」で画面がメモリごと復元されたら、読み直す', async ({ page }) => {
+  await mockChatApi(page, { answers: [] })
+  await page.goto('./')
+  await expect(menuButton(page)).toBeVisible()
+
+  await expectReloadWhenRestored(page)
 })

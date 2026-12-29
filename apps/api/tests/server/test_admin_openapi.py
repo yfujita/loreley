@@ -42,7 +42,11 @@ def make_client(*, openapi_enabled: bool) -> TestClient:
     app = create_app(
         routers=[create_health_router()],
         mounts=[
-            SubAppMount(ADMIN_API_PREFIX, create_admin_app(deps, openapi_enabled=openapi_enabled))
+            SubAppMount(
+                ADMIN_API_PREFIX,
+                create_admin_app(deps, openapi_enabled=openapi_enabled),
+                guard=None,
+            )
         ],
     )
     return TestClient(app)
@@ -66,7 +70,7 @@ def test_the_openapi_json_is_a_json_404_by_default() -> None:
 def test_the_openapi_is_disabled_when_the_argument_is_omitted() -> None:
     """`create_admin_app` の既定は無効(`main` が設定を渡さない限り公開しない)。"""
     deps = make_admin_dependencies(InMemoryReaders(), FixedClock(), InlineRunner())
-    app = create_app(mounts=[SubAppMount(ADMIN_API_PREFIX, create_admin_app(deps))])
+    app = create_app(mounts=[SubAppMount(ADMIN_API_PREFIX, create_admin_app(deps), guard=None)])
 
     assert TestClient(app).get(OPENAPI_URL).status_code == 404
 

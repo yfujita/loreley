@@ -19,7 +19,9 @@ from loreley_api.common.concurrency import (
     CATEGORY_PROBE,
     CATEGORY_SEARCH,
     DEFAULT_CATEGORY_LIMITS,
+    DEFAULT_QUEUE_LIMITS,
     Abandoned,
+    BlockingQueueFullError,
     BlockingRunner,
 )
 
@@ -377,3 +379,63 @@ def test_the_runner_can_be_created_outside_an_event_loop_and_used_in_several_loo
         return await runner.run("a", lambda: 1)
 
     assert [run_async(scenario) for _ in range(3)] == [1, 1, 1]
+
+
+def test_only_the_password_hash_category_limits_its_queue_to_20() -> None:
+    assert dict(DEFAULT_QUEUE_LIMITS) == {CATEGORY_PASSWORD_HASH: 20}
+
+
+def test_calls_beyond_the_queue_limit_are_refused_even_when_they_arrive_at_once() -> None:
+    runner = BlockingRunner({CATEGORY_PASSWORD_HASH: 2}, queue_limits={CATEGORY_PASSWORD_HASH: 3})
+    release = threading.Event()
+    outcomes: list[str] = []
+
+    async def call_once() -> None:
+        try:
+            await runner.run(CATEGORY_PASSWORD_HASH, release.wait, 5.0)
+        except BlockingQueueFullError:
+            outcomes.append("refused")
+        else:
+            outcomes.append("done")
+
+    async def scenario() -> None:
+        async with anyio.create_task_group() as task_group:
+            for _ in range(10):
+                task_group.start_soon(call_once)
+            await anyio.wait_all_tasks_blocked()
+            release.set()
+        # 終わった呼び出しは数から外れるので、次の呼び出しは受け付ける。
+        await call_once()
+
+    run_async(scenario)
+
+    assert outcomes.count("refused") == 5
+    assert outcomes.count("done") == 6
+
+
+def test_a_failed_call_leaves_the_queue() -> None:
+    runner = BlockingRunner({CATEGORY_PASSWORD_HASH: 1}, queue_limits={CATEGORY_PASSWORD_HASH: 0})
+
+    def fail() -> None:
+        raise RuntimeError("boom")
+
+    async def scenario() -> None:
+        for _ in range(2):
+            with pytest.raises(RuntimeError):
+                await runner.run(CATEGORY_PASSWORD_HASH, fail)
+
+    run_async(scenario)
+
+
+def test_a_category_without_a_queue_limit_waits_however_many_calls_there_are() -> None:
+    runner = BlockingRunner({CATEGORY_AUTH: 1})
+    probe = ConcurrencyProbe()
+
+    async def scenario() -> None:
+        async with anyio.create_task_group() as task_group:
+            for _ in range(30):
+                task_group.start_soon(runner.run, CATEGORY_AUTH, probe.work, 0.001)
+
+    run_async(scenario)
+
+    assert probe.max_running == 1

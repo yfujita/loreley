@@ -40,10 +40,14 @@ def make_client(
         routers=[create_health_router()],
         mounts=[
             SubAppMount(
-                ADMIN_API_PREFIX, create_admin_app(admin, openapi_enabled=admin_openapi_enabled)
+                ADMIN_API_PREFIX,
+                create_admin_app(admin, openapi_enabled=admin_openapi_enabled),
+                guard=None,
             ),
             SubAppMount(
-                SEARCH_API_PREFIX, create_search_app(search, openapi_enabled=search_openapi_enabled)
+                SEARCH_API_PREFIX,
+                create_search_app(search, openapi_enabled=search_openapi_enabled),
+                guard=None,
             ),
         ],
     )

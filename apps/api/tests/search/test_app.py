@@ -40,7 +40,7 @@ def make_dependencies() -> SearchDependencies:
 
 def make_client(*, openapi_enabled: bool) -> TestClient:
     app = create_search_app(make_dependencies(), openapi_enabled=openapi_enabled)
-    return TestClient(create_app(mounts=[SubAppMount(SEARCH_API_PREFIX, app)]))
+    return TestClient(create_app(mounts=[SubAppMount(SEARCH_API_PREFIX, app, guard=None)]))
 
 
 def error_code_of(response: Any) -> str:
@@ -129,7 +129,7 @@ def test_the_openapi_json_is_a_json_404_by_default() -> None:
 
 def test_the_openapi_is_disabled_when_the_argument_is_omitted() -> None:
     app = create_app(
-        mounts=[SubAppMount(SEARCH_API_PREFIX, create_search_app(make_dependencies()))]
+        mounts=[SubAppMount(SEARCH_API_PREFIX, create_search_app(make_dependencies()), guard=None)]
     )
 
     assert TestClient(app).get(OPENAPI_URL).status_code == 404
@@ -150,7 +150,7 @@ def test_the_published_servers_do_not_follow_the_root_path_of_a_reverse_proxy() 
     """FastAPI は公開時に `root_path` を `servers` へ足す。書き出し(足さない)と食い違うので固定。"""
     app = create_search_app(make_dependencies(), openapi_enabled=True)
     client = TestClient(
-        create_app(mounts=[SubAppMount(SEARCH_API_PREFIX, app)]), root_path="/proxy"
+        create_app(mounts=[SubAppMount(SEARCH_API_PREFIX, app, guard=None)]), root_path="/proxy"
     )
 
     response = client.get(f"/proxy{OPENAPI_URL}")
@@ -161,7 +161,7 @@ def test_the_published_servers_do_not_follow_the_root_path_of_a_reverse_proxy() 
 
 def test_the_published_openapi_is_the_same_as_the_one_the_app_generates() -> None:
     app = create_search_app(make_dependencies(), openapi_enabled=True)
-    client = TestClient(create_app(mounts=[SubAppMount(SEARCH_API_PREFIX, app)]))
+    client = TestClient(create_app(mounts=[SubAppMount(SEARCH_API_PREFIX, app, guard=None)]))
 
     assert client.get(OPENAPI_URL).json() == app.openapi()
 

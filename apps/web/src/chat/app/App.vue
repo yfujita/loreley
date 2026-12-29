@@ -1,6 +1,9 @@
 <script setup lang="ts">
 // Chat View のルート。画面は 1 つなので、ルーターを持たない(CFE 1 章)。
 import ChatPage from '@/chat/pages/ChatPage.vue'
+import { reloadWhenRestoredFromHistory } from '@/shared/lib/pageNavigation'
+
+reloadWhenRestoredFromHistory()
 </script>
 
 <template>

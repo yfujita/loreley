@@ -65,7 +65,7 @@ def make_client(
 ) -> tuple[TestClient, HttpCrawlerClient]:
     crawler = HttpCrawlerClient(config)
     deps = make_admin_dependencies(readers, FixedClock(), InlineRunner(), crawler=crawler)
-    app = create_app(mounts=[SubAppMount(ADMIN_PREFIX, create_admin_app(deps))])
+    app = create_app(mounts=[SubAppMount(ADMIN_PREFIX, create_admin_app(deps), guard=None)])
     return TestClient(app), crawler
 
 

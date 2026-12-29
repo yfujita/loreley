@@ -1,6 +1,7 @@
 import { mockAuthApi } from '../../support/account/mockApi'
 import { expect, test } from '../../support/shared/e2eTest'
 import { expectNoHorizontalOverflow } from '../../support/shared/layout'
+import { expectReloadWhenRestored } from '../../support/shared/pageRestore'
 
 const TOKEN = {
   token_id: 't1',
@@ -71,3 +72,11 @@ for (const width of [1280, 600, 320]) {
     await expectNoHorizontalOverflow(page)
   })
 }
+
+test('「戻る」で画面がメモリごと復元されたら、読み直す', async ({ page }) => {
+  await mockAuthApi(page, { 'GET /tokens': { body: { items: [] } } })
+  await page.goto('tokens')
+  await expect(page.getByText('API トークンはまだありません')).toBeVisible()
+
+  await expectReloadWhenRestored(page)
+})

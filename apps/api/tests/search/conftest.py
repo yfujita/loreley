@@ -23,5 +23,5 @@ def client(readers: InMemoryReaders, inline_runner: InlineRunner) -> TestClient:
     guard の代わりに、制限のない `admin` の `Principal` を置く。
     """
     deps = make_search_dependencies(readers, inline_runner)
-    app = create_app(mounts=[SubAppMount(SEARCH_PREFIX, create_search_app(deps))])
+    app = create_app(mounts=[SubAppMount(SEARCH_PREFIX, create_search_app(deps), guard=None)])
     return TestClient(PrincipalLayer(app))

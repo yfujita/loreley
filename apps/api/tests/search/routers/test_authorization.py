@@ -31,7 +31,7 @@ def client_of(
     readers: InMemoryReaders, inline_runner: InlineRunner, principal: Principal
 ) -> TestClient:
     deps = make_search_dependencies(readers, inline_runner)
-    app = create_app(mounts=[SubAppMount(SEARCH_PREFIX, create_search_app(deps))])
+    app = create_app(mounts=[SubAppMount(SEARCH_PREFIX, create_search_app(deps), guard=None)])
     return TestClient(PrincipalLayer(app, principal))
 
 
@@ -216,7 +216,7 @@ def test_a_request_without_a_principal_is_an_internal_error_and_reads_nothing(
 ) -> None:
     seed_document(readers)
     deps = make_search_dependencies(readers, inline_runner)
-    app = create_app(mounts=[SubAppMount(SEARCH_PREFIX, create_search_app(deps))])
+    app = create_app(mounts=[SubAppMount(SEARCH_PREFIX, create_search_app(deps), guard=None)])
     client = TestClient(app, raise_server_exceptions=False)
 
     response = client.get(path)

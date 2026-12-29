@@ -5,6 +5,7 @@ import type { Component } from 'vue'
 import LoginPage from '@/account/pages/LoginPage.vue'
 import PasswordPage from '@/account/pages/PasswordPage.vue'
 import TokensPage from '@/account/pages/TokensPage.vue'
+import { reloadWhenRestoredFromHistory } from '@/shared/lib/pageNavigation'
 import AppSnackbar from '@/shared/ui/AppSnackbar.vue'
 
 const PAGES: ReadonlyMap<string, Component> = new Map<string, Component>([
@@ -13,6 +14,8 @@ const PAGES: ReadonlyMap<string, Component> = new Map<string, Component>([
 ])
 // ほかのパスは、ログイン画面にする(ログイン済みなら検索画面へ移る)。
 const page = PAGES.get(window.location.pathname.replace(/\/$/, '')) ?? LoginPage
+
+reloadWhenRestoredFromHistory()
 </script>
 
 <template>

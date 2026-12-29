@@ -70,7 +70,7 @@ class SourceCommandService:
     async def register(self, body: RegisterSourceBody) -> WithStatus[SourceSettings]:
         """EP-03。201(新規)または 200(同じ内容がすでに登録されていた)。"""
         valid = _validate_settings(body)
-        await self._revoke_permissions_left_on_unregistered(body.source_id)
+        await self._revoke_permissions_left_on_new_registration(body.source_id)
         succeeded = await self._relay.send(
             CrawlerOperation.REGISTER_SOURCE,
             partial(
@@ -107,16 +107,20 @@ class SourceCommandService:
             raise crawler_error()  # 受け付けたかもしれない(B 10.2)
         return accepted
 
-    async def _revoke_permissions_left_on_unregistered(self, source_id: str) -> None:
-        """未登録の `source_id` を登録する前に、利用者の閲覧範囲からその ID を取り除く。
+    async def _revoke_permissions_left_on_new_registration(self, source_id: str) -> None:
+        """未登録か削除中の `source_id` を登録する前に、利用者の閲覧範囲からその ID を取り除く。
 
-        同じ ID の再登録で、削除前の閲覧権限が生き返るのを防ぐ。失敗したら 503 にして、Crawler には
+        同じ ID の再登録で、削除前の閲覧権限が生き返るのを防ぐ。削除中も取り除くのは、この読み取りの
+        直後に削除が終わると、中継した登録が新規になるため。失敗したら 503 にして、Crawler には
         中継しない。
         """
-        found = await self._runner.run(CATEGORY_OPENSEARCH, self._sources.get, source_id, [])
+        found = await self._runner.run(
+            CATEGORY_OPENSEARCH, self._sources.get, source_id, ["status"]
+        )
         if isinstance(found, Failed):
             raise unavailable()
-        if found.value is not None:
+        document = found.value
+        if document is not None and source_condition_of(document.source) is SourceCondition.ACTIVE:
             return
         try:
             await self._runner.run(

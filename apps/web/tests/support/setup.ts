@@ -16,7 +16,10 @@ import { client as searchClient } from '../../src/search/api/generated/client.ge
 
 // jsdom はページの移動を実装していないので、差し替える。下の API クライアントが読み込む前に差し替わる必要が
 // あるので、テストのファイルではなく、ここに置く。移動先は `vi.mocked(leavePage)` で確かめる。
-vi.mock('@/shared/lib/pageNavigation', () => ({ leavePage: vi.fn() }))
+vi.mock('@/shared/lib/pageNavigation', () => ({
+  leavePage: vi.fn(),
+  reloadWhenRestoredFromHistory: vi.fn(),
+}))
 afterEach(() => vi.mocked(leavePage).mockClear())
 
 // 本番と同じ設定(タイムアウト付き fetch・interceptor 2 つ。E 5.3)。冪等で、`baseUrl` は変えない。

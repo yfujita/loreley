@@ -1,12 +1,17 @@
-// SPA の外へ、ページごと移る(ログイン・ログアウト・認証の切れたとき)。テストが差し替えられるように、ここに 1 つにする。
+// SPA の外へのページごとの移動(ログイン・ログアウト・認証の切れたとき)と、戻ってきたときの扱い。
+// テストが差し替えられるように、ここに 1 つにする。
+
+/** 履歴を置き換えて移る(「戻る」で、認証の切れた画面とログイン画面を行き来しないように)。 */
+export function leavePage(url: string): void {
+  window.location.replace(url)
+}
 
 /**
- * 履歴を置き換えて移る(「戻る」で、認証の切れた画面とログイン画面を行き来しないように)。
- * それより前の履歴からこの画面がメモリごと復元されたら読み直す(検索結果や会話を残さないため)。
+ * この画面が「戻る」「進む」でメモリごと復元(bfcache)されたら、読み直す。各アプリが起動時に 1 回呼ぶ。
+ * どの経路でこの画面を離れても、ログアウトの後に前の利用者の検索結果や会話が現れないようにするため。
  */
-export function leavePage(url: string): void {
+export function reloadWhenRestoredFromHistory(): void {
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) window.location.reload()
   })
-  window.location.replace(url)
 }

@@ -29,7 +29,8 @@ class SubAppMount:
     prefix: str
     app: FastAPI
     # サブアプリ全体を包む ASGI の層(認証・認可の guard)。`main` が渡す。
-    guard: Callable[[ASGIApp], ASGIApp] | None = None
+    # 既定値を持たせないのは、付け忘れを誰でも使える状態にしないため。包まないときは `None` を書く。
+    guard: Callable[[ASGIApp], ASGIApp] | None
 
 
 def create_app(

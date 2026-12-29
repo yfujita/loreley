@@ -45,8 +45,8 @@ RATE_LIMITED = ToolFailure(
 )
 UNAUTHENTICATED = ToolFailure(
     Category.UNAUTHENTICATED,
-    "The access token is missing, expired, or revoked. "
-    "Do not retry; tell the user to issue a new API token.",
+    "The credential is missing, expired, or revoked. "
+    "Do not retry; tell the user to sign in again or issue a new API token.",
 )
 REQUEST_TOO_LONG = ToolFailure(
     Category.TOO_LARGE,

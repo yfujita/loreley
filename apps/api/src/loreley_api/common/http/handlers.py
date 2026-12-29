@@ -5,6 +5,7 @@ FastAPI の標準の検証エラー(422)と `HTTPException` の本文は使わ�
 例外を再送出し、uvicorn がメッセージを含むトレースバックを出すため、`middleware.py` が捕捉する。
 """
 
+import logging
 import re
 import unicodedata
 from collections.abc import Sequence
@@ -15,7 +16,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from loreley_api.common.concurrency import BlockingQueueFullError
 from loreley_api.common.http.errors import INVALID_REQUEST_MESSAGE, ApiError, error_response
+
+logger = logging.getLogger(__name__)
 
 MAX_FIELD_NAME_CHARS = 100
 REPLACEMENT_CHARACTER = "�"
@@ -128,6 +132,12 @@ async def _handle_api_error(request: Request, error: Exception) -> JSONResponse:
     )
 
 
+async def _handle_blocking_queue_full(request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, BlockingQueueFullError)
+    logger.warning("request refused: the blocking queue is full: category=%s", error.category)
+    return error_response(503, "unavailable", "the server is busy", retryable=True)
+
+
 async def _handle_validation_error(request: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, RequestValidationError)
     errors = error.errors()
@@ -152,5 +162,6 @@ async def _handle_http_exception(request: Request, error: Exception) -> JSONResp
 
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, _handle_api_error)
+    app.add_exception_handler(BlockingQueueFullError, _handle_blocking_queue_full)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
