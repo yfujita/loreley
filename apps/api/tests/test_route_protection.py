@@ -10,11 +10,17 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from loreley_api.auth import AUTH_API_PREFIX
 from loreley_api.main import ADMIN_API_PREFIX, SEARCH_API_PREFIX
 from tests.openapi_structure import iter_operations
 from tests.signed_in_app import SignedInApp
 
 GUARDED_PREFIXES = (ADMIN_API_PREFIX, SEARCH_API_PREFIX)
+# Auth API で、資格情報がなくても使える EP(ログインと、冪等なログアウト)。
+ANONYMOUS_AUTH_ROUTES = {
+    ("POST", f"{AUTH_API_PREFIX}/login"),
+    ("POST", f"{AUTH_API_PREFIX}/logout"),
+}
 
 
 def _routes_of(app: FastAPI, prefix: str) -> Iterator[tuple[str, str]]:
@@ -48,6 +54,21 @@ def test_every_admin_and_search_route_is_401_without_credentials(
     client = signed_in_app.anonymous_client(app)
 
     statuses = _statuses(client, routes, headers={})
+
+    assert {route: status for route, status in statuses.items() if status != 401} == {}
+
+
+def test_every_auth_route_but_login_and_logout_is_401_without_credentials(
+    signed_in_app: SignedInApp,
+) -> None:
+    app = signed_in_app.build()
+    routes = set(_routes_of(app, AUTH_API_PREFIX))
+    # 列挙が空振りしておらず、除くパスが実在することの確認。
+    assert ("GET", f"{AUTH_API_PREFIX}/me") in routes
+    assert routes >= ANONYMOUS_AUTH_ROUTES
+    guarded = sorted(routes - ANONYMOUS_AUTH_ROUTES)
+
+    statuses = _statuses(signed_in_app.anonymous_client(app), guarded, headers={})
 
     assert {route: status for route, status in statuses.items() if status != 401} == {}
 

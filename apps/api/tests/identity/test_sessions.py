@@ -1,5 +1,8 @@
 import dataclasses
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import timedelta
+from itertools import islice
 
 import pytest
 
@@ -99,6 +102,30 @@ def test_five_failures_block_the_name_even_with_the_right_password(world: World)
         world.services.sessions.login("tanaka", PASSWORD)
 
     assert error_info.value.retry_after_seconds == 60
+    assert len(world.hasher.verified) == 5
+
+
+def test_ten_logins_at_once_verify_at_most_five_passwords(world: World) -> None:
+    world.add_user("tanaka")
+    is_verification_released = threading.Event()
+    verify = world.hasher.verify
+
+    def verify_after_release(password_hash: str | None, password: str) -> bool:
+        is_verification_released.wait(timeout=10)
+        return verify(password_hash, password)
+
+    world.hasher.verify = verify_after_release
+
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        attempts = [
+            executor.submit(world.services.sessions.login, "tanaka", "wrong-password")
+            for _ in range(10)
+        ]
+        # 照合中の 5 件は結果が出ないので、先に終わるのは、照合せずに拒否された分。
+        rejected = [attempt.exception() for attempt in islice(as_completed(attempts), 5)]
+        is_verification_released.set()
+
+    assert [type(error) for error in rejected] == [TooManyAttemptsError] * 5
     assert len(world.hasher.verified) == 5
 
 

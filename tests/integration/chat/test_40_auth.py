@@ -110,5 +110,5 @@ def test_revoking_the_session_stops_the_search_in_the_middle_of_an_answer(
 
     assert error_code(received) == "search_failed"
     last_output = tool_outputs(stub_records_since(num_previous_records)[-1])[-1]
-    assert "The access token is missing, expired, or revoked." in last_output
+    assert "The credential is missing, expired, or revoked." in last_output
     assert user.post_answer("経費精算").status_code == 401

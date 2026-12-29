@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // U3 の本体(認証の画面仕様 5.2・5.3): 取得の状態・フォーム・仮パスワードの設定ダイアログ。
-import { computed, ref, toRef, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, toRef, useTemplateRef } from 'vue'
 
 import { isValidPathId, type User } from '@/admin/api'
 import { useViewState } from '@/admin/composables/useViewState'
@@ -48,6 +48,9 @@ const passwordDialog = useTemplateRef<InstanceType<typeof UserPasswordDialog>>('
 async function reload(): Promise<void> {
   await query.refetch({ cancelRefetch: false })
   formVersion.value += 1
+  // 押したボタンはフォームと一緒に作り直されて消えるので、見出しへ移る(画面の移動と同じ扱い)。
+  await nextTick()
+  document.querySelector<HTMLElement>('main h1')?.focus()
 }
 
 async function retry(): Promise<void> {

@@ -210,7 +210,7 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | 3 | `apps/web/**`(優先 2 と上の行に当たるものを除く) | `web`、`openapi`、`e2e`(全件を 4 シャードで実行)と `e2e-report`、`it (api)`・`it (chat)`(Nginx の中継を確かめるため)、`admin-real-backend` |
 | 3 | `tests/integration/<x>/**`(`samples/*.md` などのデータを含む) | `it (<x>)` |
 | 3 | `tests/integration/admin-real-backend/**` | `admin-real-backend` |
-| 3 | `deploy/compose/**` | `it` の 5 種すべて、`admin-real-backend` |
+| 3 | `deploy/compose/**` | `it` の 5 種すべて、`admin-real-backend`、`ci-scripts`(`test_compose.py` が本番用の compose を読むため) |
 | 3 | `scripts/run-<x>-integration-test.sh` | `it (<x>)` |
 | 3 | `scripts/run-admin-real-backend-test.sh` | `admin-real-backend` |
 | 3 | `scripts/lib/**` | `it` の 5 種すべて、`admin-real-backend`(スモークのスクリプトも `scripts/lib/it-common.sh` を使うため) |
@@ -232,7 +232,7 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | ジョブ | 実行する条件 | 内容 | timeout(分) |
 | --- | --- | --- | --- |
 | `changes` | 常に | 全履歴を取得し、`ci_changes.py` で実行するジョブを決める | 5 |
-| `ci-scripts` | `.github/**` を変更したとき、または全件のとき | `python3 -m unittest discover -s .github/scripts` | 5 |
+| `ci-scripts` | 表の `ci-scripts` | `python3 -m unittest discover -s .github/scripts` | 5 |
 | `python (<x>)` | 表の `python (<x>)` | `uv sync --locked`、`ruff check`、`ruff format --check`、`pytest -rs`。crawler では `LORELEY_REQUIRE_LINUX_NAMES=1` を付けて、Linux 専用のテストが skip ではなく失敗になるようにする | 15 |
 | `web` | 表の `web` | `npm ci`、`lint`、`format:check`、`build`(`typecheck` を含む)、`test` | 20 |
 | `openapi` | 表の `openapi` | `apps/api` と `apps/web` の依存をインストールし、`npm run gen:api:check` を実行する(Admin と Search の OpenAPI・生成コードが、API の現在の実装から再生成した結果と一致するかを検査する) | 15 |

@@ -80,6 +80,7 @@ test('閲覧範囲を「すべて」にして保存し、他の管理者と競�
 
   await page.getByRole('button', { name: '最新の内容を読み込む' }).click()
   await expect(page.getByRole('radio', { name: /^管理者/ })).toBeChecked()
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
   await page.getByRole('button', { name: '保存', exact: true }).click()
 
   await expect(snackbar(page, 'ユーザー「tanaka」を保存しました')).toBeVisible()

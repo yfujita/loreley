@@ -1,6 +1,6 @@
 // 利用者メニュー(認証の画面仕様 4 章)。キーボードの操作と Esc は E2E で確かめる。
 import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { leavePage } from '@/shared/lib/pageNavigation'
 
@@ -118,12 +118,17 @@ describe('UserMenu', () => {
   it('ログアウトに失敗したら、画面に残って示し、押し直せる', async () => {
     stub.routes({ 'GET /me': jsonResponder(ME), 'POST /logout': authError(503, 'unavailable') })
     await openMenu({ app: 'search' })
+    // 開き終わりに最初の項目へ移るフォーカスを先に済ませる(後から起きると、下の確認が時間で変わる)。
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(content().get('[role="menuitem"]').element),
+    )
 
     await logoutItem().trigger('click')
     await flushPromises()
 
     expect(content().get('[role="alert"]').text()).toContain('ログアウトできませんでした。')
     expect(logoutItem().text()).toBe('ログアウト')
+    expect(document.activeElement).toBe(logoutItem().element)
     expect(leavePage).not.toHaveBeenCalled()
   })
 })

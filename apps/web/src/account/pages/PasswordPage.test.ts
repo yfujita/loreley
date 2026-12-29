@@ -142,6 +142,19 @@ describe('PasswordPage', () => {
     expect(leavePage).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['429', authError(429, 'too_many_attempts')],
+    ['503', authError(503, 'unavailable')],
+  ])('%s の後は、失敗のアラートへフォーカスを移す', async (_name, responder) => {
+    const page = await openPage()
+    stub.routes({ 'PUT /password': responder })
+
+    await send(page, CURRENT, NEXT)
+
+    const alert = page.get('[data-testid="a2-failure"]').element
+    expect(document.activeElement).toBe(alert.parentElement)
+  })
+
   it('503 は、変更が済んでいる可能性とログイン画面への導線を出す', async () => {
     const page = await openPage()
     stub.routes({ 'PUT /password': authError(503, 'unavailable') })
@@ -151,6 +164,20 @@ describe('PasswordPage', () => {
     const alert = page.get('[data-testid="a2-failure"]')
     expect(alert.text()).toContain('変更は完了している可能性があります')
     expect(alert.get('a').attributes('href')).toBe('/account/login')
+  })
+
+  it('要変更のログアウトに失敗したら、失敗のアラートへフォーカスを移す', async () => {
+    const page = await openPage({ required: true })
+    stub.routes({ 'POST /logout': authError(503, 'unavailable') })
+
+    await page
+      .findAll('button')
+      .find((button) => button.text() === 'ログアウト')!
+      .trigger('click')
+    await settle()
+
+    expect(document.activeElement?.textContent).toContain('ログアウトできませんでした。')
+    expect(document.activeElement?.getAttribute('tabindex')).toBe('-1')
   })
 
   it('要変更のログアウトは、ログイン画面へ移る', async () => {

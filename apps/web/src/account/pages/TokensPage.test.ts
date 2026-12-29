@@ -90,6 +90,20 @@ describe('TokensPage', () => {
     await settle()
 
     expect(page.text()).toContain('token-0')
+    expect(document.activeElement?.textContent).toBe('発行済みのトークン')
+  })
+
+  it.each([
+    ['拒否', authError(503, 'unavailable'), 'サーバーに接続できません'],
+    ['応答なし', networkFailure, '発行できたか確認できません'],
+  ])('発行の失敗(%s)は、アラートへフォーカスを移す', async (_name, responder, text) => {
+    stub.routes({ 'POST /tokens': responder })
+    const page = await openPage()
+
+    await issue(page, 'x')
+
+    expect(document.activeElement?.textContent).toContain(text)
+    expect(document.activeElement?.getAttribute('tabindex')).toBe('-1')
   })
 
   it('入力の違反は送らない', async () => {
@@ -126,6 +140,25 @@ describe('TokensPage', () => {
     expect(document.activeElement).toBe(issueButton(page).element)
   })
 
+  it('コピーの失敗は、読み上げられるように alert で示す', async () => {
+    stub.routes({ 'POST /tokens': jsonResponder({ ...token(9), token: 'lrly_secret' }, 201) })
+    // jsdom には `navigator.clipboard` がない(HTTP の別ホストと同じ)。
+    const page = await openPage()
+    await issue(page, 'x')
+
+    await body().get('[aria-label="トークンをコピー"]').trigger('click')
+    await settle()
+
+    expect(body().get('[data-testid="dlg-token-issued"]').text()).toContain(
+      'コピーできませんでした',
+    )
+    expect(
+      body()
+        .findAll('[data-testid="dlg-token-issued"] [role="alert"]')
+        .some((alert) => alert.text().startsWith('コピーできませんでした')),
+    ).toBe(true)
+  })
+
   it('20 個あると「発行」を無効にして理由を結ぶ', async () => {
     stub.routes({ 'GET /tokens': list(20) })
 
@@ -146,6 +179,8 @@ describe('TokensPage', () => {
 
     expect(issueButton(page).attributes('disabled')).toBeDefined()
     expect(stub.requests.filter((request) => request.path === '/tokens')).toHaveLength(3)
+    // 「発行」は押せないままなので、見出しへ移る。
+    expect(document.activeElement?.textContent).toBe('トークンを発行')
   })
 
   it('発行の応答が届かなければ、確認できない旨を出して一覧を読み直す', async () => {

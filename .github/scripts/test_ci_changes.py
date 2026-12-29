@@ -36,6 +36,7 @@ def expected(
     e2e: bool = False,
     it: Sequence[str] = (),
     admin_real_backend: bool = False,
+    ci_scripts: bool = False,
 ) -> Selection:
     return Selection(
         python_components=frozenset(python),
@@ -44,6 +45,7 @@ def expected(
         e2e=e2e,
         it_components=frozenset(it),
         admin_real_backend=admin_real_backend,
+        ci_scripts=ci_scripts,
     )
 
 
@@ -170,10 +172,10 @@ class ClassifyPathTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(select(path), expected(admin_real_backend=True))
 
-    def test_compose_runs_all_it_and_smoke(self) -> None:
+    def test_compose_runs_all_it_smoke_and_ci_scripts(self) -> None:
         self.assertEqual(
             select("deploy/compose/compose.yaml"),
-            expected(it=COMPONENTS, admin_real_backend=True),
+            expected(it=COMPONENTS, admin_real_backend=True, ci_scripts=True),
         )
 
     def test_it_script_runs_that_it(self) -> None:
@@ -355,7 +357,7 @@ class DecideFromPathsTest(unittest.TestCase):
         self.assertTrue(select(".github/workflows/ci.yml").run_all)
         self.assertFalse(select("apps/web/src/x.ts").run_all)
 
-    def test_ci_scripts_only_for_github_or_all(self) -> None:
+    def test_ci_scripts_is_not_set_for_application_code(self) -> None:
         self.assertFalse(select("apps/api/src/x.py").ci_scripts)
         self.assertTrue(select("Dockerfile").ci_scripts)
 

@@ -27,7 +27,7 @@ const reasonId = useId()
       <v-radio v-for="option in options" :key="option.value" :value="option.value">
         <template #label>
           <span class="radio-fieldset__label">
-            {{ option.label }}
+            <span class="text-body-strong">{{ option.label }}</span>
             <span
               v-if="option.description !== undefined"
               class="text-caption-sm text-on-surface-variant"
@@ -61,6 +61,7 @@ const reasonId = useId()
 }
 .radio-fieldset__label {
   display: grid;
+  gap: 2px;
   padding: 4px 0;
 }
 @media (max-width: 599px) {

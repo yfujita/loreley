@@ -76,7 +76,7 @@ onBeforeUnmount(() => window.clearTimeout(copiedTimer))
         </v-btn>
       </div>
       <span class="sr-only" role="status">{{ isCopied ? 'コピーしました' : '' }}</span>
-      <p v-if="hasCopyFailed" class="copy-field__failure text-caption-sm">
+      <p v-if="hasCopyFailed" class="copy-field__failure text-caption-sm" role="alert">
         コピーできませんでした。欄を選んでコピーしてください。
       </p>
     </template>

@@ -9,6 +9,9 @@ import {
   statusFrame,
 } from '../../../tests/support/chat/events'
 import { useChatFetchStub } from '../../../tests/support/chat/fetchStub'
+import { authFailuresAt } from '../../../tests/support/shared/authFailures'
+import { leavePage } from '@/shared/lib/pageNavigation'
+
 import { IDLE_TIMEOUT_MS, streamAnswer } from './answerStream'
 
 const stub = useChatFetchStub()
@@ -147,6 +150,16 @@ describe('streamAnswer: 開始前の失敗', () => {
     answer.failToConnect()
 
     await expect(result).resolves.toEqual({ type: 'server' })
+  })
+})
+
+describe('streamAnswer: 認証の失敗', () => {
+  it.each(authFailuresAt('/chat/'))('$status $code は、結果を返さずに移る', async (failure) => {
+    window.history.replaceState(null, '', '/chat/')
+    const { answer } = start()
+    answer.reject(failure.status, failure.code)
+
+    await vi.waitFor(() => expect(leavePage).toHaveBeenCalledExactlyOnceWith(failure.url))
   })
 })
 

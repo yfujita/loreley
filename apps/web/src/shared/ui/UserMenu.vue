@@ -3,6 +3,7 @@
 // 利用者(`me`)を読めない間・読めないときは、アイコンだけにし、管理画面の導線を出さない。
 import {
   computed,
+  nextTick,
   onMounted,
   ref,
   shallowRef,
@@ -37,6 +38,7 @@ const isLoggingOut = ref(false)
 const hasLogoutFailed = ref(false)
 const pagePathAtOpen = ref('')
 const list = useTemplateRef<ComponentPublicInstance>('list')
+const logoutItem = useTemplateRef<ComponentPublicInstance>('logoutItem')
 
 onMounted(async () => {
   try {
@@ -88,6 +90,9 @@ async function logOut(): Promise<void> {
   } catch {
     hasLogoutFailed.value = true
     isLoggingOut.value = false
+    // 無効にした項目からはフォーカスが外れるので、押し直せるように戻す。
+    await nextTick()
+    ;(logoutItem.value?.$el as HTMLElement | undefined)?.focus()
     return
   }
   leavePage('/account/login')
@@ -145,7 +150,7 @@ async function logOut(): Promise<void> {
           </v-list-item-title>
         </v-list-item>
         <v-divider class="user-menu__divider" />
-        <v-list-item role="menuitem" :disabled="isLoggingOut" @click="logOut">
+        <v-list-item ref="logoutItem" role="menuitem" :disabled="isLoggingOut" @click="logOut">
           <v-list-item-title>{{ isLoggingOut ? 'ログアウト中…' : 'ログアウト' }}</v-list-item-title>
         </v-list-item>
       </v-list>
@@ -209,7 +214,10 @@ async function logOut(): Promise<void> {
     display: none;
   }
 }
+/* メニューは `.v-application` の外に描かれ、本文の文字の大きさ(14px)を継がない。 */
 .user-menu {
+  font-size: 0.875rem;
+  line-height: 1.5714;
   box-shadow: var(--q-shadow-menu, 0 4px 12px rgba(26, 37, 48, 0.16));
   border-radius: 4px;
 }

@@ -42,6 +42,7 @@ const pageHeading = useTemplateRef<HTMLHeadingElement>('pageHeading')
 const issueHeading = useTemplateRef<HTMLHeadingElement>('issueHeading')
 const listHeading = useTemplateRef<HTMLHeadingElement>('listHeading')
 const issueForm = useTemplateRef<InstanceType<typeof TokenIssueForm>>('issueForm')
+const issueFailureElement = useTemplateRef<HTMLElement>('issueFailureElement')
 
 const tokens = computed(() => (tokenList.value.status === 'ready' ? tokenList.value.items : []))
 const isLimitReached = computed(() => isLimitRejected.value || tokens.value.length >= MAX_TOKENS)
@@ -54,6 +55,12 @@ async function load(): Promise<void> {
   } catch {
     tokenList.value = { status: 'error' }
   }
+}
+
+async function retryLoad(): Promise<void> {
+  // 押した「再試行」は読み込み中の表示に替わって消えるので、先に見出しへ移る。
+  listHeading.value?.focus()
+  await load()
 }
 
 onMounted(() => {
@@ -86,6 +93,11 @@ async function issue(name: string, expiresInDays: number): Promise<void> {
     } else {
       issueFailure.value = describeFailure(error)
     }
+    // 送信中に無効にした「発行」からはフォーカスが外れるので、失敗を示す場所へ移る。上限のときは
+    // 「発行」を押せないままなので、見出しへ移る。
+    await nextTick()
+    const destination = isLimitRejected.value ? issueHeading.value : issueFailureElement.value
+    destination?.focus()
   } finally {
     isIssuing.value = false
   }
@@ -142,15 +154,12 @@ async function executeDelete(): Promise<void> {
 
       <v-card class="tokens-page__card">
         <h2 ref="issueHeading" class="text-section-title" tabindex="-1">トークンを発行</h2>
-        <FailureAlert v-if="issueFailure !== null" :notice="issueFailure" />
-        <PageAlert
-          v-if="isIssueUnknown"
-          type="warning"
-          title="発行できたか確認できません"
-          role="alert"
-        >
-          <p>一覧に増えていたら、そのトークンは使えないので削除してください。</p>
-        </PageAlert>
+        <div v-if="issueFailure !== null || isIssueUnknown" ref="issueFailureElement" tabindex="-1">
+          <FailureAlert v-if="issueFailure !== null" :notice="issueFailure" />
+          <PageAlert v-else type="warning" title="発行できたか確認できません" role="alert">
+            <p>一覧に増えていたら、そのトークンは使えないので削除してください。</p>
+          </PageAlert>
+        </div>
         <TokenIssueForm
           ref="issueForm"
           :is-sending="isIssuing"
@@ -173,7 +182,7 @@ async function executeDelete(): Promise<void> {
           title="API トークンの一覧を取得できません"
           :heading-level="3"
         >
-          <v-btn variant="outlined" @click="load">再試行</v-btn>
+          <v-btn variant="outlined" @click="retryLoad">再試行</v-btn>
         </StateBlock>
         <StateBlock
           v-else-if="tokens.length === 0"

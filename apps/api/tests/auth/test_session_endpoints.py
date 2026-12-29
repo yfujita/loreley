@@ -3,6 +3,7 @@
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -398,6 +399,34 @@ def test_a_new_password_equal_to_the_username_is_unsupported(world: AuthWorld) -
     response = change_password(world, world.client(), session, new_password="a-long-username")
 
     assert violations_of(response) == [("new_password", "unsupported")]
+
+
+def test_a_current_password_of_129_characters_is_400_without_being_verified(
+    tanaka: AuthWorld,
+) -> None:
+    session = tanaka.session_of("tanaka")
+
+    response = change_password(tanaka, tanaka.client(), session, current_password="p" * 129)
+
+    assert violations_of(response) == [("current_password", "range")]
+    assert tanaka.hasher.verified == []
+
+
+@pytest.mark.parametrize(
+    "changes", [{"enabled": False}, {"auth_version": "reset-by-admin"}], ids=["disabled", "reset"]
+)
+def test_an_admin_change_after_the_verification_is_401_and_is_kept(
+    tanaka: AuthWorld, changes: dict[str, object]
+) -> None:
+    session = tanaka.session_of("tanaka")
+    admin_record = replace(tanaka.user("tanaka"), **changes)
+    tanaka.store.before_update.append(lambda: tanaka.store.put_user(admin_record))
+
+    response = change_password(tanaka, tanaka.client(), session)
+
+    assert (response.status_code, error_of(response)["code"]) == (401, "unauthenticated")
+    assert "set-cookie" not in response.headers
+    assert tanaka.user("tanaka") == admin_record
 
 
 def test_the_password_endpoint_authenticates_before_it_reads_the_body(

@@ -196,8 +196,13 @@ def test_a_user_who_reaches_the_limit_does_not_block_another(
     busy, other = synthetic_data.create_user(), synthetic_data.create_user()
     time.sleep(RATE_LIMIT_REFILL_SECONDS)
 
-    results = call_concurrently([(busy, "list_sources", {})] * 15)
+    # 枠は時間で回復するので、後から呼んで確かめると所要時間で結果が変わる。超過分と別の利用者の呼び出しは、
+    # 同じ同時呼び出しに混ぜる。`other` は自分の枠(10 回)を使い切る数にして、枠が共有なら拒否されるようにする。
+    results = call_concurrently(
+        [(busy, "list_sources", {})] * 15 + [(other, "list_sources", {})] * 10
+    )
 
-    assert any(RATE_LIMITED_MESSAGE in error_text(timed.result) for timed in results)
-    assert RATE_LIMITED_MESSAGE in error_text(busy.call_tool("list_sources"))
-    other.call_successfully("list_sources")
+    outcomes_of_busy = Counter(outcome_of(timed) for timed in results[:15])
+    outcomes_of_other = Counter(outcome_of(timed) for timed in results[15:])
+    assert outcomes_of_busy["rate_limited"] >= 1
+    assert outcomes_of_other == {"ok": 10}

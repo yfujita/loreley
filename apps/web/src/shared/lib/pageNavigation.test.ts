@@ -1,26 +1,44 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // `tests/support/setup.ts` の差し替えではなく、実物を確かめる。
 const { reloadWhenRestoredFromHistory } =
   await vi.importActual<typeof import('./pageNavigation')>('./pageNavigation')
 
-/** 登録して `pageshow` を送り、読み直しの呼び出しを返す。 */
-function showPageAfterRegistration(persisted: boolean) {
+/** 登録して、画面の離脱・表示のイベントを送れるようにする。 */
+function register() {
   const reload = vi.fn()
   // jsdom の `location.reload` は差し替えられないので、`window` ごと置き換える。
   const fakeWindow = Object.assign(new EventTarget(), { location: { reload } })
   vi.stubGlobal('window', fakeWindow)
   reloadWhenRestoredFromHistory()
-  fakeWindow.dispatchEvent(new PageTransitionEvent('pageshow', { persisted }))
-  return reload
+  const transition = (type: 'pagehide' | 'pageshow', persisted: boolean) =>
+    fakeWindow.dispatchEvent(new PageTransitionEvent(type, { persisted }))
+  return { reload, transition }
 }
 
+const isBodyHidden = () => document.body.style.display === 'none'
+
 describe('reloadWhenRestoredFromHistory', () => {
-  it('画面がメモリごと復元されたら読み直す', () => {
-    expect(showPageAfterRegistration(true)).toHaveBeenCalledOnce()
+  afterEach(() => document.body.removeAttribute('style'))
+
+  it('メモリに残して離れるときに本文を隠し、復元されたら隠したまま読み直す', () => {
+    const { reload, transition } = register()
+
+    transition('pagehide', true)
+    expect(isBodyHidden()).toBe(true)
+    transition('pageshow', true)
+
+    expect(reload).toHaveBeenCalledOnce()
+    expect(isBodyHidden()).toBe(true)
   })
 
-  it('通常の表示では読み直さない', () => {
-    expect(showPageAfterRegistration(false)).not.toHaveBeenCalled()
+  it('メモリに残さない離脱と、通常の表示では、何もしない', () => {
+    const { reload, transition } = register()
+
+    transition('pagehide', false)
+    transition('pageshow', false)
+
+    expect(isBodyHidden()).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
   })
 })

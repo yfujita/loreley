@@ -46,6 +46,7 @@ function rowTestid(row: UserRow): string {
 <template>
   <AdminDataTable
     v-model:sort="sort"
+    class="users-table"
     :columns="columns"
     :items="rows"
     item-key="username"
@@ -76,6 +77,11 @@ function rowTestid(row: UserRow): string {
 </template>
 
 <style scoped>
+/* 64 文字のユーザー名があっても、ほかの列の短い語は折らない(ユーザー名の列が折り返して縮む) */
+.users-table :deep(th),
+.users-table :deep(td) {
+  white-space: nowrap;
+}
 .users-table__name {
   display: inline-flex;
   flex-wrap: wrap;
@@ -86,6 +92,7 @@ function rowTestid(row: UserRow): string {
 /* 64 文字のユーザー名は折り返す */
 .users-table__link {
   overflow-wrap: anywhere;
+  white-space: normal;
 }
 .users-table__link--tap {
   display: inline-flex;

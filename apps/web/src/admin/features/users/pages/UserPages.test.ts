@@ -220,6 +220,11 @@ describe('U3 ユーザー編集', () => {
     )
     const inputs = byTestId(mounted, 'user-form-role').findAll('input')
     expect(inputs.every((input) => input.attributes('disabled') !== undefined)).toBe(true)
+    const enabledSwitch = byTestId(mounted, 'user-form-enabled').get('input')
+    const describedIds = enabledSwitch.attributes('aria-describedby')!.split(' ')
+    expect(describedIds.map((id) => document.getElementById(id)?.textContent?.trim())).toContain(
+      '自分のロールと有効・無効は変更できません。',
+    )
     expect(mounted.wrapper.text()).toContain('自分のものはアカウントメニューから変更できます')
   })
 

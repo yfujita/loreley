@@ -92,4 +92,4 @@ def test_a_token_that_is_not_issued_gets_a_tool_error(user: McpUser) -> None:
     result = McpUser(generate_api_token()).call_tool("list_sources")
 
     assert result.is_error is True
-    assert "The access token is missing, expired, or revoked." in error_text(result)
+    assert "The credential is missing, expired, or revoked." in error_text(result)

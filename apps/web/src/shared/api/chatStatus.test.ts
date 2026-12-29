@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { leavePage } from '@/shared/lib/pageNavigation'
+
+import { authFailuresAt } from '../../../tests/support/shared/authFailures'
 import { fetchChatStatus } from './chatStatus'
 
 function respondWith(body: unknown, status = 200): string[] {
@@ -27,6 +30,15 @@ describe('fetchChatStatus(CEP-02)', () => {
     respondWith({ enabled: false, llm_host: null, llm_model: null })
 
     await expect(fetchChatStatus()).resolves.toEqual({ enabled: false })
+  })
+
+  it.each(authFailuresAt('/chat/'))('$status $code は移る', async ({ status, code, url }) => {
+    window.history.replaceState(null, '', '/chat/')
+    respondWith({ error: { code, message: 'm', retryable: false } }, status)
+
+    void fetchChatStatus()
+
+    await vi.waitFor(() => expect(leavePage).toHaveBeenCalledExactlyOnceWith(url))
   })
 
   it.each([

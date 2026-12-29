@@ -11,6 +11,11 @@ export function leavePage(url: string): void {
  * どの経路でこの画面を離れても、ログアウトの後に前の利用者の検索結果や会話が現れないようにするため。
  */
 export function reloadWhenRestoredFromHistory(): void {
+  // `reload()` は、新しい応答が届くまで今の画面を表示し続けるので、メモリに残す前に本文を隠しておく。
+  // 隠した画面に戻るのは、下で読み直すときだけ。
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) document.body.style.display = 'none'
+  })
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) window.location.reload()
   })

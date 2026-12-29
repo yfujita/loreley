@@ -50,6 +50,7 @@ const isSending = ref(false)
 const isLoggingOut = ref(false)
 const summary = useTemplateRef<InstanceType<typeof ErrorSummary>>('summary')
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
+const failureElement = useTemplateRef<HTMLElement>('failureElement')
 
 const isChangeRequired = computed(() => user.value?.isPasswordChangeRequired === true)
 const summaryItems = computed(() =>
@@ -144,8 +145,10 @@ async function submit(): Promise<void> {
     isSending.value = false
     applyFailure(error as AuthApiError)
     Object.assign(values, { current: '', next: '', confirm: '' })
+    // 送信中に無効にしたボタンからはフォーカスが外れるので、失敗を示す場所へ移る。
     await nextTick()
-    summary.value?.focus()
+    if (failure.value === null) summary.value?.focus()
+    else failureElement.value?.focus()
   }
 }
 
@@ -161,6 +164,8 @@ async function logOut(): Promise<void> {
       title: 'ログアウトできませんでした。しばらくしてから、もう一度お試しください。',
     }
     isLoggingOut.value = false
+    await nextTick()
+    failureElement.value?.focus()
     return
   }
   leavePage('/account/login')
@@ -187,12 +192,14 @@ async function logOut(): Promise<void> {
       </template>
 
       <form v-else novalidate data-testid="a2-form" @submit.prevent="submit">
-        <FailureAlert v-if="failure !== null" :notice="failure" data-testid="a2-failure">
-          <p v-if="isChangeUnknown">
-            変更は完了している可能性があります。新しいパスワードでログインしてください。
-            <a href="/account/login">ログイン画面へ</a>
-          </p>
-        </FailureAlert>
+        <div v-if="failure !== null" ref="failureElement" tabindex="-1">
+          <FailureAlert :notice="failure" data-testid="a2-failure">
+            <p v-if="isChangeUnknown">
+              変更は完了している可能性があります。新しいパスワードでログインしてください。
+              <a href="/account/login">ログイン画面へ</a>
+            </p>
+          </FailureAlert>
+        </div>
         <ErrorSummary ref="summary" :items="summaryItems" />
         <PageAlert v-if="isChangeRequired" type="info" title="新しいパスワードを設定してください">
           <p>初期パスワードや仮パスワードのままでは、ほかの画面を使えません。</p>

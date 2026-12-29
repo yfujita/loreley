@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { leavePage } from '@/shared/lib/pageNavigation'
+
 import { sourcesBody } from '../../../tests/support/chat/events'
+import { authFailuresAt } from '../../../tests/support/shared/authFailures'
 import { fetchSources } from './sources'
 
 function respondWith(body: string, status = 200): () => string {
@@ -39,6 +42,15 @@ describe('fetchSources', () => {
     respondWith(body, status)
 
     await expect(fetchSources()).rejects.toMatchObject(expected)
+  })
+
+  it.each(authFailuresAt('/chat/'))('$status $code は移る', async ({ status, code, url }) => {
+    window.history.replaceState(null, '', '/chat/')
+    respondWith(JSON.stringify({ error: { code, message: 'm', retryable: false } }), status)
+
+    void fetchSources()
+
+    await vi.waitFor(() => expect(leavePage).toHaveBeenCalledExactlyOnceWith(url))
   })
 
   it('通信できないときは network', async () => {

@@ -146,6 +146,12 @@ defineExpose({ reset, focusIssueButton })
 .token-issue-form__reason {
   margin: 0;
 }
+/* 入力欄の高さ(40px)に下端もそろえる。600px 未満は、どちらも 44px(global.css)。 */
+@media (min-width: 600px) {
+  .token-issue-form__button {
+    --v-btn-height: 40px;
+  }
+}
 @media (max-width: 599px) {
   .token-issue-form__fields {
     flex-direction: column;

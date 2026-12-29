@@ -140,6 +140,7 @@ defineExpose({ applyPasswordChange: form.applyPasswordChange })
           :warning-value="false"
           :default-value="true"
           :disabled="isSelf"
+          :reason="isSelf ? SELF_REASON : undefined"
           testid="user-form-enabled"
         />
       </div>
