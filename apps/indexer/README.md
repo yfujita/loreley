@@ -22,6 +22,8 @@ uv sync
 LORELEY_INDEXER_OPENSEARCH_URL=http://localhost:9203 uv run python -m loreley_indexer.main
 ```
 
+compose は OpenSearch をホストに公開しない。先に [OpenSearch を一時的に publish する手順](../../deploy/compose/README.md#opensearchindexer-を一時的に-publish-する開発用)で 9203 に出す。
+
 `python -m loreley_indexer.main` は単一プロセスで uvicorn を起動する(`--workers`・`--reload` は使わない)。既定の待ち受けは `127.0.0.1:8000`。
 
 ### Docker

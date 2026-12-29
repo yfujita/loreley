@@ -7,6 +7,7 @@ import { DOCK_ELEMENT_ID, useDockHeight } from '@/chat/composables/useExchangeSc
 import { mdiMagnify, mdiOpenInNew, mdiPlus } from '@/shared/theme/icons'
 import AppLogo from '@/shared/ui/AppLogo.vue'
 import MascotImage from '@/shared/ui/MascotImage.vue'
+import UserMenu from '@/shared/ui/UserMenu.vue'
 
 defineProps<{
   view: 'idle' | 'conversation'
@@ -62,11 +63,14 @@ function focusQuestion(): void {
         v-if="view === 'conversation'"
         class="chat-shell__new"
         variant="outlined"
+        aria-label="新しい会話"
         :prepend-icon="mdiPlus"
         @click="emit('newConversation')"
       >
         新しい会話
       </v-btn>
+      <!-- 会話中に同じタブで移ると会話が消えるので、メニューのリンクも別のタブで開く。 -->
+      <UserMenu app="chat" :opens-in-new-tab="view === 'conversation'" />
     </header>
     <main class="chat-shell__main">
       <div v-if="isHeroShown" class="chat-shell__hero">
@@ -217,9 +221,9 @@ function focusQuestion(): void {
     display: none;
   }
 }
-/* 狭い幅でも、ロゴ・検索・「新しい会話」を左右 16px の中に収める。基準幅の 375px は、間隔を詰めるだけで
-   副題と + を残し(CV 2.1・7 章)、それより狭いときに順に隠す。間隔を詰める幅は、字形の幅が OS で違う分の
-   余裕を見て 400px まで(381px は Linux の字形で左にはみ出した)。 */
+/* 狭い幅でも、ロゴ・検索・「新しい会話」・利用者メニューを左右 16px の中に収める。基準幅の 375px は、
+   間隔を詰めるだけで副題を残し(CV 2.1・7 章)、それより狭いときに隠す。間隔を詰める幅は、字形の幅が OS で
+   違う分の余裕を見て 400px まで(381px は Linux の字形で左にはみ出した)。 */
 @media (max-width: 400px) {
   .chat-shell[data-view='conversation'] .chat-shell__bar {
     gap: 4px;
@@ -227,17 +231,24 @@ function focusQuestion(): void {
   .chat-shell__logo {
     gap: 6px;
   }
+}
+/* 利用者メニューと 1 段に並べるため、「新しい会話」は + だけにする(名前は aria-label)。 */
+@media (max-width: 479px) {
   .chat-shell__new {
-    padding-inline: 10px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .chat-shell__new :deep(.v-btn__prepend) {
+    margin: 0;
+  }
+  .chat-shell__new :deep(.v-btn__content) {
+    display: none;
   }
 }
 @media (max-width: 372px) {
   .chat-shell__logo :deep(.app-logo__sub) {
-    display: none;
-  }
-}
-@media (max-width: 340px) {
-  .chat-shell__new :deep(.v-btn__prepend) {
     display: none;
   }
 }

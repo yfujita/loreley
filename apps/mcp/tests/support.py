@@ -3,6 +3,10 @@
 from typing import Any
 
 DOCUMENT_ID = "0123456789abcdef" * 4
+# 形だけが正しいトークン(有効かは Search API が判定する)。
+SESSION_TOKEN = "S" * 43
+API_TOKEN = "lrly_" + "A" * 43
+AUTHORIZATION = {"Authorization": f"Bearer {API_TOKEN}"}
 # MCP が返さない項目。応答に出ないことを確かめるために混ぜる。
 UNLISTED = "UNLISTED-FIELD-VALUE"
 

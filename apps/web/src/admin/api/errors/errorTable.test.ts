@@ -23,7 +23,7 @@ type Expected = {
 }
 
 const EXPECTED: Record<KnownErrorCode, Expected> = {
-  // Admin 固有 15 種(B 2.3)
+  // Admin 固有の code(B 2.3・認証の設計 7.3)
   config_invalid: row('admin', 400, 'unexpected', 'field', 'error', true),
   source_config_not_found: row('admin', 404, 'not-found', 'alert', 'error', true),
   job_not_found: row('admin', 404, 'not-found', 'alert', 'error', true),
@@ -39,7 +39,14 @@ const EXPECTED: Record<KnownErrorCode, Expected> = {
   crawler_unavailable: row('admin', 503, 'unexpected', 'alert', 'error', true),
   crawler_unreachable: row('admin', 503, 'unexpected', 'alert', 'error', true),
   crawler_response_lost: row('admin', 504, 'unexpected', 'alert', 'warning', true, true),
-  // 共通 6 種(A 5.2)
+  user_not_found: row('admin', 404, 'not-found', 'alert', 'error', true),
+  username_taken: row('admin', 409, 'unexpected', 'field', 'error', true),
+  version_conflict: row('admin', 409, 'unexpected', 'alert', 'warning', true),
+  cannot_modify_self: row('admin', 409, 'unexpected', 'alert', 'error', true),
+  // 共通の code(A 5.2・認証の設計 5.4)
+  forbidden: row('common', 403, 'error', 'alert', 'error', true),
+  origin_not_allowed: row('common', 403, 'error', 'alert', 'error', true),
+  setup_incomplete: row('common', 503, 'error', 'alert', 'warning', true),
   invalid_request: row('common', 400, 'not-found', 'field', 'error', true),
   not_found: row('common', 404, 'not-found', 'alert', 'error', false),
   method_not_allowed: row('common', 405, 'unexpected', 'alert', 'error', false),
@@ -60,16 +67,16 @@ function row(
   return { scope, httpStatus, read, writeTarget, writeVariant, writeExpected, outcomeUnknown }
 }
 
-describe('エラー変換表の網羅(Admin 固有 15 種 + 共通 6 種)', () => {
-  it('code は 15 + 6 = 21 種で、重複がない', () => {
+describe('エラー変換表の網羅(Admin 固有 19 種 + 共通 9 種)', () => {
+  it('code は 19 + 9 = 28 種で、重複がない', () => {
     const all = [...ADMIN_ERROR_CODES, ...COMMON_ERROR_CODES]
 
-    expect(ADMIN_ERROR_CODES).toHaveLength(15)
-    expect(COMMON_ERROR_CODES).toHaveLength(6)
-    expect(new Set(all).size).toBe(21)
+    expect(ADMIN_ERROR_CODES).toHaveLength(19)
+    expect(COMMON_ERROR_CODES).toHaveLength(9)
+    expect(new Set(all).size).toBe(28)
   })
 
-  it('表のキーは 21 種の code と過不足なく一致する(code を足すとテストが落ちる)', () => {
+  it('表のキーは 28 種の code と過不足なく一致する(code を足すとテストが落ちる)', () => {
     expect(Object.keys(ERROR_TABLE).sort()).toEqual(
       [...ADMIN_ERROR_CODES, ...COMMON_ERROR_CODES].sort(),
     )

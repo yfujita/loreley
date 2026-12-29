@@ -23,7 +23,7 @@ from tests.fakes.in_memory_readers import (
     InMemoryReaders,
 )
 from tests.fakes.inline_runner import InlineRunner
-from tests.search.factories import SENTINEL, make_search_dependencies
+from tests.search.factories import ALL_SOURCES, SENTINEL, make_search_dependencies
 from tests.search.services.log_checks import assert_no_extra_or_exception_info, error_records
 
 pytestmark = pytest.mark.anyio
@@ -69,7 +69,7 @@ async def list_sources(
     readers: InMemoryReaders, service: SourceListService
 ) -> tuple[SourceSummary, ...]:
     readers.refresh_search()
-    return await service.list_sources()
+    return await service.list_sources(ALL_SOURCES)
 
 
 # --- 正常系 ---

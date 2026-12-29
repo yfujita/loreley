@@ -34,7 +34,9 @@ def test_the_admin_app_alone_has_no_openapi_route() -> None:
 
 def test_the_unknown_path_in_the_mounted_admin_app_is_a_json_404_with_no_store() -> None:
     client = TestClient(
-        create_app(mounts=[SubAppMount("/api/admin/v1", create_admin_app(make_dependencies()))])
+        create_app(
+            mounts=[SubAppMount("/api/admin/v1", create_admin_app(make_dependencies()), guard=None)]
+        )
     )
 
     response = client.get("/api/admin/v1/sources/SENTINEL-ID/extra")

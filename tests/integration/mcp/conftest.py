@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import httpx2
 import pytest
 
-from support import MCP_URL, SyntheticData, SyntheticDocument
+from support import MCP_URL, McpUser, SyntheticData, SyntheticDocument
 
 # MCP の応答に出てはいけない、データソースの接続設定の目印。
 CONNECTION_SETTING_MARKER = "CONNECTION-SETTING-SENTINEL"
@@ -47,6 +47,14 @@ def synthetic_data() -> Iterator[SyntheticData]:
         yield data
     finally:
         data.cleanup()
+
+
+@pytest.fixture(scope="session")
+def user(synthetic_data: SyntheticData) -> McpUser:
+    """閲覧範囲が全部の利用者。`api` が使える状態になるまで待ってから返す。"""
+    user = synthetic_data.create_user()
+    user.wait_until_ready()
+    return user
 
 
 @pytest.fixture(scope="session")

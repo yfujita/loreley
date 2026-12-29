@@ -178,6 +178,7 @@ def create_admin_app(deps: AdminDependencies, *, openapi_enabled: bool = False) 
             opensearch_request=deps.opensearch_request,
             dashboard=deps.dashboard,
             meta=deps.meta,
+            user_management=deps.user_management,
         )
     )
     _install_openapi_adjustment(app)

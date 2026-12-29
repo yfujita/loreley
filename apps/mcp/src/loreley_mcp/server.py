@@ -12,6 +12,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
 from loreley_mcp import __version__, descriptions, tools
+from loreley_mcp.bearer import RequireBearerMiddleware
 from loreley_mcp.config import McpConfig
 from loreley_mcp.limits import CallLimits
 from loreley_mcp.search_api import SearchApiClient, create_search_api_client
@@ -57,7 +58,7 @@ class LoreleyMCPServer(MCPServer[tools.ToolDependencies]):
 
 
 async def _healthz(_: Request) -> PlainTextResponse:
-    """何にも接続しない死活確認。MCP の経路ではないので、Host・Origin の検証は掛からない。"""
+    """何にも接続しない死活確認。Bearer と Host・Origin の検証は掛からない。"""
     return PlainTextResponse("ok")
 
 
@@ -105,4 +106,6 @@ def create_app(config: McpConfig, **server_options: Any) -> Starlette:
         ),
     )
     app.router.redirect_slashes = False
+    # SDK の Host・Origin の検査より先に掛かる(認証・認可設計書 13.2)。
+    app.add_middleware(RequireBearerMiddleware, open_path=HEALTH_PATH)
     return app

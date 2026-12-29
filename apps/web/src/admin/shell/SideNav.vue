@@ -71,6 +71,10 @@ function current(routeName: string): 'page' | 'true' | undefined {
 
     <div class="side-nav__grow" />
     <ExternalLinks />
+    <template v-if="$slots.footer">
+      <hr class="side-nav__divider" />
+      <slot name="footer" />
+    </template>
   </div>
 </template>
 

@@ -20,23 +20,17 @@
 # 書かない(プロジェクト名は `-p` で指定する。未指定ならディレクトリ名 `compose` になる)。
 #
 # 公開範囲(重要):
-#   Indexer API・Crawler API・api(Admin API)・web(api へのプロキシ)には認証・認可がなく(Indexer は `DELETE` でソースの
-#   文書の全削除、Crawler と api はクロール・ソース削除ジョブの起動、ロック解放、設定の登録・更新まで
-#   呼べる)、OpenSearch もセキュリティプラグインを無効にしている(認証・TLS なし)。
-#   そのため、ホストへの publish は必ず 127.0.0.1(ループバック)に限る。`0.0.0.0` を省いた
-#   `ports: "9203:9200"` のような書き方は、全 NIC に公開されるので使わない。
-#   コンテナ間はこのファイルが作る内部ネットワークで、サービス名(opensearch)で通信する。
-#   Crawler は設計書(crawler-architecture 10章)のとおり、ホストに公開しない(ports なし)。
-#   Crawler API は、FileSystem Connector の root にコンテナ内の任意のパスを登録でき、認証もないため。
-#   結合テストの pytest だけは、tests/integration/crawler/compose.test.yaml がループバックに publish する。
-#   Admin View と Admin API のホスト側の入口は web に一本化する。web は 127.0.0.1 にだけ publish し、
-#   /api/ を api に中継する。web に到達できる全員が、認証なしで破壊的操作を実行でき、ブラウザ経由の
-#   書き込みへの保護もない。api は本番用のこのファイルでは publish しない(ports なし)。内部ネットワークのサービス名(api:8080)で
-#   だけ到達できる。結合テストの pytest だけは、tests/integration/api/compose.test.yaml が
-#   ループバックに publish する。
-#   mcp は認証がないので、127.0.0.1 にだけ publish する(索引の全文書を検索・取得できる)。このポートから
-#   届くのは /mcp と /healthz だけで、Admin API には届かない。
-#   chat はホストに publish しない(ports なし)。入口は web の /api/chat/ だけ。
+#   画面と API(Admin・Search・Chat・MCP)はログインかトークンが要る(docs/v0.x/system-design/auth/)。
+#   一方、Indexer API・Crawler API と OpenSearch(セキュリティプラグインは無効)には認証がない(Indexer は
+#   `DELETE` でソースの文書の全削除まで呼べ、OpenSearch は利用者・セッションを書き換えられる)。そのため、
+#   この 3 つと api・chat はホストに公開しない(ports なし)。内部ネットワークのサービス名(opensearch・
+#   indexer・crawler・api)で通信し、手元で確認するときは `docker compose exec` を使う。
+#   ホストに publish するのは web(画面と /api/ の入口)と mcp だけで、どちらも必ず 127.0.0.1(ループバック)に
+#   限る。`0.0.0.0` を省いた `ports: "8090:80"` のような書き方は、全 NIC に公開されるので使わない
+#   (どちらも TLS を持たない。外に出すときは、同じホストの TLS 終端プロキシを前に置き、.env の
+#   LORELEY_PUBLIC_ORIGIN と LORELEY_INITIAL_ADMIN_PASSWORD を設定する)。
+#   mcp から届くのは /mcp と /healthz だけで、Admin API には届かない。
+#   結合テストは、tests/integration/*/compose.test.yaml が必要なサービスだけをループバックに publish する。
 #
 # 上限・索引名の同値定義(重要):
 #   Crawler は起動時に、自分の上限値(原本 1 件・バッチ・last-seen の件数など)が Indexer の上限
@@ -48,6 +42,8 @@
 #   同じ変数を渡す(Indexer はロックとメンテナンスフラグをここから読む)。
 #   `loreley-sources`(LORELEY_SOURCES_INDEX_NAME)は opensearch-init・Crawler・api に、
 #   `loreley-deletions`(LORELEY_DELETIONS_INDEX_NAME)は opensearch-init・Indexer・api に、
+#   `loreley-users`・`loreley-sessions`(LORELEY_USERS_INDEX_NAME・LORELEY_SESSIONS_INDEX_NAME)は
+#   opensearch(自動作成の除外)・opensearch-init・api に、
 #   検索インデックスのエイリアス(LORELEY_SEARCH_INDEX_ALIAS)は opensearch-init・Indexer・api に渡す。
 #   opensearch-init の SEARCH_INDEX_NAME は実体名(loreley-documents-000001)で別物なので、
 #   Indexer・api には渡さない(再インデックスでエイリアスを付け替えたあと、古い索引を読まないため)。
@@ -107,7 +103,7 @@ services:
       # 単一ノード。クラスタ形成(discovery)を待たずに起動し、ブートストラップチェックも
       # 本番モードの強制対象にならない(MVP は単一ホスト・単一ノード)。
       discovery.type: single-node
-      # 認証なしで使う(MVP は認証なし。公開範囲はループバックのみに絞って補う)。
+      # 認証なしで使う(ホストに publish せず、内部ネットワークからだけ届くようにして補う)。
       DISABLE_SECURITY_PLUGIN: "true"
       # セキュリティを無効にするので、デモ用の証明書・ユーザーを生成する処理も不要。
       DISABLE_INSTALL_DEMO_CONFIG: "true"
@@ -115,6 +111,8 @@ services:
       # 既定の 512m は、Docker VM のメモリが約 4GB の環境で OOM(exit 137)を避けるための値。
       # 文書量が増えたら .env の OPENSEARCH_HEAP_SIZE で増やす(VM のメモリの半分以下を目安にする)。
       OPENSEARCH_JAVA_OPTS: -Xms${OPENSEARCH_HEAP_SIZE:-512m} -Xmx${OPENSEARCH_HEAP_SIZE:-512m}
+      # 認証の 2 つの索引は、ないときに書き込まれても自動で作らない(マッピングの合わない索引ができるため)。
+      action.auto_create_index: "-${LORELEY_USERS_INDEX_NAME:-loreley-users},-${LORELEY_SESSIONS_INDEX_NAME:-loreley-sessions},+*"
     ulimits:
       # 開いてよいファイル数。OpenSearch は 65535 以上を要求する(公式の Docker 手順と同じ値)。
       # Docker の既定値が環境で異なるため、明示して環境差をなくす。
@@ -128,10 +126,7 @@ services:
     # 再起動すると、OpenSearch に到達できずに終了と再起動を繰り返す。
     # `depends_on` の待機は `up` のときにしか効かない。
     restart: unless-stopped
-    ports:
-      # ループバックのみ。ホスト側ポートは .env の OPENSEARCH_HOST_PORT で変えられるが、
-      # バインドは常に 127.0.0.1。9600(Performance Analyzer)は使わないので publish しない。
-      - "127.0.0.1:${OPENSEARCH_HOST_PORT:-9203}:9200"
+    # ports は定義しない(ファイル冒頭の「公開範囲」を参照)。
     volumes:
       # インデックスと Store 層のデータ。`down` では残り、`down -v` で消える。
       - opensearch-data:/usr/share/opensearch/data
@@ -162,6 +157,8 @@ services:
       JOBS_INDEX_NAME: ${LORELEY_JOBS_INDEX_NAME:-loreley-jobs}
       SOURCES_INDEX_NAME: ${LORELEY_SOURCES_INDEX_NAME:-loreley-sources}
       DELETIONS_INDEX_NAME: ${LORELEY_DELETIONS_INDEX_NAME:-loreley-deletions}
+      USERS_INDEX_NAME: ${LORELEY_USERS_INDEX_NAME:-loreley-users}
+      SESSIONS_INDEX_NAME: ${LORELEY_SESSIONS_INDEX_NAME:-loreley-sessions}
       # エイリアス(SEARCH_INDEX_NAME は init が作る実体名で、ここでは設定しない。既定のまま)。
       SEARCH_INDEX_ALIAS: ${LORELEY_SEARCH_INDEX_ALIAS:-loreley-documents}
     volumes:
@@ -207,10 +204,7 @@ services:
       # インデックスが無い状態で起動しないよう、init の正常終了を待つ。
       opensearch-init:
         condition: service_completed_successfully
-    ports:
-      # ループバックのみ(ファイル冒頭の「公開範囲」を参照)。認証がないため、0.0.0.0 へは公開しない。
-      # コンテナ内のポート(8000)は固定で、ホスト側だけ .env の INDEXER_HOST_PORT で変えられる。
-      - "127.0.0.1:${INDEXER_HOST_PORT:-8000}:8000"
+    # ports は定義しない(ファイル冒頭の「公開範囲」を参照)。
     # 起動時に OpenSearch へ到達できないとプロセスが終了する設計のため、再起動ポリシーが必要。
     restart: unless-stopped
     # SIGTERM 後、実行中の削除バッチと処理中の HTTP リクエスト(uvicorn は期限なしで完了を待つ)の
@@ -283,7 +277,7 @@ services:
       LORELEY_API_OPENSEARCH_URL: http://opensearch:9200
       LORELEY_API_CRAWLER_URL: http://crawler:8001
       LORELEY_API_INDEXER_URL: http://indexer:8000
-      # web(Nginx)の確認先。api は {URL}/admin/ の 200 で web の死活を判定する(EP-13)。
+      # web(Nginx)の確認先。api は {URL}/healthz の 200 で web の死活を判定する(EP-13)。
       LORELEY_API_WEB_URL: http://web:80
       LORELEY_API_LOG_LEVEL: ${API_LOG_LEVEL:-INFO}
       # 索引名。Crawler・Indexer・opensearch-init と同じ変数から渡す(ファイル冒頭の「上限・索引名の同値定義」)。
@@ -295,6 +289,13 @@ services:
       # Crawler と同じ値にする(ファイル冒頭の「Crawler と api の同値定義」)。
       LORELEY_API_CRON_TIMEZONE: ${LORELEY_CRON_TIMEZONE:-UTC}
       LORELEY_API_ADMITTING_LOCK_GRACE_SECONDS: ${LORELEY_ADMITTING_LOCK_GRACE_SECONDS:-60}
+      # 利用者とセッションの索引。opensearch-init と同じ変数から渡す。
+      LORELEY_API_USERS_INDEX_NAME: ${LORELEY_USERS_INDEX_NAME:-loreley-users}
+      LORELEY_API_SESSIONS_INDEX_NAME: ${LORELEY_SESSIONS_INDEX_NAME:-loreley-sessions}
+      # 利用者がブラウザで開く Origin(空ならローカル構成)。chat と同じ変数から渡す。
+      LORELEY_API_PUBLIC_ORIGIN: ${LORELEY_PUBLIC_ORIGIN:-}
+      # 初期管理者 `admin` を作るときのパスワード(空なら `admin`。初回ログインで変更が必須)。
+      LORELEY_API_INITIAL_ADMIN_PASSWORD: ${LORELEY_INITIAL_ADMIN_PASSWORD:-}
       # OPENAPI_ENABLED は設定しない(既定の無効のまま)。
     depends_on:
       opensearch:
@@ -338,6 +339,10 @@ services:
     environment:
       # この `ホスト:ポート` が、mcp の許可する Host(MCP_ALLOWED_HOSTS)に入っている必要がある。
       LORELEY_CHAT_MCP_URL: http://mcp:8003/mcp
+      # 質問の前に、利用者のセッションを api に確かめる(必須)。
+      LORELEY_CHAT_AUTH_API_URL: http://api:8080
+      # api と同じ値。空ならローカル構成。
+      LORELEY_CHAT_PUBLIC_ORIGIN: ${LORELEY_PUBLIC_ORIGIN:-}
       LORELEY_CHAT_LOG_LEVEL: ${CHAT_LOG_LEVEL:-INFO}
       # Chat(既定は無効)。有効にすると、質問・会話と、LLM が読んだ文書の内容が接続先の LLM に送られる
       # (README.md の「Chat」を読んでから有効にする)。無効なら、下の接続先などは使わない。
@@ -365,7 +370,7 @@ services:
     logging: *default_logging
     build: ../../apps/web
     ports:
-      # ループバックのみ(ファイル冒頭の「公開範囲」を参照)。認証がないため、0.0.0.0 へは公開しない。
+      # ループバックのみ(ファイル冒頭の「公開範囲」を参照)。TLS がないため、0.0.0.0 へは公開しない。
       # コンテナ内のポート(80)は固定で、ホスト側だけ .env の WEB_HOST_PORT で変えられる。
       - "127.0.0.1:${WEB_HOST_PORT:-8090}:80"
     depends_on:
@@ -374,7 +379,7 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
-    # healthcheck は、イメージの HEALTHCHECK(/admin/ の 200)をそのまま使う。同じ /admin/ を、api の
+    # healthcheck は、イメージの HEALTHCHECK(/healthz の 200)をそのまま使う。同じ /healthz を、api の
     # Dashboard(EP-13)の web の判定も確認する。
 
 volumes:

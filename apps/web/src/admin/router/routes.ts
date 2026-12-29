@@ -1,5 +1,6 @@
 // route の定義(admin-view 4.2 の表をそのまま。DS 5.3)。ナビ項目・パンくず・タイトル・テンプレートは `meta` にだけ持つ。
-// ページはすべて同期 import(単一チャンク。FMOD-P-17)。`/sources/new` は `/sources/:sourceId` より先に定義する。
+// ページはすべて同期 import(単一チャンク。FMOD-P-17)。`/sources/new` は `/sources/:sourceId` より、`/users/new` は
+// `/users/:username` より先に定義する。
 import type { RouteRecordRaw } from 'vue-router'
 
 import DashboardPage from '@/admin/features/dashboard/pages/DashboardPage.vue'
@@ -11,8 +12,12 @@ import SourceCreatePage from '@/admin/features/sources/pages/SourceCreatePage.vu
 import SourceDetailPage from '@/admin/features/sources/pages/SourceDetailPage.vue'
 import SourceEditPage from '@/admin/features/sources/pages/SourceEditPage.vue'
 import SourcesListPage from '@/admin/features/sources/pages/SourcesListPage.vue'
+import UserCreatePage from '@/admin/features/users/pages/UserCreatePage.vue'
+import UserEditPage from '@/admin/features/users/pages/UserEditPage.vue'
+import UsersListPage from '@/admin/features/users/pages/UsersListPage.vue'
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 import {
+  mdiAccountMultipleOutline,
   mdiDatabaseOutline,
   mdiFileSearchOutline,
   mdiPlaylistCheck,
@@ -108,6 +113,32 @@ export const routes: RouteRecordRaw[] = [
       title: 'OpenSearch',
       template: 'dashboard',
       nav: { label: 'OpenSearch', icon: mdiServer, group: 'inspect', order: 1 },
+    },
+  },
+  {
+    path: '/users',
+    name: ROUTE_NAMES.users,
+    component: UsersListPage,
+    meta: {
+      title: 'ユーザー',
+      template: 'list',
+      nav: { label: 'ユーザー', icon: mdiAccountMultipleOutline, group: 'manage', order: 0 },
+    },
+  },
+  {
+    path: '/users/new',
+    name: ROUTE_NAMES.userNew,
+    component: UserCreatePage,
+    meta: { title: 'ユーザーを登録', template: 'form', parent: ROUTE_NAMES.users },
+  },
+  {
+    path: '/users/:username',
+    name: ROUTE_NAMES.userEdit,
+    component: UserEditPage,
+    meta: {
+      title: (route) => paramText(route.params.username),
+      template: 'form',
+      parent: ROUTE_NAMES.users,
     },
   },
   // 未定義のパス(SPA 内の 404)。最後に定義する。Nginx は `/admin/` 配下の未知のパスに index.html を返すので、ここで描く。

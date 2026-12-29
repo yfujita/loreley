@@ -13,8 +13,20 @@ class FakeClock:
         return self.now
 
 
-def count_accepted_calls(limits: CallLimits, attempts: int = 30) -> int:
-    return sum(limits.try_count_call() for _ in range(attempts))
+TOKEN = "lrly_" + "A" * 43
+
+
+def token_of(number: int) -> str:
+    return f"{number:043d}"
+
+
+def count_accepted_calls(limits: CallLimits, attempts: int = 30, token: str = TOKEN) -> int:
+    return sum(limits.try_count_call(token) for _ in range(attempts))
+
+
+def count_accepted_tokens(limits: CallLimits, numbers: range) -> int:
+    """1 回ずつ、違うトークンで呼ぶ。"""
+    return sum(limits.try_count_call(token_of(number)) for number in numbers)
 
 
 def test_ten_calls_are_accepted_in_a_row() -> None:
@@ -41,6 +53,62 @@ def test_the_burst_does_not_grow_after_a_long_pause() -> None:
     clock.now += 3600
 
     assert count_accepted_calls(limits) == 10
+
+
+def test_a_token_over_its_limit_does_not_stop_another_token() -> None:
+    limits = CallLimits(clock=FakeClock())
+    count_accepted_calls(limits)
+
+    assert count_accepted_calls(limits, token=token_of(1)) == 10
+
+
+def test_all_tokens_together_are_limited_to_thirty_calls_in_a_row() -> None:
+    limits = CallLimits(clock=FakeClock())
+
+    assert count_accepted_tokens(limits, range(100)) == 30
+    assert limits.num_token_buckets == 30
+
+
+def test_the_total_is_refilled_by_ten_calls_per_second() -> None:
+    clock = FakeClock()
+    limits = CallLimits(clock=clock)
+    count_accepted_tokens(limits, range(100))
+
+    clock.now += 0.5
+
+    assert count_accepted_tokens(limits, range(100, 200)) == 5
+
+
+def test_a_call_rejected_by_its_token_does_not_use_the_total() -> None:
+    limits = CallLimits(clock=FakeClock())
+
+    assert count_accepted_calls(limits, attempts=1000) == 10
+    assert count_accepted_tokens(limits, range(100)) == 20
+
+
+def test_a_call_rejected_by_the_total_does_not_use_its_token() -> None:
+    clock = FakeClock()
+    limits = CallLimits(clock=clock)
+    count_accepted_tokens(limits, range(30))
+
+    assert count_accepted_calls(limits) == 0
+    clock.now += 1.0
+
+    assert count_accepted_calls(limits) == 10
+
+
+def test_refilled_buckets_are_discarded() -> None:
+    clock = FakeClock()
+    limits = CallLimits(clock=clock)
+    count_accepted_calls(limits)
+
+    clock.now += 4.9
+    limits.try_count_call(token_of(1))
+    assert limits.num_token_buckets == 2
+    # 使い切った枠も、5 秒で満タンに戻って捨てられる。
+    clock.now += 0.6
+    limits.try_count_call(token_of(2))
+    assert limits.num_token_buckets == 1
 
 
 async def hold_slot(

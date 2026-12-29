@@ -21,7 +21,7 @@ DASHBOARD = f"{ADMIN_PREFIX}/dashboard"
 CRAWLER_URL = "http://crawler.invalid:8001"
 INDEXER_URL = "http://indexer.invalid:8000"
 WEB_URL = "http://web.invalid:80"
-CONFIGURED_URLS = [f"{CRAWLER_URL}/healthz", f"{INDEXER_URL}/healthz", f"{WEB_URL}/admin/"]
+CONFIGURED_URLS = [f"{CRAWLER_URL}/healthz", f"{INDEXER_URL}/healthz", f"{WEB_URL}/healthz"]
 COMPONENT_KEYS = {"id", "state", "reason", "checked_at"}
 
 
@@ -35,7 +35,9 @@ def make_client(probes: FakeProbes, **settings: object) -> TestClient:
         ),
         probes=probes.as_admin_probes(),
     )
-    return TestClient(create_app(mounts=[SubAppMount(ADMIN_PREFIX, create_admin_app(deps))]))
+    return TestClient(
+        create_app(mounts=[SubAppMount(ADMIN_PREFIX, create_admin_app(deps), guard=None)])
+    )
 
 
 def test_the_response_is_the_documented_shape_with_eight_components_in_order() -> None:

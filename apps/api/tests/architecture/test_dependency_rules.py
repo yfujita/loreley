@@ -12,6 +12,7 @@ from tests.architecture.dependency_rules import (
     ADMIN_SUBMODULES,
     COMMON,
     EXTERNAL_LIBRARY_OWNERS,
+    FEATURE_INFRASTRUCTURE_MODULES,
     FEATURE_PACKAGES,
     INFRASTRUCTURE_MODULES,
     OPENSEARCH,
@@ -111,11 +112,23 @@ def test_only_main_and_config_may_import_the_feature_packages() -> None:
 def test_the_allowed_table_is_fixed() -> None:
     """許可表の全辺。辺を足す・減らすときは、この期待値を意図して更新する(R1〜R6・R12・R-S3・R-S4)。"""
     infrastructure = set(INFRASTRUCTURE_MODULES)
+    feature_infrastructure = set(FEATURE_INFRASTRUCTURE_MODULES)
     expected = {
-        "main": {"config", "server", "health", "admin", "search", *infrastructure},
+        "main": {
+            "config",
+            "server",
+            "identity",
+            "health",
+            "admin",
+            "search",
+            "auth",
+            *infrastructure,
+        },
         "config": {"admin", *infrastructure},
         "server": set(),
         "health": set(),
+        "auth": {"identity"},
+        "identity": {"infrastructure.auth_store"},
         "namespace": set(),
         "common": set(),
         "admin": {
@@ -123,16 +136,18 @@ def test_the_allowed_table_is_fixed() -> None:
             "admin.services",
             "admin.schemas",
             "admin.base",
-            *infrastructure,
+            "identity",
+            *feature_infrastructure,
         },
-        "admin.routers": {"admin.services", "admin.schemas", "admin.base"},
+        "admin.routers": {"admin.services", "admin.schemas", "admin.base", "identity"},
         "admin.services": {
             "admin.derivation",
             "admin.crawler_mapping",
             "admin.failures",
             "admin.schemas",
             "admin.base",
-            *infrastructure,
+            "identity",
+            *feature_infrastructure,
         },
         "admin.crawler_mapping": {"admin.base", "infrastructure.crawler_client"},
         "admin.failures": {"admin.base"},
@@ -144,7 +159,7 @@ def test_the_allowed_table_is_fixed() -> None:
             "search.services",
             "search.schemas",
             "search.base",
-            *infrastructure,
+            *feature_infrastructure,
         },
         "search.routers": {
             "search.services",
@@ -156,7 +171,7 @@ def test_the_allowed_table_is_fixed() -> None:
             "search.query",
             "search.derivation",
             "search.base",
-            *infrastructure,
+            *feature_infrastructure,
         },
         "search.criteria": {"search.base"},
         "search.query": {"search.base"},
@@ -166,6 +181,7 @@ def test_the_allowed_table_is_fixed() -> None:
         "infrastructure.opensearch": set(),
         "infrastructure.crawler_client": set(),
         "infrastructure.probes": set(),
+        "infrastructure.auth_store": set(),
     }
     assert {module: set(allowed) for module, allowed in build_allowed().items()} == expected
 
@@ -361,6 +377,9 @@ def test_nobody_may_import_a_library_that_has_no_owner(path: str, statement: str
         ("infrastructure/crawler_client/classification.py", "from urllib3.exceptions import X"),
         ("common/concurrency.py", "import anyio"),
         ("common/concurrency.py", "from anyio import to_thread"),
+        ("infrastructure/auth_store/writer.py", "from opensearchpy import OpenSearch"),
+        ("identity/passwords.py", "import argon2"),
+        ("identity/passwords.py", "from argon2.exceptions import VerifyMismatchError"),
         # `urllib3.exceptions` の型だけは、OpenSearch の例外の分類の 2 ファイルが import できる。
         ("infrastructure/opensearch/failure.py", "from urllib3.exceptions import HTTPError"),
         ("infrastructure/opensearch/failure.py", "from urllib3 import exceptions"),
@@ -379,6 +398,9 @@ def test_the_owner_of_an_external_library_may_import_it(path: str, statement: st
     ("path", "statement", "library"),
     [
         ("main.py", "import opensearchpy", "opensearchpy"),
+        ("identity/x.py", "import opensearchpy", "opensearchpy"),
+        ("auth/x.py", "import argon2", "argon2"),
+        ("main.py", "from argon2 import PasswordHasher", "argon2"),
         ("admin/services/x.py", "from opensearchpy import OpenSearch", "opensearchpy"),
         ("infrastructure/crawler_client/x.py", "import opensearchpy", "opensearchpy"),
         ("infrastructure/probes/x.py", "from opensearchpy import OpenSearch", "opensearchpy"),
@@ -934,3 +956,57 @@ def test_the_http_free_search_modules_may_import_the_other_common_parts(statemen
         "common/timestamps.py": "",
     }
     assert violations_of(sources) == []
+
+
+# --- 認証・認可(`identity`・`auth`・`infrastructure.auth_store`) ---
+
+
+@pytest.mark.parametrize(
+    ("path", "statement"),
+    [
+        ("identity/x.py", "from loreley_api.infrastructure.auth_store import AuthStore"),
+        ("auth/x.py", "from loreley_api.identity import Authenticator"),
+        ("admin/routers/x.py", "from loreley_api.identity import UserAdminService"),
+        ("admin/services/x.py", "from loreley_api.identity import UserAdminService"),
+    ],
+)
+def test_the_shared_identity_is_reachable_from_the_features(path: str, statement: str) -> None:
+    sources = {path: statement, "identity/__init__.py": "", **AUTH_STORE_PACKAGE}
+
+    assert violations_of(sources) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "statement"),
+    [
+        ("search/services/x.py", "from loreley_api.identity import Authenticator"),
+        ("admin/services/x.py", "from loreley_api.infrastructure.auth_store import AuthStore"),
+        ("auth/x.py", "from loreley_api.infrastructure.auth_store import AuthStore"),
+        ("search/services/x.py", "from loreley_api.infrastructure.auth_store import AuthStore"),
+        ("auth/x.py", "from loreley_api.admin import AdminSettings"),
+        ("identity/x.py", "from loreley_api.config import ApiConfig"),
+        ("identity/x.py", "from loreley_api.common.http.errors import ApiError"),
+    ],
+)
+def test_the_auth_store_and_identity_are_not_reachable_from_elsewhere(
+    path: str, statement: str
+) -> None:
+    sources = {
+        path: statement,
+        "identity/__init__.py": "",
+        "admin/__init__.py": "",
+        "common/http/__init__.py": "",
+        **AUTH_STORE_PACKAGE,
+    }
+    [violation] = violations_of(sources)
+    assert violation.startswith(f"{path}: ")
+
+
+@pytest.mark.parametrize("library", ["fastapi", "starlette"])
+def test_identity_must_not_import_the_http_framework(library: str) -> None:
+    [violation] = violations_of({"identity/x.py": f"import {library}"})
+
+    assert violation == f"identity/x.py: identity must not import {library} (HTTP framework)"
+
+
+AUTH_STORE_PACKAGE = {"infrastructure/auth_store/__init__.py": ""}

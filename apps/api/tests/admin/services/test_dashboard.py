@@ -30,7 +30,7 @@ pytestmark = pytest.mark.anyio
 CRAWLER_URL = "http://crawler.invalid:8001"
 INDEXER_URL = "http://indexer.invalid:8000"
 WEB_URL = "http://web.invalid:80"
-WEB_HEALTH_URL = f"{WEB_URL}/admin/"
+WEB_HEALTH_URL = f"{WEB_URL}/healthz"
 DASHBOARDS_HEALTH_URL = "http://dashboards.invalid:5601/api/status"
 EMBEDDING_HEALTH_URL = "http://embedding.invalid:8080/health"
 LLM_HEALTH_URL = "https://llm.invalid/healthz"
@@ -211,7 +211,7 @@ async def test_the_opensearch_outcome_is_reported_as_the_opensearch_component() 
     ]
 
 
-async def test_the_web_component_follows_the_probe_of_the_admin_path_of_the_web_url() -> None:
+async def test_the_web_component_follows_the_probe_of_the_health_path_of_the_web_url() -> None:
     probes = FakeProbes()
     probes.http.behavior.inject(
         "check", ProbeOutcome("abnormal", "connection_refused"), key=WEB_HEALTH_URL

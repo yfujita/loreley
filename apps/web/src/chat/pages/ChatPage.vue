@@ -18,6 +18,7 @@ import type { Exchange } from '@/chat/lib/conversation'
 import { CHAT_FACES } from '@/chat/lib/face'
 import { settledAnnouncement } from '@/chat/lib/outcome'
 import { describeScope } from '@/chat/lib/sourceScope'
+import { confirmTabUser } from '@/shared/api/currentUser'
 import { hasSourceRow, listedSources } from '@/shared/lib/sourceFilter'
 import { preloadMascots } from '@/shared/ui/MascotImage.vue'
 import SourceFilter from '@/shared/ui/SourceFilter.vue'
@@ -37,6 +38,7 @@ const conversation = useConversation({
   destination: () => chatStatus.destination.value,
   sourceIds: () => sourceScope.selectedIds.value,
   reloadStatus: chatStatus.reload,
+  confirmUser: confirmTabUser,
   markDisabled: chatStatus.markDisabled,
   // 読み直しは失敗の直後に終わることがあるので、失敗の文を消さずに続ける。
   onDestinationChanged: () =>
@@ -239,6 +241,9 @@ onUnmounted(() => window.removeEventListener('pagehide', conversation.cancel))
         <span v-if="isSourceRowShown" :id="SCOPE_ID" class="sr-only">
           {{ describeScope(sourceScope.selectedIds.value) }}。
         </span>
+        <p v-if="!isSourceRowShown" class="chat-page__no-sources">
+          閲覧できるデータソースがありません。必要なら管理者に依頼してください。
+        </p>
         <!-- 選択は会話を始める前だけ変えられる(前の対象で得た内容が、次の回答に混ざらないように)。 -->
         <ConversationSources
           v-if="hasExchanges"
@@ -311,6 +316,11 @@ onUnmounted(() => window.removeEventListener('pagehide', conversation.cancel))
 /* 多く選んでも、外部送信の説明が画面の外へ押し出されないようにする。 */
 .chat-page__source-filter {
   --q-chosen-max-h: 128px;
+}
+.chat-page__no-sources {
+  margin: 8px 8px 0;
+  font-size: 0.75rem;
+  color: rgb(var(--v-theme-on-surface-variant));
 }
 .chat-page__disabled {
   margin: 0;

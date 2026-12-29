@@ -57,6 +57,8 @@ LORELEY_CRAWLER_INDEXER_URL=http://localhost:8000 \
   uv run python -m loreley_crawler.main
 ```
 
+compose は OpenSearch と Indexer をホストに公開しない。先に [一時的に publish する手順](../../deploy/compose/README.md#opensearchindexer-を一時的に-publish-する開発用)で 9203・8000 に出す。
+
 `python -m loreley_crawler.main` は単一プロセスで uvicorn を起動する(`--workers`・`--reload` は使わない)。既定の待ち受けは `127.0.0.1:8001`(Indexer の 8000 と重ならない)。
 
 ### Docker
@@ -412,9 +414,9 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 | 項目 | 状況 |
 | --- | --- |
-| **`loreley-sources` の索引定義** | **済み**。`infra/opensearch/schema/sources.json`(`dynamic: strict`。項目は arch 3.1・3.2)と、`init-indices.sh` の `create_index_if_absent`・索引名の環境変数 `SOURCES_INDEX_NAME`。実機でマッピングと、Crawler の書き込み(当時は 9 項目。`description` の追加で 10 項目)が受理されることを確認した。`description`(`text`・`index: false`)は、タスク `20261202_add_datasource_description` で追加した |
+| **`loreley-sources` の索引定義** | **済み**。`infra/opensearch/schema/sources.json`(`dynamic: strict`。項目は arch 3.1・3.2)と、`init-indices.sh` の `create_index_if_absent`・索引名の環境変数 `SOURCES_INDEX_NAME`。実機でマッピングと、Crawler の書き込み(当時は 9 項目。`description` の追加で 10 項目)が受理されることを確認した。`description`(`text`・`index: false`)は、タスク `20261202_add_datasource_description` で追加した。`registration_id`(`keyword`)は、新規の登録のたびに作る乱数で、更新・状態変更では保つ。`api` が利用者の閲覧権限をこの値に結び付ける(認証・認可の設計書 3.3。API の応答には含めない) |
 | **`loreley-jobs` の定義の拡張** | **済み**。Indexer が読む 4 項目(型は不変)に、`record_type`・`source_id`・`status`・`queued_at` など(arch 3.1 の表)を追加(`dynamic: false` のまま)。Indexer の結合テスト 40 件も通る |
-| **既存の環境への反映** | **対応済み**(`loreley-jobs`・`loreley-sources`)。`init-indices.sh` は索引を作り直さないが、`loreley-jobs` と `loreley-sources` には `extend_mapping`(`PUT _mapping`)で、スキーマファイルにあって索引にない項目を足す。既存環境では、更新後に `opensearch-init` を再実行する。**再実行しないと、`loreley-sources`(`dynamic: strict`)に `description` が無いため、説明つきの登録・更新が 500 になる**(OpenSearch の 400 拒否からの導出。Crawler が 500 を返すことまでは実機で確認していない)。`extend_mapping` の実機確認は済み(`tests/integration/crawler/test_01_startup.py` の新規テスト。旧定義の strict の `loreley-sources` が説明つきの書き込みを 400 で拒否し、`init-indices.sh` の再実行で `description` が `text`・`index: false` で足され、strict のまま、説明つきの書き込みが 201 で通る。2026-12-02) |
+| **既存の環境への反映** | **対応済み**(`loreley-jobs`・`loreley-sources`)。`init-indices.sh` は索引を作り直さないが、`loreley-jobs` と `loreley-sources` には `extend_mapping`(`PUT _mapping`)で、スキーマファイルにあって索引にない項目を足す。既存環境では、更新後に `opensearch-init` を再実行する。**再実行しないと、`loreley-sources`(`dynamic: strict`)に `description`・`registration_id` が無いため、登録(と説明つきの更新)が 500 になる**(OpenSearch の 400 拒否からの導出。Crawler が 500 を返すことまでは実機で確認していない)。`extend_mapping` の実機確認は済み(`tests/integration/crawler/test_01_startup.py` の新規テスト。旧定義の strict の `loreley-sources` が説明つきの書き込みを 400 で拒否し、`init-indices.sh` の再実行で `description` が `text`・`index: false` で足され、strict のまま、説明つきの書き込みが 201 で通る。2026-12-02) |
 | **compose の `crawler` サービス** | **済み**。`deploy/compose/compose.yaml`: イメージの `HEALTHCHECK`(`start-period` 180 秒)を継承、`stop_grace_period: 30s`、検索対象ディレクトリの `:ro` マウント(`CRAWLER_DOCUMENTS_DIR`)、Indexer の上限 6 項目を Indexer と Crawler に同じ変数で受け渡し(4 章)、`JOBS_INDEX_NAME` を Indexer・`opensearch-init`・Crawler で同値、ループバックのみ publish。実行中のジョブがある状態での `docker stop` は未実施(8 章) |
 | **OpenSearch の `action.auto_create_index` の無効化の判断** | **未対応のまま**。OpenSearch 3.9.0 は、存在しない索引への書き込みで索引を自動作成する(実機の使い捨て確認)。Crawler は索引を作らない前提のため、`opensearch-init` が作る前に Crawler が書くと、意図しないマッピングで索引ができうる(compose では `opensearch-init` の完了を待つので、通常は起きない)。無効化するかは infra 側の判断 |
 | **結合テスト**(8 章) | **済み**(`tests/integration/crawler`。18 件。2026-12-27 に全件成功)。未確認の項目は 8 章 |
@@ -456,10 +458,16 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 ### 11.1 登録とクロール
 
-同梱の compose では、`web` サービス経由の Admin API に登録する(認証はない)。
+同梱の compose では、`web` サービス経由の Admin API に登録する。`admin` ロールでのログインが要る(先にブラウザで初回のパスワード変更を済ませる)。書き込みには `Origin` も要る。
 
 ```sh
-curl -X POST http://127.0.0.1:8090/api/admin/v1/sources -H 'Content-Type: application/json' -d '{
+# ログインして、セッションの Cookie をファイルに保存する(終わったら消す。パスワードはシェルの履歴に残る)
+curl -c ~/loreley-cookies.txt http://127.0.0.1:8090/api/auth/v1/login \
+  -H 'Origin: http://127.0.0.1:8090' -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<パスワード>"}'
+
+curl -X POST -b ~/loreley-cookies.txt http://127.0.0.1:8090/api/admin/v1/sources \
+  -H 'Origin: http://127.0.0.1:8090' -H 'Content-Type: application/json' -d '{
   "source_id": "wiki",
   "connector_type": "web",
   "connector_config": {"start_urls": ["https://wiki.example/docs/"]},
@@ -468,7 +476,10 @@ curl -X POST http://127.0.0.1:8090/api/admin/v1/sources -H 'Content-Type: applic
   "min_delete_count": 10,
   "schedule_cron": "0 2 * * *"
 }'
-curl -X POST http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
+curl -X POST -b ~/loreley-cookies.txt -H 'Origin: http://127.0.0.1:8090' \
+  http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
+
+rm ~/loreley-cookies.txt
 ```
 
 `connector_config` の項目は次のとおり。登録時の違反は `config_invalid`(`{項目名}: {違反の種類}`。値は返さない)になる。
@@ -550,7 +561,7 @@ curl -X POST http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
 
 **接続先と秘密情報**
 
-- **Docker Desktop では、Web のソースからホストのサービスに接続できる**。`host.docker.internal`(192.168.65.x など)を経由すると、ホストの `127.0.0.1` にだけ公開したポートにも届く。固定の拒否範囲でも compose のサブネットでも防げない。ホストに公開した OpenSearch(認証なし)の索引一覧が検索索引に入ることを実測した。認証のない Admin API(`127.0.0.1:8090`)にも届きうる(未確認)。データソースを登録できる人を信頼する前提とする。範囲を足して狭める手順は `deploy/compose/README.md`
+- **Docker Desktop では、Web のソースからホストのサービスに接続できる**。`host.docker.internal`(192.168.65.x など)を経由すると、ホストの `127.0.0.1` にだけ公開したポートにも届く。固定の拒否範囲でも compose のサブネットでも防げない。ホストに公開した OpenSearch(認証なし)の索引一覧が検索索引に入ることを実測した(compose が OpenSearch をホストに公開していたときの測定。今は公開しないが、手元で publish した OpenSearch やホストのほかのサービスには届きうる)。データソースを登録できる人を信頼する前提とする。範囲を足して狭める手順は `deploy/compose/README.md`
 - 固定の拒否範囲は外せない。`100.64.0.0/10` を社内網に使う環境(一部の VPN など)のサイトは取り込めない
 - `?key=<値>`・`?auth=<値>` で秘密を渡す URL は範囲内になり、索引とジョブ記録に残りうる(`key`・`auth` はページの識別に使うサイトがあるため)
 - パスに埋め込まれたトークン(`/share/<token>/`)は判別できない。`exclude_prefixes` で除く。設定値に書くと、そのまま保存される

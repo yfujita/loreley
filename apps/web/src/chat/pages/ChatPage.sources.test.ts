@@ -138,11 +138,12 @@ describe('一覧の読み込み', () => {
     expect(Object.keys(stub.lastAnswer().body)).not.toContain('source_ids')
   })
 
-  it('登録が 0 件で未選択なら、行も対象の説明も出さない', async () => {
+  it('閲覧できるものが 0 件で未選択なら、行も対象の説明も出さず、その旨を出す', async () => {
     stub.respondSourcesWith(sourcesBody())
     const page = await openPage()
 
     expect(sourceRow(page)).toBeUndefined()
+    expect(page.text()).toContain('閲覧できるデータソースがありません。')
     expect(description(page)).toHaveLength(2)
 
     await complete(page, 'q')

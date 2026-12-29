@@ -9,7 +9,7 @@ import {
 } from '@tanstack/vue-query'
 
 import { describeError, type ErrorDescription, type WriteOperation } from '@/admin/api'
-import { isSourceEditKey, keys } from '@/admin/queries/keys'
+import { isEditKey, keys } from '@/admin/queries/keys'
 
 export const INVALIDATION_TABLE: Readonly<Record<WriteOperation, readonly QueryKey[]>> = {
   // DLG-1・DLG-4(クロール起動・再実行)
@@ -25,11 +25,15 @@ export const INVALIDATION_TABLE: Readonly<Record<WriteOperation, readonly QueryK
   registerSource: [keys.sources.all],
   // S4(保存)。編集用の key(`gcTime: 0`)は、画面を離れれば残らず、画面にいる間は取り直さない(`keepEditQueries`)
   updateSource: [keys.sources.all],
+  // U2・U3。U3 の編集用の key は、保存・仮パスワードの設定のあとも取り直さない(入力を残す。`keepEditQueries`)
+  createUser: [keys.users.all],
+  updateUser: [keys.users.all],
+  setUserPassword: [keys.users.all],
 }
 
 export type InvalidateOptions = {
   /**
-   * S4 の編集用クエリ(`['sources','edit',id]`)を再取得の対象から外す。
+   * 編集用クエリ(`['sources','edit',id]`・`['users','edit',username]`)を再取得の対象から外す。
    * 編集用クエリは `staleTime: Infinity` でも、invalidate すると表示中なら再取得される。S4 の保存の失敗(409 `source_deleting`・
    * 404 `source_config_not_found`・結果不明)で再取得すると、編集中に値が差し替わる・404 で「見つかりません」に切り替わって
    * 入力が失われうる。成功のあとも、S2 へ移動する間に不要な EP-02 を呼ばないよう外す(`useInvalidatingMutation` は成功・失敗とも指定する)。
@@ -47,7 +51,7 @@ export function invalidateAfter(
     void queryClient.invalidateQueries({
       queryKey,
       ...(options.keepEditQueries === true && {
-        predicate: (query) => !isSourceEditKey(query.queryKey),
+        predicate: (query) => !isEditKey(query.queryKey),
       }),
     })
   }
@@ -90,6 +94,8 @@ const STATE_MISMATCH_CODES: ReadonlySet<string> = new Set([
   'source_config_not_found',
   'job_not_cancellable',
   'job_not_found',
+  'user_not_found',
+  'version_conflict',
 ])
 
 /**

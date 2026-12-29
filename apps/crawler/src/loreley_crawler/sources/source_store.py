@@ -13,8 +13,12 @@
 成功になる(登録は 200、更新は変更なし)。読み取り・`mark_deleting`・`delete` は 1 回の試行で、
 `StoreUnavailableError` はそのまま送出する(呼び出し側の `JobContext` などがリトライする)。
 競合(版が合わない)は読み直して判定し直し、解けなければ `StoreUnavailableError`(503)。
+
+`registration_id` は、新規に登録するたびに変える乱数で、更新と状態の変更では保つ。`api` が利用者の
+閲覧権限をこの値に結び付けるので、削除して同じ `source_id` で登録し直しても、古い権限は効かない。
 """
 
+import secrets
 from typing import Any
 
 from loreley_crawler.common.clock import Clock
@@ -61,6 +65,8 @@ from loreley_crawler.sources.results import (
 
 # 競合を読み直して判定し直す回数(仮値。単一の書き手では、通常は 1 回で解ける)。
 DEFAULT_MAX_CONFLICT_ATTEMPTS = 5
+_REGISTRATION_ID = "registration_id"
+_REGISTRATION_ID_NUM_BYTES = 16
 
 
 class SourceReader:
@@ -163,6 +169,7 @@ class SourceStore(SourceReader):
                 status=SourceStatus.ACTIVE,
                 updated_at=self._clock.now(),
             )
+            body[_REGISTRATION_ID] = secrets.token_hex(_REGISTRATION_ID_NUM_BYTES)
             outcome = self._repository.create(new_source.source_id, body)
             if isinstance(outcome, Written):
                 stored = StoredRecord(
@@ -196,6 +203,9 @@ class SourceStore(SourceReader):
                 status=existing.status,
                 updated_at=self._clock.now(),
             )
+            # この項目がない(導入前の)記録には足さない。付けると、付与済みの権限が外れる。
+            if _REGISTRATION_ID in stored.source:
+                body[_REGISTRATION_ID] = stored.source[_REGISTRATION_ID]
             written = self._replace(stored, body)
             if written is not None:
                 return Updated(self._parsed_record(written))

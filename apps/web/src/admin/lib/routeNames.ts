@@ -9,6 +9,9 @@ export const ROUTE_NAMES = {
   jobDetail: 'job-detail',
   documents: 'documents',
   opensearch: 'opensearch',
+  users: 'users',
+  userNew: 'user-new',
+  userEdit: 'user-edit',
   notFound: 'not-found',
 } as const
 

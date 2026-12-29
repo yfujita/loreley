@@ -147,7 +147,7 @@ describe('状態', () => {
     [
       false,
       true,
-      '別のキーワードで検索し直してください。検索できるデータソースがまだ登録されていません。',
+      '別のキーワードで検索し直してください。閲覧できるデータソースがありません。必要なら管理者に依頼してください。',
     ],
   ])('0 件(選択=%s、未登録=%s)', async (hasSelection, isSourceUnregistered, message) => {
     const wrapper = await mountResults({

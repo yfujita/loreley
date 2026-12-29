@@ -18,7 +18,10 @@ import {
   updateSourceMutation,
 } from '@/admin/api'
 
+import { leavePage } from '@/shared/lib/pageNavigation'
+
 import {
+  apiErrorResponse,
   emptyBodyResponse,
   hangResponse,
   jsonResponse,
@@ -30,6 +33,7 @@ import { jobAccepted } from '../../../tests/support/admin/fixtures/jobs'
 import { meta } from '../../../tests/support/admin/fixtures/meta'
 import { opensearch } from '../../../tests/support/admin/fixtures/opensearch'
 import { savedSettings } from '../../../tests/support/admin/fixtures/sources'
+import { authFailuresAt } from '../../../tests/support/shared/authFailures'
 import { createTestQueryClient, runMutation } from '../../../tests/support/shared/queryTesting'
 import { READ_TIMEOUT_MS, WRITE_TIMEOUT_MS } from './client'
 // setup(tests/support/setup.ts)が configureApiClient() を呼んだ client そのもの。
@@ -67,7 +71,7 @@ describe('configureApiClient: baseUrl と冪等性', () => {
     expect(client.getConfig().parseAs).toBe('json')
   })
 
-  it('2 回呼んでも interceptor が二重に登録されない(request・response・error が 1 つずつ)', async () => {
+  it('2 回呼んでも interceptor が二重に登録されない(request・response は 1 つ、error は正規化と認証の 2 つ)', async () => {
     const { client, configureApiClient } = await loadFreshModules()
 
     configureApiClient()
@@ -76,7 +80,7 @@ describe('configureApiClient: baseUrl と冪等性', () => {
 
     const registered = (fns: Array<unknown>) => fns.filter((fn) => fn !== null)
     expect(registered(client.interceptors.request.fns)).toHaveLength(1)
-    expect(registered(client.interceptors.error.fns)).toHaveLength(1)
+    expect(registered(client.interceptors.error.fns)).toHaveLength(2)
     expect(registered(client.interceptors.response.fns)).toHaveLength(1)
   })
 
@@ -93,7 +97,7 @@ describe('configureApiClient: baseUrl と冪等性', () => {
 
     const registered = (fns: Array<unknown>) => fns.filter((fn) => fn !== null)
     expect(registered(setupClient.interceptors.request.fns)).toHaveLength(1)
-    expect(registered(setupClient.interceptors.error.fns)).toHaveLength(1)
+    expect(registered(setupClient.interceptors.error.fns)).toHaveLength(2)
   })
 })
 
@@ -128,6 +132,28 @@ describe('EP-12・13・14 は query を付けない(E 5.3)', () => {
     expect(stub.requests[0]?.pathname).toBe(expectedPath)
     expect(stub.requests[0]?.search).toBe('')
     expect(stub.requests[0]?.url).not.toContain('?')
+  })
+})
+
+describe('認証の失敗(認証の設計 11 章)', () => {
+  const read = () => createTestQueryClient().fetchQuery(getMetaOptions())
+  const write = () =>
+    runMutation(createTestQueryClient(), startCrawlMutation(), {
+      path: { source_id: 'demo' },
+      body: { force_delete: false, rewrite_mode: false },
+    })
+  const cases = authFailuresAt('/admin/').flatMap((failure) => [
+    { ...failure, operation: '読み取り', send: read },
+    { ...failure, operation: '書き込み', send: write },
+  ])
+
+  it.each(cases)('$operation の $status $code は移る', async ({ status, code, url, send }) => {
+    window.history.replaceState(null, '', '/admin/')
+    stub.respondWith(apiErrorResponse(status, code))
+
+    void send()
+
+    await vi.waitFor(() => expect(leavePage).toHaveBeenCalledExactlyOnceWith(url))
   })
 })
 

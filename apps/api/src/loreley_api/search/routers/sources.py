@@ -12,7 +12,7 @@ from loreley_api.search.routers.api_errors import (
     domain_errors_as_api_errors,
     error_responses,
 )
-from loreley_api.search.routers.request_input import reject_any_query
+from loreley_api.search.routers.request_input import SourceAccessOfPrincipal, reject_any_query
 from loreley_api.search.schemas.sources import (
     SearchLastCrawl,
     SearchSourceItem,
@@ -55,9 +55,9 @@ def create_sources_router(source_list: SourceListService) -> APIRouter:
         responses=error_responses(ErrorCode.UNAVAILABLE),
         dependencies=[Depends(reject_any_query)],
     )
-    async def list_search_sources() -> SearchSourceListResponse:
+    async def list_search_sources(access: SourceAccessOfPrincipal) -> SearchSourceListResponse:
         with domain_errors_as_api_errors():
-            summaries = await source_list.list_sources()
+            summaries = await source_list.list_sources(access)
         return SearchSourceListResponse(items=[_to_source_item(summary) for summary in summaries])
 
     return router

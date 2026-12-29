@@ -177,7 +177,8 @@ RULES: tuple[Rule, ...] = (
     Rule(re.compile(rf"tests/integration/{_COMPONENT_GROUP}/.*"), _it_of_matched_component),
     # スモーク専用の compose の上書き設定など。IT からは使わない。
     _rule(r"tests/integration/admin-real-backend/.*", Selection(admin_real_backend=True)),
-    _rule(r"deploy/compose/.*", _ALL_STACK_TESTS),
+    # ci-scripts の test_compose.py が、本番用の compose を読む。
+    _rule(r"deploy/compose/.*", _ALL_STACK_TESTS.union(Selection(ci_scripts=True))),
     Rule(
         re.compile(rf"scripts/run-{_COMPONENT_GROUP}-integration-test\.sh"),
         _it_of_matched_component,

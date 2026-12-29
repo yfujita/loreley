@@ -9,9 +9,9 @@
       - AIT-91: Indexer 停止。api の読み取り・操作には影響がなく、停止中に始めたクロール・ソース削除が
         Crawler の側で失敗する(部分失敗)。復旧後の再実行で完了する(ソース削除の再実行は、失敗した削除
         ジョブの ID を `rerun_of` に付けて行い、誤った ID は拒否される)
-      - AIT-92: OpenSearch 停止。読み取りの EP が 503 `unavailable`、EP-13 の `opensearch` が
-        `abnormal`、EP-06 が 503。復旧後に読み取りとクロールが戻る
-      - AIT-93: web 停止。api が `web` の `/admin/` を確認できず EP-13 の `web` だけが `abnormal`
+      - AIT-92: OpenSearch 停止。セッションの確認ができないので、Admin API の全 EP が 503 `unavailable`
+        (`/healthz` だけ 200)。復旧後に読み取りとクロールが戻る
+      - AIT-93: web 停止。api が `web` の `/healthz` を確認できず EP-13 の `web` だけが `abnormal`
         になり、それ以外の EP(読み取り)は通常どおり。復旧後に `web` が `normal` に戻る
     Search API(SEP-01〜03)も、同じ停止区間で確かめる(search-api-architecture 13.3 の障害系。新しい停止・
     起動の周回は増やさない。Admin 側の期待値は変えない)。
@@ -27,7 +27,8 @@
 参照する設計書の章:
     - admin-api-v0.6.md 2.3(エラー code)、2.6(Crawler 写像)、8.1(EP-13)、10.1・10.2(失敗時の振る舞い)
     - admin-api-v0.6.md 3.5(EP-05 の `rerun_of` と 409 `delete_rerun_not_allowed`。AIT-91 の再実行)
-    - api-base-design-v0.7.md 9 章の HO-55(EP-13 の `web` 判定は `web` の `/admin/` への HTTP 確認)
+    - api-base-design-v0.7.md 9 章の HO-55(EP-13 の `web` 判定は `web` への HTTP 確認)
+    - auth-design-v0.1.md 5.4(OpenSearch の失敗は、入口の検査が 503 `unavailable` にする)・10.1(`web` の確認先)
     - crawler-architecture-v0.6.md 7.8(Indexer のエラー別の扱い)、8.1・8.3(ソース削除の順と再実行)
     - crawler-architecture-v0.6.md 5.8(起動時の回復)
 
@@ -580,37 +581,33 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
     search_probe_document: SearchProbeDocument,
 ) -> None:
     """【何を確認するか】(AIT-92)
-    OpenSearch が止まっている間、OpenSearch を読む EP-01・02・09・10・11・12 と、OpenSearch へ中継する
-    EP-15 が 503 `unavailable`(`retryable=true`。EP-15 の `message` は固定文でパスを載せない)になり、設定だけの EP-14 と `/healthz` は 200 のままであること。EP-13 は
-    `opensearch` が `abnormal`、`api` が `normal` であること。EP-06 は OpenSearch に依存する Crawler が
-    失敗するため 503 になること。OpenSearch を戻した後、4 つのサービスが healthy になり、読み取りと
-    クロールが成功すること。
+    OpenSearch が止まっている間、Admin API の EP(読み取り・中継・クロール起動・EP-13・EP-14)がすべて
+    503 `unavailable`(`retryable=true`。EP-15 の `message` は固定文でパスを載せない)になり、`/healthz` は
+    200 のままであること。OpenSearch を戻した後、4 つのサービスが healthy になり、読み取りとクロールが
+    成功すること。
 
     【前提と手順】
     前提: 登録済みのソース S(md 1 件をクロール済み)。
     手順:
       1. OpenSearch を止める(`stopped`)。
-      2. EP-01・02・09・10・11・12・15 と EP-13・14・`/healthz` を呼ぶ。EP-15 は一意なパス(`/{一意}/_search`)でも
-         呼ぶ。EP-06 を呼ぶ。
+      2. EP-01・02・09〜15 と EP-06、`/healthz` を呼ぶ。EP-15 は一意なパス(`/{一意}/_search`)でも呼ぶ。
       3. OpenSearch を起動し直し(区間を抜ける)、opensearch・indexer・crawler・api の healthy を待つ。
       4. EP-01 が 200 に戻り、EP-13 が `normal` に戻るのを待つ。md を足して EP-06 でクロールする。
 
     【期待する結果とその根拠】
-    - 手順 2: EP-01・02・09・10・11・12・15 は 503 `unavailable`・`retryable=true`(B 2.2・10.2・7.2)。
-      EP-15 の `message` に、送った一意なパスの文字列は含まれない(固定文。7.2)。EP-13 は
-      `opensearch` が `abnormal`(`reason` は `connection_refused` か `name_not_resolved`)、`api`・`web` が
-      `normal`(`crawler`・`indexer` の見え方は記録する。B 10.2 は「他は通常」)。EP-14・`/healthz` は 200。
-      EP-06 は 503 `crawler_unavailable`(Crawler が Store 層の障害を返した)か `crawler_unreachable`
-      (B 10.2。どちらかを記録する)で `retryable=true`。
+    - 手順 2: どの EP も 503 `unavailable`・`retryable=true`。認証は要求のたびに利用者とセッションを
+      OpenSearch から読み、読めなければ許可も未認証にもせず 503 にする(認証設計 5.3・5.4)。そのため、
+      OpenSearch を読まない EP-13・14 と、Crawler に中継する EP-06 も、同じ 503 になる。EP-15 の
+      `message` に、送った一意なパスの文字列は含まれない。`/healthz` は 200。
     - 手順 4: EP-13 の 4 つが `normal`。EP-01 が 200、EP-15(`GET /`)が 200 で本文の `status` も 200 に戻る。
       クロールは `succeeded` で、文書が 2 件になる(停止前の
       データが残り、再起動後の OpenSearch へ Indexer が書けた)。
 
     【単体テストでは確認できず実機で確認する点】
-    実 OpenSearch の停止で api が受ける接続の失敗の分類(EP-13 の `reason`、503 `unavailable`)、
-    OpenSearch に依存する Crawler・Indexer の失敗と、再起動後の復旧(api・Crawler・Indexer の再接続)。
+    実 OpenSearch の停止で api が受ける接続の失敗が、入口の検査で 503 になること、OpenSearch に依存する
+    Crawler・Indexer と、api の再起動後の復旧(再接続。ログイン済みのセッションがそのまま使える)。
 
-    【Search API の確認】(search-api-architecture 13.3 の障害系。Admin の期待値は変えない)
+    【Search API の確認】(search-api-architecture 13.3 の障害系)
     停止の前に書いた合成文書(`search_probe_document`)を使う。停止中(手順 2 の中)は、Search の 3 エンド
     ポイント(SEP-01・02・03)がすべて 503 `unavailable`・`retryable=true`。復旧後(手順 4)は、Search の
     3 エンドポイントが正常に応答する(SEP-01 は 200 でその文書 1 件、SEP-02 は 200 で本文、SEP-03 は 200。
@@ -627,7 +624,7 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
     )
 
     with compose_control.stopped("opensearch"):
-        # 2. OpenSearch を読む EP は 503
+        # 2. 認証が OpenSearch を読めないので、どの EP も 503
         reads = {
             "EP-01": api.list_sources(),
             "EP-02": api.get_source(stored.source_id),
@@ -635,7 +632,10 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
             "EP-10": api.get_job(first_crawl["job_id"]),
             "EP-11": api.list_documents(stored.source_id, tab="extract_failed"),
             "EP-12": api.opensearch_cluster(),
+            "EP-13": api.dashboard(),
+            "EP-14": api.meta(),
             "EP-15": api.opensearch_request({"method": "GET", "path": "/"}),
+            "EP-06": api.start_crawl(stored.source_id),
         }
         for response in reads.values():
             expect_error(response, 503, "unavailable", expected_retryable=True)
@@ -653,28 +653,7 @@ def test_opensearch_down_fails_the_reads_and_the_crawl_and_everything_recovers(
         observed("AIT-92 EP-15 error message", relay_error["message"])
         assert_search_api_unavailable(search_api, search_probe_document)
 
-        states = fetch_component_states(api)
-        reason = assert_component_down(states, "opensearch")
-        observed("AIT-92 EP-13 opensearch reason", reason)
-        observed(
-            "AIT-92 EP-13 crawler / indexer",
-            {
-                name: (states[name]["state"], states[name]["reason"])
-                for name in ("crawler", "indexer")
-            },
-        )
-        assert_components_normal(states, ("api", "web"))
-        assert_optional_components_not_configured(states)
-        meta = expect_json(api.meta(), 200)
-        assert meta["cron_timezone"] == "Asia/Tokyo", f"EP-14 needs no other component: {meta}"
         assert expect_json(api.healthz(), 200) == {"status": "ok"}
-
-        crawl_error = expect_json(api.start_crawl(stored.source_id), 503)["error"]
-        observed("AIT-92 EP-06 error code", crawl_error["code"])
-        assert crawl_error["code"] in {"crawler_unavailable", "crawler_unreachable"}, (
-            f"EP-06 must fail as a Crawler failure: {crawl_error}"
-        )
-        assert crawl_error["retryable"] is True, f"EP-06 must be retryable: {crawl_error}"
 
     # 3. 復旧(`stopped` が 4 つのサービスの healthy を待つ)。4. 読み取りが 200 に戻る
     poll_until(
@@ -718,7 +697,7 @@ def test_web_down_marks_only_the_web_component_abnormal_and_recovers(
 
     【前提と手順】
     前提: スクリプトが 5 サービスの healthy を待った後。実 `web` が起動していて、api が
-    `http://web:80/admin/` の 200 で `normal` と判定している。
+    `http://web:80/healthz` の 200 で `normal` と判定している。
     手順:
       1. `web` を止める(`stopped`)。
       2. EP-13 を読む。EP-01・09・12・14 と `/healthz` を呼ぶ。
@@ -733,7 +712,7 @@ def test_web_down_marks_only_the_web_component_abnormal_and_recovers(
     - 手順 4: EP-13 の 5 つ(`crawler`・`indexer`・`opensearch`・`api`・`web`)が `normal`。
 
     【単体テストでは確認できず実機で確認する点】
-    実 `web` の停止で、api が `http://web:80/admin/` への接続で受ける失敗の分類(EP-13 の `reason`。
+    実 `web` の停止で、api が `http://web:80/healthz` への接続で受ける失敗の分類(EP-13 の `reason`。
     Docker が停止したコンテナの名前を解決できなくなるか、接続が拒否されるかは環境による)、
     `web` の再起動後に api が再び `normal` と判定すること。
     """

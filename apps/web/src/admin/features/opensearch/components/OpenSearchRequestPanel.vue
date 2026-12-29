@@ -251,8 +251,8 @@ function describeAttempt(failure: RequestFailure): string {
     <StateBlock
       v-else-if="resultView.kind === 'error'"
       kind="error"
-      :title="TEXTS.errorTitle"
-      :message="TEXTS.errorMessage"
+      :title="resultView.failure.failureText?.title ?? TEXTS.errorTitle"
+      :message="resultView.failure.failureText?.message ?? TEXTS.errorMessage"
       :note="describeAttempt(resultView.failure)"
       :heading-level="3"
       data-testid="o1-request-state-error"

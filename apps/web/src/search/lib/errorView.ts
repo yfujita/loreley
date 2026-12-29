@@ -7,6 +7,10 @@ export type SearchEndpoint = 'search' | 'document' | 'sources'
 export type SearchErrorKind =
   /** 503 `unavailable` */
   | 'unavailable'
+  /** 503 `setup_incomplete`(初期設定が終わっていない)。再試行できる */
+  | 'setup_incomplete'
+  /** 403 `origin_not_allowed`(案内された URL 以外で開いた) */
+  | 'origin_not_allowed'
   /** 予期しないエラー(5xx・4xx でない非 JSON・形の違う応答・空の本文)。再試行できる */
   | 'unexpected_failure'
   /** 予期しないエラー(4xx)。同じ要求の再送で直らない */
@@ -35,6 +39,7 @@ export type SearchErrorView = {
 
 const RETRYABLE_KINDS: ReadonlySet<SearchErrorKind> = new Set([
   'unavailable',
+  'setup_incomplete',
   'unexpected_failure',
   'gateway_unreachable',
   'no_response',
@@ -65,6 +70,8 @@ function kindOfApiError(
 ): SearchErrorKind {
   const { status, code } = error
   if (status === 503 && code === 'unavailable') return 'unavailable'
+  if (status === 503 && code === 'setup_incomplete') return 'setup_incomplete'
+  if (status === 403 && code === 'origin_not_allowed') return 'origin_not_allowed'
   if (!isClientErrorStatus(status)) return 'unexpected_failure'
   if (endpoint === 'search' && status === 400 && code === 'invalid_request') {
     const fields = readViolatedFields(error.details)

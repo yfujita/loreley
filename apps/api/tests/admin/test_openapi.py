@@ -1,6 +1,6 @@
 """Admin API の OpenAPI(A 5.4・D 4.12(c)。C 11章 15)。
 
-型生成(Hey API)の入力として使える内容かを確かめる: 15 操作の `operationId`・タグ・エラー応答・
+型生成(Hey API)の入力として使える内容かを確かめる: 20 操作の `operationId`・タグ・エラー応答・
 `requestBody`、422 がないこと、構造(参照先がある)。期待値は B の各 EP のエラーの表から書いた。
 """
 
@@ -69,7 +69,8 @@ OPERATIONS: dict[str, ExpectedOperation] = {
         "sources",
         {200, 201},
         {400: {"invalid_request", "config_invalid"}, 409: {"source_already_exists"}}
-        | CRAWLER_FAILURES,
+        # 利用者の閲覧範囲の整理の失敗(`unavailable`)も 503。
+        | (CRAWLER_FAILURES | {503: CRAWLER_FAILURES[503] | {"unavailable"}}),
         ("RegisterSourceBody", True),
     ),
     "EP-04": ExpectedOperation(
@@ -175,6 +176,48 @@ OPERATIONS: dict[str, ExpectedOperation] = {
         INVALID_REQUEST | STORE_UNAVAILABLE,
         ("OpenSearchRequestBody", True),
     ),
+    "EP-16": ExpectedOperation(
+        "list_users", "get", "/users", "users", {200}, INVALID_REQUEST | STORE_UNAVAILABLE
+    ),
+    "EP-17": ExpectedOperation(
+        "create_user",
+        "post",
+        "/users",
+        "users",
+        {201},
+        INVALID_REQUEST | {409: {"username_taken"}} | STORE_UNAVAILABLE,
+        ("CreateUserBody", True),
+    ),
+    "EP-18": ExpectedOperation(
+        "get_user",
+        "get",
+        "/users/{username}",
+        "users",
+        {200},
+        INVALID_REQUEST | {404: {"user_not_found"}} | STORE_UNAVAILABLE,
+    ),
+    "EP-19": ExpectedOperation(
+        "update_user",
+        "put",
+        "/users/{username}",
+        "users",
+        {200},
+        INVALID_REQUEST
+        | {404: {"user_not_found"}, 409: {"version_conflict", "cannot_modify_self"}}
+        | STORE_UNAVAILABLE,
+        ("UpdateUserBody", True),
+    ),
+    "EP-20": ExpectedOperation(
+        "set_user_password",
+        "put",
+        "/users/{username}/password",
+        "users",
+        {200},
+        INVALID_REQUEST
+        | {404: {"user_not_found"}, 409: {"cannot_modify_self"}}
+        | STORE_UNAVAILABLE,
+        ("SetUserPasswordBody", True),
+    ),
 }
 ENDPOINTS = list(OPERATIONS)
 
@@ -201,14 +244,14 @@ def declared_codes_of(response: dict[str, Any]) -> set[str]:
     return set(description.split(ERROR_CODE_PREFIX, 1)[1].split(", "))
 
 
-# --- 15 操作がそろう ---
+# --- 20 操作がそろう ---
 
 
-def test_exactly_the_15_operations_of_ep_01_to_ep_15_are_listed(schema: dict[str, Any]) -> None:
+def test_exactly_the_20_operations_of_ep_01_to_ep_20_are_listed(schema: dict[str, Any]) -> None:
     listed = {(method, path) for method, path, _ in iter_operations(schema)}
 
     assert listed == {(expected.method, expected.path) for expected in OPERATIONS.values()}
-    assert len(listed) == 15
+    assert len(listed) == 20
 
 
 @pytest.mark.parametrize("endpoint", ENDPOINTS)
@@ -220,13 +263,13 @@ def test_the_operation_id_is_the_function_name(schema: dict[str, Any], endpoint:
 def test_the_operation_ids_are_unique(schema: dict[str, Any]) -> None:
     operation_ids = [operation["operationId"] for _, _, operation in iter_operations(schema)]
 
-    assert len(operation_ids) == len(set(operation_ids)) == 15
+    assert len(operation_ids) == len(set(operation_ids)) == 20
 
 
 # --- タグ ---
 
 
-def test_there_are_exactly_the_six_tags() -> None:
+def test_there_are_exactly_the_seven_tags() -> None:
     assert {tag.value for tag in ApiTag} == {
         "sources",
         "jobs",
@@ -234,6 +277,7 @@ def test_there_are_exactly_the_six_tags() -> None:
         "opensearch",
         "dashboard",
         "meta",
+        "users",
     }
 
 
@@ -244,7 +288,7 @@ def test_every_operation_has_exactly_one_tag_decided_by_its_resource(
     assert operation_of(schema, endpoint)["tags"] == [OPERATIONS[endpoint].tag]
 
 
-def test_the_operations_use_only_the_six_tags(schema: dict[str, Any]) -> None:
+def test_the_operations_use_only_the_seven_tags(schema: dict[str, Any]) -> None:
     used = {tag for _, _, operation in iter_operations(schema) for tag in operation["tags"]}
 
     assert used == {tag.value for tag in ApiTag}

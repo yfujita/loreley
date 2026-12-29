@@ -11,11 +11,12 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "src" / PACKAGE
 # モジュール → import してよい内部モジュール。`__init__`(版の定数)はどこからでもよい。
 ALLOWED_INTERNAL: dict[str, frozenset[str]] = {
     "__init__": frozenset(),
-    "server": frozenset({"tools", "descriptions", "limits", "search_api", "config"}),
-    "tools": frozenset({"results", "errors", "limits", "search_api"}),
+    "server": frozenset({"tools", "descriptions", "limits", "search_api", "config", "bearer"}),
+    "tools": frozenset({"results", "errors", "limits", "search_api", "bearer"}),
     "results": frozenset({"search_api"}),
     "errors": frozenset({"search_api"}),
     "limits": frozenset(),
+    "bearer": frozenset(),
     "search_api": frozenset(),
     "access_log": frozenset(),
     "descriptions": frozenset(),
@@ -36,7 +37,7 @@ LIBRARY_OWNERS: dict[str, frozenset[str]] = {
     "uvicorn": frozenset({"main"}),
     "mcp": frozenset({"server", "tools"}),
     "anyio": frozenset({"tools", "limits"}),
-    "starlette": frozenset({"main", "server", "access_log"}),
+    "starlette": frozenset({"main", "server", "access_log", "bearer"}),
 }
 
 

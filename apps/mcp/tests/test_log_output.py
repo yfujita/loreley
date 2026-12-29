@@ -21,7 +21,15 @@ from urllib.parse import parse_qs, urlsplit
 import httpx2
 import pytest
 
-from tests.support import DOCUMENT_ID, document, search_item, search_page, source
+from tests.support import (
+    API_TOKEN,
+    AUTHORIZATION,
+    DOCUMENT_ID,
+    document,
+    search_item,
+    search_page,
+    source,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 HOST_MARKER = "hostsentinel-7q.test"
@@ -120,7 +128,7 @@ class ServerProcess:
                 "method": "tools/call",
                 "params": {"name": name, "arguments": arguments},
             },
-            headers={"Accept": "application/json, text/event-stream"},
+            headers={"Accept": "application/json, text/event-stream"} | AUTHORIZATION,
             timeout=20,
             trust_env=False,
         )
@@ -186,7 +194,7 @@ def test_normal_calls_and_business_errors_log_no_document_text_or_connection_set
     assert len(logged) == len(calls)
     for line, (name, _, outcome) in zip(logged, calls, strict=True):
         assert f"tool={name} {outcome}" in line
-    for marker in (HOST_MARKER, TITLE_MARKER, BODY_MARKER):
+    for marker in (HOST_MARKER, TITLE_MARKER, BODY_MARKER, API_TOKEN):
         assert marker not in output
     assert "Traceback" not in output
 
@@ -223,6 +231,7 @@ def test_a_failure_logs_its_cause_without_returning_it(
     assert " ERROR " in output
     for cause in causes:
         assert cause in output
+    assert API_TOKEN not in output
     for hidden in (
         HOST_MARKER,
         BODY_MARKER,

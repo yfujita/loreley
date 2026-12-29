@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 
 import {
+  REJECTED_ERROR_TEXTS,
   RETRYABLE_ERROR_TEXTS,
   UNEXPECTED_ERROR_TITLE,
   type ErrorText,
@@ -32,6 +33,7 @@ const UNEXPECTED_REJECTION: ErrorText = {
 
 const CONTENTS: Partial<Record<SearchErrorKind, ErrorText>> = {
   ...RETRYABLE_ERROR_TEXTS,
+  ...REJECTED_ERROR_TEXTS,
   invalid_sources: {
     title: 'データソースの指定が正しくありません',
     message: 'データソースの選択を外して、検索し直してください。',

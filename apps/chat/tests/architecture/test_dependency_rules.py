@@ -11,7 +11,10 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "src" / PACKAGE
 # モジュール → import してよい内部モジュール。`__init__`(版の定数)はどこからでもよい。
 ALLOWED_INTERNAL: dict[str, frozenset[str]] = {
     "__init__": frozenset(),
-    "server": frozenset({"answer", "contract", "request_guard", "config", "llm", "mcp_client"}),
+    "server": frozenset(
+        {"answer", "auth", "contract", "request_guard", "config", "llm", "mcp_client"}
+    ),
+    "auth": frozenset({"contract"}),
     "answer": frozenset(
         {"prompt", "tools", "citations", "outcome", "contract", "llm", "mcp_client"}
     ),
@@ -30,9 +33,9 @@ ALLOWED_INTERNAL: dict[str, frozenset[str]] = {
 }
 ALLOWED_INTERNAL["main"] = frozenset(ALLOWED_INTERNAL)
 
-# 持ち主を限るライブラリ。外部へ接続する経路を LLM と MCP の 2 つに限る(CAA 6.2)。
+# 持ち主を限るライブラリ。接続する経路を LLM・MCP・認証の確認の 3 つに限る(CAA 6.2)。
 LIBRARY_OWNERS: dict[str, frozenset[str]] = {
-    "httpx2": frozenset({"llm", "mcp_client"}),
+    "httpx2": frozenset({"llm", "mcp_client", "auth"}),
     "mcp": frozenset({"mcp_client"}),
     "httpx": frozenset(),
     "requests": frozenset(),

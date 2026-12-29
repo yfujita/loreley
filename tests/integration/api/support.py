@@ -65,13 +65,15 @@ DELETIONS_INDEX = os.environ.get("LORELEY_DELETIONS_INDEX_NAME", "loreley-deleti
 JOBS_INDEX = os.environ.get("LORELEY_JOBS_INDEX_NAME", "loreley-jobs")
 SOURCES_INDEX = os.environ.get("LORELEY_SOURCES_INDEX_NAME", "loreley-sources")
 MAINTENANCE_RECORD_ID = "maintenance"
-# opensearch-init が作る 4 つの索引(検索インデックスは実体名。エイリアスは `SEARCH_INDEX`)。
+# opensearch-init が作る 6 つの索引(検索インデックスは実体名。エイリアスは `SEARCH_INDEX`)。
 EXPECTED_INDEX_NAMES = frozenset(
     {
         "loreley-documents-000001",
         "loreley-deletions",
         "loreley-jobs",
         "loreley-sources",
+        "loreley-users",
+        "loreley-sessions",
     }
 )
 
@@ -1420,12 +1422,14 @@ COMPOSE_FILES = (
     REPOSITORY_ROOT / "deploy/compose/compose.yaml",
     REPOSITORY_ROOT / "tests/integration/api/compose.test.yaml",
 )
-# 障害系が止めてよいサービス。api は止めない(テストの対象)。opensearch-init は使い捨て。`web` は
-# fixture ではなく実物で、api が `http://web:80/admin/` を確認して EP-13 の `web` を判定する。
-CONTROLLABLE_SERVICES = frozenset({"crawler", "indexer", "opensearch", "web"})
+# 障害系が止めてよいサービス。api は、認証のテストが再起動と停止中の View の確認のためだけに止める。
+# opensearch-init は使い捨て。`web` は fixture ではなく実物で、api が `web` の `/healthz` を確認して
+# EP-13 の `web` を判定する。
+CONTROLLABLE_SERVICES = frozenset({"api", "crawler", "indexer", "opensearch", "web"})
 # サービスを起動し直した後に、healthy になるのを待つサービス。OpenSearch の停止は、これに依存する
 # Crawler・Indexer と、読み取りに使う api の見え方にも影響するので、4 つが揃うまで待つ。
 SERVICES_TO_AWAIT_AFTER_START = {
+    "api": ("api",),
     "crawler": ("crawler",),
     "indexer": ("indexer",),
     "opensearch": ("opensearch", "indexer", "crawler", "api"),
@@ -1483,7 +1487,7 @@ def require_controllable_service(service: str) -> None:
 class ComposeControl:
     """障害系のテストが、`loreley-it` のサービスを止めて起動し、healthy まで待つ。
 
-    操作できるのはプロジェクト `loreley-it` の `crawler`・`indexer`・`opensearch`・`web` の
+    操作できるのはプロジェクト `loreley-it` の `api`・`crawler`・`indexer`・`opensearch`・`web` の
     `stop`・`start` だけ(`build_compose_command`)。開発用スタックや他のプロジェクトのコンテナには
     触れない。
     テストは、止める区間を `stopped`(with 文)で囲む。区間を抜けるとき(テストの失敗を含む)に、

@@ -10,7 +10,17 @@
 # 環境変数名は apps/indexer/src/loreley_indexer/config.py(接頭辞 LORELEY_INDEXER_)のとおり。
 
 services:
+  opensearch:
+    # 本番用の compose.yaml は OpenSearch をホストに公開しない(認証がないため)。テストが実データを読み書き
+    # するためだけに、ループバックに publish する。
+    ports:
+      - "127.0.0.1:${OPENSEARCH_HOST_PORT:-9203}:9200"
+
   indexer:
+    # 本番用の compose.yaml は Indexer をホストに公開しない(認証がないため)。テストのために、ループバックに
+    # publish する。
+    ports:
+      - "127.0.0.1:${INDEXER_HOST_PORT:-8000}:8000"
     environment:
       # 原本 1 件の上限 64 KiB(既定 20 MiB)。70,000 バイトの原本が `oversize` になる。
       # 整合条件(MAX_RAW_BYTES <= MAX_BATCH_BYTES)は、既定の MAX_BATCH_BYTES(64 MiB)で満たす。

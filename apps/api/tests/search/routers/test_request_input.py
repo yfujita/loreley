@@ -9,14 +9,16 @@ from typing import Any
 
 import anyio
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.types import ASGIApp
 
 from loreley_api.search import create_search_app
 from loreley_api.search.query.builder import build_search_body
 from tests.fakes.in_memory_readers import InMemoryReaders
 from tests.fakes.inline_runner import InlineRunner
+from tests.fakes.principals import PrincipalLayer
 from tests.search.factories import (
+    ALL_SOURCES,
     DOCUMENT_ID,
     HIGHLIGHT_MARKS,
     SEARCH_PREFIX,
@@ -150,7 +152,9 @@ def test_only_the_last_value_is_validated(client: TestClient) -> None:
 def test_a_repeated_q_uses_the_last_value(client: TestClient, readers: InMemoryReaders) -> None:
     client.get(DOCUMENTS, params=[("q", "最初"), ("q", "最後")])
 
-    assert sent_body(readers) == build_search_body(search_criteria(keyword="最後"), HIGHLIGHT_MARKS)
+    assert sent_body(readers) == build_search_body(
+        search_criteria(keyword="最後"), HIGHLIGHT_MARKS, ALL_SOURCES
+    )
 
 
 def test_a_repeated_fetch_parameter_uses_the_last_value(
@@ -170,7 +174,9 @@ def test_source_ids_accepts_repetition_and_keeps_the_order_and_the_duplicates(
 ) -> None:
     client.get(DOCUMENTS, params=[("source_ids", "b"), ("source_ids", "a"), ("source_ids", "b")])
 
-    expected = build_search_body(search_criteria(source_ids=("b", "a", "b")), HIGHLIGHT_MARKS)
+    expected = build_search_body(
+        search_criteria(source_ids=("b", "a", "b")), HIGHLIGHT_MARKS, ALL_SOURCES
+    )
     assert sent_body(readers) == expected
 
 
@@ -315,7 +321,9 @@ def test_invalid_utf8_percent_encoding_in_q_is_replaced_by_the_replacement_chara
     response = client.get(f"{DOCUMENTS}?q=%FF%FE")
 
     assert response.status_code == 200
-    assert sent_body(readers) == build_search_body(search_criteria(keyword="��"), HIGHLIGHT_MARKS)
+    assert sent_body(readers) == build_search_body(
+        search_criteria(keyword="��"), HIGHLIGHT_MARKS, ALL_SOURCES
+    )
 
 
 def test_invalid_utf8_percent_encoding_in_source_ids_is_a_format_violation(
@@ -356,16 +364,16 @@ async def test_raw_non_ascii_bytes_in_the_query_are_decoded_as_latin1_by_starlet
     """
     app = create_search_app(make_search_dependencies(readers, inline_runner))
 
-    status = await asgi_get(app, "/documents", "q=経費".encode())
+    status = await asgi_get(PrincipalLayer(app), "/documents", "q=経費".encode())
 
     assert status == 200
     expected_keyword = "経費".encode().decode("latin-1")
     assert sent_body(readers) == build_search_body(
-        search_criteria(keyword=expected_keyword), HIGHLIGHT_MARKS
+        search_criteria(keyword=expected_keyword), HIGHLIGHT_MARKS, ALL_SOURCES
     )
 
 
-async def asgi_get(app: FastAPI, path: str, raw_query: bytes) -> int:
+async def asgi_get(app: ASGIApp, path: str, raw_query: bytes) -> int:
     """クエリ文字列のバイト列をそのまま ASGI のスコープに渡す(HTTP クライアントを通さない)。"""
     sent: list[dict[str, Any]] = []
 

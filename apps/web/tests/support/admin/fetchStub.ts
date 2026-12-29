@@ -5,6 +5,7 @@
 // このため、後始末は `vi.unstubAllGlobals()` だけで、client の設定には触れない(元に戻す設定がない)。
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 
+import { answerCurrentUser } from '../shared/authFetchStub'
 import type { MockResponse } from './apiErrors'
 
 export type RecordedRequest = {
@@ -79,6 +80,9 @@ export function useFetchStub(): FetchStub {
   const unmatched: string[] = []
 
   const stubFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    // シェルの利用者メニューの `me`。Admin API の要求の記録と表に混ぜない。
+    const me = answerCurrentUser(input)
+    if (me !== null) return me
     const request = input instanceof Request ? input : new Request(input, init)
     const recorded = await record(request, init?.signal ?? undefined)
     requests.push(recorded)

@@ -27,6 +27,8 @@ function locationOf(action: Exclude<FailureAction, { kind: 'reload' }>): RouteLo
       return { name: ROUTE_NAMES.sourceDetail, params: { sourceId: action.sourceId } }
     case 'jobs-of-source':
       return { name: ROUTE_NAMES.jobs, query: { source: action.sourceId } }
+    case 'users':
+      return { name: ROUTE_NAMES.users }
   }
 }
 </script>

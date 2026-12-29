@@ -48,6 +48,9 @@ describe('invalidate の表(E 5.8)', () => {
       releaseLock: [['sources'], ['jobs']],
       registerSource: [['sources']],
       updateSource: [['sources']],
+      createUser: [keys.users.all],
+      updateUser: [keys.users.all],
+      setUserPassword: [keys.users.all],
     } satisfies Record<WriteOperation, unknown>)
   })
 

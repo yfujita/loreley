@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from loreley_api.admin.schemas.opensearch import OpenSearchRequestBody
 from loreley_api.admin.schemas.sources import RegisterSourceBody, StartCrawlBody, UpdateSourceBody
+from loreley_api.admin.schemas.users import CreateUserBody, SetUserPasswordBody, UpdateUserBody
 
 # `json_request_body` で宣言するモデルの全部。追加したら、ここに足す(足し忘れは、
 # `$ref` の参照先がない OpenAPI になり、テストが失敗する)。
@@ -20,6 +21,9 @@ REQUEST_BODY_MODELS: tuple[type[BaseModel], ...] = (
     UpdateSourceBody,
     StartCrawlBody,
     OpenSearchRequestBody,
+    CreateUserBody,
+    UpdateUserBody,
+    SetUserPasswordBody,
 )
 
 

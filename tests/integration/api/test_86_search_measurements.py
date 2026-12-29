@@ -55,6 +55,7 @@ from typing import Any
 import httpx
 import pytest
 
+from auth_support import AdminSignIn
 from support import (
     ADMIN_API_URL,
     LONG_TEXT_MARKERS,
@@ -289,10 +290,14 @@ def run_measured_phase(
 @pytest.fixture(scope="module")
 def environment(
     opensearch: OpenSearchProbe,
+    admin_sign_in: AdminSignIn,
 ) -> Iterator[Environment]:
     limits = httpx.Limits(max_connections=128, max_keepalive_connections=128)
     with httpx.Client(
-        base_url=ADMIN_API_URL, timeout=HTTP_TIMEOUT_SECONDS, limits=limits
+        base_url=ADMIN_API_URL,
+        timeout=HTTP_TIMEOUT_SECONDS,
+        limits=limits,
+        headers=admin_sign_in.session.headers,
     ) as client:
         logs = ApiLogReader()
         environment = Environment(

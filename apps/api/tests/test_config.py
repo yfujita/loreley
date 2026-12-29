@@ -117,6 +117,10 @@ def test_the_settings_are_exactly_the_documented_variables() -> None:
         "jobs_index_name",
         "deletions_index_name",
         "search_index_name",
+        "users_index_name",
+        "sessions_index_name",
+        "public_origin",
+        "initial_admin_password",
         "crawler_url",
         "indexer_url",
         "web_url",
@@ -584,3 +588,102 @@ def test_loading_the_config_makes_no_network_access(monkeypatch: pytest.MonkeyPa
     )
 
     assert load_config().opensearch.url == "http://opensearch.invalid:9200"
+
+
+# --- 認証・認可(索引・公開 Origin・初期パスワード) ---
+
+
+def test_the_auth_defaults() -> None:
+    config = load_config()
+
+    assert config.auth_store.url == "http://opensearch:9200"
+    assert (config.auth_store.username, config.auth_store.password) == (None, None)
+    assert config.auth_store.verify_certs is True
+    assert config.auth_store.users_index == "loreley-users"
+    assert config.auth_store.sessions_index == "loreley-sessions"
+    assert config.public_origin is None
+    assert config.initial_admin_password is None
+
+
+def test_the_auth_store_uses_the_opensearch_connection_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_environment(
+        monkeypatch,
+        opensearch_username="writer",
+        opensearch_password="SENTINEL-SECRET",
+        opensearch_verify_certs="false",
+        users_index_name="u",
+        sessions_index_name="t",
+    )
+
+    config = load_config()
+
+    store = config.auth_store
+    assert (store.username, store.password) == ("writer", "SENTINEL-SECRET")
+    assert store.verify_certs is False
+    assert (store.users_index, store.sessions_index) == ("u", "t")
+    assert "SENTINEL-SECRET" not in repr(config)
+
+
+@pytest.mark.parametrize("name", ["public_origin", "initial_admin_password"])
+def test_an_empty_auth_setting_is_unset(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """compose の `${VAR:-}` は空文字を渡す。"""
+    set_environment(monkeypatch, **{name: ""})
+
+    assert getattr(load_config(), name) is None
+
+
+def test_the_public_origin_is_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_environment(monkeypatch, public_origin="https://Loreley.Example.com:443/")
+
+    assert load_config().public_origin == "https://loreley.example.com"
+
+
+def test_an_unusable_public_origin_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert_fails_without_the_value(
+        monkeypatch,
+        name="public_origin",
+        value="http://SENTINEL-HOST",
+        kind="public_origin_invalid",
+    )
+
+
+@pytest.mark.parametrize("password", ["admin", "a" * 12, "p" * 128, "パスワードは十二文字以上"])
+def test_an_initial_password_that_can_be_used(
+    monkeypatch: pytest.MonkeyPatch, password: str
+) -> None:
+    set_environment(monkeypatch, initial_admin_password=password)
+
+    config = load_config()
+
+    assert config.initial_admin_password == password
+    assert password == "admin" or password not in repr(config)
+
+
+@pytest.mark.parametrize(
+    "password", ["SENTINEL-11", "x" * 129, "SENTINEL\tPASSWORD", "Admin", "admin "]
+)
+def test_an_initial_password_that_breaks_the_rule_fails(
+    monkeypatch: pytest.MonkeyPatch, password: str
+) -> None:
+    error = config_error_of(monkeypatch, initial_admin_password=password)
+
+    assert str(error) == "invalid settings: initial_admin_password: initial_admin_password_invalid"
+    assert error.__context__ is None
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"users_index_name": "loreley-sources"},
+        {"sessions_index_name": "loreley-documents"},
+        {"users_index_name": "same", "sessions_index_name": "same"},
+    ],
+)
+def test_the_auth_index_names_must_be_distinct_from_each_other_and_the_others(
+    monkeypatch: pytest.MonkeyPatch, values: dict[str, str]
+) -> None:
+    error = config_error_of(monkeypatch, **values)
+
+    assert str(error) == "invalid settings: settings: index_names_not_distinct"

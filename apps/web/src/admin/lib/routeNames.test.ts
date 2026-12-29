@@ -15,6 +15,9 @@ describe('ROUTE_NAMES(admin-view 4.2 の route の name)', () => {
         'job-detail',
         'documents',
         'opensearch',
+        'users',
+        'user-new',
+        'user-edit',
         'not-found',
       ].sort(),
     )

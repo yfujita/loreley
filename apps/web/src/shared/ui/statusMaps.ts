@@ -91,6 +91,13 @@ const documentIndexStatus = {
   extract_failed: { tone: 'warning', icon: mdiAlertOutline, label: '本文を抽出できませんでした' },
 } as const satisfies Record<string, StatusEntry>
 
+/** ユーザーの状態(U1。認証の画面仕様 5.1)。上から先に当てる(無効 → 初回変更待ち → 有効)。 */
+const user = {
+  disabled: { tone: 'secondary', outlined: true, icon: mdiCancel, label: '無効' },
+  password_change_required: { tone: 'secondary', icon: mdiClockOutline, label: '初回変更待ち' },
+  enabled: { tone: 'success', icon: CIRCLE_CHECK, label: '有効' },
+} as const satisfies Record<string, StatusEntry>
+
 export const statusMaps = {
   job,
   source,
@@ -99,6 +106,7 @@ export const statusMaps = {
   cluster,
   index,
   document: documentIndexStatus,
+  user,
 } as const
 
 export type StatusKind = keyof typeof statusMaps

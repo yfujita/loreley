@@ -2,7 +2,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 
-import { mountInLayout } from '../../../../tests/support/admin/mount'
+import { mountWithVuetify } from '../../../../tests/support/shared/mountWithVuetify'
 import ConfirmDialog from './ConfirmDialog.vue'
 import type { DialogLevel, Severity } from './dialogLevel'
 
@@ -49,9 +49,9 @@ async function mountDialog(props: HostProps, options: { open?: boolean } = {}) {
       ]
     },
   })
-  const mounted = await mountInLayout(Host)
+  const wrapper = mountWithVuetify(Host, {})
   await nextTick()
-  return { ...mounted, events, isOpen, state }
+  return { wrapper, events, isOpen, state }
 }
 
 function dialog(): HTMLElement {

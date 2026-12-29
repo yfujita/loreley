@@ -29,6 +29,8 @@ type ConversationOptions = {
   /** 選んでいるデータソース。絞り込みなしは空 */
   sourceIds: () => readonly string[]
   reloadStatus: () => Promise<ReloadResult>
+  /** ログイン中の利用者が、この会話の利用者のままか。違うときは、画面を捨てる側で処理が済んでいる */
+  confirmUser: () => Promise<boolean>
   markDisabled: () => void
   /** 送信の失敗(409)以外の後の読み直しで、送り先が変わった */
   onDestinationChanged: () => void
@@ -64,6 +66,20 @@ export function useConversation(options: ConversationOptions) {
     notifySettled()
   }
 
+  // 別のタブの利用者の切り替えを通知で捉えそこねても、前の利用者の入力と履歴を送らないための、送信直前の確認。
+  // true なら送ってよい。
+  async function confirmSender(request: number): Promise<boolean> {
+    try {
+      const isSameUser = await options.confirmUser()
+      return isSameUser && request === currentRequest
+    } catch {
+      ifCurrent(request, () => {
+        settle(failExchange(exchanges.value, toFailureKind({ type: 'server' })))
+      })
+      return false
+    }
+  }
+
   async function send(question: string): Promise<void> {
     // 送信の時点の値を 1 回だけ読む(生成中に読み直しが届いても、送った要求は変わらない)。
     const destination = options.destination()
@@ -75,6 +91,7 @@ export function useConversation(options: ConversationOptions) {
     connection = new AbortController()
     const history = toHistory(exchanges.value)
     exchanges.value = startExchange(exchanges.value, request, question, sourceIds)
+    if (!(await confirmSender(request))) return
 
     const result = await streamAnswer(
       {

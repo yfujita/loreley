@@ -19,7 +19,8 @@ describe('toFailureKind・shouldReloadDestination(CF 4.3、CFE 5 章)', () => {
   it.each<[string, FailedResult, FailureKind, boolean]>([
     ['chat_disabled', rejected(503, 'chat_disabled'), 'chat_disabled', false],
     ['invalid_request', rejected(400, 'invalid_request'), 'request_rejected', false],
-    ['403', rejected(403, 'origin_not_allowed'), 'request_rejected', false],
+    ['403(HTML)', rejected(403, null), 'request_rejected', true],
+    ['403 origin_not_allowed', rejected(403, 'origin_not_allowed'), 'origin_not_allowed', false],
     ['421', rejected(421, 'host_not_allowed'), 'request_rejected', false],
     ['413(HTML)', rejected(413, null), 'too_long', false],
     ['502(HTML)', rejected(502, null), 'server', true],

@@ -1,9 +1,10 @@
 // Vitest の setup(単体テストだけ。E2E では読み込まない)。
 import { enableAutoUnmount } from '@vue/test-utils'
-import { afterEach } from 'vitest'
+import { afterEach, vi } from 'vitest'
 
 import { configureApiClient } from '@/admin/api'
 import { configureSearchApiClient } from '@/search/api'
+import { discardPage, leavePage } from '@/shared/lib/pageNavigation'
 import { useSnackbar } from '@/shared/ui/useSnackbar'
 // 生成クライアントの `client` は公開口に出さない設計(F 3.3。SDK 関数・client は Query・mutation 経由だけ)。
 // テストの setup だけが、下の baseUrl の差し替えのために直接 import する(R2 の例外)。
@@ -12,6 +13,18 @@ import { client } from '../../src/admin/api/generated/client.gen'
 // Search の生成クライアントも同じ理由で直接 import する(SR-2 の例外)。
 // eslint-disable-next-line no-restricted-imports -- テスト基盤の例外。公開口に client を足さない
 import { client as searchClient } from '../../src/search/api/generated/client.gen'
+
+// jsdom はページの移動を実装していないので、差し替える。下の API クライアントが読み込む前に差し替わる必要が
+// あるので、テストのファイルではなく、ここに置く。移動先は `vi.mocked(leavePage)` で確かめる。
+vi.mock('@/shared/lib/pageNavigation', () => ({
+  leavePage: vi.fn(),
+  discardPage: vi.fn(),
+  reloadWhenRestoredFromHistory: vi.fn(),
+}))
+afterEach(() => {
+  vi.mocked(leavePage).mockClear()
+  vi.mocked(discardPage).mockClear()
+})
 
 // 本番と同じ設定(タイムアウト付き fetch・interceptor 2 つ。E 5.3)。冪等で、`baseUrl` は変えない。
 configureApiClient()

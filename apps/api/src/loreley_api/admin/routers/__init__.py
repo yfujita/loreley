@@ -14,6 +14,7 @@ from loreley_api.admin.routers.jobs import create_jobs_router
 from loreley_api.admin.routers.meta import create_meta_router
 from loreley_api.admin.routers.opensearch import create_opensearch_router
 from loreley_api.admin.routers.sources import create_sources_router
+from loreley_api.admin.routers.users import create_users_router
 from loreley_api.admin.services.cluster_overview import ClusterOverviewService
 from loreley_api.admin.services.crawl_commands import CrawlCommandService
 from loreley_api.admin.services.dashboard import DashboardService
@@ -23,6 +24,7 @@ from loreley_api.admin.services.meta import MetaService
 from loreley_api.admin.services.opensearch_request import OpenSearchRequestService
 from loreley_api.admin.services.source_catalog import SourceCatalogService
 from loreley_api.admin.services.source_commands import SourceCommandService
+from loreley_api.admin.services.user_management import UserManagementService
 
 
 def create_admin_router(
@@ -36,6 +38,7 @@ def create_admin_router(
     opensearch_request: OpenSearchRequestService,
     dashboard: DashboardService,
     meta: MetaService,
+    user_management: UserManagementService,
 ) -> APIRouter:
     router = APIRouter()
     router.include_router(create_sources_router(source_catalog, source_commands))
@@ -45,4 +48,5 @@ def create_admin_router(
     router.include_router(create_opensearch_router(cluster_overview, opensearch_request))
     router.include_router(create_dashboard_router(dashboard))
     router.include_router(create_meta_router(meta))
+    router.include_router(create_users_router(user_management))
     return router

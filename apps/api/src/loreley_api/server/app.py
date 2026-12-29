@@ -9,11 +9,11 @@
 最外殻の Starlette を持つので、外側の設置は届かない(AAM-P-23)。
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 
 from fastapi import APIRouter, FastAPI
-from starlette.types import Lifespan
+from starlette.types import ASGIApp, Lifespan
 
 from loreley_api.common.http import install_common_http
 
@@ -28,6 +28,9 @@ class SubAppMount:
 
     prefix: str
     app: FastAPI
+    # サブアプリ全体を包む ASGI の層(認証・認可の guard)。`main` が渡す。
+    # 既定値を持たせないのは、付け忘れを誰でも使える状態にしないため。包まないときは `None` を書く。
+    guard: Callable[[ASGIApp], ASGIApp] | None
 
 
 def create_app(
@@ -59,6 +62,10 @@ def create_app(
     for mount in mounts:
         # サブアプリの作り方に関わらず、末尾スラッシュのリダイレクトはしない(A 5.1)。
         mount.app.router.redirect_slashes = False
+        # 後から足す middleware が外側になる。guard を先に足して共通の middleware の内側に置き、
+        # 拒否の応答にも `no-store` が付き、想定外の例外が 500 になるようにする。
+        if mount.guard is not None:
+            mount.app.add_middleware(mount.guard)
         # アクセスログは、サブアプリの処理が終わった後に、外側が 1 回だけ出す(middleware.py)。
         install_common_http(mount.app, log_access=False)
         app.mount(mount.prefix, mount.app)

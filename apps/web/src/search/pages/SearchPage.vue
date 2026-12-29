@@ -23,6 +23,7 @@ import { useSearchDocuments } from '@/search/queries/documents'
 import { useSearchSources } from '@/search/queries/sources'
 import { hasNoSources } from '@/shared/lib/sourceFilter'
 import SourceFilter from '@/shared/ui/SourceFilter.vue'
+import UserMenu from '@/shared/ui/UserMenu.vue'
 
 const { conditions, isSourceLimitNoticeShown, submit, setSources, setPage, replacePage } =
   useSearchConditions({ refetchSearch: () => void search.refetch() })
@@ -124,6 +125,9 @@ watch(
   <SearchShell :view="view" :is-mascot-shown="isMascotShown">
     <template v-if="isChatEnabled" #chat-link>
       <ChatLink />
+    </template>
+    <template #user-menu>
+      <UserMenu app="search" :form="view === 'idle' ? 'responsive' : 'icon'" />
     </template>
     <template #search>
       <SearchForm

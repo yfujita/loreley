@@ -68,6 +68,17 @@ describe('resolveViewState(E 6.2 の写像)', () => {
     })
   })
 
+  it.each([{ isLoadingError: true, hasData: false }, { isRefetchError: true }])(
+    '理由を示せる失敗(%j)は、画面の文言の代わりに出す文言を持つ',
+    (failed) => {
+      const failureText = { title: '権限がありません', message: '管理者のロールが必要です。' }
+
+      expect(
+        resolveViewState(input({ ...failed, error: error({ entranceFailure: failureText }) })),
+      ).toMatchObject({ failureText })
+    },
+  )
+
   it('成功・0 件 → empty', () => {
     expect(resolveViewState(input({ isEmpty: true }))).toMatchObject({ kind: 'empty' })
   })

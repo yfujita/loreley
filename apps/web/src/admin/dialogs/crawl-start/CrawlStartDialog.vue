@@ -6,7 +6,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import type { JobAccepted } from '@/admin/api'
-import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
+import ConfirmDialog from '@/shared/ui/confirm-dialog/ConfirmDialog.vue'
 import OperationFailureAlert from '@/admin/dialogs/OperationFailureAlert.vue'
 import { executeLabelFor, isRefusedFailure } from '@/admin/dialogs/operationFailure'
 import { useOperationDialog } from '@/admin/dialogs/useOperationDialog'

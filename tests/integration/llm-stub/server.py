@@ -8,6 +8,7 @@
     reread       会話(history)の最後の出典の文書を読み直して回答
     read_all     検索 → 見つかった文書をすべて読み、全部を出典にする(1 件以上見つかる質問用)
     burst        1 回の応答で多数の検索を呼んで `mcp` の回数の制限に当て、lookup と同じく読んで回答
+    linger       lookup と同じで、検索の前と文書を読む前に数秒待つ(回答の途中で状態を変えるテスト用)
     echo_key     受け取った `Authorization` をエラーの文に入れて、500 を返す
     slow         lookup と同じで、回答の断片を 1 秒おきに送る
     endless      lookup と同じで、回答の断片を切断されるまで送り続ける
@@ -33,6 +34,8 @@ MARKER = re.compile(r"\s*\[stub:([a-z_]+)\]\s*")
 NUM_BURST_SEARCHES = 30
 # `mcp` の回数の枠(毎秒 2 回)が、続けて呼んだ後に 1 回分より多く戻るまでの時間。
 BURST_RECOVERY_SECONDS = 2.0
+# `linger` のテストが、Tool が呼ばれる前に、セッションを消すか `api` を止めるのに足りる時間。
+LINGER_SECONDS = 3.0
 SLOW_DELTA_INTERVAL_SECONDS = 1.0
 ENDLESS_DELTA_INTERVAL_SECONDS = 0.2
 
@@ -117,6 +120,8 @@ class Handler(BaseHTTPRequestHandler):
                 ("search_documents", {"query": query, "offset": offset})
                 for offset in range(num_searches)
             ]
+            if scenario == "linger":
+                self._wait(LINGER_SECONDS)
             self._call_tools(searches)
             return
         if len(outputs) == num_searches:
@@ -127,6 +132,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if scenario == "burst":
                 self._wait(BURST_RECOVERY_SECONDS)
+            if scenario == "linger":
+                self._wait(LINGER_SECONDS)
             self._call_tools([("get_document", {"document_id": found})], len(outputs))
             return
         self._answer_with_scenario(scenario)

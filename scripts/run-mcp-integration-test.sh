@@ -17,6 +17,7 @@
 #   LORELEY_IT_WAIT_TIMEOUT_SECS  起動後の待機の上限(秒)。既定 300
 #
 # 固定する値(テストが前提にする):
+#   公開 Origin と初期パスワード(どちらも空)・利用者とセッションの索引名(既定値)は、scripts/lib/it-common.sh が固定する。
 #   ホスト側ポート 9203(OpenSearch)・8003(mcp)、索引名 4 つ(既定値)、許可する Origin(空)、
 #   許可する Host の追加(空。compose の既定の mcp:8003 になる)、
 #   api・mcp のログレベル(INFO。負荷の確認がログを読む)、

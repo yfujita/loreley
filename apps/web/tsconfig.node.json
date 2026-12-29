@@ -17,6 +17,7 @@
     "vite.config.ts",
     "vite.search.config.ts",
     "vite.chat.config.ts",
+    "vite.account.config.ts",
     "vite.shared.ts",
     "openapi-ts.config.ts",
     "playwright.config.ts"

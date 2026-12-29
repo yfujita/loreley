@@ -24,7 +24,17 @@
 x-max-raw-bytes: &max_raw_bytes "65536"
 
 services:
+  opensearch:
+    # 本番用の compose.yaml は OpenSearch をホストに公開しない(認証がないため)。テストが実データを読み書き
+    # するためだけに、ループバックに publish する。
+    ports:
+      - "127.0.0.1:${OPENSEARCH_HOST_PORT:-9203}:9200"
+
   indexer:
+    # 本番用の compose.yaml は Indexer をホストに公開しない(認証がないため)。テストのために、ループバックに
+    # publish する。
+    ports:
+      - "127.0.0.1:${INDEXER_HOST_PORT:-8000}:8000"
     environment:
       LORELEY_INDEXER_MAX_RAW_BYTES: *max_raw_bytes
 
@@ -53,7 +63,7 @@ services:
 
   api:
     # 調査用に、ループバックへ publish する(テストは `web` 経由で呼ぶ)。本番用の compose.yaml は api を
-    # ホストに公開しない(HO-54)。認証がないため 0.0.0.0 へは公開しない。
+    # ホストに公開しない(HO-54)。テストは固定のパスワードを使い TLS もないので、0.0.0.0 へは公開しない。
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
     healthcheck:

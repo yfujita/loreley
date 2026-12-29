@@ -21,9 +21,11 @@ from loreley_api.admin.services.opensearch_request import OpenSearchRequestServi
 from loreley_api.admin.services.source_catalog import SourceCatalogService
 from loreley_api.admin.services.source_commands import SourceCommandService
 from loreley_api.admin.services.stalled_check import StalledCheck
+from loreley_api.admin.services.user_management import UserManagementService
 from loreley_api.admin.settings import AdminSettings
 from loreley_api.common.clock import Clock
 from loreley_api.common.concurrency import BlockingRunner
+from loreley_api.identity import UserAdminService
 from loreley_api.infrastructure.crawler_client import CrawlerClient
 from loreley_api.infrastructure.opensearch import (
     ClusterReader,
@@ -69,6 +71,7 @@ class AdminDependencies:
     opensearch_request: OpenSearchRequestService
     dashboard: DashboardService
     meta: MetaService
+    user_management: UserManagementService
 
 
 def build_admin_dependencies(
@@ -80,6 +83,7 @@ def build_admin_dependencies(
     crawler: CrawlerClient,
     probes: AdminProbes,
     request_relay: RequestRelay,
+    users: UserAdminService,
 ) -> AdminDependencies:
     stalled_check = StalledCheck(jobs=readers.jobs, runner=runner)
     lock_view = LockViewService(
@@ -142,4 +146,5 @@ def build_admin_dependencies(
         meta=MetaService(
             cron_timezone=settings.cron_timezone, dashboards_url=settings.dashboards_url
         ),
+        user_management=UserManagementService(users=users, sources=readers.sources, runner=runner),
     )

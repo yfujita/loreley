@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // 幅 840px 未満だけに置く上部バー(DS 5.1): ナビのドロワーを開閉するボタンとブランド。
-// MVP は認証・ユーザーメニューがなく載せる要素がないので、デスクトップではグローバルヘッダーを置かない。
-// 将来(認証 AF-23 など)に載せる要素のために、`actions` スロットを確保する。
+// デスクトップではグローバルヘッダーを置かない(利用者メニューはサイドバーの最下段)。ここでは `actions` スロットで受ける。
 import { useTemplateRef } from 'vue'
 
 import { mdiMenu } from '@/shared/theme/icons'

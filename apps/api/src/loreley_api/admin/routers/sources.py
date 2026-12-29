@@ -70,6 +70,7 @@ def create_sources_router(
             **error_responses(
                 ErrorCode.CONFIG_INVALID,
                 ErrorCode.SOURCE_ALREADY_EXISTS,
+                ErrorCode.UNAVAILABLE,
                 *CRAWLER_RELAY_ERROR_CODES,
             ),
         },

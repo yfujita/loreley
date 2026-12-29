@@ -129,13 +129,14 @@ describe('buildNavGroups(DS 5.3: meta.nav から抽出し、グループの順 �
     expect(groups).toEqual([])
   })
 
-  it('本番の route 定義と navGroups から作ると、DS 5.1・admin-view 3 章の並び(D1 | S1・J1 | X1・O1)になる', () => {
+  it('本番の route 定義と navGroups から作ると、DS 5.1・admin-view 3 章の並び(D1 | S1・J1 | X1・O1 | U1)になる', () => {
     const groups = buildNavGroups(asRoutes(routes as unknown as NavRoute[]), navGroups, OPTIONS)
 
     expect(groups.map((group) => group.items.map((item) => item.label))).toEqual([
       ['ダッシュボード'],
       ['データソース', 'ジョブ'],
       ['文書の確認', 'OpenSearch'],
+      ['ユーザー'],
     ])
     expect(groups.flatMap((group) => group.items.map((item) => item.routeName))).toEqual([
       'dashboard',
@@ -143,6 +144,7 @@ describe('buildNavGroups(DS 5.3: meta.nav から抽出し、グループの順 �
       'jobs',
       'documents',
       'opensearch',
+      'users',
     ])
   })
 })

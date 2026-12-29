@@ -14,7 +14,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 
 import { describeError } from '@/admin/api'
-import type { ViewDiagnostic } from '@/admin/lib/viewState'
+import type { FailureText, ViewDiagnostic } from '@/admin/lib/viewState'
 import { useSendOpensearchRequestMutation } from '@/admin/queries/mutations/sendOpensearchRequest'
 
 import {
@@ -50,6 +50,8 @@ export type RequestFailure = {
   attemptedAt: Date
   /** 想定外の code のときだけ(`code` と HTTP ステータス。`message` は出さない) */
   diagnostic: ViewDiagnostic | null
+  /** 理由を示せる失敗(入口の検査の拒否)の文言 */
+  failureText?: FailureText
 }
 
 export type ResultView =
@@ -137,6 +139,9 @@ export function useOpenSearchRequest() {
     failure.value = {
       attemptedAt: new Date(),
       diagnostic: description.unexpected ? description.diagnostic : null,
+      ...(description.entranceFailure !== undefined && {
+        failureText: description.entranceFailure,
+      }),
     }
     announcement.value = ''
   }

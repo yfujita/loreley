@@ -12,9 +12,11 @@ import { jobDetail, jobList } from './fixtures/jobs'
 import { meta } from './fixtures/meta'
 import { opensearch } from './fixtures/opensearch'
 import { sourceDetails, sourceList, sourceListOf, WEB_CONFIG } from './fixtures/sources'
+import { userList, userOf } from './fixtures/users'
 import type { ApiRouteKey, MockApiTable } from './mockApi'
 
-export type ScreenId = 'D1' | 'S1' | 'S2' | 'S3' | 'S4' | 'J1' | 'J2' | 'X1' | 'O1' | '404'
+export type ScreenId =
+  'D1' | 'S1' | 'S2' | 'S3' | 'S4' | 'J1' | 'J2' | 'X1' | 'O1' | 'U1' | 'U2' | 'U3' | '404'
 
 export type ScreenState = 'data' | 'empty' | 'error' | 'notfound' | 'unselected'
 
@@ -266,6 +268,47 @@ export const SCREEN_CASES: readonly ScreenCase[] = [
     path: 'opensearch',
     api: { 'GET /opensearch/cluster': UNAVAILABLE },
     ready: byTestId('o1-state-error'),
+  },
+  {
+    screen: 'U1',
+    state: 'data',
+    path: 'users',
+    api: { 'GET /users': jsonResponse(userList.normal()) },
+    ready: byTestId('u1-users-table'),
+  },
+  {
+    screen: 'U1',
+    state: 'error',
+    path: 'users',
+    api: { 'GET /users': UNAVAILABLE },
+    ready: byTestId('u1-state-error'),
+  },
+  {
+    screen: 'U2',
+    state: 'data',
+    path: 'users/new',
+    api: { 'GET /sources': jsonResponse(sourceList.normal()) },
+    ready: byTestId('user-form-source-demo-handbook'),
+  },
+  {
+    screen: 'U3',
+    state: 'data',
+    path: 'users/tanaka',
+    api: {
+      'GET /users/tanaka': jsonResponse(userOf()),
+      'GET /sources': jsonResponse(sourceList.normal()),
+    },
+    ready: byTestId('user-form-source-demo-handbook'),
+  },
+  {
+    screen: 'U3',
+    state: 'notfound',
+    path: 'users/nobody',
+    api: {
+      'GET /users/nobody': apiErrorResponse(404, 'user_not_found'),
+      'GET /sources': jsonResponse(sourceList.normal()),
+    },
+    ready: byTestId('u3-state-notfound'),
   },
   {
     screen: '404',

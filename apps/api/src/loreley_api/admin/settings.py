@@ -9,7 +9,7 @@ class AdminSettings:
     # `/healthz` を確認する。操作の呼び出しに使う Crawler の URL は `CrawlerClientConfig` が持つ。
     crawler_url: str
     indexer_url: str
-    # `web` コンテナ(Nginx)の接続先。EP-13 が `/admin/` を確認する(同じ形)。
+    # `web` コンテナ(Nginx)の接続先。EP-13 が `/healthz` を確認する(同じ形)。
     web_url: str
     # 任意コンポーネントの確認先(完全な URL)。`None` は未設定(`not_configured`)。
     dashboards_health_url: str | None

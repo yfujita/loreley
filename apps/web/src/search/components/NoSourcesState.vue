@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// データソースが未登録のときの状態ブロック(UI 5.8)。未入力の案内の代わりに出す。Admin への導線は出さない。
+// 閲覧できるデータソースがないときの状態ブロック(UI 5.8)。未入力の案内の代わりに出す。Admin への導線は出さない。
+// データソースが未登録の場合と、区別しない(認証の設計 11 章)。
 import StateIllustration from '@/shared/ui/StateIllustration.vue'
 import { mdiDatabaseOutline } from '@/shared/theme/icons'
 import StateBlock from '@/shared/ui/StateBlock.vue'
@@ -9,8 +10,8 @@ import StateBlock from '@/shared/ui/StateBlock.vue'
   <StateBlock
     kind="empty"
     class="no-sources"
-    title="検索できるデータソースがまだありません"
-    message="データソースが登録され、文書の取り込みが終わると、ここで検索できるようになります。登録は管理者が行います。"
+    title="閲覧できるデータソースがありません"
+    message="必要なら管理者に依頼してください。"
     data-testid="q1-state-no-sources"
   >
     <template #illustration>

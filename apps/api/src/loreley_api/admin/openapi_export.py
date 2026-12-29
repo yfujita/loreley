@@ -27,6 +27,7 @@ from loreley_api.admin.dependencies import (
 from loreley_api.admin.settings import AdminSettings
 from loreley_api.common.clock import SystemClock
 from loreley_api.common.concurrency import BlockingRunner
+from loreley_api.identity import UserAdminService
 from loreley_api.infrastructure.crawler_client import CrawlerClient
 from loreley_api.infrastructure.opensearch import (
     ClusterReader,
@@ -85,6 +86,7 @@ def _build_unconnected_dependencies() -> AdminDependencies:
             opensearch=cast(OpenSearchHealthCheck, unconnected),
         ),
         request_relay=cast(RequestRelay, unconnected),
+        users=cast(UserAdminService, unconnected),
     )
 
 

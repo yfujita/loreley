@@ -46,14 +46,14 @@ describe('statusMaps(DS 4.1)', () => {
     expect(new Set(icons).size).toBe(3)
   })
 
-  it('塗りなし(枠線のみ)は「失敗(ロック解放済み)」と「未設定」', () => {
+  it('塗りなし(枠線のみ)は「失敗(ロック解放済み)」「未設定」とユーザーの「無効」', () => {
     const outlined = kinds.flatMap((kind) =>
       Object.entries(statusMaps[kind])
         .filter(([, entry]) => 'outlined' in entry && entry.outlined === true)
         .map(([value]) => `${kind}:${value}`),
     )
 
-    expect(outlined).toEqual(['job:failed_lock_released', 'health:not_configured'])
+    expect(outlined).toEqual(['job:failed_lock_released', 'health:not_configured', 'user:disabled'])
   })
 
   it('文書の状態(Search View)は extract_failed の 1 行だけ。indexed と未知の値は表に持たない(タグを描かない)', () => {

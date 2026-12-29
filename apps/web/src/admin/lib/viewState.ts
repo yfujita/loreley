@@ -30,7 +30,11 @@ export type ViewState = {
   canRetry: boolean
   /** 想定外のエラーのときだけ。code と HTTP ステータス */
   diagnostic: ViewDiagnostic | null
+  /** 画面ごとの文言の代わりに出す、失敗の理由(入口の検査の拒否)。エラー・stale のときだけ */
+  failureText?: FailureText
 }
+
+export type FailureText = { title: string; message: string }
 
 /** `describeError` の結果のうち、状態の決定に使う部分。lib は `admin/api` の値を import できないので、構造で受ける。 */
 export type DescribedReadError = {
@@ -38,6 +42,7 @@ export type DescribedReadError = {
   retryable: boolean
   unexpected: boolean
   diagnostic: ViewDiagnostic
+  entranceFailure?: FailureText
 }
 
 export type ViewStateInput = {
@@ -78,11 +83,14 @@ export function resolveViewState(input: ViewStateInput): ViewState {
   if (input.invalidPathId === true || input.error?.notFound === true) {
     return { ...base, kind: 'notfound', isRefreshing: false, diagnostic: null }
   }
-  if (input.isLoadingError) {
-    return { ...base, kind: 'error', canRetry: input.error?.retryable ?? true }
-  }
-  if (input.isRefetchError) {
-    return { ...base, kind: 'stale', canRetry: input.error?.retryable ?? true }
+  if (input.isLoadingError || input.isRefetchError) {
+    const entranceFailure = input.error?.entranceFailure
+    return {
+      ...base,
+      kind: input.isLoadingError ? 'error' : 'stale',
+      canRetry: input.error?.retryable ?? true,
+      ...(entranceFailure !== undefined && { failureText: entranceFailure }),
+    }
   }
   if (input.isLoading) {
     return { ...base, kind: 'loading', diagnostic: null }

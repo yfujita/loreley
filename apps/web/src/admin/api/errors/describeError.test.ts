@@ -13,6 +13,9 @@ const ALL_WRITE_OPERATIONS: WriteOperation[] = [
   'startCrawl',
   'cancelJob',
   'releaseLock',
+  'createUser',
+  'updateUser',
+  'setUserPassword',
 ]
 const SAVE_OPERATIONS: WriteOperation[] = ['registerSource', 'updateSource']
 const DIALOG_OPERATIONS: WriteOperation[] = [
@@ -20,6 +23,7 @@ const DIALOG_OPERATIONS: WriteOperation[] = [
   'startCrawl',
   'cancelJob',
   'releaseLock',
+  'setUserPassword',
 ]
 
 function apiError(
@@ -161,6 +165,17 @@ describe('書き込み: 結果不明(E 6.5)', () => {
         target: 'form-alert',
         outcomeUnknown: true,
         resendSafe: true,
+      })
+    },
+  )
+
+  it.each(['createUser', 'updateUser'] as const)(
+    '%s はフォーム上部に出すが、再送の導線は持たない',
+    (operation) => {
+      expect(describeError({ kind: 'timeout' }, { operation })).toMatchObject({
+        target: 'form-alert',
+        outcomeUnknown: true,
+        resendSafe: false,
       })
     },
   )
@@ -500,7 +515,7 @@ describe('書き込み: 項目別エラー(S3・S4。E 6.3・6.4)', () => {
   })
 })
 
-describe('全 21 code × 読み取り・書き込み', () => {
+describe('全 28 code × 読み取り・書き込み', () => {
   const ALL_CODES: KnownErrorCode[] = [...ADMIN_ERROR_CODES, ...COMMON_ERROR_CODES]
 
   it.each(ALL_CODES)(
@@ -514,7 +529,7 @@ describe('全 21 code × 読み取り・書き込み', () => {
     },
   )
 
-  it('読み取りで「見つかりません」になる code は 4 種だけ', () => {
+  it('読み取りで「見つかりません」になる code は 5 種だけ', () => {
     const notFound = ALL_CODES.filter((code) => describeError(apiError(code), READ).notFound)
 
     expect([...notFound].sort()).toEqual([
@@ -522,6 +537,7 @@ describe('全 21 code × 読み取り・書き込み', () => {
       'job_not_found',
       'not_found',
       'source_config_not_found',
+      'user_not_found',
     ])
   })
 
@@ -541,8 +557,8 @@ describe('全 21 code × 読み取り・書き込み', () => {
   })
 })
 
-// E 6.3 の表からの手書きの期待値(実装のコピーにしない)。21 code × {読み取り・フォーム(S3 の保存)・ダイアログ(DLG-1 の起動)}。
-describe('21 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
+// E 6.3 の表からの手書きの期待値(実装のコピーにしない)。28 code × {読み取り・フォーム(S3 の保存)・ダイアログ(DLG-1 の起動)}。
+describe('28 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
   const FORM: ErrorContext = { operation: 'registerSource' }
   const DIALOG: ErrorContext = { operation: 'startCrawl' }
 
@@ -567,7 +583,7 @@ describe('21 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
   const formAlert = (unexpected = false): Expected => alertError(unexpected, 'form-alert')
 
   const ROWS: Row[] = [
-    // ── Admin 固有 15 種
+    // ── Admin 固有の code
     {
       code: 'config_invalid',
       status: 400,
@@ -681,7 +697,57 @@ describe('21 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
       form: { target: 'form-alert', variant: 'warning', unexpected: false },
       dialog: { target: 'dialog-alert', variant: 'warning', unexpected: false },
     },
-    // ── 共通 6 種
+    {
+      code: 'user_not_found',
+      status: 404,
+      read: { notFound: true, unexpected: false },
+      form: formAlert(),
+      dialog: alertError(),
+    },
+    {
+      code: 'username_taken',
+      status: 409,
+      read: { notFound: false, unexpected: true },
+      form: { target: 'field', variant: 'error', unexpected: false },
+      dialog: alertError(),
+    },
+    {
+      code: 'version_conflict',
+      status: 409,
+      read: { notFound: false, unexpected: true },
+      form: { target: 'form-alert', variant: 'warning', unexpected: false },
+      dialog: { target: 'dialog-alert', variant: 'warning', unexpected: false },
+    },
+    {
+      code: 'cannot_modify_self',
+      status: 409,
+      read: { notFound: false, unexpected: true },
+      form: formAlert(),
+      dialog: alertError(),
+    },
+    // ── 入口の検査(認証の設計 5.4)
+    {
+      code: 'forbidden',
+      status: 403,
+      read: { notFound: false, unexpected: false },
+      form: formAlert(),
+      dialog: alertError(),
+    },
+    {
+      code: 'origin_not_allowed',
+      status: 403,
+      read: { notFound: false, unexpected: false },
+      form: formAlert(),
+      dialog: alertError(),
+    },
+    {
+      code: 'setup_incomplete',
+      status: 503,
+      read: { notFound: false, unexpected: false },
+      form: { target: 'form-alert', variant: 'warning', unexpected: false },
+      dialog: { target: 'dialog-alert', variant: 'warning', unexpected: false },
+    },
+    // ── 共通の code
     {
       code: 'invalid_request',
       status: 400,
@@ -736,7 +802,7 @@ describe('21 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
       ...(row.details !== undefined && { details: row.details }),
     })
 
-  it('表は 21 code を過不足なく持つ', () => {
+  it('表は 28 code を過不足なく持つ', () => {
     expect(ROWS.map((row) => row.code).sort()).toEqual(
       [...ADMIN_ERROR_CODES, ...COMMON_ERROR_CODES].sort(),
     )
@@ -785,6 +851,24 @@ describe('21 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
       )
     },
   )
+
+  it.each([
+    ['forbidden', 403, 'この操作を行う権限がありません'],
+    ['origin_not_allowed', 403, 'この URL からは操作できません'],
+    ['setup_incomplete', 503, '初期設定が完了していません'],
+  ])('%s は、読み取りでも書き込みでも理由の文言を持つ', (code, status, title) => {
+    for (const context of [READ, FORM, DIALOG]) {
+      const description = describeError(apiError(code, { status }), context)
+
+      expect(description.entranceFailure?.title).toBe(title)
+    }
+  })
+
+  it('入口の検査でない code は、理由の文言を持たない', () => {
+    expect(describeError(apiError('unavailable', { status: 503 }), READ)).not.toHaveProperty(
+      'entranceFailure',
+    )
+  })
 
   describe('未知の code', () => {
     it.each([

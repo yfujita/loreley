@@ -136,6 +136,9 @@ class RequestRefusal(StrEnum):
     """配信を始める前の失敗(CA 3.1 と、共通の code)。"""
 
     INVALID_REQUEST = "invalid_request"
+    UNAUTHENTICATED = "unauthenticated"
+    PASSWORD_CHANGE_REQUIRED = "password_change_required"
+    UNAVAILABLE = "unavailable"
     ORIGIN_NOT_ALLOWED = "origin_not_allowed"
     HOST_NOT_ALLOWED = "host_not_allowed"
     LLM_DESTINATION_CHANGED = "llm_destination_changed"
@@ -146,9 +149,12 @@ class RequestRefusal(StrEnum):
     INTERNAL_ERROR = "internal_error"
 
 
-# code → (HTTP ステータス, message)。どれも、同じ要求を送り直しても通らない。
+# code → (HTTP ステータス, message)。
 _REFUSALS: dict[RequestRefusal, tuple[int, str]] = {
     RequestRefusal.INVALID_REQUEST: (400, "the request is invalid"),
+    RequestRefusal.UNAUTHENTICATED: (401, "authentication is required"),
+    RequestRefusal.PASSWORD_CHANGE_REQUIRED: (403, "the password must be changed"),
+    RequestRefusal.UNAVAILABLE: (503, "the service is temporarily unavailable"),
     RequestRefusal.ORIGIN_NOT_ALLOWED: (403, "the origin is not allowed"),
     RequestRefusal.HOST_NOT_ALLOWED: (421, "the host is not allowed"),
     RequestRefusal.LLM_DESTINATION_CHANGED: (409, "the language model destination has changed"),
@@ -158,6 +164,8 @@ _REFUSALS: dict[RequestRefusal, tuple[int, str]] = {
     RequestRefusal.HTTP_ERROR: (400, "the request failed"),
     RequestRefusal.INTERNAL_ERROR: (500, "an internal error occurred"),
 }
+# ほかは、同じ要求を送り直しても通らない。
+_RETRYABLE_REFUSALS = frozenset({RequestRefusal.UNAVAILABLE})
 
 
 class RequestRefusedError(Exception):
@@ -169,5 +177,5 @@ class RequestRefusedError(Exception):
 def refusal_response_parts(code: RequestRefusal) -> tuple[int, dict[str, object]]:
     """HTTP ステータスと、本文(A 5.2 の形)。"""
     status, message = _REFUSALS[code]
-    body = ErrorBody(code=code, message=message, retryable=False)
+    body = ErrorBody(code=code, message=message, retryable=code in _RETRYABLE_REFUSALS)
     return status, {"error": body.model_dump()}

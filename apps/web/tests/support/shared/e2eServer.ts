@@ -18,3 +18,7 @@ export const E2E_SEARCH_BASE_URL = `http://localhost:${E2E_SEARCH_PORT}/search/`
 /** Chat View の dev サーバー(`npm run dev:chat`)。 */
 export const E2E_CHAT_PORT = 15175
 export const E2E_CHAT_BASE_URL = `http://localhost:${E2E_CHAT_PORT}/chat/`
+
+/** `/account/`(ログインなど)の dev サーバー(`npm run dev:account`)。 */
+export const E2E_ACCOUNT_PORT = 15176
+export const E2E_ACCOUNT_BASE_URL = `http://localhost:${E2E_ACCOUNT_PORT}/account/`

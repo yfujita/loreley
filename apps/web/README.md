@@ -1,14 +1,17 @@
 # web
 
-Loreley の Web UI。Vue 3 + Vuetify 4 + Vite の 3 つの SPA を持つ。
+Loreley の Web UI。Vue 3 + Vuetify 4 + Vite の 4 つの SPA を持つ。
 
-| アプリ                            | 配信するパス | ソースと Vite の設定                                 | 呼ぶ API                                                            |
-| --------------------------------- | ------------ | ---------------------------------------------------- | ------------------------------------------------------------------- |
-| Admin View(管理者向けの管理画面)  | `/admin/`    | `src/admin/`(入口は `src/main.ts`)・`vite.config.ts` | Admin API(`/api/admin/v1/`)                                         |
-| Search View(利用者向けの検索画面) | `/search/`   | `src/search/`・`vite.search.config.ts`               | Search API(`/api/search/v1/`)と、Chat の状態(`/api/chat/v1/status`) |
-| Chat View(質問に回答する画面)     | `/chat/`     | `src/chat/`・`vite.chat.config.ts`                   | Chat API(`/api/chat/v1/`)と、Search API のデータソースの一覧        |
+| アプリ                                          | 配信するパス | ソースと Vite の設定                                 | 呼ぶ API                                                            |
+| ----------------------------------------------- | ------------ | ---------------------------------------------------- | ------------------------------------------------------------------- |
+| Admin View(管理者向けの管理画面)                | `/admin/`    | `src/admin/`(入口は `src/main.ts`)・`vite.config.ts` | Admin API(`/api/admin/v1/`)                                         |
+| Search View(利用者向けの検索画面)               | `/search/`   | `src/search/`・`vite.search.config.ts`               | Search API(`/api/search/v1/`)と、Chat の状態(`/api/chat/v1/status`) |
+| Chat View(質問に回答する画面)                   | `/chat/`     | `src/chat/`・`vite.chat.config.ts`                   | Chat API(`/api/chat/v1/`)と、Search API のデータソースの一覧        |
+| account(ログイン・パスワード変更・API トークン) | `/account/`  | `src/account/`・`vite.account.config.ts`             | Auth API(`/api/auth/v1/`)                                           |
 
-`web` コンテナは 3 つを配信し、`/` は `/search/` に 302 する(下の「[`web` コンテナ](#web-コンテナdocker-ビルド)」)。
+`web` コンテナは 4 つを配信し、`/` は `/search/` に 302 する(下の「[`web` コンテナ](#web-コンテナdocker-ビルド)」)。
+
+`/search/`・`/chat/`・`/admin/` はログインが要る。全 View の利用者メニュー(`shared/ui/UserMenu.vue`)は `GET /api/auth/v1/me` を読み、API が 401・要変更の 403 を返したら、`/account/` へページごと移る(`shared/api/authRedirect.ts`)。Auth API は OpenAPI がないので、型と呼び出しは手書き(`shared/api/authApi.ts`・`account/api/`)。別のタブで利用者が替わったら、ログイン画面以外の各画面は読み直す(`shared/api/tabUser.ts`。認証の設計 11 章)。
 
 Admin View の画面は 9 つ(ダッシュボード D1、データソース一覧 S1・詳細 S2・登録 S3・編集 S4、ジョブ一覧 J1・詳細 J2、文書確認 X1、OpenSearch 状態 O1。記号は `docs/v0.x/ui-design/admin-view-v0.1.md` の画面一覧による)と、SPA 内の 404。
 
@@ -29,7 +32,8 @@ npm ci                  # 依存のインストール(package-lock.json どお�
 npm run dev             # 開発サーバー: http://localhost:5173/admin/(API は compose の web へ転送。下の「開発サーバーの /api の転送先」)
 npm run dev:search      # Search View の開発サーバー: http://localhost:5174/search/(5173 と同時に起動できる。転送先は同じ)
 npm run dev:chat        # Chat View の開発サーバー: http://localhost:5175/chat/(Chat API の転送先は別に指定する)
-npm run build           # 型検査 → Admin の vite build(dist/。index.html は直下)→ Search(dist-search/)→ Chat(dist-chat/)
+npm run dev:account     # ログインなどの画面の開発サーバー: http://localhost:5176/account/login
+npm run build           # 型検査 → Admin の vite build(dist/。index.html は直下)→ Search(dist-search/)→ Chat(dist-chat/)→ account(dist-account/)
 npm run preview         # dist/ の確認
 npm run typecheck       # vue-tsc による型検査(src・tests・設定ファイルの 3 つの tsconfig)
 npm run lint            # ESLint(依存ルールの検査を含む)
@@ -50,7 +54,7 @@ npm run gen:api:check   # 生成物が最新かの検査
 
 変更後は次の順で通す(短時間で終わるものを先に、E2E を最後に置く)。`build` は `typecheck` を含む。最後は全件ではなく**変更範囲に応じた E2E**(下の「E2E の実行範囲」)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。全件の E2E は CI が担う(Web を変更した PR、定期実行、手動実行。[ルート README の「CI」](../../README.md#ci))ので、ローカルでは通常行わない。
 
-前提: `uv`(`gen:api:check` が `apps/api` の Python 環境で OpenAPI を書き出す)/ `npx playwright install chromium`(E2E の初回。下の「テスト」)/ ポート 15173・15174・15175 が空いていること(E2E は Admin・Search・Chat の専用ポート固定で、どれかが使用中だと起動に失敗する)。
+前提: `uv`(`gen:api:check` が `apps/api` の Python 環境で OpenAPI を書き出す)/ `npx playwright install chromium`(E2E の初回。下の「テスト」)/ ポート 15173・15174・15175・15176 が空いていること(E2E は Admin・Search・Chat・account の専用ポート固定で、どれかが使用中だと起動に失敗する)。
 
 ```sh
 npm run gen:api:check && npm run typecheck && npm run lint && npm run format:check \
@@ -70,20 +74,21 @@ npx playwright test tests/e2e/admin/jobs/    # 変更範囲に応じた E2E(例�
 ## テスト
 
 - **Vitest**(`npm run test`): jsdom 環境、タイムゾーンは `Asia/Tokyo`。`src/**/*.test.ts` と `tests/support/**/*.test.ts` が対象。単体・コンポーネント・契約(コミット済みの OpenAPI と手書きの応答の型の表の整合)のテスト。絞り込みは `npm run test -- src/admin/router`、`npm run test -- -t "テスト名の一部"`。
-- **Playwright**(`npm run test:e2e`): `tests/e2e/` は**モック E2E**。実バックエンドに接続するスモークテスト(`tests/real-backend/`)は設定が別で、`npm run test:e2e` には含まれない(下の「[実バックエンドのスモークテスト](#実バックエンドのスモークテスト)」)。Chromium のみ。**API はすべてモック**(`tests/support/admin/mockApi.ts`・`tests/support/search/mockApi.ts`・`tests/support/chat/mockApi.ts`)し、モックしていない `/api/` への要求は失敗として報告する。dev サーバーを 3 つ、E2E 専用ポートで自動起動する。Admin は 15173(`npm run dev`。`/admin/`)、Search は 15174(`npm run dev:search`。`/search/`)、Chat は 15175(`npm run dev:chat`。`/chat/`)(`playwright.config.ts` の配列の `webServer`・`tests/support/shared/e2eServer.ts`。手動確認用の 5173〜5175 のサーバーは再利用しない。`/api` と `/api/chat` の転送先も届かない値にしてある)。`webServer` はトップレベルだけの設定なので、1 つのアプリの E2E だけ(パスや `--project` で絞った実行)でも 3 つとも起動し、`globalSetup.ts` が全部を温める(起動の時間と失敗する箇所が増える)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。通常は変更範囲だけを実行する(下の「E2E の実行範囲」)。CI(`CI` 環境変数あり)のときだけ、`playwright.config.ts` が `retries: 2`(リトライで成功したテストは flaky として集計)と blob reporter を使う。ローカルは、失敗を隠さないよう、リトライなし・`list` reporter。
+- **Playwright**(`npm run test:e2e`): `tests/e2e/` は**モック E2E**。実バックエンドに接続するスモークテスト(`tests/real-backend/`)は設定が別で、`npm run test:e2e` には含まれない(下の「[実バックエンドのスモークテスト](#実バックエンドのスモークテスト)」)。Chromium のみ。**API はすべてモック**(`tests/support/admin/mockApi.ts`・`tests/support/search/mockApi.ts`・`tests/support/chat/mockApi.ts`・`tests/support/account/mockApi.ts`)し、モックしていない `/api/` への要求は失敗として報告する。dev サーバーを 4 つ、E2E 専用ポートで自動起動する。Admin は 15173(`npm run dev`。`/admin/`)、Search は 15174(`npm run dev:search`。`/search/`)、Chat は 15175(`npm run dev:chat`。`/chat/`)、account は 15176(`npm run dev:account`。`/account/`)(`playwright.config.ts` の配列の `webServer`・`tests/support/shared/e2eServer.ts`。手動確認用の 5173〜5176 のサーバーは再利用しない。`/api` と `/api/chat` の転送先も届かない値にしてある)。`webServer` はトップレベルだけの設定なので、1 つのアプリの E2E だけ(パスや `--project` で絞った実行)でも 4 つとも起動し、`globalSetup.ts` が全部を温める(起動の時間と失敗する箇所が増える)。全件(`npm run test:e2e`)は約 18 分(過去の計測)かかる。通常は変更範囲だけを実行する(下の「E2E の実行範囲」)。CI(`CI` 環境変数あり)のときだけ、`playwright.config.ts` が `retries: 2`(リトライで成功したテストは flaky として集計)と blob reporter を使う。ローカルは、失敗を隠さないよう、リトライなし・`list` reporter。利用者メニューが読む `GET /api/auth/v1/me` は、`tests/support/shared/e2eTest.ts` が全テストに「管理者でログイン済み」を返す(変えるテストは、後から `page.route` を登録する)。
 
-spec の置き場(`tests/e2e/`。`globalSetup.ts` は直下で、3 つの dev サーバーの暖機):
+spec の置き場(`tests/e2e/`。`globalSetup.ts` は直下で、4 つの dev サーバーの暖機):
 
-| ディレクトリ      | 内容                                                                                                                                                                                                                                                                                                                             | tests(2026-12-12 時点の目安。正確な件数は `--list` で確認する) |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `admin/<機能>/`   | Admin View の画面・機能ごとの spec。機能は `smoke`・`shell`・`dashboard`・`sources`・`jobs`・`documents`・`opensearch`・`cross-cutting`・`api-client`                                                                                                                                                                            | 715(33 files)                                                  |
-| `infrastructure/` | E2E の基盤そのものの確認(API モックの動作、未モックの `/api/` の検出、タイムゾーン)。Admin API のモックの確認を含み、`tests/support/admin/`(`blankPage.ts`・`apiErrors.ts`・`mockApi.ts`・`fixtures/`)を使う                                                                                                                     | 14(2 files)                                                    |
-| `search/`         | Search View の spec。プロジェクト `search-chromium`(`baseURL` は `http://localhost:15174/search/`)で実行する。Admin のプロジェクト `chromium` は `testIgnore` で `search/`・`chat/` を除く。入口と未知のパス・検索フォームと画面の形・データソースの絞り込み・結果の表示と状態・本文プレビュー・幅ごとの配置・Chat View への導線 | 89(7 files)                                                    |
-| `chat/`           | Chat View の spec。プロジェクト `chat-chromium`(`baseURL` は `http://localhost:15175/chat/`)で実行する。質問から出典まで・追加の質問・中止・画面の各状態・送り先の変更・外部への要求が 0 件・幅ごとの配置・スクロール・データソースの絞り込み                                                                                    | 44(4 files。2026-12-28 時点)                                   |
+| ディレクトリ      | 内容                                                                                                                                                                                                                                                                                                                                         | tests(2026-12-12 時点の目安。正確な件数は `--list` で確認する) |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `admin/<機能>/`   | Admin View の画面・機能ごとの spec。機能は `smoke`・`shell`・`dashboard`・`sources`・`jobs`・`documents`・`opensearch`・`cross-cutting`・`api-client`                                                                                                                                                                                        | 715(33 files)                                                  |
+| `infrastructure/` | E2E の基盤そのものの確認(API モックの動作、未モックの `/api/` の検出、タイムゾーン)。Admin API のモックの確認を含み、`tests/support/admin/`(`blankPage.ts`・`apiErrors.ts`・`mockApi.ts`・`fixtures/`)を使う                                                                                                                                 | 14(2 files)                                                    |
+| `search/`         | Search View の spec。プロジェクト `search-chromium`(`baseURL` は `http://localhost:15174/search/`)で実行する。Admin のプロジェクト `chromium` は `testIgnore` で `search/`・`chat/`・`account/` を除く。入口と未知のパス・検索フォームと画面の形・データソースの絞り込み・結果の表示と状態・本文プレビュー・幅ごとの配置・Chat View への導線 | 89(7 files)                                                    |
+| `chat/`           | Chat View の spec。プロジェクト `chat-chromium`(`baseURL` は `http://localhost:15175/chat/`)で実行する。質問から出典まで・追加の質問・中止・画面の各状態・送り先の変更・外部への要求が 0 件・幅ごとの配置・スクロール・データソースの絞り込み                                                                                                | 44(4 files。2026-12-28 時点)                                   |
+| `account/`        | `/account/` の画面の spec。プロジェクト `account-chromium`(`baseURL` は `http://localhost:15176/account/`)で実行する。ログインと戻り先・パスワード変更・API トークン・幅ごとの配置                                                                                                                                                           | 15(3 files。2026-12-29 時点)                                   |
 
 `jobs`(139)・`sources`(116)・`documents`(76)は、describe 単位で複数の spec に分けてある(`jobsList.spec.ts`・`jobDetailPolling.spec.ts` など)。分割した機能で複数の spec が使うヘルパーは `<機能>Helpers.ts`(`jobsHelpers.ts` など。`*.spec.ts` ではないのでテスト対象にならない)に置く。
 
-絞り込みは Playwright 標準のパス指定と `-g` だけで行う(機能単位の projects や専用の npm script は追加していない。`playwright.config.ts` の project はアプリごとの `chromium`(Admin。`admin/`・`infrastructure/`)・`search-chromium`(Search。`search/`)・`chat-chromium`(Chat。`chat/`)の 3 つ)。すべて `apps/web` で実行する。実行前に件数だけ確かめるときは、同じ引数に `--list` を付ける。
+絞り込みは Playwright 標準のパス指定と `-g` だけで行う(機能単位の projects や専用の npm script は追加していない。`playwright.config.ts` の project はアプリごとの `chromium`(Admin。`admin/`・`infrastructure/`)・`search-chromium`(Search。`search/`)・`chat-chromium`(Chat。`chat/`)・`account-chromium`(account。`account/`)の 4 つ)。すべて `apps/web` で実行する。実行前に件数だけ確かめるときは、同じ引数に `--list` を付ける。
 
 ```sh
 npx playwright install chromium                                  # 初回だけ。ブラウザが未導入のとき
@@ -115,7 +120,7 @@ npx playwright test tests/e2e/infrastructure/ --list             # 実行せず�
 
 E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対応する範囲だけを実行する。全件の実行は CI(GitHub Actions)が担う。Web を変更した PR(`apps/web/**`。`.md` だけの変更を除く。`.github/**` など、影響範囲を限定できない変更も全件になる)、定期実行(毎日 2:15 JST)、手動実行で、全件を 4 シャードに分けて実行する。詳細は[ルート README の「CI」](../../README.md#ci)。
 
-ローカルでは、共通基盤の変更(表の「全件」の行。影響範囲を限定できない変更)でも全件は実行せず、`admin/` 全体と `infrastructure/` と `search/` と `chat/` を実行して、全件は PR の CI(`ci-result`)で確かめる(`.claude/rules/e2e-testing.md` の方針)。全件をローカルで実行したいとき、範囲に迷うときは、ユーザーに確認する。
+ローカルでは、共通基盤の変更(表の「全件」の行。影響範囲を限定できない変更)でも全件は実行せず、`admin/` 全体と `infrastructure/` と `search/` と `chat/` と `account/` を実行して、全件は PR の CI(`ci-result`)で確かめる(`.claude/rules/e2e-testing.md` の方針)。全件をローカルで実行したいとき、範囲に迷うときは、ユーザーに確認する。
 
 原則:
 
@@ -147,18 +152,19 @@ E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対
 | `tests/support/search/` の E2E で使うファイル                                                                                                                                                                                                                                                                                                                                                                                           | `search/`                                                                                                                                                                                                                                                                           |
 | `src/chat/**`・`vite.chat.config.ts`                                                                                                                                                                                                                                                                                                                                                                                                    | `chat/`                                                                                                                                                                                                                                                                             |
 | `tests/e2e/chat/**`(spec)、`tests/support/chat/` の E2E で使うファイル                                                                                                                                                                                                                                                                                                                                                                  | `chat/`(spec だけならその spec)                                                                                                                                                                                                                                                     |
-| **全件**: `src/shared/**`・`src/main.ts`・`src/admin/app/**`・`tests/support/shared/` の E2E で使うファイル(`e2eTest.ts`・`unmockedApi.ts`・`e2eServer.ts`・`browser.ts`・`layout.ts`)・`playwright.config.ts`・`tests/e2e/globalSetup.ts`・`vite.config.ts`・`vite.shared.ts`(3 つのアプリのビルド・dev サーバーの共通部分)・`package.json`・`package-lock.json`(依存)                                                                 | ローカル: `admin/` 全体 + `infrastructure/` + `search/` + `chat/`(全件は PR の CI で確かめる)                                                                                                                                                                                       |
+| `src/account/**`・`vite.account.config.ts`・`tests/e2e/account/**`・`tests/support/account/`                                                                                                                                                                                                                                                                                                                                            | `account/`(spec だけならその spec)                                                                                                                                                                                                                                                  |
+| **全件**: `src/shared/**`・`src/main.ts`・`src/admin/app/**`・`tests/support/shared/` の E2E で使うファイル(`e2eTest.ts`・`unmockedApi.ts`・`e2eServer.ts`・`browser.ts`・`layout.ts`)・`playwright.config.ts`・`tests/e2e/globalSetup.ts`・`vite.config.ts`・`vite.shared.ts`(4 つのアプリのビルド・dev サーバーの共通部分)・`package.json`・`package-lock.json`(依存)                                                                 | ローカル: `admin/` 全体 + `infrastructure/` + `search/` + `chat/` + `account/`(全件は PR の CI で確かめる)                                                                                                                                                                          |
 | Vitest だけの変更(`*.test.ts`、Vitest 用の support。`tests/support/shared/` の `queryTesting.ts`・`resizeObserverStub.ts`・`openApiContract.ts`・`mountWithVuetify.ts`・`sourceOptions.ts`・`unmockedApi.test.ts` と、`tests/support/admin/` の `mount.ts`・`composableTesting.ts`・`fetchStub.ts`・`routeStubs.ts`・`viewStates.ts`・`sourceFormPages.ts`・`sourceFormValues.ts` を含む。E2E から使われていないことは grep で確認する) | E2E は不要(`npm run test`)                                                                                                                                                                                                                                                          |
 
 実行上の注意:
 
-- 同時に実行するのは 1 本だけ(ポート 15173(Admin)・15174(Search)・15175(Chat)固定・既存サーバーの再利用なし)。どれかが使用中なら、止めずに使用元を確かめる。
+- 同時に実行するのは 1 本だけ(ポート 15173(Admin)・15174(Search)・15175(Chat)・15176(account)固定・既存サーバーの再利用なし)。どれかが使用中なら、止めずに使用元を確かめる。
 - E2E は Docker を使わない。結合テスト(`tests/integration/`。9203・8000・8001)とは別物で、他のコンテナは止めない。
 - 範囲を決めたら、`--list` で選択された件数を確かめてから実行するとよい。
 
 ## 実バックエンドのスモークテスト
 
-`tests/real-backend/` は、compose で起動した実際のスタック(`web`(Nginx)→ `api` → `crawler` / `indexer` → OpenSearch、Chat は `web` → `chat` → `mcp` → `api`、Chat View のデータソースの一覧は `web` → `api`)に Chromium から接続して、Admin View の主要な画面と Chat View が実データで動くことを確かめるスモークテスト(12 件。Admin View が 10 件、Chat View が 2 件)。Chat の LLM はスタブ(`tests/integration/llm-stub`)で、実際の LLM は呼ばない。
+`tests/real-backend/` は、compose で起動した実際のスタック(`web`(Nginx)→ `api` → `crawler` / `indexer` → OpenSearch、Chat は `web` → `chat` → `mcp` → `api`、Chat View のデータソースの一覧は `web` → `api`)に Chromium から接続して、ログインと閲覧権限、Admin View の主要な画面、Chat View が実データで動くことを確かめるスモークテスト(14 件。ログインの準備が 1 件、Admin View が 11 件、Chat View が 2 件)。Chat の LLM はスタブ(`tests/integration/llm-stub`)で、実際の LLM は呼ばない。
 
 - モック E2E(`tests/e2e/`)との違い: モック E2E は API をモックし、dev サーバー上で画面の振る舞いを網羅的に確かめる。スモークは、ビルドした `web` と実 API をつないだときに主要な流れが動くことだけを確かめる
 - API の結合テスト(`tests/integration/api/`)との違い: 結合テストは pytest で API を直接呼び、ブラウザ・Nginx・画面を通らない
@@ -176,7 +182,7 @@ E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対
 リポジトリのルートで実行する。スクリプトが、スタックの起動(`up -d --build`)、healthy になるまでの待機、Playwright、後始末(`down -v` と `tests/integration/admin-real-backend/data/` の削除)までを行う。
 
 ```sh
-scripts/run-admin-real-backend-test.sh                     # 全件(12 件)
+scripts/run-admin-real-backend-test.sh                     # 全件(14 件)
 scripts/run-admin-real-backend-test.sh documents           # spec のファイル名で絞る(apps/web からの相対パスか、その一部)
 scripts/run-admin-real-backend-test.sh dashboard sources   # 複数の spec
 scripts/run-admin-real-backend-test.sh -g "題名の一部"      # 題名で絞る
@@ -190,6 +196,10 @@ scripts/run-admin-real-backend-test.sh --help              # 使い方・終了�
 - 終了コード: 0 全成功 / 1 テストの失敗、または引数・事前確認・ロックの失敗(後者は標準エラー出力に理由が出る)/ 10 スタックの起動失敗 / 11 テストは成功したが後始末に失敗 / 130・143 中断
 - `LORELEY_IT_WAIT_TIMEOUT_SECS`(起動後の待機の上限。既定 300 秒)と `deploy/compose/.env.example` の変数はそのまま効く。ただし、ホスト側ポート 7 つ・索引名 4 つ・`LORELEY_CRON_TIMEZONE=Asia/Tokyo` はスクリプトが固定する
 - 所要時間の目安(ローカルの計測): イメージのビルド後は 1 回約 2 分(うち Playwright 約 30 秒)。初回のイメージのビルドを含むと約 3.5 分
+
+### ログインの準備
+
+プロジェクト `setup`(`tests/real-backend/auth.setup.ts`)が、テストの前に 1 回、初期管理者 `admin`/`admin` でログインして初回のパスワード変更を済ませ、セッションの Cookie(`storageState`)を `test-results/real-backend/.auth/` に保存する。全テストと、準備用の Admin API の呼び出し(`Origin` も付ける)がこれを使う。絞り込みの引数を付けても実行される。初期パスワードと公開 Origin は、スクリプトが空に固定する。
 
 ### ポートと排他
 
@@ -227,11 +237,11 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 
 ### テストの方針と対象外
 
-- **データを注入しない**: OpenSearch に直接書き込まない。準備と期待値の取得は、Admin API(`web` 経由の `/api/admin/v1/`)と画面の操作だけで行う
+- **データを注入しない**: OpenSearch に直接書き込まない。準備と期待値の取得は、Auth API(ログインの準備)・Admin API(`web` 経由の `/api/admin/v1/`)・Search API(反映の確認)と画面の操作だけで行う
 - 注入しないと作れない状態は対象外: ロックの解放、本文の上限、要約未生成の実データ(実データでは要約未生成の文書を作れないので、文書の確認の要約未生成タブは 0 件の表示だけを確かめる)
 - テストごとに一意な `source_id`(`rb-<用途>-<時刻>-<乱数>`)と、`data/<source_id>/` の文書を使う。リトライしても衝突しない
 - `workers: 1`(Crawler の Job Runner は直列で、テストはスタックを共有するため)。CI でだけ `retries: 2`。固定の sleep は使わず、上限つきの待ちで反映を待つ
-- テスト 4・5・8・9 は、準備のクロール(worker スコープの fixture `crawledSource`)の結果を共有する
+- テスト 4・5・8・9・11 は、準備のクロール(worker スコープの fixture `crawledSource`)の結果を共有する
 - すべてのテストで、ページの未捕捉の例外(`pageerror`)が 0 件であることを確かめる
 
 ### スキップ・抽出失敗・原本サイズ超過を作る仕組み
@@ -244,7 +254,7 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 
 ### テスト一覧
 
-`tests/real-backend/admin/` の spec 1 つに 1 件(`sources.spec.ts` だけ 3 件)と、`tests/real-backend/chat/chat.spec.ts` の 2 件(プロジェクト `chat-chromium`)。
+`tests/real-backend/admin/` の spec 1 つに 1 件(`sources.spec.ts` だけ 3 件)と、`tests/real-backend/chat/chat.spec.ts` の 2 件(プロジェクト `chat-chromium`)。ほかに、上の「ログインの準備」の 1 件がある。
 
 | #   | spec                 | 確かめること                                                                                                                                                                        |
 | --- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -258,6 +268,7 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 | 8   | `timezone.spec.ts`   | ブラウザ(America/New_York)と cron(Asia/Tokyo)のタイムゾーンが違っても、日時はブラウザの時刻で出る                                                                                   |
 | 9   | `chat.spec.ts`       | Chat View の応答に CSP が付き、データソースを選んで質問すると選んだ範囲の出典が出るまで CSP の違反が 0 件。入力欄の自動の高さが CSP の下で動く。差し込んだ外部の画像は CSP で止まる |
 | 10  | `chat.spec.ts`       | Search View の導線(「チャットで質問」)から Chat View を開ける                                                                                                                       |
+| 11  | `userAccess.spec.ts` | 管理者が画面で利用者を作り、その利用者が初回のパスワード変更の後、許可されたデータソースの文書だけを検索でき、`/admin/` は 403 になる                                               |
 
 ## 依存ルール
 
@@ -315,7 +326,13 @@ src/chat/              Chat View(index.html が Vite の root。入口は main.t
   composables/         会話と Chat の状態・データソースの選択・スクロール
   lib/                 会話の状態遷移・history・Markdown の解析・失敗の文言・対象の範囲の文などの純粋な関数
   pages/               ページ(ChatPage)
-src/shared/            3 つのアプリの共通部分
+src/account/           ログイン・パスワード変更・API トークン(index.html が Vite の root。入口は main.ts。Router は持たない)
+  api/                 Auth API の呼び出し(ログイン・パスワード変更・トークン)
+  app/                 App.vue(パスで画面を選ぶ)と Vuetify の初期化
+  components/          画面の形・コピー欄・発行のフォームとダイアログ
+  lib/                 戻り先の検査・入力の規則・失敗の文言などの純粋な関数
+  pages/               ページ(LoginPage・PasswordPage・TokensPage)
+src/shared/            4 つのアプリの共通部分
   api/                 API エラーの型・タイムアウト付き fetch・応答の検査・エラーの正規化・Unicode の扱い・Chat の状態の取得
   assets/              キャラクターの画像
   lib/                 日時・数値の整形・外部リンクの判定・データソースの絞り込みの型と判定
@@ -323,11 +340,12 @@ src/shared/            3 つのアプリの共通部分
   ui/                  共通 UI 部品(スナックバー・エラー要約・状態ブロック・データソースの絞り込みなど)
 openapi/               Admin API・Search API の OpenAPI(admin-v1.json・search-v1.json。gen:api の出力)
 scripts/               gen-api.sh・gen-api-check.sh
-tests/e2e/             Playwright(globalSetup=3 つの dev サーバーの暖機は直下)
+tests/e2e/             Playwright(globalSetup=4 つの dev サーバーの暖機は直下)
   admin/<機能>/        Admin View の機能ごとの spec(smoke・shell・dashboard・sources・jobs・documents・opensearch・cross-cutting・api-client)
   infrastructure/      E2E の基盤の確認(API モック・未モックの検出・タイムゾーン)
   search/              Search View の spec(プロジェクト search-chromium)
   chat/                Chat View の spec(プロジェクト chat-chromium)
+  account/             `/account/` の画面の spec(プロジェクト account-chromium)
 tests/real-backend/    実バックエンドのスモークテスト(モック E2E とは別。設定は直下の playwright.config.ts)
   admin/               Admin View の spec(10 件)
   chat/                Chat View の spec(2 件)
@@ -336,14 +354,15 @@ tests/support/         テストの共通部品(上記)
   admin/               Admin View 固有(マウント・モック・フィクスチャなど)
   search/              Search View 固有(マウント・fetch の差し替え・E2E の API モック・フィクスチャ)
   chat/                Chat View 固有(応答のサンプル・fetch の代役・E2E の API モック)
+  account/             `/account/` 固有(E2E の Auth API モック)
   shared/              アプリ固有でない共通基盤(E2E の `test`・未モックのガードなど)
   (直下)               Vitest の setup と、依存ルール・環境のテスト
-nginx/                 web コンテナの Nginx 設定
+nginx/                 web コンテナの Nginx 設定と、認証の 403・503 の静的なページ(errors/)
 ```
 
-ビルドの出力(コミットしない): `dist/`(Admin)・`dist-search/`(Search)・`dist-chat/`(Chat)。
+ビルドの出力(コミットしない): `dist/`(Admin)・`dist-search/`(Search)・`dist-chat/`(Chat)・`dist-account/`(account)。
 
-設定ファイル: `vite.config.ts`(Admin のビルドと dev サーバー、Vitest の設定=`test`)・`vite.search.config.ts`(Search のビルドと dev サーバー)・`vite.chat.config.ts`(Chat のビルドと dev サーバー)・`vite.shared.ts`(共通部分)・`eslint.config.js`・`playwright.config.ts`・`openapi-ts.config.ts`・`tsconfig*.json`・`Dockerfile`。
+設定ファイル: `vite.config.ts`(Admin のビルドと dev サーバー、Vitest の設定=`test`)・`vite.search.config.ts`(Search のビルドと dev サーバー)・`vite.chat.config.ts`(Chat のビルドと dev サーバー)・`vite.account.config.ts`(account のビルドと dev サーバー)・`vite.shared.ts`(共通部分)・`eslint.config.js`・`playwright.config.ts`・`openapi-ts.config.ts`・`tsconfig*.json`・`Dockerfile`。
 
 ## 設計書
 
@@ -365,9 +384,13 @@ LORELEY_DEV_API_TARGET=http://127.0.0.1:8091 npm run dev
 
 `/api/chat` の転送先は別で、環境変数 `LORELEY_DEV_CHAT_API_TARGET`(既定 `http://127.0.0.1:8090`)で指定する。LLM の費用が発生するので、`LORELEY_DEV_API_TARGET` には追従しない。Chat View のデータソースの一覧(`/api/search/v1/sources`)は `LORELEY_DEV_API_TARGET` の側から読むので、2 つを別のスタックに向けると、一覧と回答の対象が食い違う。
 
+dev サーバーで View を開くには、先にログインする。`npm run dev:account` を起動して `http://localhost:5176/account/login` でログインすると、Cookie はポートを区別しないので、`localhost` の 5173〜5175 の View でも有効になる。View の dev サーバーは `/account/` を配信しないので、未ログインで移った先は 404 になる。ログインの後の移動先も、5176 では配信されないので 404 になるが、ログインは済んでいる。
+
 ## `web` コンテナ(Docker ビルド)
 
-`Dockerfile` は、Node のステージで `npm ci` → `npm run build`(型検査 → Admin・Search・Chat の `vite build`)を行い、`dist/` を Nginx のイメージの `/usr/share/nginx/html/admin` に、`dist-search/` を `/usr/share/nginx/html/search` に、`dist-chat/` を `/usr/share/nginx/html/chat` にコピーする。Nginx が `/search/`(Search View)・`/chat/`(Chat View。CSP を付ける)・`/admin/`(Admin View)を静的配信し、`/api/` を `api:8080` に(`/api/chat/` は `chat:8004` に)中継する(設定は `nginx/default.conf`)。`/` は 302 で `/search/` に向ける。ビルドには npm レジストリへの接続が必要。型生成(`gen:api`)はビルドで行わない。
+`Dockerfile` は、Node のステージで `npm ci` → `npm run build`(型検査 → Admin・Search・Chat・account の `vite build`)を行い、`dist/` を Nginx のイメージの `/usr/share/nginx/html/admin` に、`dist-search/` を `/usr/share/nginx/html/search` に、`dist-chat/` を `/usr/share/nginx/html/chat` に、`dist-account/` を `/usr/share/nginx/html/account` に、`nginx/errors/` を `/usr/share/nginx/html/errors` にコピーする。Nginx が `/search/`(Search View)・`/chat/`(Chat View。CSP を付ける)・`/admin/`(Admin View)・`/account/`(ログインなど)を静的配信し、`/api/` を `api:8080` に(`/api/chat/` は `chat:8004` に)中継する(設定は `nginx/default.conf`)。`/` は 302 で `/search/` に向ける。
+
+View の HTML と Admin のアセットは、`auth_request` で `api`(`/api/auth/v1/verify`)に問い合わせてから配る。未ログインは `/account/login?next=…` へ 302、管理者でない利用者の `/admin/` は 403 のページ、`api` に問い合わせられないときは 503 のページになる。`/account/` と `/admin/` 以外のアセットは認証しない。ヘルスチェックは `/healthz`。ビルドには npm レジストリへの接続が必要。型生成(`gen:api`)はビルドで行わない。
 
 ```sh
 docker build -t loreley-web apps/web   # リポジトリのルートで実行
@@ -386,10 +409,32 @@ docker build -t loreley-web apps/web   # リポジトリのルートで実行
    docker run --rm --entrypoint nginx loreley-web:delivery-check -t
    ```
 
-2. 起動。先に `lsof -i :18091` で 18091 が空いていることを確かめる(使用中なら別のポートにする。他のコンテナは止めない)
+2. 起動。`api` の代わりに、問い合わせ(`/api/auth/v1/verify`)に Cookie の値で答える Nginx を、同じネットワークに `api` という名前で置く。先に `lsof -i :18091` で 18091 が空いていることを確かめる(使用中なら別のポートにする。他のコンテナは止めない)
 
    ```sh
-   docker run -d --name loreley-delivery-check -p 127.0.0.1:18091:80 loreley-web:delivery-check
+   cat > /tmp/loreley-auth-stub.conf <<'EOF'
+   map "$cookie_s:$arg_view" $verify {
+       default 401;
+       "admin:admin" 204;
+       "admin:user" 204;
+       "user:user" 204;
+       "user:admin" 403;
+   }
+   server {
+       listen 8080;
+       location = /api/auth/v1/verify {
+           if ($verify = 204) { return 204; }
+           if ($verify = 403) { return 403; }
+           return 401;
+       }
+   }
+   EOF
+   docker network create loreley-delivery-check
+   docker run -d --name loreley-delivery-check-api --network loreley-delivery-check --network-alias api \
+     -v /tmp/loreley-auth-stub.conf:/etc/nginx/conf.d/default.conf:ro \
+     --entrypoint nginx loreley-web:delivery-check -g 'daemon off;'
+   docker run -d --name loreley-delivery-check --network loreley-delivery-check \
+     -p 127.0.0.1:18091:80 loreley-web:delivery-check
    B=http://127.0.0.1:18091
    ```
 
@@ -397,41 +442,53 @@ docker build -t loreley-web apps/web   # リポジトリのルートで実行
 
    ```sh
    h() { curl -s -o /dev/null -D - "$@"; }   # GET で応答ヘッダーだけを表示する
+   U='-b s=user'; A='-b s=admin'             # 一般の利用者と管理者の Cookie(zsh では ${=U}・${=A} と書く)
    h $B/                                    # 1
-   h $B/search/                             # 2(本文は curl -s $B/search/)
-   h -H 'Accept-Encoding: gzip' $B/search/assets/<JS のファイル名>       # 3
-   h -H 'Accept-Encoding: gzip' $B/search/assets/<CSS のファイル名>      # 3
-   h $B/search/assets/<jpg のファイル名>     # 3
+   h $B/search/                             # 2
+   h "$B/search/?q=a&source=b"              # 2
+   h $U $B/search/                          # 3
+   h $U $B/chat/                            # 3
    h $B/admin/                              # 4
-   h $B/chat/                               # 7
-   docker inspect -f '{{.State.Health.Status}}' loreley-delivery-check   # 4(起動から 25 秒ほど待つ)
-   h "$B/search/?q=%E6%89%8B%E9%A0%86&source=a&page=2" | head -1                                       # 5(200 であること)
-   curl -s "$B/search/?q=%E6%89%8B%E9%A0%86&source=a&page=2" | diff - <(curl -s $B/search/) && echo same   # 5(同じ HTML)
-   curl -s -o /dev/null -w '%{http_code}\n' \
-     "$B/search/?$(python3 -c 'print("&".join(["source=" + "a" * 256] * 50))')"   # 6
+   h $U $B/admin/                           # 4
+   h $A $B/admin/                           # 4
+   h $B/admin/assets/<JS のファイル名>       # 5($U・$A も)
+   h -H 'Accept-Encoding: gzip' $B/search/assets/<JS のファイル名>       # 6
+   h $B/search/assets/<jpg のファイル名>     # 6
+   h $B/account/login                       # 7
+   h $B/healthz                             # 8
+   docker inspect -f '{{.State.Health.Status}}' loreley-delivery-check   # 8(起動から 25 秒ほど待つ)
+   curl -s -o /dev/null -w '%{http_code}\n' $U \
+     "$B/search/?$(python3 -c 'print("&".join(["source=" + "a" * 256] * 50))')"   # 9
+   docker stop loreley-delivery-check-api
+   h $U $B/search/                          # 10
    ```
 
-   | #   | 確認                                                      | 期待値                                                                                                                                                                            |
-   | --- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | 1   | `GET /`                                                   | 302、`Location: /search/`(相対)                                                                                                                                                   |
-   | 2   | `GET /search/`                                            | 200、`text/html`、`Cache-Control: no-cache`。`<title>文書を検索 - Loreley</title>` と `/search/assets/…` の参照がある                                                             |
-   | 3   | `/search/assets/` の JS・CSS・jpg(キャラクターの画像)     | 200、`Cache-Control: public, max-age=31536000, immutable`。JS・CSS は gzip を要求すると `Content-Encoding: gzip`。jpg は `image/jpeg`                                             |
-   | 4   | `GET /admin/` とヘルスチェック                            | 200(Admin の HTML)。`docker inspect` の Health が `healthy`                                                                                                                       |
-   | 5   | クエリ付きの `/search/?q=…`                               | 200 で、`/search/` と同じ HTML(ステータスと本文を別に確かめる)                                                                                                                    |
-   | 6   | 256 文字の `source` を 50 件付けた `/search/?…`(約 13 KB) | 414(既知の制約。Nginx の上限は変えない)                                                                                                                                           |
-   | 7   | `GET /chat/`                                              | 200、`Cache-Control: no-cache`、`Content-Security-Policy`(`nginx/default.conf` の値)。`/search/`・`/admin/` には CSP が付かない。`/chat` は 301 で `/chat/`(クエリは引き継がない) |
+   | #   | 確認                                            | 期待値                                                                                                                                |
+   | --- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+   | 1   | `GET /`                                         | 302、`Location: /search/`(相対)                                                                                                       |
+   | 2   | 未ログインの `/search/`                         | 302、`Location: /account/login?next=/search/`(クエリつきは、符号化せずに末尾に置く)、`Cache-Control: no-store`                        |
+   | 3   | ログイン済みの `/search/`・`/chat/`             | 200、`Cache-Control: no-cache`、`Content-Security-Policy`(`/chat/` は `nginx/default.conf` の値。ほかは `frame-ancestors 'none'`)     |
+   | 4   | `/admin/`(未ログイン・`user`・`admin`)          | 302(ログインへ)・403(権限がない旨のページ)・200                                                                                       |
+   | 5   | `/admin/assets/`(未ログイン・`user`・`admin`)   | 401・403・200(`Cache-Control: private, max-age=31536000, immutable`)                                                                  |
+   | 6   | `/search/assets/` の JS・CSS・jpg(認証なし)     | 200、`Cache-Control: public, max-age=31536000, immutable`。JS・CSS は gzip を要求すると `Content-Encoding: gzip`。jpg は `image/jpeg` |
+   | 7   | `/account/login`(認証なし)                      | 200、`Cache-Control: no-cache`、`Content-Security-Policy: frame-ancestors 'none'`                                                     |
+   | 8   | ヘルスチェック                                  | `/healthz` は 200。`docker inspect` の Health が `healthy`                                                                            |
+   | 9   | 256 文字の `source` を 50 件付けた `/search/?…` | 414(既知の制約。Nginx の上限は変えない)                                                                                               |
+   | 10  | `api` を止めた後の `/search/`                   | 503(ログイン状態を確認できない旨のページ)                                                                                             |
 
    補足の挙動(どれも設計どおり):
-   - `/search` は 301 で `/search/`。`/search?q=…` のクエリは引き継ぐ(`Location: /search/?q=…`。`h "$B/search?q=a&page=2"` で確かめる。`/admin` は引き継がない)
-   - `/search/foo/bar` のような `/search/` 配下の未知のパスは 200(`index.html` のフォールバック)
+   - `/search` は 301 で `/search/`。`/search?q=…` のクエリは引き継ぐ(`/admin`・`/chat`・`/account` は引き継がない)
    - `/search/assets/missing.js` は 404(`Cache-Control` なし)
+   - `/errors/403.html`・`/internal/auth/user` は、直接開くと 404
    - `/index.html` は 404(公式イメージの既定ファイルは配信しない)
 
 4. 片付け。自分が作ったコンテナとイメージだけを消す
 
    ```sh
-   docker rm -f loreley-delivery-check
+   docker rm -f loreley-delivery-check loreley-delivery-check-api
+   docker network rm loreley-delivery-check
    docker rmi loreley-web:delivery-check
+   /bin/rm -f /tmp/loreley-auth-stub.conf
    ```
 
-検索・プレビューまで確かめるときは、compose で全スタックを起動して `http://127.0.0.1:8090/search/` を開く(`deploy/compose/README.md`)。開発用のスタックが動いているときは、`-p <別のプロジェクト名>` と、ホスト側のポートの環境変数(`OPENSEARCH_HOST_PORT`・`INDEXER_HOST_PORT`・`WEB_HOST_PORT`)を変えて、ぶつからないようにする。
+検索・プレビューまで確かめるときは、compose で全スタックを起動して `http://127.0.0.1:8090/search/` を開く(`deploy/compose/README.md`)。開発用のスタックが動いているときは、`-p <別のプロジェクト名>` と、ホスト側のポートの環境変数(`WEB_HOST_PORT`・`MCP_HOST_PORT`)を変えて、ぶつからないようにする。

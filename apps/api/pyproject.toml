@@ -5,6 +5,7 @@ description = "Loreley API: Admin API と Search API の共通の土台"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "anyio>=4.16,<5",
+    "argon2-cffi>=25.1,<26",
     "fastapi>=0.143.2,<1",
     "opensearch-py>=3.2,<4",
     "pydantic>=2.9,<3",

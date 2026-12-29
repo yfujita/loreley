@@ -170,6 +170,14 @@ class SourcesReader(Protocol):
         """R-2: 1 件の取得。`fields` が `None` なら全項目、空なら存在確認だけ(`_source` なし)。"""
         ...
 
+    def get_registrations(self, source_ids: Sequence[str]) -> Result[dict[str, str]]:
+        """R-2 の複数版: 存在するデータソースの `source_id` → 現在の `registration_id`(`mget`)。
+
+        閲覧権限の判定に使う。存在しないものと、値が読めないものはキーを持たない。1 件でも読み取りに
+        失敗したら `Failed`(一部だけを答えない)。
+        """
+        ...
+
 
 class DocumentsReader(Protocol):
     """Search API の文書の読み取り(検索インデックスのエイリアス)。クエリの意味は知らない。"""

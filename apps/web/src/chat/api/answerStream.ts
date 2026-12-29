@@ -2,6 +2,8 @@
 import { createParser } from 'eventsource-parser'
 
 import { readErrorBody } from '@/shared/api/apiError'
+import { leaveOnAuthError } from '@/shared/api/authRedirect'
+import { normalizeFetchError } from '@/shared/api/normalizeFetchError'
 
 import { parseChatEvent, type AnswerRequest, type DoneData, type Phase } from './events'
 
@@ -59,7 +61,10 @@ export async function streamAnswer(
     restartIdleTimer()
 
     if (response.status !== 200) {
-      const code = await readRejectionCode(response)
+      const rejection = await readRejectionBody(response)
+      // 認証の失敗は、失敗の表示を出さずにログイン画面などへ移る。
+      await leaveOnAuthError(normalizeFetchError(rejection, response))
+      const code = readErrorBody(rejection)?.code ?? null
       return signal.aborted
         ? { type: 'aborted' }
         : { type: 'rejected', status: response.status, code }
@@ -81,9 +86,9 @@ export async function streamAnswer(
   }
 }
 
-async function readRejectionCode(response: Response): Promise<string | null> {
+async function readRejectionBody(response: Response): Promise<unknown> {
   try {
-    return readErrorBody(await response.json())?.code ?? null
+    return await response.json()
   } catch {
     // Nginx の HTML(413・502・504)など。
     return null

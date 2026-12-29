@@ -1,4 +1,5 @@
 // SEP-03 `GET /api/search/v1/sources`(データソースの一覧。CFE 4.4)。Chat は生成クライアントを持たないので、型は手で書く。
+import { leaveOnAuthError } from '@/shared/api/authRedirect'
 import { createFetchWithTimeout } from '@/shared/api/fetchWithTimeout'
 import { normalizeFetchError } from '@/shared/api/normalizeFetchError'
 import {
@@ -45,6 +46,6 @@ export async function fetchSources(): Promise<SourceItem[]> {
     if (problem !== null) throw new ResponseShapeError(problem)
     return (body as { items: SourceItem[] }).items
   } catch (error) {
-    throw normalizeFetchError(error, response)
+    throw await leaveOnAuthError(normalizeFetchError(error, response))
   }
 }

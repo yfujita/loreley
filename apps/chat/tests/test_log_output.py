@@ -13,6 +13,9 @@ from loreley_chat.server import create_app
 from tests.support import (
     API_KEY,
     DOC_ID,
+    SESSION_COOKIE,
+    SESSION_TOKEN,
+    FakeAuthApi,
     FakeMcp,
     ScriptedLlm,
     UnreachableMcp,
@@ -66,6 +69,7 @@ def logs_of(
     app = create_app(
         chat_config(llm_settings() if llm_enabled else None),
         open_llm=mock_llm_opener(llm),
+        open_auth=FakeAuthApi().opener,
         open_session=mcp.open_session,
     )
     with running_server(AccessLogMiddleware(app)) as port:
@@ -73,7 +77,7 @@ def logs_of(
         response = httpx2.post(
             f"{url}/api/chat/v1/answers?q={QUERY}",
             json=body or marked_body(),
-            headers={"Origin": url},
+            headers={"Origin": url} | SESSION_COOKIE,
             trust_env=False,
         )
     captured = capfd.readouterr()
@@ -105,7 +109,7 @@ def test_normal_and_business_cases_log_no_content(
 
     assert "answer result=" in logs
     assert "POST /api/chat/v1/answers 200" in logs
-    for mark in (*CONTENT_MARKS, API_KEY):
+    for mark in (*CONTENT_MARKS, API_KEY, SESSION_TOKEN):
         assert mark not in logs
 
 
@@ -174,6 +178,7 @@ def test_abnormal_cases_log_the_cause_but_never_the_key(
     assert cause in logs
     assert API_KEY not in logs
     assert API_KEY[:8] not in logs
+    assert SESSION_TOKEN not in logs
     for leaked in (
         "llm-cause",
         "unexpected-cause",

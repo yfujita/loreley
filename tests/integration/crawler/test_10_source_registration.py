@@ -23,13 +23,32 @@ from support import (
     expect_json,
     parse_instant,
     register_source,
+    run_source_delete,
     source_settings,
     update_settings,
+    wait_for_lock_released,
 )
 
 # 前後の空白・改行を含む説明。Crawler は値をそのまま保存する(空白の除去・長さの上限は Admin API の責務。
 # crawler-api 4.4.1)。
 DESCRIPTION = " 社内規程の PDF\n  毎週更新される。 "
+
+
+def fetch_registration_id(opensearch: OpenSearchProbe, source_id: str) -> str:
+    stored = opensearch.fetch_source_config(source_id)
+    assert stored is not None, "the source configuration must be stored in loreley-sources"
+    registration_id = stored.get("registration_id")
+    assert isinstance(registration_id, str) and registration_id, (
+        f"a registered source must have a registration_id: {stored}"
+    )
+    return registration_id
+
+
+def fetch_stored_settings(opensearch: OpenSearchProbe, source_id: str) -> dict[str, object]:
+    """保存した文書から、応答に含めない `registration_id` を除いたもの。"""
+    fetch_registration_id(opensearch, source_id)
+    stored = opensearch.fetch_source_config(source_id) or {}
+    return {name: value for name, value in stored.items() if name != "registration_id"}
 
 
 def test_register_source_is_stored_and_a_resend_is_accepted_as_is(
@@ -50,7 +69,7 @@ def test_register_source_is_stored_and_a_resend_is_accepted_as_is(
     - 201。本文は、送った項目に `status: active` と `updated_at` を加えたもの(api 4.4.2)。
     - `loreley-sources` の ID `{source_id}` の文書が、同じ値を持つ(`schedule_cron`・`description` は
       省略なので null)。
-      strict マッピングが Crawler の書き込み項目(10 項目)をすべて受け入れた証拠になる。受け入れなければ、
+      strict マッピングが Crawler の書き込み項目(応答の 10 項目と `registration_id`)をすべて受け入れた証拠になる。受け入れなければ、
       Crawler は 500 を返し、この手順は 201 にならない。
     - 再送は 200 で、`updated_at` を含めて同じ設定(同じ内容の登録は冪等。api 4.4.2)。
 
@@ -75,8 +94,7 @@ def test_register_source_is_stored_and_a_resend_is_accepted_as_is(
     assert "updated_at" in created, f"the response must have updated_at: {created}"
 
     # loreley-sources を直接読む(Crawler の応答だけに頼らない)
-    stored = opensearch.fetch_source_config(source_id)
-    assert stored is not None, "the source configuration must be stored in loreley-sources"
+    stored = fetch_stored_settings(opensearch, source_id)
     assert stored == created, f"the stored document must equal the response: {stored} / {created}"
 
     # 同じ内容で再送する
@@ -118,7 +136,7 @@ def test_register_source_with_a_description_is_stored_and_compared_on_resend(
     created = expect_json(crawler_api.register_source(request_body), 201)
 
     assert created["description"] == DESCRIPTION, f"the response must echo description: {created}"
-    stored = opensearch.fetch_source_config(source_id)
+    stored = fetch_stored_settings(opensearch, source_id)
     assert stored == created, f"the stored document must equal the response: {stored} / {created}"
 
     # 同じ内容で再送する
@@ -139,7 +157,7 @@ def test_register_source_with_a_description_is_stored_and_compared_on_resend(
         assert response.json()["error"]["details"] == {"status": "active"}, (
             f"{label}: details must carry the existing status: {response.text}"
         )
-    assert opensearch.fetch_source_config(source_id) == created, (
+    assert fetch_stored_settings(opensearch, source_id) == created, (
         "a rejected re-registration must not change the stored settings"
     )
 
@@ -175,7 +193,7 @@ def test_update_source_replaces_the_description_and_a_same_update_is_unchanged(
     def update(overrides: dict[str, object]) -> dict[str, object]:
         body = update_settings(source_id, source_directory, **overrides)
         updated = expect_json(crawler_api.update_source(source_id, body), 200)
-        assert opensearch.fetch_source_config(source_id) == updated, (
+        assert fetch_stored_settings(opensearch, source_id) == updated, (
             f"the stored document must equal the response: {updated}"
         )
         return dict(updated)
@@ -215,6 +233,44 @@ def test_update_source_replaces_the_description_and_a_same_update_is_unchanged(
     assert stored is not None and stored["description"] is None, (
         f"(5) the stored description must be null: {stored}"
     )
+
+
+def test_the_registration_id_changes_only_when_the_source_is_registered_anew(
+    crawler_api: CrawlerApi,
+    opensearch: OpenSearchProbe,
+    source_id: str,
+    source_directory: SourceDirectory,
+) -> None:
+    """【何を確認するか】
+    `registration_id` が、同じ内容の再送と更新では変わらず、削除して同じ `source_id` で登録し直すと
+    変わること。`api` は利用者の閲覧権限をこの値に結び付ける(認証・認可の設計書 3.3)。
+
+    【前提と手順】
+    前提: 一意な `source_id`。
+    手順: 登録 → 同じ本文で再送 → 更新 → ソース削除ジョブの完了を待つ → 登録し直す。各手順の後で
+    `loreley-sources` を読む。
+
+    【期待する結果とその根拠】
+    再送と更新の後は同じ値、登録し直した後は違う値。
+
+    【fake では確認できず実機で確認する点】
+    strict マッピングが `registration_id` を受け付け、実際の更新・削除ジョブを通して値が保たれること。
+    """
+    register_source(crawler_api, source_directory)
+    first = fetch_registration_id(opensearch, source_id)
+
+    expect_json(crawler_api.register_source(source_settings(source_id, source_directory)), 200)
+    assert fetch_registration_id(opensearch, source_id) == first
+
+    updated = update_settings(source_id, source_directory, description="更新後")
+    expect_json(crawler_api.update_source(source_id, updated), 200)
+    assert fetch_registration_id(opensearch, source_id) == first
+
+    run_source_delete(crawler_api, opensearch, source_id)
+    wait_for_lock_released(opensearch, source_id)
+    register_source(crawler_api, source_directory)
+
+    assert fetch_registration_id(opensearch, source_id) != first
 
 
 def test_register_source_rejects_an_unknown_connector_config_item(

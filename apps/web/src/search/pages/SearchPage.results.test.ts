@@ -393,7 +393,7 @@ describe('案内と未登録', () => {
     const { wrapper } = await mountPage('/')
 
     expect(wrapper.get('[data-testid="q1-state-no-sources"] h2').text()).toBe(
-      '検索できるデータソースがまだありません',
+      '閲覧できるデータソースがありません',
     )
     expect(has(wrapper, 'q1-state-idle')).toBe(false)
     expect(wrapper.find('header img').exists()).toBe(false)

@@ -1,6 +1,6 @@
 // DLG-1 の起動オプション(強制削除モード・再書き込みモード)から、ダイアログの水準・色・実行ボタンの文言・無効の理由を決める純関数
 // (admin-view 6 章・7.6。DS 4.8 の色の規則: 複数の指定を含むときは最も重い指定に合わせる)。
-import type { DialogLevel, Severity } from '@/admin/components/confirm-dialog/dialogLevel'
+import type { DialogLevel, Severity } from '@/shared/ui/confirm-dialog/dialogLevel'
 
 export type CrawlStartOptions = {
   forceDelete: boolean

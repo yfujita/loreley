@@ -6,7 +6,8 @@
 他を待たせず、全体は期限内に応答する。
 
 - `api`: 応答できていること自体が根拠なので、常に `normal`。
-- `web`: `{WEB_URL}/admin/`(Nginx)を、`crawler`・`indexer` と同じ HTTP の確認で見る。
+- `web`: `{WEB_URL}/healthz`(Nginx)を、`crawler`・`indexer` と同じ HTTP の確認で見る。
+  画面のパス(`/admin/` など)はログインが必要なので、確認には使えない。
 - 任意コンポーネント: 確認先の URL が未設定なら、確認せず `not_configured`。
 
 確認先の URL は、設定(環境変数)から得た値だけを使う。リクエストからは何も受け取らない(C 6.4)。
@@ -28,11 +29,9 @@ from loreley_api.infrastructure.probes import HttpHealthCheck
 
 logger = logging.getLogger(__name__)
 
-# `crawler`・`indexer` の確認先(`{CRAWLER_URL}/healthz`)。任意コンポーネントは設定された完全な URL。
+# `crawler`・`indexer`・`web` の確認先(`{CRAWLER_URL}/healthz` など)。任意コンポーネントは
+# 設定された完全な URL。
 HEALTH_PATH = "/healthz"
-# `web` の確認先(`{WEB_URL}/admin/`)。末尾の `/` は必須: `/admin`(スラッシュなし)は Nginx が
-# 301 を返し、`HttpHealthProbe` はリダイレクトに従わないので、常に異常になってしまう。
-WEB_HEALTH_PATH = "/admin/"
 # 全体の期限は、確認 1 件のタイムアウトにこの秒数を足した値(C 6.1)。
 DEADLINE_MARGIN_SECONDS = 1.0
 
@@ -71,7 +70,7 @@ class DashboardService:
         # 確認先の URL は、起動時に設定から作り、実行時には変えない。
         self._crawler_health_url = f"{crawler_url}{HEALTH_PATH}"
         self._indexer_health_url = f"{indexer_url}{HEALTH_PATH}"
-        self._web_health_url = f"{web_url}{WEB_HEALTH_PATH}"
+        self._web_health_url = f"{web_url}{HEALTH_PATH}"
         # 任意コンポーネントの確認先(完全な URL)。`None` は未設定。
         self._optional_health_urls: dict[ComponentId, str | None] = {
             ComponentId.OPENSEARCH_DASHBOARDS: dashboards_health_url,

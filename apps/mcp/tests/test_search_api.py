@@ -15,8 +15,10 @@ from loreley_mcp.search_api import (
     SearchApiError,
     create_search_api_client,
 )
+from tests.support import API_TOKEN, SESSION_TOKEN
 
 BASE_URL = "http://search-api.invalid:8080"
+TOKEN = API_TOKEN
 DOCUMENT_ID = "0123456789abcdef" * 4
 SEARCH_BODY = {"items": [], "total": 0, "limit": 10, "offset": 0}
 DOCUMENT_BODY = {
@@ -63,7 +65,7 @@ def respond(status: int, body: Any = None, **options: Any) -> Handler:
 
 def failure_of(
     handler: Handler,
-    call: Callable[[SearchApiClient], Awaitable[object]] = lambda c: c.list_sources(),
+    call: Callable[[SearchApiClient], Awaitable[object]] = lambda c: c.list_sources(TOKEN),
 ) -> SearchApiError:
     with pytest.raises(SearchApiError) as raised:
         run_with_client(handler, call)
@@ -73,7 +75,9 @@ def failure_of(
 def test_search_sends_every_given_argument() -> None:
     _, [request] = run_with_client(
         respond(200, SEARCH_BODY),
-        lambda c: c.search_documents(query="経費 精算", source_ids=["a", "b"], limit=5, offset=20),
+        lambda c: c.search_documents(
+            TOKEN, query="経費 精算", source_ids=["a", "b"], limit=5, offset=20
+        ),
     )
 
     assert request.method == "GET"
@@ -89,7 +93,7 @@ def test_search_sends_every_given_argument() -> None:
 
 def test_search_does_not_send_omitted_arguments() -> None:
     _, [request] = run_with_client(
-        respond(200, SEARCH_BODY), lambda c: c.search_documents(query="")
+        respond(200, SEARCH_BODY), lambda c: c.search_documents(TOKEN, query="")
     )
 
     assert request.url.params.multi_items() == [("q", "")]
@@ -107,15 +111,28 @@ def test_search_does_not_send_omitted_arguments() -> None:
 )
 def test_fetch_document_path(arguments: dict[str, int], expected_path: str) -> None:
     document, [request] = run_with_client(
-        respond(200, DOCUMENT_BODY), lambda c: c.fetch_document(DOCUMENT_ID, **arguments)
+        respond(200, DOCUMENT_BODY), lambda c: c.fetch_document(TOKEN, DOCUMENT_ID, **arguments)
     )
 
     assert request.url.raw_path.decode() == expected_path
     assert document.content == "本文"
 
 
+def test_the_token_is_sent_only_with_the_request_it_was_given_for() -> None:
+    async def call(client: SearchApiClient) -> None:
+        await client.list_sources(API_TOKEN)
+        await client.list_sources(SESSION_TOKEN)
+
+    _, requests = run_with_client(respond(200, {"items": []}), call)
+
+    assert [request.headers["authorization"] for request in requests] == [
+        f"Bearer {API_TOKEN}",
+        f"Bearer {SESSION_TOKEN}",
+    ]
+
+
 def test_list_sources_path() -> None:
-    _, [request] = run_with_client(respond(200, {"items": []}), lambda c: c.list_sources())
+    _, [request] = run_with_client(respond(200, {"items": []}), lambda c: c.list_sources(TOKEN))
 
     assert request.url.raw_path == b"/api/search/v1/sources"
 
@@ -143,7 +160,7 @@ def test_an_invalid_document_id_sends_no_request(document_id: str) -> None:
         return httpx2.Response(200)
 
     with pytest.raises(ValueError):
-        run_with_client(record, lambda c: c.fetch_document(document_id))
+        run_with_client(record, lambda c: c.fetch_document(TOKEN, document_id))
 
     assert requests == []
 
@@ -161,7 +178,7 @@ def test_a_request_over_16_kib_is_not_sent(num_chars: int, is_sent: bool) -> Non
         return httpx2.Response(200, content=json.dumps(SEARCH_BODY))
 
     async def call(client: SearchApiClient) -> None:
-        await client.search_documents(query="a" * num_chars)
+        await client.search_documents(TOKEN, query="a" * num_chars)
 
     if is_sent:
         run_with_client(record, call)
@@ -213,7 +230,7 @@ def test_the_environment_proxy_is_not_used(monkeypatch: pytest.MonkeyPatch, prox
 
     async def main() -> None:
         async with create_search_api_client(BASE_URL) as client:
-            await client.list_sources()
+            await client.list_sources(TOKEN)
 
     with pytest.raises(SearchApiError) as raised:
         anyio.run(main)
@@ -239,6 +256,9 @@ def test_400_keeps_the_field_errors() -> None:
     [
         (400, error_body("invalid_request"), FailureKind.INVALID_REQUEST),
         (404, error_body("document_not_found"), FailureKind.NOT_FOUND),
+        (401, error_body("unauthenticated"), FailureKind.UNAUTHENTICATED),
+        (403, error_body("password_change_required"), FailureKind.UNAUTHENTICATED),
+        (401, None, FailureKind.UNAUTHENTICATED),
         (404, error_body("not_found"), FailureKind.UNEXPECTED),
         (400, error_body("bad_request"), FailureKind.UNEXPECTED),
         (503, error_body("unavailable"), FailureKind.UNAVAILABLE),
@@ -290,7 +310,7 @@ def test_classification_of_a_transport_failure(
 
 
 def test_timeouts() -> None:
-    _, [request] = run_with_client(respond(200, {"items": []}), lambda c: c.list_sources())
+    _, [request] = run_with_client(respond(200, {"items": []}), lambda c: c.list_sources(TOKEN))
 
     assert request.extensions["timeout"] == {
         "connect": 3.0,

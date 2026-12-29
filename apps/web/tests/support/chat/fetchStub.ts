@@ -4,6 +4,7 @@ import { beforeEach, vi } from 'vitest'
 
 import type { AnswerRequest } from '@/chat/api'
 
+import { answerCurrentUser } from '../shared/authFetchStub'
 import { chatStatusBody, defaultSourcesBody } from './events'
 
 const encoder = new TextEncoder()
@@ -88,6 +89,9 @@ export function useChatFetchStub() {
     sourceRequests = 0
     respondSources = () => jsonResponse(defaultSourcesBody())
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      // 利用者メニューの `me`。回答の要求に混ぜない。
+      const me = answerCurrentUser(input)
+      if (me !== null) return me
       const url = input instanceof Request ? input.url : String(input)
       if (url.endsWith('/status')) {
         statusRequests++

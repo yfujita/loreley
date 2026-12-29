@@ -1,7 +1,8 @@
 // エラー変換表(E 6.1・6.3・F 3.3): `code` → 表示先・variant・想定内か。画面は describeError の結果を表示するだけ。
 //
 // OpenAPI では `ErrorBody.code` は string で列挙がない(どの code が返るかは各 EP の説明文にしか出ない)ため、
-// この手書きの表が正本。Admin 固有 15 種(B 2.3)と共通 6 種(A 5.2)を網羅する。
+// この手書きの表が正本。Admin 固有の code(B 2.3。認証の設計 7.3 のユーザー管理を含む)と、共通の code(A 5.2。認証の設計 5.4 を含む)を
+// 網羅する。
 // OpenAPI の説明文との突き合わせは errorTable.contract.test.ts。
 import type { LockState } from '@/admin/api/generated/types.gen'
 
@@ -22,6 +23,10 @@ export const ADMIN_ERROR_CODES = [
   'crawler_unavailable',
   'crawler_unreachable',
   'crawler_response_lost',
+  'user_not_found',
+  'username_taken',
+  'version_conflict',
+  'cannot_modify_self',
 ] as const
 
 /** 共通の code(A 5.2)。 */
@@ -32,6 +37,10 @@ export const COMMON_ERROR_CODES = [
   'http_error',
   'internal_error',
   'unavailable',
+  // 入口の検査(認証の設計 5.4)。全 EP に共通なので、OpenAPI には宣言がない。401・要変更はページごと移るので載せない
+  'forbidden',
+  'origin_not_allowed',
+  'setup_incomplete',
 ] as const
 
 export type KnownErrorCode =
@@ -144,7 +153,29 @@ export const ERROR_TABLE: Readonly<Record<KnownErrorCode, ErrorTableEntry>> = {
     write: { target: 'alert', variant: 'warning', expected: true, outcomeUnknown: true },
   },
 
-  // ── 共通 6 種
+  // ── ユーザー管理(EP-16〜20)
+  user_not_found: { scope: 'admin', httpStatus: 404, read: 'not-found', write: EXPECTED_ALERT },
+  username_taken: {
+    scope: 'admin',
+    httpStatus: 409,
+    read: 'unexpected',
+    write: { target: 'field', variant: 'error', expected: true },
+  },
+  // ほかの管理者が先に変更した。画面は読み直しを促す
+  version_conflict: {
+    scope: 'admin',
+    httpStatus: 409,
+    read: 'unexpected',
+    write: { target: 'alert', variant: 'warning', expected: true },
+  },
+  cannot_modify_self: {
+    scope: 'admin',
+    httpStatus: 409,
+    read: 'unexpected',
+    write: EXPECTED_ALERT,
+  },
+
+  // ── 共通
   // 読み取りでは、パスの ID の形式違反(送信前のパス値の検証の拒否を含む)を「見つかりません」と同じに扱う(E 6.2)。
   // 書き込みの項目別(S3・S4。`details.errors` あり)は表のとおり。ダイアログ系・`details` なしは describeError が想定外にする。
   invalid_request: {
@@ -169,6 +200,14 @@ export const ERROR_TABLE: Readonly<Record<KnownErrorCode, ErrorTableEntry>> = {
     write: UNEXPECTED_WRITE,
   },
   unavailable: { scope: 'common', httpStatus: 503, read: 'error', write: UNEXPECTED_WRITE },
+  forbidden: { scope: 'common', httpStatus: 403, read: 'error', write: EXPECTED_ALERT },
+  origin_not_allowed: { scope: 'common', httpStatus: 403, read: 'error', write: EXPECTED_ALERT },
+  setup_incomplete: {
+    scope: 'common',
+    httpStatus: 503,
+    read: 'error',
+    write: { target: 'alert', variant: 'warning', expected: true },
+  },
 }
 
 export function isKnownErrorCode(code: string): code is KnownErrorCode {

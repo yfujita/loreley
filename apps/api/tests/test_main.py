@@ -2,6 +2,8 @@ import json
 import logging
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -10,8 +12,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from loreley_api import main as main_module
 from loreley_api.admin import build_admin_dependencies
 from loreley_api.common.concurrency import BlockingRunner
+from loreley_api.infrastructure.auth_store import AuthStoreConfig
 from loreley_api.infrastructure.crawler_client import CrawlerClientConfig, HttpCrawlerClient
 from loreley_api.infrastructure.opensearch import (
     IndexNames,
@@ -19,10 +23,12 @@ from loreley_api.infrastructure.opensearch import (
     OpenSearchRequestRelay,
     ReadOnlyConnection,
     ReadOnlyOpenSearch,
+    resolve_ca_certs,
 )
 from loreley_api.infrastructure.probes import HttpHealthProbe
 from loreley_api.main import (
     ADMIN_API_PREFIX,
+    AUTH_API_PREFIX,
     SEARCH_API_PREFIX,
     build_app,
     build_lifespan,
@@ -32,6 +38,7 @@ from loreley_api.main import (
 from loreley_api.search import build_search_dependencies
 from tests.api_config import SENTINEL_PASSWORD, make_admin_settings, make_api_config
 from tests.fakes.fake_opensearch_client import FakeOpenSearchClient
+from tests.fakes.in_memory_auth_store import InMemoryAuthStore
 from tests.fakes.local_http_server import StubReply, local_http_server
 from tests.fakes.self_signed_certificate import make_self_signed_certificate
 from tests.infrastructure.opensearch.sample_responses import (
@@ -44,6 +51,7 @@ from tests.infrastructure.opensearch.sample_responses import (
 )
 from tests.log_records import server_side_text
 from tests.secret_assertions import assert_secret_absent
+from tests.signed_in_app import LOCAL_ORIGIN, SignedInApp
 
 SOURCE_DIRECTORY = Path(__file__).resolve().parents[1] / "src"
 SENTINEL_PORT = "SENTINEL-PORT"
@@ -79,8 +87,12 @@ def test_the_built_app_answers_an_unknown_path_with_a_json_404() -> None:
     assert response.json()["error"]["code"] == "not_found"
 
 
-def test_the_admin_api_is_mounted_and_answers_an_unknown_path_with_a_json_404() -> None:
-    response = TestClient(build_app(make_api_config())).get(f"{ADMIN_API_PREFIX}/NO-SUCH-PATH")
+def test_the_admin_api_is_mounted_and_answers_an_unknown_path_with_a_json_404(
+    signed_in_app: SignedInApp,
+) -> None:
+    response = signed_in_app.client(build_app(make_api_config())).get(
+        f"{ADMIN_API_PREFIX}/NO-SUCH-PATH"
+    )
 
     assert response.status_code == 404
     assert response.headers["content-type"] == "application/json"
@@ -90,8 +102,10 @@ def test_the_admin_api_is_mounted_and_answers_an_unknown_path_with_a_json_404() 
     }
 
 
-def test_the_admin_api_has_no_documentation_or_openapi_by_default() -> None:
-    client = TestClient(build_app(make_api_config()))
+def test_the_admin_api_has_no_documentation_or_openapi_by_default(
+    signed_in_app: SignedInApp,
+) -> None:
+    client = signed_in_app.client(build_app(make_api_config()))
 
     for path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
         for prefix in ("", ADMIN_API_PREFIX):
@@ -100,10 +114,12 @@ def test_the_admin_api_has_no_documentation_or_openapi_by_default() -> None:
             assert response.json()["error"]["code"] == "not_found"
 
 
-def test_the_openapi_setting_publishes_the_admin_openapi_only_under_the_admin_prefix() -> None:
+def test_the_openapi_setting_publishes_the_admin_openapi_only_under_the_admin_prefix(
+    signed_in_app: SignedInApp,
+) -> None:
     """`LORELEY_API_OPENAPI_ENABLED=true` の設定が、サブアプリ側の公開に届く(外側は出さない)。"""
     config = make_api_config(admin=make_admin_settings(openapi_enabled=True))
-    client = TestClient(build_app(config))
+    client = signed_in_app.client(build_app(config))
 
     published = client.get(f"{ADMIN_API_PREFIX}/openapi.json")
 
@@ -114,11 +130,12 @@ def test_the_openapi_setting_publishes_the_admin_openapi_only_under_the_admin_pr
 
 
 def test_the_access_log_of_the_admin_api_uses_the_dash_for_an_unknown_path(
+    signed_in_app: SignedInApp,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO)
 
-    TestClient(build_app(make_api_config())).get(f"{ADMIN_API_PREFIX}/SENTINEL-ID")
+    signed_in_app.client(build_app(make_api_config())).get(f"{ADMIN_API_PREFIX}/SENTINEL-ID")
 
     lines = [r.getMessage() for r in caplog.records if r.name == "loreley_api.access"]
     assert len(lines) == 1
@@ -127,21 +144,23 @@ def test_the_access_log_of_the_admin_api_uses_the_dash_for_an_unknown_path(
 
 
 def test_building_and_running_the_app_makes_no_network_access(
+    signed_in_app: SignedInApp,
     forbid_network_connections: None,
 ) -> None:
     """組み立てと、lifespan(開始・終了)の実行まで、外部に接続しない。"""
-    with TestClient(build_app(make_api_config())) as client:
+    with signed_in_app.client(build_app(make_api_config())) as client:
         assert client.get("/healthz").status_code == 200
 
 
 def test_the_secret_password_is_in_neither_the_responses_nor_the_logs(
+    signed_in_app: SignedInApp,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """lifespan の開始・終了と、未知のパス(外側・Admin のマウント内)の 404 を通して確かめる。"""
     caplog.set_level(logging.DEBUG)
     response_texts: list[str] = []
 
-    with TestClient(build_app(make_api_config())) as client:
+    with signed_in_app.client(build_app(make_api_config())) as client:
         for path in ("/healthz", "/nope", f"{ADMIN_API_PREFIX}/NO-SUCH-PATH"):
             response_texts.append(client.get(path).text)
 
@@ -182,6 +201,7 @@ def fake_opensearch(monkeypatch: pytest.MonkeyPatch) -> FakeOpenSearchClient:
 
 
 def test_the_admin_api_reads_the_job_through_the_configured_indices(
+    signed_in_app: SignedInApp,
     fake_opensearch: FakeOpenSearchClient,
 ) -> None:
     job = {"record_type": "job", "source_id": "docs", "job_type": "crawl", "status": "succeeded"}
@@ -189,9 +209,9 @@ def test_the_admin_api_reads_the_job_through_the_configured_indices(
     fake_opensearch.script("search", search_response([hit("job-1")]))
     fake_opensearch.script("mget", mget_response(mget_doc("deletion_result-job-1", found=False)))
 
-    response = TestClient(build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))).get(
-        f"{ADMIN_API_PREFIX}/jobs/job-1"
-    )
+    response = signed_in_app.client(
+        build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))
+    ).get(f"{ADMIN_API_PREFIX}/jobs/job-1")
 
     assert response.status_code == 200
     assert response.json()["status"] == "succeeded"
@@ -203,6 +223,7 @@ def test_the_admin_api_reads_the_job_through_the_configured_indices(
 
 
 def test_the_admin_api_lists_the_sources_through_the_configured_indices(
+    signed_in_app: SignedInApp,
     fake_opensearch: FakeOpenSearchClient,
 ) -> None:
     fake_opensearch.script(
@@ -219,9 +240,9 @@ def test_the_admin_api_lists_the_sources_through_the_configured_indices(
         ),
     )
 
-    response = TestClient(build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))).get(
-        f"{ADMIN_API_PREFIX}/sources"
-    )
+    response = signed_in_app.client(
+        build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))
+    ).get(f"{ADMIN_API_PREFIX}/sources")
 
     assert response.status_code == 200
     [item] = response.json()["items"]
@@ -235,6 +256,7 @@ def test_the_admin_api_lists_the_sources_through_the_configured_indices(
 
 
 def test_the_admin_api_reads_the_documents_of_a_source_through_the_configured_indices(
+    signed_in_app: SignedInApp,
     fake_opensearch: FakeOpenSearchClient,
 ) -> None:
     fake_opensearch.script("mget", mget_response(mget_doc("docs", {})))
@@ -256,9 +278,9 @@ def test_the_admin_api_reads_the_documents_of_a_source_through_the_configured_in
     )
     fake_opensearch.script("search", search_response([hit("doc-1")]))
 
-    response = TestClient(build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))).get(
-        f"{ADMIN_API_PREFIX}/sources/docs/documents", params={"tab": "skipped"}
-    )
+    response = signed_in_app.client(
+        build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))
+    ).get(f"{ADMIN_API_PREFIX}/sources/docs/documents", params={"tab": "skipped"})
 
     assert response.status_code == 200
     body = response.json()
@@ -288,6 +310,7 @@ def test_the_admin_api_reads_the_documents_of_a_source_through_the_configured_in
 
 
 def test_the_admin_api_reads_the_cluster_and_serves_the_meta_from_the_settings(
+    signed_in_app: SignedInApp,
     fake_opensearch: FakeOpenSearchClient,
 ) -> None:
     fake_opensearch.script(
@@ -305,7 +328,7 @@ def test_the_admin_api_reads_the_cluster_and_serves_the_meta_from_the_settings(
     fake_opensearch.script("cat.indices", [{"index": "a", "health": "green", "docs.count": "3"}])
     fake_opensearch.script("cat.shards", [])
     fake_opensearch.script("cat.nodes", [{"name": "node-1"}])
-    client = TestClient(build_app(make_api_config()))
+    client = signed_in_app.client(build_app(make_api_config()))
 
     cluster = client.get(f"{ADMIN_API_PREFIX}/opensearch/cluster")
     meta = client.get(f"{ADMIN_API_PREFIX}/meta")
@@ -316,7 +339,9 @@ def test_the_admin_api_reads_the_cluster_and_serves_the_meta_from_the_settings(
 
 
 def test_the_admin_api_relays_to_the_configured_crawler_url_and_closes_the_client_on_stop(
-    fake_opensearch: FakeOpenSearchClient, monkeypatch: pytest.MonkeyPatch
+    signed_in_app: SignedInApp,
+    fake_opensearch: FakeOpenSearchClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     close_count = 0
     original_close = HttpCrawlerClient.close
@@ -341,7 +366,7 @@ def test_the_admin_api_relays_to_the_configured_crawler_url_and_closes_the_clien
     with local_http_server() as crawler:
         crawler.set_default_reply(StubReply(202, json.dumps(accepted).encode()))
         config = make_api_config(crawler_client=CrawlerClientConfig(crawler.url, 3.0, 5.0))
-        with TestClient(build_app(config)) as client:
+        with signed_in_app.client(build_app(config)) as client:
             response = client.post(
                 f"{ADMIN_API_PREFIX}/sources/docs/crawl-jobs", json={"rewrite_mode": True}
             )
@@ -355,7 +380,9 @@ def test_the_admin_api_relays_to_the_configured_crawler_url_and_closes_the_clien
 
 
 def test_the_admin_api_relays_to_the_configured_opensearch_url_and_closes_the_relay_on_stop(
-    fake_opensearch: FakeOpenSearchClient, monkeypatch: pytest.MonkeyPatch
+    signed_in_app: SignedInApp,
+    fake_opensearch: FakeOpenSearchClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """EP-15 の配線: 設定の OpenSearch の URL・認証で中継し、停止で中継の層を閉じる。"""
     close_count = 0
@@ -382,7 +409,7 @@ def test_the_admin_api_relays_to_the_configured_opensearch_url_and_closes_the_re
             max_retries=2,
             probe_timeout_seconds=3.0,
         )
-        with TestClient(build_app(make_api_config(opensearch=connection))) as client:
+        with signed_in_app.client(build_app(make_api_config(opensearch=connection))) as client:
             response = client.post(
                 f"{ADMIN_API_PREFIX}/opensearch/request", json={"method": "GET", "path": "/?pretty"}
             )
@@ -404,6 +431,7 @@ def test_the_admin_api_relays_to_the_configured_opensearch_url_and_closes_the_re
 
 @pytest.mark.parametrize("ca_source", ["explicit-path", "ssl-cert-file", "certifi"])
 def test_the_admin_api_verifies_the_https_opensearch_with_the_same_ca_as_the_read_client(
+    signed_in_app: SignedInApp,
     fake_opensearch: FakeOpenSearchClient,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -435,7 +463,7 @@ def test_the_admin_api_verifies_the_https_opensearch_with_the_same_ca_as_the_rea
             max_retries=2,
             probe_timeout_seconds=3.0,
         )
-        with TestClient(build_app(make_api_config(opensearch=connection))) as client:
+        with signed_in_app.client(build_app(make_api_config(opensearch=connection))) as client:
             response = client.post(
                 f"{ADMIN_API_PREFIX}/opensearch/request", json={"method": "GET", "path": "/"}
             )
@@ -445,6 +473,7 @@ def test_the_admin_api_verifies_the_https_opensearch_with_the_same_ca_as_the_rea
 
 
 def test_the_admin_api_serves_the_dashboard_with_the_configured_targets_and_closes_the_probes(
+    signed_in_app: SignedInApp,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """EP-13 の配線: 設定の確認先(Crawler・Indexer・`WEB_URL`)と、プローブ用の接続。"""
@@ -473,14 +502,14 @@ def test_the_admin_api_serves_the_dashboard_with_the_configured_targets_and_clos
                 crawler_url=crawler.url, indexer_url=indexer.url, web_url=web.url
             )
         )
-        with TestClient(build_app(config)) as client:
+        with signed_in_app.client(build_app(config)) as client:
             response = client.get(f"{ADMIN_API_PREFIX}/dashboard")
             assert probe_opensearch.close_count == 0
             assert http_probe_close_count == 0
 
         assert [request.request_line for request in crawler.requests] == ["GET /healthz HTTP/1.1"]
         assert [request.request_line for request in indexer.requests] == ["GET /healthz HTTP/1.1"]
-        assert [request.request_line for request in web.requests] == ["GET /admin/ HTTP/1.1"]
+        assert [request.request_line for request in web.requests] == ["GET /healthz HTTP/1.1"]
 
     assert response.status_code == 200
     states = {c["id"]: (c["state"], c["reason"]) for c in response.json()["components"]}
@@ -499,9 +528,10 @@ def test_the_admin_api_serves_the_dashboard_with_the_configured_targets_and_clos
 
 
 def test_the_opensearch_client_is_closed_when_the_app_stops(
+    signed_in_app: SignedInApp,
     fake_opensearch: FakeOpenSearchClient,
 ) -> None:
-    with TestClient(build_app(make_api_config())):
+    with signed_in_app.client(build_app(make_api_config())):
         assert fake_opensearch.close_count == 0
 
     assert fake_opensearch.close_count == 1
@@ -512,8 +542,12 @@ def test_the_opensearch_client_is_closed_when_the_app_stops(
 DOCUMENT_ID = "a" * 64
 
 
-def test_the_search_api_is_mounted_and_answers_an_unknown_path_with_a_json_404() -> None:
-    response = TestClient(build_app(make_api_config())).get(f"{SEARCH_API_PREFIX}/NO-SUCH-PATH")
+def test_the_search_api_is_mounted_and_answers_an_unknown_path_with_a_json_404(
+    signed_in_app: SignedInApp,
+) -> None:
+    response = signed_in_app.client(build_app(make_api_config())).get(
+        f"{SEARCH_API_PREFIX}/NO-SUCH-PATH"
+    )
 
     assert response.status_code == 404
     assert response.headers["content-type"] == "application/json"
@@ -524,6 +558,7 @@ def test_the_search_api_is_mounted_and_answers_an_unknown_path_with_a_json_404()
 
 
 def test_the_search_api_searches_the_configured_search_index(
+    signed_in_app: SignedInApp,
     fake_opensearch: FakeOpenSearchClient,
 ) -> None:
     source = {
@@ -534,9 +569,9 @@ def test_the_search_api_searches_the_configured_search_index(
     }
     fake_opensearch.script("search", search_response([scored_hit(DOCUMENT_ID, source)], total=1))
 
-    response = TestClient(build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))).get(
-        f"{SEARCH_API_PREFIX}/documents", params={"q": "経費"}
-    )
+    response = signed_in_app.client(
+        build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))
+    ).get(f"{SEARCH_API_PREFIX}/documents", params={"q": "経費"})
 
     assert response.status_code == 200
     body = response.json()
@@ -546,13 +581,14 @@ def test_the_search_api_searches_the_configured_search_index(
 
 
 def test_the_search_api_fetches_a_document_from_the_configured_search_index(
+    signed_in_app: SignedInApp,
     fake_opensearch: FakeOpenSearchClient,
 ) -> None:
     fake_opensearch.script("mget", mget_response(mget_doc(DOCUMENT_ID, found=False)))
 
-    response = TestClient(build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))).get(
-        f"{SEARCH_API_PREFIX}/documents/{DOCUMENT_ID}"
-    )
+    response = signed_in_app.client(
+        build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))
+    ).get(f"{SEARCH_API_PREFIX}/documents/{DOCUMENT_ID}")
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "document_not_found"
@@ -560,6 +596,7 @@ def test_the_search_api_fetches_a_document_from_the_configured_search_index(
 
 
 def test_the_search_api_lists_the_sources_through_the_configured_indices(
+    signed_in_app: SignedInApp,
     fake_opensearch: FakeOpenSearchClient,
 ) -> None:
     fake_opensearch.script(
@@ -576,9 +613,9 @@ def test_the_search_api_lists_the_sources_through_the_configured_indices(
         ),
     )
 
-    response = TestClient(build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))).get(
-        f"{SEARCH_API_PREFIX}/sources"
-    )
+    response = signed_in_app.client(
+        build_app(make_api_config(index_names=CONFIGURED_INDEX_NAMES))
+    ).get(f"{SEARCH_API_PREFIX}/sources")
 
     assert response.status_code == 200
     [item] = response.json()["items"]
@@ -591,7 +628,9 @@ def test_the_search_api_lists_the_sources_through_the_configured_indices(
     ]
 
 
-def test_admin_and_search_share_one_blocking_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_admin_and_search_share_one_blocking_runner(
+    signed_in_app: SignedInApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """区分ごとの上限は 1 つの `BlockingRunner` が持つ。2 つ作ると、上限が機能ごとに別々になる。"""
     runners: dict[str, BlockingRunner] = {}
     original_admin = build_admin_dependencies
@@ -616,13 +655,14 @@ def test_admin_and_search_share_one_blocking_runner(monkeypatch: pytest.MonkeyPa
 
 
 def test_the_search_api_shares_the_read_client_and_closes_it_only_once_on_stop(
+    signed_in_app: SignedInApp,
     fake_opensearch: FakeOpenSearchClient,
 ) -> None:
     """読み取りクライアントは Admin と共有する(Search 用に足さない)。停止で 1 度だけ閉じる。"""
     fake_opensearch.script("search", search_response(total=0))
     fake_opensearch.script("search", search_response(total=0))
 
-    with TestClient(build_app(make_api_config())) as client:
+    with signed_in_app.client(build_app(make_api_config())) as client:
         assert client.get(f"{SEARCH_API_PREFIX}/documents", params={"q": "経費"}).status_code == 200
         assert client.get(f"{ADMIN_API_PREFIX}/jobs").status_code == 200
         assert fake_opensearch.close_count == 0
@@ -631,14 +671,17 @@ def test_the_search_api_shares_the_read_client_and_closes_it_only_once_on_stop(
 
 
 def test_building_and_running_the_app_with_the_search_api_makes_no_network_access(
+    signed_in_app: SignedInApp,
     forbid_network_connections: None,
 ) -> None:
-    with TestClient(build_app(make_api_config())) as client:
+    with signed_in_app.client(build_app(make_api_config())) as client:
         assert client.get(f"{SEARCH_API_PREFIX}/NO-SUCH-PATH").status_code == 404
 
 
-def test_the_search_api_has_no_documentation_or_openapi_by_default() -> None:
-    client = TestClient(build_app(make_api_config()))
+def test_the_search_api_has_no_documentation_or_openapi_by_default(
+    signed_in_app: SignedInApp,
+) -> None:
+    client = signed_in_app.client(build_app(make_api_config()))
 
     for path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
         response = client.get(f"{SEARCH_API_PREFIX}{path}")
@@ -646,9 +689,11 @@ def test_the_search_api_has_no_documentation_or_openapi_by_default() -> None:
         assert response.json()["error"]["code"] == "not_found"
 
 
-def test_the_openapi_setting_publishes_the_search_openapi_only_under_the_search_prefix() -> None:
+def test_the_openapi_setting_publishes_the_search_openapi_only_under_the_search_prefix(
+    signed_in_app: SignedInApp,
+) -> None:
     """`config.openapi_enabled` が Search に届く。Admin は `config.admin` の設定のまま。"""
-    client = TestClient(build_app(make_api_config(openapi_enabled=True)))
+    client = signed_in_app.client(build_app(make_api_config(openapi_enabled=True)))
 
     published = client.get(f"{SEARCH_API_PREFIX}/openapi.json")
 
@@ -657,6 +702,125 @@ def test_the_openapi_setting_publishes_the_search_openapi_only_under_the_search_
     assert client.get(f"{ADMIN_API_PREFIX}/openapi.json").status_code == 404
     for path in ("/openapi.json", "/docs", "/redoc", f"{SEARCH_API_PREFIX}/docs"):
         assert client.get(path).status_code == 404
+
+
+# --- 認証・認可の配線(guard・Auth API・利用者の保存先・背景の処理) ---
+
+
+@pytest.mark.parametrize(
+    "path",
+    [f"{ADMIN_API_PREFIX}/jobs", f"{SEARCH_API_PREFIX}/sources", f"{AUTH_API_PREFIX}/me"],
+)
+def test_the_built_app_refuses_a_request_without_credentials(
+    signed_in_app: SignedInApp, path: str
+) -> None:
+    response = signed_in_app.anonymous_client(signed_in_app.build()).get(path)
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthenticated"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_the_auth_api_is_mounted_and_reads_the_same_store_as_the_guards(
+    signed_in_app: SignedInApp,
+) -> None:
+    client = signed_in_app.client(signed_in_app.build())
+
+    response = client.get(f"{AUTH_API_PREFIX}/me")
+
+    assert response.json() == {
+        "username": "admin",
+        "role": "admin",
+        "password_change_required": False,
+    }
+    assert client.get(f"{AUTH_API_PREFIX}/openapi.json").status_code == 404
+
+
+def test_the_user_admin_api_uses_the_same_store_and_reads_the_principal_of_the_guard(
+    signed_in_app: SignedInApp,
+) -> None:
+    client = signed_in_app.client(signed_in_app.build())
+
+    listed = client.get(f"{ADMIN_API_PREFIX}/users")
+    own_password = client.put(
+        f"{ADMIN_API_PREFIX}/users/admin/password", json={"password": "another-passphrase"}
+    )
+
+    assert [user["username"] for user in listed.json()["items"]] == ["admin"]
+    assert own_password.json()["error"]["code"] == "cannot_modify_self"
+
+
+def test_the_public_origin_setting_reaches_the_guards_and_the_cookie(
+    signed_in_app: SignedInApp,
+) -> None:
+    origin = "https://loreley.example.com"
+    app = signed_in_app.build(make_api_config(public_origin=origin))
+    client = TestClient(app, base_url=origin, headers={"Origin": origin})
+
+    logged_in = client.post(
+        f"{AUTH_API_PREFIX}/login",
+        json={"username": "admin", "password": "correct-horse-battery"},
+    )
+    local = client.post(f"{AUTH_API_PREFIX}/logout", headers={"Origin": LOCAL_ORIGIN})
+
+    assert logged_in.status_code == 200
+    assert logged_in.headers["set-cookie"].startswith("__Host-loreley_session=")
+    assert local.json()["error"]["code"] == "origin_not_allowed"
+
+
+def test_the_auth_store_is_built_from_the_settings_and_closed_when_the_app_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = InMemoryAuthStore()
+    calls: list[tuple[AuthStoreConfig, str | None]] = []
+
+    def create(config: AuthStoreConfig, *, ca_certs: str | None) -> InMemoryAuthStore:
+        calls.append((config, ca_certs))
+        return store
+
+    monkeypatch.setattr(main_module, "create_auth_store", create)
+    config = make_api_config()
+
+    with TestClient(build_app(config)):
+        assert store.close_count == 0
+
+    assert calls == [(config.auth_store, resolve_ca_certs(config.opensearch))]
+    assert store.close_count == 1
+
+
+def test_starting_the_app_creates_the_initial_admin_and_opens_the_apis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """起動前は 503 `setup_incomplete` で、背景の処理が初期管理者を作ると使える。"""
+    store = InMemoryAuthStore()
+    monkeypatch.setattr(main_module, "create_auth_store", lambda config, *, ca_certs: store)
+    app = build_app(make_api_config())
+    client = TestClient(app, base_url=LOCAL_ORIGIN, headers={"Origin": LOCAL_ORIGIN})
+    credentials = {"username": "admin", "password": "admin"}
+
+    before = client.post(f"{AUTH_API_PREFIX}/login", json=credentials)
+    assert before.json()["error"]["code"] == "setup_incomplete"
+    assert store.calls == []
+
+    with client:
+        deadline = time.monotonic() + 10
+        while (
+            login := client.post(f"{AUTH_API_PREFIX}/login", json=credentials)
+        ).status_code != 200:
+            assert login.status_code == 503 and time.monotonic() < deadline
+            time.sleep(0.05)
+        refused = client.get(f"{ADMIN_API_PREFIX}/jobs")
+
+    assert login.json()["password_change_required"] is True
+    assert refused.json()["error"]["code"] == "password_change_required"
+    assert [thread.name for thread in threading.enumerate()].count("identity-maintenance") == 0
+
+
+def test_building_the_app_with_the_real_auth_store_makes_no_network_access(
+    forbid_network_connections: None,
+) -> None:
+    """背景の処理は lifespan で始めるので、組み立てだけなら接続しない。"""
+    build_app(make_api_config())
 
 
 # --- main()(uvicorn を差し替える。実際には起動しない) ---

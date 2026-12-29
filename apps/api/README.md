@@ -1,38 +1,52 @@
 # Loreley API
 
-`api` コンポーネント。現在は **Admin API**(管理画面向け。ベースパス `/api/admin/v1`)と **Search API**(検索・取得向け。ベースパス `/api/search/v1`)を提供する。MCP Server は `api` には含まれず、別のコンテナ([apps/mcp](../mcp/README.md))で動き、Search API を HTTP で呼ぶ。設計は `docs/v0.x/system-design/api/` を正とする(`api-base-design-v0.10.md` が共通の設計、`admin/` が Admin API、`search/` が Search API の仕様書・アーキテクチャ・モジュール構成)。本書は起動・設定・安全上の注意・テストの要点をまとめる。
+`api` コンポーネント。**Auth API**(ログインと API トークン。ベースパス `/api/auth/v1`)・**Admin API**(管理画面向け。ベースパス `/api/admin/v1`)・**Search API**(検索・取得向け。ベースパス `/api/search/v1`)を提供する。MCP Server は `api` には含まれず、別のコンテナ([apps/mcp](../mcp/README.md))で動き、Search API を HTTP で呼ぶ。設計は `docs/v0.x/system-design/api/` を正とする(`api-base-design-v0.10.md` が共通の設計、`admin/` が Admin API、`search/` が Search API の仕様書・アーキテクチャ・モジュール構成)。認証・認可は `docs/v0.x/system-design/auth/auth-design-v0.1.md` が正本で、上の文書と食い違うところはこちらを正とする。本書は起動・設定・安全上の注意・テストの要点をまとめる。
 
 実装と設計書(特に `admin/admin-api-module-structure-v0.1.md`)に細部の差がある場合は、差分と設計書の追従改訂の申し送りが `agent_tasks/20261123_implement_admin_api/` の作業記録にある。追従改訂が済むまでは実装を正とする。
 
 ## 1. 概要
 
-- **提供するもの**: Admin API の 14 エンドポイントと Search API の 3 エンドポイント(3 章)、ヘルスチェック `GET /healthz`
-- **Admin API の性格**: 画面向けの窓口。OpenSearch は**読み取りだけ**で、書き込み・操作(データソースの登録・更新・削除ジョブ・クロール起動・取消・ロック解放)はすべて Crawler の HTTP API を経由する。Indexer には `GET /healthz` だけを呼ぶ
+- **提供するもの**: Auth API の 8 エンドポイント、Admin API の 20 エンドポイント、Search API の 3 エンドポイント(3 章)、ヘルスチェック `GET /healthz`
+- **Admin API の性格**: 画面向けの窓口。文書・ジョブ・設定の索引は**読み取りだけ**で、データソースの操作(登録・更新・削除ジョブ・クロール起動・取消・ロック解放)はすべて Crawler の HTTP API を経由する。`api` が OpenSearch に書くのは、利用者とセッションの 2 つの索引だけ(`infrastructure/auth_store`)。Indexer には `GET /healthz` だけを呼ぶ
 - **Search API の性格**: 検索画面・AI エージェント向けの窓口。OpenSearch は**読み取りだけ**で、Crawler・Indexer には接続しない。Admin API とは互いに import しない(共通部分は `common`・`infrastructure` に置く)
-- **構成**: `main`(設定・ログ設定・組み立て・起動)、`config`(環境変数)、`server`(外側のアプリ。機能を載せる口)、`health`(ヘルスチェック)、`admin`(Admin API)、`search`(Search API)、`infrastructure`(OpenSearch・Crawler・死活確認の各クライアント)、`common`(エラー形式・アクセスログ・ログ設定など)
+- **構成**: `main`(設定・ログ設定・組み立て・起動)、`config`(環境変数)、`server`(外側のアプリ。機能を載せる口)、`health`(ヘルスチェック)、`auth`(Auth API と、認証・認可の入口の検査)、`identity`(HTTP に依存しない認証の業務。初期管理者の作成と期限切れの掃除を含む)、`admin`(Admin API)、`search`(Search API)、`infrastructure`(OpenSearch・利用者の保存先・Crawler・死活確認の各クライアント)、`common`(エラー形式・アクセスログ・ログ設定など)
 - **共通の挙動**: エラーは `{"error": {"code", "message", "retryable"}}`(任意で `details`)の JSON、未定義のパスは 404 `not_found`、未定義のメソッドは 405 `method_not_allowed`。アクセスログは自前(メソッド・ルートのテンプレート・ステータス・所要時間)で、`/healthz` は DEBUG。エラー応答・ログには入力値・認証情報・原本のパスを出さない。対話型ドキュメント(`/docs`・`/redoc`)と CORS はない
-- **MVP の前提**: 単一ホスト・単一プロセス・**認証なし**
-- **Web UI の配信は `api` の役割ではない**: Web UI(`/admin/`)の静的配信と `/api/` の中継は、`web` コンテナ(Nginx。`apps/web`)が担う。`api` は静的ファイルを配信せず、イメージにも Web の成果物を含まない。EP-13 の `web` は、`LORELEY_API_WEB_URL` の `/admin/` を HTTP で確認した結果(2xx なら normal)を返す
+- **MVP の前提**: 単一ホスト・単一プロセス(ログインの試行制限はメモリに持つ)
+- **Web UI の配信は `api` の役割ではない**: Web UI(`/admin/`)の静的配信と `/api/` の中継は、`web` コンテナ(Nginx。`apps/web`)が担う。`api` は静的ファイルを配信せず、イメージにも Web の成果物を含まない。EP-13 の `web` は、`LORELEY_API_WEB_URL` の `/healthz` を HTTP で確認した結果(2xx なら normal)を返す
 
 ## 2. 公開範囲と安全性(必ず読むこと)
 
-**この `api` には認証・認可がない。信頼できるネットワークにだけ公開する。**
+**認証・認可の判定は `api` が行う**。利用者・初期管理者・失効・公開条件・復旧の手順は、[deploy/compose/README.md の「認証とユーザー」](../../deploy/compose/README.md#認証とユーザー)にまとめている。
 
-- **既定は localhost のみ**。待ち受けの既定は `127.0.0.1` で、Docker で動かすときもホストへの publish は `127.0.0.1` に限る(4 章)。compose では `api` をホストに公開せず、Admin API のホスト側の入口は `web`(`127.0.0.1` の `/api/`)だけで、`web` が同じ操作の入口になる。社内ネットワークへ公開すると、到達できる**全員**が次の操作を実行できる
-  - データソース削除ジョブの起動(EP-05。そのデータソースの全文書・記録・設定が消え、取り消せない)
-  - `force_delete=true` でのクロール起動(EP-06。削除の割合ルール・最小件数ルールを無視して削除する)
-  - クロールの取消(EP-07)、ロック解放(EP-08)
-  - データソース設定の登録・更新(EP-03・EP-04)
-- API に確認や二重送信の防止はない(誤操作の防止は Admin View の確認ダイアログに委ねている)
-- **`connector_config.root` には、Crawler のコンテナから見える任意のパスを指定できる**。Admin API は値を検証せず Crawler に中継する。読めるのは、Crawler に `:ro` でマウントしたディレクトリだけ
-- **ブラウザ経由の書き込み要求への保護(`Origin` 検査・CSRF 対策)はない**。悪意あるウェブページが、利用者のブラウザから localhost の `api` へ要求を送る攻撃を防げない。
-  - 本文なしの POST(EP-05・EP-06・EP-07)は、`Origin` の有無・値を問わず処理される(テストで確認済み)。ブラウザの単純なリクエストで届くため、他のウェブサイトのページからも呼べる。EP-06 の `force_delete=true` は JSON の本文が要るので、この経路では指定できない
-  - EP-03 は `Content-Type: application/json` が要り(それ以外は 400)、EP-04(PUT)・EP-08(DELETE)は CORS を許可していないため、通常のブラウザからは届かない。ただし **DNS rebinding なら、EP-08 を含む全 EP(読み取りを含む)が対象**になる
-  - このリスクは設計上、受け入れた未対応のリスクとして扱っている(軽い緩和は足していない)。認証を導入するときに保護を再検討する
-- **Search API も認証なしで、同じ公開範囲に載る**。到達できる全員が、索引に登録された全文書の本文・要約・URL・パスを検索・取得できる(書き込み・操作はない)。公開範囲を広げる判断は Admin API と同じに扱う
-- OpenAPI の定義も同じ公開範囲に載るので、実行時の公開は既定で無効にしている(5 章)
+| 対象 | 必要な状態 |
+| --- | --- |
+| Auth API | エンドポイントごと(ログインは認証なし) |
+| Admin API | セッション(Cookie)の `admin` ロール。API トークン(Bearer)は受けない |
+| Search API | セッションか API トークン。結果は利用者の閲覧範囲に絞る(`selected` の利用者には `score` を返さない) |
+
+- 初回の変更が済んでいない利用者は、パスワードの変更とログアウトしかできない。初期管理者の作成が済むまで、3 つの API は 503(`setup_incomplete`)
+- 書き込み(`POST`・`PUT`・`PATCH`・`DELETE`)を Cookie で行うときは、`Origin` が必須。ローカル構成(`PUBLIC_ORIGIN` が空)は `http://{Host}` でホストがループバックのとき、公開構成は `PUBLIC_ORIGIN` と一致するときだけ通る(違えば 403 `origin_not_allowed`)
+- **既定は localhost のみ**。待ち受けの既定は `127.0.0.1`。compose では `api` をホストに公開せず、入口は `web`(`/api/`)だけ。**認証があるだけでは外部に公開しない**(TLS を持たない。条件は上のリンク先)
+- `api` を直接 publish して使うときも、初期パスワードのままにしない
+- `admin` ロールの利用者は、データソースの削除や `force_delete=true` でのクロール起動などの破壊的な操作ができる。`connector_config.root` には Crawler のコンテナから見える任意のパスを指定できるので、`admin` は信頼できる人に限る
+- OpenSearch には認証がないので、ホストに公開しない。利用者・セッションの索引を書き換えられると、認証を迂回される
+- OpenAPI の実行時の公開は既定で無効。有効にしても、各 API の認証の下になる(Auth API の OpenAPI はない)
 
 ## 3. 提供する API
+
+要求と応答の形は、Auth API とユーザー管理(EP-16〜20)は認証・認可の設計書の 6・7 章を参照。
+
+### Auth API
+
+ベースパスは `/api/auth/v1`。
+
+| メソッドとパス | 用途 |
+| --- | --- |
+| `POST /login`・`POST /logout` | ログイン(Cookie を発行)・ログアウト |
+| `GET /me` | ログイン中の利用者 |
+| `PUT /password` | 本人のパスワード変更(ほかのセッションと全 API トークンは無効になる) |
+| `GET /tokens`・`POST /tokens`・`DELETE /tokens/{token_id}` | API トークンの一覧・発行・削除 |
+| `GET /verify?view=user\|admin` | `web`(Nginx)の View の判定用(204・401・403) |
 
 ### Admin API
 
@@ -54,6 +68,12 @@
 | EP-12 | `GET /opensearch/cluster` | OpenSearch のクラスタ状態 |
 | EP-13 | `GET /dashboard` | コンポーネントの死活 |
 | EP-14 | `GET /meta` | cron のタイムゾーン・Dashboards の URL |
+| EP-15 | `POST /opensearch/request` | OpenSearch への GET・HEAD の中継 |
+| EP-16 | `GET /users` | ユーザー一覧 |
+| EP-17 | `POST /users` | ユーザー登録(初回の変更が必須) |
+| EP-18 | `GET /users/{username}` | ユーザー詳細 |
+| EP-19 | `PUT /users/{username}` | ロール・有効・閲覧範囲の更新(全置換) |
+| EP-20 | `PUT /users/{username}/password` | 仮パスワードの設定 |
 
 ### Search API
 
@@ -82,6 +102,8 @@ Python 3.12 と [uv](https://docs.astral.sh/uv/) を使う。
 ```sh
 cd apps/api
 uv sync
+# compose は OpenSearch をホストに公開しないので、先に deploy/compose/README.md の
+# 「OpenSearch・Indexer を一時的に publish する」の手順で 9203 に出す
 LORELEY_API_OPENSEARCH_URL=http://localhost:9203 \
 LORELEY_API_CRAWLER_URL=http://localhost:8001 \
 LORELEY_API_INDEXER_URL=http://localhost:8000 \
@@ -108,7 +130,7 @@ docker run --restart unless-stopped \
   loreley-api
 ```
 
-- **認証がないので、公開範囲を広げない**(2 章)。上の例は、ポートをホストのループバック(`127.0.0.1`)にだけ publish している。`0.0.0.0` への publish(`-p 8080:8080`)はしない
+- **公開範囲を広げない**(2 章)。上の例は、ポートをホストのループバック(`127.0.0.1`)にだけ publish している。`0.0.0.0` への publish(`-p 8080:8080`)はしない
 - `--network` は、`http://opensearch:9200` のような名前を解決するために、各コンテナと同じネットワークを指定する。URL のホスト名は、実際のコンテナ名・サービス名に合わせる
 - OpenSearch の認証・TLS、任意の死活確認先、`CRON_TIMEZONE` など、その他の設定は 5 章の環境変数で渡す。接続先・認証情報などは、イメージに焼き込まず実行時に環境変数で渡す(Docker の secrets や `_FILE` 形式は読めない)。環境変数は `docker inspect` で見えるので、その権限を絞る
 - イメージは Python 3.12(slim。ベースイメージはタグとダイジェストで固定。運用は `Dockerfile` の冒頭のコメント)で、依存は `uv.lock` から入れる(dev 依存は含まない)。**非 root(uid 10001)** で動く
@@ -128,7 +150,7 @@ docker run --restart unless-stopped \
 | `OPENSEARCH_URL` | OpenSearch の接続先(`http`・`https`) |
 | `CRAWLER_URL` | Crawler の接続先。**`http` だけ**。パス・クエリを持たない(`http://crawler:8001` の形。末尾の `/` は取り除く) |
 | `INDEXER_URL` | Indexer の接続先(`/healthz` の確認だけに使う)。`CRAWLER_URL` と同じ形で、`http` だけ |
-| `WEB_URL` | `web`(Nginx)の接続先(EP-13 の `web` の確認だけに使う)。`CRAWLER_URL` と同じ形で、`http` だけ。パス・クエリを持たない(末尾の `/` は取り除く)。確認先は `{WEB_URL}/admin/`(2xx で normal)。compose では `http://web:80` |
+| `WEB_URL` | `web`(Nginx)の接続先(EP-13 の `web` の確認だけに使う)。`CRAWLER_URL` と同じ形で、`http` だけ。パス・クエリを持たない(末尾の `/` は取り除く)。確認先は `{WEB_URL}/healthz`(2xx で normal)。compose では `http://web:80` |
 
 **待ち受けとログ**
 
@@ -137,6 +159,15 @@ docker run --restart unless-stopped \
 | `HOST` | `127.0.0.1` | 待ち受けるアドレス。コンテナのイメージでは `0.0.0.0` |
 | `PORT` | `8080` | 待ち受けるポート(1〜65535) |
 | `LOG_LEVEL` | `INFO` | ログ水準(`DEBUG`・`INFO`・`WARNING`・`ERROR`。小文字も可) |
+
+**認証**
+
+| 変数 | 既定値 | 説明 |
+| --- | --- | --- |
+| `PUBLIC_ORIGIN` | 空(ローカル構成) | 利用者がブラウザで開く Origin。`https://ホスト[:ポート]` だけ(ほかは起動に失敗する)。Cookie の名前と属性、`Origin` の検査が変わる。`chat` の `LORELEY_CHAT_PUBLIC_ORIGIN` と同じ値にする |
+| `INITIAL_ADMIN_PASSWORD` | 空(`admin`) | 初期管理者 `admin` のパスワード。`admin` 以外は 12〜128 文字(違えば起動に失敗する)。作成済みなら使わない |
+| `USERS_INDEX_NAME` | `loreley-users` | 利用者の索引 |
+| `SESSIONS_INDEX_NAME` | `loreley-sessions` | セッションと API トークンの索引 |
 
 **OpenSearch**
 
@@ -152,7 +183,7 @@ docker run --restart unless-stopped \
 | `DELETIONS_INDEX_NAME` | `loreley-deletions` | 削除記録の索引 |
 | `SEARCH_INDEX_NAME` | `loreley-documents` | 検索インデックスの**エイリアス**(Search API が検索・取得に使う。Indexer の `LORELEY_INDEXER_SEARCH_INDEX_NAME` と同じ値。索引の実体名ではない) |
 
-4 つの索引名は、非空で互いに異なること。Crawler・Indexer の設定と同じ値にする。
+索引名は、上の 2 つを含めた 6 つが非空で互いに異なること。Crawler・Indexer の設定と同じ値にする。
 
 **Crawler・死活確認**
 

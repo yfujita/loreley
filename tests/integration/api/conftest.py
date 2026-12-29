@@ -4,6 +4,9 @@
 `crawler`・`api`・`web` が healthy であること。テストは、起動済みのスタックに 127.0.0.1 経由でつなぐ
 (スタックの起動・停止は、`scripts/run-api-integration-test.sh` が担当する。ここでは起動しない)。
 
+Auth・Admin・Search API はログインが要る。セッションの最初に初期管理者でログインしてパスワードを
+変え(`admin_sign_in`)、以後の Admin API・Search API は、その Cookie と `Origin` で呼ぶ。
+
 共通部品(Admin API・Search API のクライアント、OpenSearch の検証ヘルパ、合成文書の書き込み、
 `document_id` の独立実装、検索対象のディレクトリ、待ち、障害系の `ComposeControl`)は
 `support.py` にある。
@@ -16,6 +19,7 @@ from typing import Any
 import httpx
 import pytest
 
+from auth_support import AdminSignIn, AuthIndices, UserAdmin, sign_in_admin
 from support import (
     ADMIN_API_URL,
     CRAWLER_URL,
@@ -83,17 +87,41 @@ def stack_is_up() -> None:
 
 
 @pytest.fixture(scope="session")
-def api() -> Iterator[AdminApi]:
+def admin_sign_in(stack_is_up: None) -> AdminSignIn:
+    """初期管理者(閲覧範囲は全部)のセッション。"""
+    return sign_in_admin()
+
+
+@pytest.fixture(scope="session")
+def api(admin_sign_in: AdminSignIn) -> Iterator[AdminApi]:
     """Admin API の HTTP クライアント。"""
-    with httpx.Client(base_url=ADMIN_API_URL, timeout=30.0) as client:
+    headers = admin_sign_in.session.headers
+    with httpx.Client(base_url=ADMIN_API_URL, timeout=30.0, headers=headers) as client:
         yield AdminApi(client)
 
 
 @pytest.fixture(scope="session")
-def search_api() -> Iterator[SearchApi]:
+def search_api(admin_sign_in: AdminSignIn) -> Iterator[SearchApi]:
     """Search API の HTTP クライアント(Admin API と同じ `api`)。"""
-    with httpx.Client(base_url=ADMIN_API_URL, timeout=60.0) as client:
+    headers = admin_sign_in.session.headers
+    with httpx.Client(base_url=ADMIN_API_URL, timeout=60.0, headers=headers) as client:
         yield SearchApi(client)
+
+
+@pytest.fixture(scope="session")
+def user_admin(admin_sign_in: AdminSignIn) -> UserAdmin:
+    """利用者の作成・変更(EP-16〜20)。"""
+    return UserAdmin(admin_sign_in.session)
+
+
+@pytest.fixture(scope="session")
+def auth_indices() -> Iterator[AuthIndices]:
+    """利用者・セッションの索引の直接の読み書き。"""
+    indices = AuthIndices()
+    try:
+        yield indices
+    finally:
+        indices.close()
 
 
 @pytest.fixture(scope="session")

@@ -3,16 +3,25 @@
 from itertools import pairwise
 
 from conftest import Corpus
-from support import LLM_API_KEY, answer_text, ask, done_data, stub_records, stub_records_since
+from support import (
+    LLM_API_KEY,
+    ChatUser,
+    answer_text,
+    done_data,
+    stub_records,
+    stub_records_since,
+)
 
 QUESTION = "経費精算"
 ANSWER = "手引きによると、月末までに申請します。[出典1]"
 
 
-def test_the_answer_arrives_piece_by_piece_with_its_citation(corpus: Corpus) -> None:
+def test_the_answer_arrives_piece_by_piece_with_its_citation(
+    corpus: Corpus, user: ChatUser
+) -> None:
     num_previous_records = len(stub_records())
 
-    events = ask(f"{QUESTION} [stub:slow]")
+    events = user.ask(f"{QUESTION} [stub:slow]")
 
     done = done_data(events)
     assert done["outcome"] == "answered"
@@ -38,7 +47,9 @@ def test_the_answer_arrives_piece_by_piece_with_its_citation(corpus: Corpus) -> 
     assert all(record["body"]["store"] is False for record in records)
 
 
-def test_a_follow_up_question_reads_the_previous_document_again(corpus: Corpus) -> None:
+def test_a_follow_up_question_reads_the_previous_document_again(
+    corpus: Corpus, user: ChatUser
+) -> None:
     num_previous_records = len(stub_records())
     history = [
         {
@@ -48,7 +59,7 @@ def test_a_follow_up_question_reads_the_previous_document_again(corpus: Corpus) 
         }
     ]
 
-    events = ask("期限はいつ [stub:reread]", history=history)
+    events = user.ask("期限はいつ [stub:reread]", history=history)
 
     done = done_data(events)
     assert done["outcome"] == "answered"
@@ -64,8 +75,8 @@ def test_a_follow_up_question_reads_the_previous_document_again(corpus: Corpus) 
     assert "[出典1]" not in last_record["body"]["input"][0]["content"]
 
 
-def test_no_matching_document_is_reported_as_not_found(corpus: Corpus) -> None:
-    events = ask("ツェッペリン飛行船")
+def test_no_matching_document_is_reported_as_not_found(corpus: Corpus, user: ChatUser) -> None:
+    events = user.ask("ツェッペリン飛行船")
 
     done = done_data(events)
     assert done["outcome"] == "not_found"

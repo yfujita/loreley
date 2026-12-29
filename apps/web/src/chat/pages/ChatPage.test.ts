@@ -337,6 +337,8 @@ describe('中止', () => {
     await input(page).setValue('q')
     await button(page, '送信').trigger('click', { detail: 1 })
     await button(page, '中止').trigger('click', { detail: 2 })
+    // 回答の要求は、利用者の確認の後に出る。
+    await settle()
 
     expect(stub.lastAnswer().signal.aborted).toBe(false)
   })

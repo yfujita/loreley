@@ -88,6 +88,13 @@ def test_invalid_request(tool: ToolName, violations: list[tuple[str, str]], mess
             Category.ERROR,
             "The search service returned an unexpected error. Do not retry; tell the user.",
         ),
+        (
+            FailureKind.UNAUTHENTICATED,
+            ToolName.LIST_SOURCES,
+            Category.UNAUTHENTICATED,
+            "The credential is missing, expired, or revoked. "
+            "Do not retry; tell the user to sign in again or issue a new API token.",
+        ),
     ],
 )
 def test_search_api_failure(

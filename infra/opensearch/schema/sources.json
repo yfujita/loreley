@@ -9,6 +9,7 @@
     "dynamic": "strict",
     "properties": {
       "source_id":        { "type": "keyword" },
+      "registration_id":  { "type": "keyword" },
       "connector_type":   { "type": "keyword" },
       "description":      { "type": "text", "index": false },
       "status":           { "type": "keyword" },

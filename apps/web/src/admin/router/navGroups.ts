@@ -5,4 +5,5 @@ export const navGroups = [
   { id: 'overview', label: '全体' },
   { id: 'operate', label: '運用' },
   { id: 'inspect', label: '確認' },
+  { id: 'manage', label: '管理' },
 ] as const

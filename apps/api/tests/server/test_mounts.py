@@ -16,6 +16,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from loreley_api.server import SubAppMount, create_app
 from tests.log_records import server_side_text
@@ -34,8 +35,8 @@ ACCESS_LOGGER = "loreley_api.access"
 def make_app(**kwargs) -> FastAPI:
     return create_app(
         mounts=[
-            SubAppMount(PREFIX_A, create_dummy_app("a")),
-            SubAppMount(PREFIX_B, create_dummy_app("b")),
+            SubAppMount(PREFIX_A, create_dummy_app("a"), guard=None),
+            SubAppMount(PREFIX_B, create_dummy_app("b"), guard=None),
         ],
         **kwargs,
     )
@@ -158,7 +159,7 @@ def test_a_request_that_stops_at_a_nested_mount_of_the_sub_app_logs_a_dash(
 
     sub_app = Starlette(routes=[Mount("/m", routes=[Route("/k/{id}", handler)])])
     # 型は `FastAPI` だが、素の `Starlette` でも動く(`Mount` を持つサブアプリの再現のため)。
-    client = TestClient(create_app(mounts=[SubAppMount(PREFIX_A, sub_app)]))
+    client = TestClient(create_app(mounts=[SubAppMount(PREFIX_A, sub_app, guard=None)]))
 
     response = client.get(f"{PREFIX_A}/m/SENTINEL-PATH")
 
@@ -180,7 +181,7 @@ def test_a_request_that_reaches_a_route_inside_a_nested_mount_logs_the_full_temp
         return PlainTextResponse("ok")
 
     sub_app = Starlette(routes=[Mount("/m", routes=[Route("/k/{id}", handler)])])
-    client = TestClient(create_app(mounts=[SubAppMount(PREFIX_A, sub_app)]))
+    client = TestClient(create_app(mounts=[SubAppMount(PREFIX_A, sub_app, guard=None)]))
 
     response = client.get(f"{PREFIX_A}/m/k/{SENTINEL_ID}")
 
@@ -374,7 +375,7 @@ def test_a_trailing_slash_or_the_mount_path_itself_is_a_json_404(
 
 def test_a_mounted_app_never_redirects_even_when_it_was_created_with_the_default() -> None:
     sub_app = create_dummy_app("default", redirect_slashes=True)
-    client = TestClient(create_app(mounts=[SubAppMount(PREFIX_A, sub_app)]))
+    client = TestClient(create_app(mounts=[SubAppMount(PREFIX_A, sub_app, guard=None)]))
 
     response = client.get(f"{PREFIX_A}/items/a/", follow_redirects=False)
 
@@ -400,7 +401,7 @@ def test_a_resource_of_the_parent_lifespan_is_usable_by_a_mounted_app_while_it_r
             events.append("stop")
 
     app = create_app(
-        mounts=[SubAppMount(PREFIX_A, create_dummy_app("a", resource=resource))],
+        mounts=[SubAppMount(PREFIX_A, create_dummy_app("a", resource=resource), guard=None)],
         lifespan=lifespan,
     )
 
@@ -427,8 +428,60 @@ def test_the_lifespan_of_a_mounted_app_itself_is_not_run() -> None:
         yield
         events.append("sub-stop")
 
-    app = create_app(mounts=[SubAppMount(PREFIX_A, create_dummy_app("a", lifespan=sub_lifespan))])
+    app = create_app(
+        mounts=[SubAppMount(PREFIX_A, create_dummy_app("a", lifespan=sub_lifespan), guard=None)]
+    )
 
     with TestClient(app) as client:
         assert client.get(f"{PREFIX_A}/whoami").status_code == 200
     assert events == []
+
+
+# --- guard(サブアプリを包む層。共通の middleware の内側に置く) ---
+
+
+def refusing_guard(app: ASGIApp) -> ASGIApp:
+    async def refuse(scope: Scope, receive: Receive, send: Send) -> None:
+        await PlainTextResponse("refused", status_code=401)(scope, receive, send)
+
+    return refuse
+
+
+def failing_guard(app: ASGIApp) -> ASGIApp:
+    async def fail(scope: Scope, receive: Receive, send: Send) -> None:
+        raise RuntimeError(SENTINEL_EXCEPTION)
+
+    return fail
+
+
+@pytest.mark.parametrize(("guard", "status"), [(refusing_guard, 401), (failing_guard, 500)])
+def test_a_response_of_the_guard_gets_the_common_handling(
+    logs: pytest.LogCaptureFixture, guard, status: int
+) -> None:
+    app = create_app(mounts=[SubAppMount(PREFIX_A, create_dummy_app("a"), guard=guard)])
+
+    response = TestClient(app, raise_server_exceptions=True).get(f"{PREFIX_A}/whoami")
+
+    assert response.status_code == status
+    assert response.headers["cache-control"] == "no-store"
+    assert len(access_lines(logs)) == 1
+    assert SENTINEL_EXCEPTION not in server_side_text(logs.records)
+
+
+def test_a_mount_cannot_be_made_without_saying_which_guard_it_has() -> None:
+    with pytest.raises(TypeError, match="guard"):
+        SubAppMount(PREFIX_A, create_dummy_app("a"))  # type: ignore[call-arg]
+
+
+def test_a_guard_applies_only_to_its_own_mount() -> None:
+    client = TestClient(
+        create_app(
+            mounts=[
+                SubAppMount(PREFIX_A, create_dummy_app("a"), guard=refusing_guard),
+                SubAppMount(PREFIX_B, create_dummy_app("b"), guard=None),
+            ]
+        )
+    )
+
+    assert client.get(f"{PREFIX_A}/whoami").status_code == 401
+    assert client.get(f"{PREFIX_B}/whoami").status_code == 200

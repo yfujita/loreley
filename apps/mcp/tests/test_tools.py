@@ -15,11 +15,20 @@ from mcp.types import CallToolResult, ServerCapabilities
 from pydantic import BaseModel
 
 from loreley_mcp import errors, results, tools
+from loreley_mcp.bearer import bearer_token
 from loreley_mcp.config import McpConfig
 from loreley_mcp.limits import BURST_CALLS, MAX_CONCURRENT_CALLS, CallLimits
 from loreley_mcp.search_api import create_search_api_client
 from loreley_mcp.server import create_server
-from tests.support import DOCUMENT_ID, UNLISTED, document, search_item, search_page, source
+from tests.support import (
+    API_TOKEN,
+    DOCUMENT_ID,
+    UNLISTED,
+    document,
+    search_item,
+    search_page,
+    source,
+)
 
 SOURCE_KEYS = {
     "source_id",
@@ -55,6 +64,15 @@ class Backend:
         if self.hangs:
             await anyio.sleep_forever()
         return self.response(request)
+
+
+@pytest.fixture(autouse=True)
+def authorized_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """メモリ内の接続には HTTP のヘッダーがないので、トークンの取り出しだけを差し替える。
+
+    ヘッダーからの取り出しと受け渡しは、`test_bearer.py` が HTTP 越しに確かめる。
+    """
+    monkeypatch.setattr(tools, "bearer_token", lambda _: API_TOKEN)
 
 
 @pytest.fixture
@@ -542,6 +560,18 @@ def test_too_many_calls_are_rejected_without_a_request(harness: Harness, backend
 
     assert "Too many calls in a short time." in error_text(result)
     assert len(backend.requests) == BURST_CALLS
+
+
+def test_a_call_without_a_token_is_rejected_without_a_request(
+    harness: Harness, backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tools, "bearer_token", bearer_token)
+
+    text = error_text(harness.call("list_sources"))
+
+    assert "The credential is missing, expired, or revoked." in text
+    assert backend.requests == []
+    assert harness.limits.num_token_buckets == 0
 
 
 def test_the_deadline_includes_waiting_for_a_slot(

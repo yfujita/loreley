@@ -40,6 +40,7 @@ export type FormAlertKind =
   | 'config-message'
   | 'unexpected-response'
   | 'unexpected-error'
+  | 'rejected-at-entrance'
   | 'unreachable'
   | 'store-unavailable'
   | 'outcome-unknown'
@@ -467,6 +468,17 @@ export function describeSaveFailure(
 ): FormFailure {
   const { mode } = context
   if (description.outcomeUnknown) return outcomeUnknown(mode)
+  if (description.entranceFailure !== undefined) {
+    const { type, title, message } = description.entranceFailure
+    return alertOnly({
+      kind: 'rejected-at-entrance',
+      variant: type,
+      title,
+      paragraphs: [message, '入力内容はそのままです。'],
+      diagnostic: null,
+      actions: [],
+    })
+  }
 
   switch (description.diagnostic.code) {
     case 'invalid_request':

@@ -10,9 +10,10 @@ from starlette.testclient import TestClient
 from loreley_mcp import __version__
 from loreley_mcp.config import McpConfig
 from loreley_mcp.server import MAX_REQUEST_BODY_BYTES, create_app
+from tests.support import AUTHORIZATION
 
 BASE_URL = "http://127.0.0.1:8003"
-MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
+MCP_HEADERS = {"Accept": "application/json, text/event-stream"} | AUTHORIZATION
 INITIALIZE_REQUEST = {
     "jsonrpc": "2.0",
     "id": 1,
@@ -91,7 +92,9 @@ def test_a_configured_origin_is_accepted(config: McpConfig) -> None:
 
 
 def test_a_trailing_slash_is_not_redirected(client: TestClient) -> None:
-    response = client.post("/mcp/", json=INITIALIZE_REQUEST, follow_redirects=False)
+    response = client.post(
+        "/mcp/", json=INITIALIZE_REQUEST, headers=MCP_HEADERS, follow_redirects=False
+    )
 
     assert response.status_code == 404
 

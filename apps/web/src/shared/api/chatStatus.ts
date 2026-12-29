@@ -1,6 +1,8 @@
 // CEP-02 `GET /api/chat/v1/status`(Chat が有効か、質問と文書の送り先)。Chat View と Search View の導線が使う
 // (アプリどうしは import できないので shared/ に置く。CFE 4.3)。
+import { leaveOnAuthError } from '@/shared/api/authRedirect'
 import { createFetchWithTimeout } from '@/shared/api/fetchWithTimeout'
+import { normalizeFetchError } from '@/shared/api/normalizeFetchError'
 import { findShapeProblem, ResponseShapeError } from '@/shared/api/responseShape'
 
 export type ChatDestination = { llmHost: string; llmModel: string }
@@ -13,11 +15,23 @@ const STATUS_TIMEOUT_MS = 10_000
 
 const fetchWithStatusTimeout = createFetchWithTimeout(() => STATUS_TIMEOUT_MS)
 
-/** 通信の失敗・200 以外・形の違いは例外にする。 */
+/** エラーの本文。JSON でなければ(Nginx の HTML)null。 */
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json()
+  } catch {
+    return null
+  }
+}
+
+/** 通信の失敗・200 以外・形の違いは例外にする。認証の失敗は、ログイン画面などへ移る。 */
 export async function fetchChatStatus(): Promise<ChatStatus> {
   // `Request` は、基底 URL のない環境(テスト)では相対パスを受け付けないので、絶対 URL にする。
   const response = await fetchWithStatusTimeout(new URL(STATUS_PATH, window.location.origin))
-  if (!response.ok) throw new Error(`unexpected status: ${response.status}`)
+  if (!response.ok) {
+    await leaveOnAuthError(normalizeFetchError(await readJson(response), response))
+    throw new Error(`unexpected status: ${response.status}`)
+  }
 
   const body: unknown = await response.json()
   const problem = findShapeProblem({ fields: { enabled: 'boolean' } }, body)

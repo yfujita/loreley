@@ -4,6 +4,7 @@ import dataclasses
 
 from loreley_api.admin import AdminSettings
 from loreley_api.config import ApiConfig
+from loreley_api.infrastructure.auth_store import AuthStoreConfig
 from loreley_api.infrastructure.crawler_client import CrawlerClientConfig
 from loreley_api.infrastructure.opensearch import IndexNames, OpenSearchConnectionConfig
 from loreley_api.infrastructure.probes import HttpProbeConfig
@@ -58,5 +59,15 @@ def make_api_config(**overrides: object) -> ApiConfig:
         http_probe=HttpProbeConfig(timeout_seconds=3.0),
         openapi_enabled=False,
         admin=make_admin_settings(),
+        auth_store=AuthStoreConfig(
+            url="http://opensearch.invalid:9200",
+            username="user",
+            password=SENTINEL_PASSWORD,
+            verify_certs=True,
+            users_index="loreley-users",
+            sessions_index="loreley-sessions",
+        ),
+        public_origin=None,
+        initial_admin_password=None,
     )
     return dataclasses.replace(config, **overrides)

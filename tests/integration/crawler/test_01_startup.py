@@ -132,6 +132,7 @@ def test_sources_index_is_strict_and_jobs_index_defines_the_fields_crawler_queri
     )
     source_types = {
         "source_id": "keyword",
+        "registration_id": "keyword",
         "connector_type": "keyword",
         "status": "keyword",
         "schedule_cron": "keyword",
@@ -376,6 +377,9 @@ def test_init_adds_the_description_field_to_an_existing_sources_index(
         description = mappings["properties"]["description"]
         assert (description.get("type"), description.get("index")) == ("text", False), (
             f"description must be text and not indexed (index: false): {description}"
+        )
+        assert mappings["properties"]["registration_id"]["type"] == "keyword", (
+            f"registration_id must be added as keyword: {mappings['properties']}"
         )
         for field_name, expected_type in {
             "source_id": "keyword",

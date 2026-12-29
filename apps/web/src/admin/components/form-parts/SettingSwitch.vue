@@ -2,7 +2,8 @@
 // 設定スイッチ(DS 4.19。S3・S4 の `follow_symlinks`・`include_hidden`・`obey_robots`): 真偽値の項目用。
 // 寸法・色・`role="switch"` は `AutoRefreshSwitch`(DS 4.17)と同じ。違いは、ラベルの右に状態の文字「オン」「オフ(既定)」
 // (`aria-hidden`。色・位置と合わせて伝える。値が既定と同じときだけ「(既定)」)、ラベルの下の説明文、`warningValue`(省略時はオン)の
-// ときだけ出す警告文。説明文・警告文は `aria-describedby`(`describesState` なら状態の文字も)。ラベルを押してもスイッチが切り替わる。
+// ときだけ出す警告文。`reason` は変えられない理由。説明文・理由・警告文は `aria-describedby`(`describesState` なら状態の文字も)。
+// ラベルを押してもスイッチが切り替わる。
 import { computed, useId } from 'vue'
 
 import { mdiAlertOutline } from '@/shared/theme/icons'
@@ -22,6 +23,8 @@ const props = withDefaults(
     defaultValue: boolean
     testid?: string
     disabled?: boolean
+    /** 変えられない理由(出すときだけ渡す) */
+    reason?: string
   }>(),
   {
     warning: undefined,
@@ -29,6 +32,7 @@ const props = withDefaults(
     describesState: false,
     testid: undefined,
     disabled: false,
+    reason: undefined,
   },
 )
 
@@ -38,6 +42,7 @@ const switchId = useId()
 const helpId = computed(() => `${switchId}-help`)
 const warningId = computed(() => `${switchId}-warning`)
 const stateId = computed(() => `${switchId}-state`)
+const reasonId = computed(() => `${switchId}-reason`)
 const showsWarning = computed(
   () => modelValue.value === props.warningValue && props.warning !== undefined,
 )
@@ -45,6 +50,7 @@ const describedBy = computed(() =>
   [
     ...(props.describesState ? [stateId.value] : []),
     helpId.value,
+    ...(props.reason !== undefined ? [reasonId.value] : []),
     ...(showsWarning.value ? [warningId.value] : []),
   ].join(' '),
 )
@@ -77,6 +83,9 @@ const stateText = computed(() => {
       >
     </div>
     <p :id="helpId" class="text-caption-sm text-on-surface-variant">{{ help }}</p>
+    <p v-if="reason !== undefined" :id="reasonId" class="text-caption-sm text-on-surface-variant">
+      {{ reason }}
+    </p>
     <p v-if="showsWarning" :id="warningId" class="setting-switch__warning text-caption-sm">
       <v-icon :icon="mdiAlertOutline" size="16" />
       <span>{{ warning }}</span>
