@@ -1,4 +1,7 @@
 {
+  "env": {
+    "AGENT_DEV_WORKFLOW_LOG_PROMPTS": "1"
+  },
   "hooks": {
     "SessionStart": [
       {

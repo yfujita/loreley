@@ -215,7 +215,7 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | 3 | `scripts/run-admin-real-backend-test.sh` | `admin-real-backend` |
 | 3 | `scripts/lib/**` | `it` の 5 種すべて、`admin-real-backend`(スモークのスクリプトも `scripts/lib/it-common.sh` を使うため) |
 | 3 | `infra/opensearch/**` | `python (api)`(単体テストがスキーマを読むため)、`it` の 5 種すべて、`admin-real-backend` |
-| 4 | `docs/**`、`agent_tasks/**`、`.claude/**`、リポジトリ直下の `*.md`、`scripts/new-task.sh`、`scripts/archive_task.sh` | テストは実行しない。動くのは `changes` と `ci-result` だけで、`ci-result` は成功する |
+| 4 | `docs/**`、`agent_tasks/**`、`.claude/**`、リポジトリ直下の `*.md`、`scripts/new-task.sh`、`scripts/archive_task.sh`、`.agent-dev-workflow.lock.json` | テストは実行しない。動くのは `changes` と `ci-result` だけで、`ci-result` は成功する |
 | 5 | 上のどれにも当てはまらないファイル(例: リポジトリ直下の `.gitignore` や `LICENSE` など `*.md` 以外のファイル、新しく作ったディレクトリ) | 全件。影響範囲を限定できないためです |
 
 - `<x>` は `indexer`・`crawler`・`api`・`mcp`・`chat` のいずれかを表します。

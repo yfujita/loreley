@@ -3,6 +3,7 @@
 # 使い方: scripts/archive_task.sh [-n]
 #   -n  実際には移動せず、移動対象を表示するだけにする(dry-run)
 set -euo pipefail
+shopt -s nullglob
 
 dry_run=false
 while getopts "n" opt; do
@@ -24,6 +25,7 @@ read_status() {
 moved=0
 skipped=0
 for task_dir in "${tasks_dir}"/*/; do
+  [[ -L "${task_dir%/}" ]] && continue
   task_name="$(basename "$task_dir")"
   # _archive など、先頭が _ のディレクトリはタスクではない
   [[ "$task_name" == _* ]] && continue
@@ -37,7 +39,7 @@ for task_dir in "${tasks_dir}"/*/; do
 
   [ "$(read_status "$status_file")" = "done" ] || continue
 
-  if [ -e "${archive_dir}/${task_name}" ]; then
+  if [ -e "${archive_dir}/${task_name}" ] || [ -L "${archive_dir}/${task_name}" ]; then
     echo "Skip: ${task_name} (移動先に同名のタスクが既にある)" >&2
     skipped=$((skipped + 1))
     continue
