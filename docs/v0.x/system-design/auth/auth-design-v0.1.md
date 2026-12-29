@@ -3,7 +3,7 @@
 - 版: v0.1
 - 更新日: 2026-12-29
 - 前版: なし(新規)
-- 状態: 設計(未実装)。タスク `20261229_add_auth_foundation`(GitHub Issue #166)
+- 状態: 実装済み(17 章の「未決」のうち、nginx の 302・503 と `action.auto_create_index` は結合テストで確認した)。タスク `20261229_add_auth_foundation`(GitHub Issue #166)
 - 位置づけ: 認証・認可の契約(API・保存形式・設定・nginx・画面の機能)と処理方式の正本。既存の設計書と食い違うところは、15 章の表のとおり本書を正とする
 - 要点: 全 View・全 API でログインを必須にする。ブラウザは Cookie + Session、MCP クライアントは利用者ごとの API トークン。閲覧権限は利用者に直接付け、Search API が毎回サーバー側でフィルターする
 
@@ -668,7 +668,7 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 | 結合・スモークのスクリプト(`scripts/run-*-test.sh`) | `LORELEY_PUBLIC_ORIGIN` と `LORELEY_INITIAL_ADMIN_PASSWORD` を空に、`LORELEY_USERS_INDEX_NAME`・`LORELEY_SESSIONS_INDEX_NAME` を既定値に固定して `export` する。手元の `.env` やシェルの値で、Cookie 名・Origin・初期パスワードが変わらないようにするため(既存の索引名の固定と同じ理由) |
 | モック E2E | 共通の `e2eTest.ts` が `me` を既定でモックする(`admin`)。`account` のプロジェクトを足す |
 | 実バックエンドのスモーク | Playwright の準備で 1 回ログインと変更を行い、`storageState` を全 spec と `adminApi` で使う。`adminApi` は `Origin` を付ける |
-| CI | `.github/scripts/ci_changes.py` の表は変更なし(`apps/api` の変更で `mcp`・`chat` の結合テストがすでに走る。事実) |
+| CI | `apps/api` の変更で `mcp`・`chat` の結合テストがすでに走る(事実)。`ci_changes.py` は、compose の静的テストのため `deploy/compose/**` でも `ci-scripts` が走るように変えた |
 
 ### 14.3 足すテスト
 
@@ -715,6 +715,8 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 | 各 View のフロントエンド設計・Admin の nginx | location の型 | 10.1 |
 | compose・web の README と Dockerfile のコメント | 認証がないので公開しない、という説明 | 9 章に合わせて書き直す(実装の範囲) |
 
+OpenSearch の停止中は、guard が資格情報を確かめられないため、EP-13・14 を含む Admin API の全体が 503 になる。Dashboard で「OpenSearch 異常」は表示できない(admin-api の EP-13 の記述との差分)。
+
 ## 16. 本書で決めた主な判断
 
 | ID | 判断 | 理由 |
@@ -750,9 +752,7 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 | 事実(同上) | `argon2-cffi` 25.1.0 は、`api` と同じ `python:3.12.16-slim-bookworm` に入る。5.1 の値で 1 回約 0.15 秒(arm64) | 解決済み |
 | 未決 | amd64 での `argon2-cffi` の導入と所要時間 | CI のイメージのビルドと結合テストで確かめる。1 秒を超えるなら値を見直す |
 | 未決 | `mcp` の全体の上限(毎秒 10 回)で OpenSearch の 429 が出ないか | 14.3 の負荷の実測。出るなら全体の値を下げる |
-| 未決 | `auth_request` + `error_page` + `try_files` の組み合わせの実際の動き(特に 302 と 503) | 14.3 の nginx のテスト |
 | 未決 | Claude Code が、固定の `Authorization` ヘッダーで仕様 2026-07-28 の要求を送れるか、401 をどう表示するか | 実機で 1 回確かめ、README に書く |
-| 未決 | `action.auto_create_index` の除外の指定が、compose の環境変数から効くか | 14.3 の「索引と ID」の結合テスト |
 | 提案 | グループ、監査ログの画面 | 別 Issue |
 | 提案 | Chat から渡す資格情報を、Search API だけで使える短命のものにする(13.1 のリスクの解消) | 別 Issue |
 

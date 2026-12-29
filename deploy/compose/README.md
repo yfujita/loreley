@@ -424,6 +424,7 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 - **`LORELEY_API_OPENAPI_ENABLED` は渡さない**: 既定(無効)のまま。`/api/admin/v1/openapi.json` は公開されない(結合テストの AIT-01 で 404 を確認)
 - **検索対象のディレクトリは mount しない**: `:ro` で mount するのは `crawler` だけ
 - **`web` を止めると `abnormal` になる**: `web` を止めると、api の Dashboard(EP-13)で `web` が `abnormal` になる(実機確認済み。`reason` は `name_not_resolved`)。起動すると `normal` に戻る。api 自身は影響を受けない
+- **OpenSearch が使えない間**: ログインの確認ができないため、Dashboard を含む Admin API の全体が 503 になる。状態は `docker compose ps` で確認する。以下の「api の状態確認での見え方」は OpenSearch が使える場合に限る
 - **起動直後の見え方**(設計書 `api-base-design-v0.7.md` の 6 章・9.2 の HO-45)
   - 設計書の記述(Crawler・Indexer を `restart` したときの見え方と、OpenSearch が停滞したときの Crawler の見え方は実測で確認した。OpenSearch が停滞したときの Indexer の見え方は**実機未確認**): Indexer は起動時の整理が終わるまで接続を拒否するように見え、Crawler は起動時の回復が終わるまで接続できない(OpenSearch が正常なら約 3 秒で受付を再開する。OpenSearch が停滞したままだと回復は約 93 秒で失敗し、約 100 秒周期で再起動を繰り返す。`--start-period` 180 秒は unhealthy に数えない猶予で、不通時間の上限ではない。OpenSearch の停滞が続くあいだは不通が続く)。このあいだ、api の状態確認ではその 2 つが異常に見え、Crawler への操作は 503 になりうる。回復すれば自動で応じる(再起動は要らない)。結合テストはすべてのサービスが healthy になってから始めるので、この起動直後の見え方は確認していない
   - 実機確認したこと: Crawler・Indexer を停止している間も、読み取りの API は OpenSearch だけで応答する(Admin API の結合テストの AIT-90・91。この compose での確認。結果は [admin-api-integration.md](../../docs/v0.x/test-results/admin-api-integration.md))
