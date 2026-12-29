@@ -2,7 +2,7 @@
 // DLG-1 の起動オプション 1 つ(強制削除モード・再書き込みモード。admin-view 7.6): 枠付きの行(チェックボックス+タイトル+1 行の説明)。
 // オンにすると、その枠の色が変わり、影響の警告枠と確認チェックが開く(確認するまで実行できない)。
 import ConfirmCheck from '@/admin/components/confirm-dialog/ConfirmCheck.vue'
-import ConsequenceBox from '@/admin/components/confirm-dialog/ConsequenceBox.vue'
+import ConsequenceBox from '@/shared/ui/confirm-dialog/ConsequenceBox.vue'
 
 defineProps<{
   title: string

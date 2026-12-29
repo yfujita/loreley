@@ -2,7 +2,8 @@
 //
 // 依存ルール R1〜R17(docs/v0.x/system-design/ui-admin/frontend/ui-admin-frontend-module-structure-v0.9.md 6 章)と
 // Search の SR-1〜10(docs/v0.x/system-design/ui-search/frontend/ui-search-frontend-v0.1.md 13 章)、
-// Chat の CR-1〜6(docs/v0.x/system-design/ui-chat/ui-chat-frontend-v0.1.md 3 章)は、
+// Chat の CR-1〜6(docs/v0.x/system-design/ui-chat/ui-chat-frontend-v0.1.md 3 章)と、同じ考え方の account/
+// (ログイン・パスワード変更・API トークン。docs/v0.x/system-design/auth/auth-design-v0.1.md 11 章)は、
 // `no-restricted-imports`・`no-restricted-globals`・`no-restricted-properties`・`no-restricted-syntax` で表す。
 //
 // flat config では、同じ規則を設定するブロックが複数あると、後のブロックのオプションが前のブロックを
@@ -48,6 +49,11 @@ const MODULES = {
   chatComponents: '@/chat/components',
   chatPages: '@/chat/pages',
   chatApp: '@/chat/app',
+  accountApi: '@/account/api',
+  accountLib: '@/account/lib',
+  accountComponents: '@/account/components',
+  accountPages: '@/account/pages',
+  accountApp: '@/account/app',
 }
 const ALL_MODULES = Object.keys(MODULES)
 const appOfModule = (name) => MODULES[name].split('/')[1]
@@ -55,21 +61,35 @@ const SHARED_MODULES = ALL_MODULES.filter((name) => appOfModule(name) === 'share
 const ADMIN_MODULES = ALL_MODULES.filter((name) => appOfModule(name) === 'admin')
 const SEARCH_MODULES = ALL_MODULES.filter((name) => appOfModule(name) === 'search')
 const CHAT_MODULES = ALL_MODULES.filter((name) => appOfModule(name) === 'chat')
+const ACCOUNT_MODULES = ALL_MODULES.filter((name) => appOfModule(name) === 'account')
 const ALL_FEATURES = FEATURES.map((name) => `feature-${name}`)
 
-// アプリ(Admin・Search・Chat)は互いに import しない(SR-1・CR-1)。shared はどれも import しない(R1)。
+// アプリ(Admin・Search・Chat・account)は互いに import しない(SR-1・CR-1)。shared はどれも import しない(R1)。
 // 相手のアプリは、MODULES にない配下(`@/search/assets` など)も含めて、アプリのディレクトリの丸ごとで止める。
-const APP_ROOTS = { admin: '@/admin', search: '@/search', chat: '@/chat' }
+const APP_ROOTS = { admin: '@/admin', search: '@/search', chat: '@/chat', account: '@/account' }
 const FOREIGN_APP_MESSAGE =
-  'admin/・search/・chat/ は互いに import しません(共有するものは shared/ に置く)。'
+  'admin/・search/・chat/・account/ は互いに import しません(共有するものは shared/ に置く)。'
 const FOREIGN_APPS = {
   shared: {
-    apps: ['admin', 'search', 'chat'],
-    message: '依存ルール(R1): shared/ は admin/・search/・chat/ を import しません。',
+    apps: ['admin', 'search', 'chat', 'account'],
+    message: '依存ルール(R1): shared/ は admin/・search/・chat/・account/ を import しません。',
   },
-  admin: { apps: ['search', 'chat'], message: `依存ルール(SR-1): ${FOREIGN_APP_MESSAGE}` },
-  search: { apps: ['admin', 'chat'], message: `依存ルール(SR-1): ${FOREIGN_APP_MESSAGE}` },
-  chat: { apps: ['admin', 'search'], message: `依存ルール(CR-1): ${FOREIGN_APP_MESSAGE}` },
+  admin: {
+    apps: ['search', 'chat', 'account'],
+    message: `依存ルール(SR-1): ${FOREIGN_APP_MESSAGE}`,
+  },
+  search: {
+    apps: ['admin', 'chat', 'account'],
+    message: `依存ルール(SR-1): ${FOREIGN_APP_MESSAGE}`,
+  },
+  chat: {
+    apps: ['admin', 'search', 'account'],
+    message: `依存ルール(CR-1): ${FOREIGN_APP_MESSAGE}`,
+  },
+  account: {
+    apps: ['admin', 'search', 'chat'],
+    message: `依存ルール(CR-1): ${FOREIGN_APP_MESSAGE}`,
+  },
 }
 
 // 公開口以外の深い import(生成コードを含む)の禁止。公開口を import してよいゾーンにだけ掛ける(R2・SR-2)。
@@ -89,16 +109,23 @@ const API_DEEP_IMPORT_RULES = [
     message:
       '依存ルール(CR-2): chat/api/ の中身は、外から直接 import しません。公開口 @/chat/api から。',
   },
+  {
+    module: 'accountApi',
+    message:
+      '依存ルール(CR-2): account/api/ の中身は、外から直接 import しません。公開口 @/account/api から。',
+  },
 ]
 
 // API のパスの文字列は、そのアプリの api/ の中だけに書く(R3)。
 const ADMIN_API_PATH = '/api/admin/v1'
 const SEARCH_API_PATH = '/api/search/v1'
 const CHAT_API_PATH = '/api/chat/v1'
+const AUTH_API_PATH = '/api/auth/v1'
 const API_PATH_PLACES = {
   [ADMIN_API_PATH]: 'admin/api/ と shared/api/',
   [SEARCH_API_PATH]: 'search/api/ と chat/api/',
   [CHAT_API_PATH]: 'chat/api/ と shared/api/',
+  [AUTH_API_PATH]: 'shared/api/',
 }
 const HTTP_PLACES = 'admin/api/・search/api/・chat/api/・shared/api/'
 
@@ -109,9 +136,11 @@ const TESTS_SUPPORT_SHARED_DIR = 'tests/support/shared/'
 const TESTS_SUPPORT_ADMIN_DIR = 'tests/support/admin/'
 const TESTS_SUPPORT_SEARCH_DIR = 'tests/support/search/'
 const TESTS_SUPPORT_CHAT_DIR = 'tests/support/chat/'
+const TESTS_SUPPORT_ACCOUNT_DIR = 'tests/support/account/'
 const ADMIN_SOURCE_TEST_FILES = 'src/admin/**/*.test.ts'
 const SEARCH_SOURCE_TEST_FILES = 'src/search/**/*.test.ts'
 const CHAT_SOURCE_TEST_FILES = 'src/chat/**/*.test.ts'
+const ACCOUNT_SOURCE_TEST_FILES = 'src/account/**/*.test.ts'
 const PARENT_RELATIVE_IMPORT = '(?:^|/)\\.\\.(?:/|$)'
 // タイマーは `window.setTimeout`・`window.setInterval` で書く。`src/` の非テストには Node の型が効かないが、
 // テストの型検査(tsconfig.test.json)では効くため、素の `setTimeout` は戻り値の型が環境で変わる(number と Timeout)。
@@ -156,7 +185,7 @@ const RESTRICTED_PACKAGES = [
  * - banVueFiles: `.vue` の import を禁止する(純粋なモジュール)
  * - allowGenerated: 自分のアプリの公開口の中身(生成コードなど。`@/admin/api/**`・`@/search/api/**`)を import してよい(各 api の中だけ)
  * - vueMessage: `vue` を制限するゾーンのメッセージ
- * - app: ゾーンの属するアプリ('shared'・'admin'・'search'・'chat')。相手のアプリを丸ごと禁止する(R1・SR-1)。未所属は持たない
+ * - app: ゾーンの属するアプリ('shared'・'admin'・'search'・'chat'・'account')。相手のアプリを丸ごと禁止する(R1・SR-1)。未所属は持たない
  * - rule: メッセージに出す依存ルールの番号(層の向きによる禁止の理由)
  * - unclassified: どのゾーンにも属さないファイル(ファイルがあること自体を違反にする)
  */
@@ -452,6 +481,16 @@ function buildTestRules() {
               '依存ルール(CR-2): テストでも chat/api/ の中身を相対パスで直接 import しません。公開口 @/chat/api から。',
           },
           {
+            group: ['@/account/api/**'],
+            message:
+              '依存ルール(CR-2): テストでも account/api/ の中身を直接 import しません。型は @/account/api(公開口)から。',
+          },
+          {
+            regex: '(?:^|/)account/api/.',
+            message:
+              '依存ルール(CR-2): テストでも account/api/ の中身を相対パスで直接 import しません。公開口 @/account/api から。',
+          },
+          {
             group: ['@hey-api/*'],
             message: '依存ルール(R3): テストでも @hey-api/* を import しません。',
           },
@@ -474,6 +513,10 @@ function buildTestRules() {
       {
         selector: 'ImportExpression[source.value=/(^|\\/)chat\\/api\\//]',
         message: '依存ルール(CR-2): テストでも chat/api/ の中身を直接 import しません。',
+      },
+      {
+        selector: 'ImportExpression[source.value=/(^|\\/)account\\/api\\//]',
+        message: '依存ルール(CR-2): テストでも account/api/ の中身を直接 import しません。',
       },
     ],
     // fetch の差し替え(globalThis.fetch = …)は呼び出しではないので、プロパティは検査しない。
@@ -544,6 +587,8 @@ function buildTestsSupportSharedRules() {
     { appName: 'admin', apiLabel: 'Admin', apiPath: '/api/admin/v1' },
     { appName: 'search', apiLabel: 'Search', apiPath: '/api/search/v1' },
     { appName: 'chat', apiLabel: 'Chat', apiPath: '/api/chat/v1' },
+    // Auth API は全 View が使うので、パスは禁止しない。
+    { appName: 'account' },
   ]
   const patterns = []
   const syntaxRules = []
@@ -555,12 +600,14 @@ function buildTestsSupportSharedRules() {
       dynamicImport: `${prefix} shared から ${appName}(@/${appName}/**・${appName} という名前のディレクトリ)を動的 import() しません。`,
       typeImport: `${prefix} shared は型の位置の import() でも ${appName}(@/${appName}/**・${appName} という名前のディレクトリ)を参照しません。shared では公開口 @/${appName}/api の型も使えません。`,
     })
+    patterns.push(...isolation.patterns)
+    syntaxRules.push(...isolation.syntaxRules)
+    if (apiPath === undefined) continue
+
     const apiPathMessage = `${prefix} shared には ${apiLabel} API のパス '${apiPath}' を書きません(モックのパスも。${appName} 固有のものは tests/support/${appName}/ に置く)。`
     // esquery の正規表現では `/` を `\/` にエスケープする。
     const apiPathRegex = `/${apiPath.replaceAll('/', '\\/')}/`
-    patterns.push(...isolation.patterns)
     syntaxRules.push(
-      ...isolation.syntaxRules,
       { selector: `Literal[value=${apiPathRegex}]`, message: apiPathMessage },
       { selector: `TemplateElement[value.raw=${apiPathRegex}]`, message: apiPathMessage },
     )
@@ -592,7 +639,7 @@ function buildTestsSupportAppRules(ownApp) {
   return extendTestRules(mergeRules(isolations))
 }
 
-const API_RULE_NAMES = { admin: 'R2', search: 'SR-2', chat: 'CR-2' }
+const API_RULE_NAMES = { admin: 'R2', search: 'SR-2', chat: 'CR-2', account: 'CR-2' }
 
 /**
  * src/<app>/ の中に置いたテスト(`*.test.ts`)に適用する規則(SR-1・R2・SR-2・CR-2 の相対パス版)。
@@ -661,6 +708,8 @@ const RULE_BY_ZONE = [
   ['search-main', 'SR-5'],
   ['chat-lib', 'CR-3'],
   ['chat-', 'CR-4'],
+  ['account-lib', 'CR-3'],
+  ['account-', 'CR-4'],
 ]
 
 // ゾーン名の先頭からアプリを決める(`main` は Admin の src/main.ts)。
@@ -668,6 +717,7 @@ const appOfZone = (name) => {
   if (name.startsWith('shared-')) return 'shared'
   if (name.startsWith('search-')) return 'search'
   if (name.startsWith('chat-')) return 'chat'
+  if (name.startsWith('account-')) return 'account'
   return 'admin'
 }
 
@@ -728,7 +778,7 @@ const sourceZones = [
     allow: ['sharedApi', 'sharedLib'],
     banVueRouter: true,
     allowHttp: true,
-    allowApiPaths: [ADMIN_API_PATH, CHAT_API_PATH],
+    allowApiPaths: [ADMIN_API_PATH, CHAT_API_PATH, AUTH_API_PATH],
     banVueFiles: true,
   }),
   sourceZone('shared-lib', ['src/shared/lib/**/*.ts'], {
@@ -960,6 +1010,49 @@ const sourceZones = [
     vuetify: 'main',
     banVueRouter: true,
   }),
+
+  // ── account(認証の設計 11 章)。層は 1 api・lib → 3 components → 4 pages → 5 app → 6 main.ts。
+  // HTTP は shared/api/authApi.ts を通すので、fetch と API のパスは書かない。
+  sourceZone('account-api', ['src/account/api/**/*.ts'], {
+    allow: ['accountApi', 'sharedApi'],
+    allowGenerated: true,
+    banVueRouter: true,
+    banVueFiles: true,
+  }),
+  sourceZone('account-lib', ['src/account/lib/**/*.ts'], {
+    allow: ['accountLib', ...SHARED_MODULES],
+    allowTypeOnly: ['accountApi'],
+    vue: 'none',
+    vueMessage: '依存ルール(CR-3): account/lib は vue を import しません(純粋。型も不可)。',
+    banVueRouter: true,
+    banVueFiles: true,
+  }),
+  // components は api の型だけ(データは props で受ける)。
+  ...vuetifyVueOnly('account-components', 'src/account/components', {
+    allow: ['accountComponents', 'accountLib', ...SHARED_MODULES],
+    allowTypeOnly: ['accountApi'],
+    banVueRouter: true,
+  }),
+  sourceZone('account-pages', ['src/account/pages/**/*.{ts,vue}'], {
+    allow: ACCOUNT_MODULES.filter((name) => name !== 'accountApp').concat(SHARED_MODULES),
+    banVueRouter: true,
+  }),
+  sourceZone('account-app-setup-vuetify', ['src/account/app/setupVuetify.ts'], {
+    allow: [...ACCOUNT_MODULES, ...SHARED_MODULES],
+    vuetify: 'setup',
+    banVueRouter: true,
+  }),
+  sourceZone(
+    'account-app',
+    ['src/account/app/**/*.{ts,vue}'],
+    { allow: [...ACCOUNT_MODULES, ...SHARED_MODULES], banVueRouter: true },
+    ['src/account/app/setupVuetify.ts'],
+  ),
+  sourceZone('account-main', ['src/account/main.ts'], {
+    allow: ['accountApp', 'sharedTheme'],
+    vuetify: 'main',
+    banVueRouter: true,
+  }),
 ]
 
 // どのゾーンにも属さない src のファイル(新しいディレクトリ・想定外の置き場所)は、最も厳しい規則(`allow: []`)を
@@ -991,6 +1084,7 @@ export default defineConfig([
       'dist/',
       'dist-search/',
       'dist-chat/',
+      'dist-account/',
       ...GENERATED_DIRS,
       'openapi/',
       'test-results/',
@@ -1028,9 +1122,11 @@ export default defineConfig([
       TESTS_SUPPORT_ADMIN_DIR + '**',
       TESTS_SUPPORT_SEARCH_DIR + '**',
       TESTS_SUPPORT_CHAT_DIR + '**',
+      TESTS_SUPPORT_ACCOUNT_DIR + '**',
       ADMIN_SOURCE_TEST_FILES,
       SEARCH_SOURCE_TEST_FILES,
       CHAT_SOURCE_TEST_FILES,
+      ACCOUNT_SOURCE_TEST_FILES,
     ],
     settings: { 'loreley-zone:tests': true },
     rules: buildTestRules(),
@@ -1052,6 +1148,12 @@ export default defineConfig([
     files: [CHAT_SOURCE_TEST_FILES],
     settings: { 'loreley-zone:tests-src-chat': true },
     rules: buildAppSourceTestRules('chat'),
+  },
+  {
+    name: 'loreley/zone/tests-src-account',
+    files: [ACCOUNT_SOURCE_TEST_FILES],
+    settings: { 'loreley-zone:tests-src-account': true },
+    rules: buildAppSourceTestRules('account'),
   },
   {
     name: 'loreley/zone/tests-support-shared',
@@ -1076,6 +1178,12 @@ export default defineConfig([
     files: [TESTS_SUPPORT_CHAT_DIR + '**/*.ts'],
     settings: { 'loreley-zone:tests-support-chat': true },
     rules: buildTestsSupportAppRules('chat'),
+  },
+  {
+    name: 'loreley/zone/tests-support-account',
+    files: [TESTS_SUPPORT_ACCOUNT_DIR + '**/*.ts'],
+    settings: { 'loreley-zone:tests-support-account': true },
+    rules: buildTestsSupportAppRules('account'),
   },
   prettier,
 ])

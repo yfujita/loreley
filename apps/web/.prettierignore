@@ -8,5 +8,6 @@ openapi/search-v1.json
 dist/
 dist-search/
 dist-chat/
+dist-account/
 test-results/
 playwright-report/

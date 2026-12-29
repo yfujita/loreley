@@ -12,8 +12,8 @@ import { useRouter } from 'vue-router'
 
 import type { JobAccepted, JobDetailResponse } from '@/admin/api'
 import ConfirmCheck from '@/admin/components/confirm-dialog/ConfirmCheck.vue'
-import ConfirmDialog from '@/admin/components/confirm-dialog/ConfirmDialog.vue'
-import ConsequenceBox from '@/admin/components/confirm-dialog/ConsequenceBox.vue'
+import ConfirmDialog from '@/shared/ui/confirm-dialog/ConfirmDialog.vue'
+import ConsequenceBox from '@/shared/ui/confirm-dialog/ConsequenceBox.vue'
 import {
   CRAWL_OPTION_TEXTS,
   type CrawlStartOptions,

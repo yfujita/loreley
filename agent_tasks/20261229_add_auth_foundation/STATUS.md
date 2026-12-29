@@ -3,18 +3,18 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: 設計
+- 現在工程: 実装
 - 最終更新: 2026-12-29
-- 最新作業記録: なし
+- 最新作業記録: 0002-backend-implementation.md
 
 ## 現在の状況
 
-Issue #166 から要件定義を作成した。ブランチ `feature/auth-foundation`(起点 `4cb1752`)。認証・認可の設計書を `system-designer` が起草する。
+ブランチ `feature/auth-foundation`(起点 `4cb1752`)。設計とバックエンド(段1・2a〜2d)は完了・コミット済み。段2e(nginx・account 画面)を実施中。
 
 ## 次のアクション
 
-1. 設計書の起草とレビュー
-2. 実装プランの作成、実装、レビュー、PR 作成
+1. 段3a(Admin のユーザー画面)・3b(compose・結合テスト)・4(スモーク・README)
+2. レビュー、検証、PR 作成
 
 ## 未解決事項
 

@@ -2444,7 +2444,7 @@ describe('ゾーンの所属', () => {
     ['src/admin/shell/SideNav.vue', 'admin-shell-vue'],
     ['src/admin/composables/routeTitle.ts', 'admin-composables'],
     ['src/admin/templates/ViewStateBody.vue', 'admin-templates-vue'],
-    ['src/admin/components/confirm-dialog/dialogLevel.ts', 'admin-components-ts'],
+    ['src/shared/ui/confirm-dialog/dialogLevel.ts', 'shared-ui-ts'],
     ['src/shared/ui/useSnackbar.ts', 'shared-ui-ts'],
     ['src/admin/app/setupVuetify.ts', 'admin-app-setup-vuetify'],
     ['src/admin/app/setupQuery.ts', 'admin-app-setup-query'],

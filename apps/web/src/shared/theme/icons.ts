@@ -4,6 +4,8 @@
 import { aliases, mdi } from 'vuetify/iconsets/mdi-svg'
 
 export {
+  mdiAccountCircleOutline,
+  mdiAccountMultipleOutline,
   mdiAlertCircleOutline,
   mdiAlertOutline,
   mdiCancel,

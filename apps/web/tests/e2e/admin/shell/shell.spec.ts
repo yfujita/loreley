@@ -51,7 +51,7 @@ async function expectDrawerClosed(page: Page) {
 }
 
 test.describe('ナビ(DS 5.1・5.3)', () => {
-  test('route の meta から、5 項目を 3 グループ(区切り線 2 本)で出す。現在地は aria-current', async ({
+  test('route の meta から、5 項目を 3 グループで出し、下に利用者メニューを区切る。現在地は aria-current', async ({
     page,
   }) => {
     await mockMeta(page, meta.noDashboards())
@@ -65,7 +65,8 @@ test.describe('ナビ(DS 5.1・5.3)', () => {
       '文書の確認',
       'OpenSearch',
     ])
-    await expect(sideNav(page).locator('hr')).toHaveCount(2)
+    // グループの間の 2 本と、利用者メニューの上の 1 本。
+    await expect(sideNav(page).locator('hr')).toHaveCount(3)
     await expect(sideNav(page).getByRole('link', { name: 'データソース' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -203,7 +204,7 @@ test.describe('840px の境(DS 5.1・7。FARC-U-14)', () => {
   }
 
   for (const width of [840, 1280]) {
-    test(`幅 ${width}px(常時表示): Tab は奪われず、ナビを抜けて本文のリンクへ進める`, async ({
+    test(`幅 ${width}px(常時表示): Tab は奪われず、ナビと利用者メニューを抜けて本文のリンクへ進める`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport(width))
@@ -214,6 +215,8 @@ test.describe('840px の境(DS 5.1・7。FARC-U-14)', () => {
       await expect(page.getByRole('link', { name: 'メインコンテンツへ移動' })).toBeFocused()
       for (let i = 0; i < 5; i++) await page.keyboard.press('Tab')
       await expect(sideNav(page).getByRole('link', { name: 'OpenSearch' })).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByTestId('user-menu')).toBeFocused()
       await page.keyboard.press('Tab')
 
       await expect(page.getByRole('link', { name: 'ダッシュボードへ戻る' })).toBeFocused()
@@ -551,12 +554,13 @@ test.describe('外部リンク領域(AF-20)', () => {
     await expect(link).toHaveAttribute('target', '_blank')
     await expect(link).toHaveAttribute('rel', 'noopener')
     await expect(link).toContainText('(別タブで開く)')
-    // ほかのナビ項目の下にある(下端)
-    const nav = await sideNav(page).boundingBox()
-    const box = await link.boundingBox()
-    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThan(
-      (nav?.y ?? 0) + (nav?.height ?? 0) - 40,
-    )
+    // ほかのナビ項目の下で、最下段の利用者メニューのすぐ上にある。
+    const nav = (await sideNav(page).boundingBox())!
+    const box = (await link.boundingBox())!
+    const userMenu = (await page.getByTestId('user-menu').boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(userMenu.y)
+    expect(userMenu.y - (box.y + box.height)).toBeLessThan(40)
+    expect(userMenu.y + userMenu.height).toBeGreaterThan(nav.y + nav.height - 40)
   })
 
   test('未設定(null)なら、領域ごと出さない', async ({ page }) => {

@@ -67,7 +67,7 @@ describe('configureApiClient: baseUrl と冪等性', () => {
     expect(client.getConfig().parseAs).toBe('json')
   })
 
-  it('2 回呼んでも interceptor が二重に登録されない(request・response・error が 1 つずつ)', async () => {
+  it('2 回呼んでも interceptor が二重に登録されない(request・response は 1 つ、error は正規化と認証の 2 つ)', async () => {
     const { client, configureApiClient } = await loadFreshModules()
 
     configureApiClient()
@@ -76,7 +76,7 @@ describe('configureApiClient: baseUrl と冪等性', () => {
 
     const registered = (fns: Array<unknown>) => fns.filter((fn) => fn !== null)
     expect(registered(client.interceptors.request.fns)).toHaveLength(1)
-    expect(registered(client.interceptors.error.fns)).toHaveLength(1)
+    expect(registered(client.interceptors.error.fns)).toHaveLength(2)
     expect(registered(client.interceptors.response.fns)).toHaveLength(1)
   })
 
@@ -93,7 +93,7 @@ describe('configureApiClient: baseUrl と冪等性', () => {
 
     const registered = (fns: Array<unknown>) => fns.filter((fn) => fn !== null)
     expect(registered(setupClient.interceptors.request.fns)).toHaveLength(1)
-    expect(registered(setupClient.interceptors.error.fns)).toHaveLength(1)
+    expect(registered(setupClient.interceptors.error.fns)).toHaveLength(2)
   })
 })
 

@@ -9,7 +9,7 @@ import StateBlock from '@/shared/ui/StateBlock.vue'
 const props = defineProps<{
   /** データソースを選んで検索した */
   hasSelection: boolean
-  /** データソースが 1 件も登録されていない */
+  /** 閲覧できるデータソースが 1 件もない(未登録を含む) */
   isSourceUnregistered: boolean
 }>()
 
@@ -20,7 +20,7 @@ const message = computed(() => {
     ? '別のキーワードで検索するか、データソースの選択を外して検索し直してください。'
     : '別のキーワードで検索し直してください。'
   return props.isSourceUnregistered
-    ? `${advice}検索できるデータソースがまだ登録されていません。`
+    ? `${advice}閲覧できるデータソースがありません。必要なら管理者に依頼してください。`
     : advice
 })
 </script>

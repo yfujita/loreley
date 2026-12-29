@@ -2,6 +2,8 @@
 // 差し替えの後始末は vite.config.ts の `unstubGlobals` が行う。
 import { beforeEach, vi } from 'vitest'
 
+import { answerCurrentUser } from '../shared/authFetchStub'
+
 export type Responder = (request: Request) => Response | Promise<Response>
 
 export function jsonResponse(body: unknown, status = 200): Responder {
@@ -48,6 +50,7 @@ const chatDisabled = jsonResponse({ enabled: false, llm_host: null, llm_model: n
 /**
  * `describe` の外か直下で呼ぶ。テストごとに記録を空にし、応答は通信断から始める。
  * Chat の状態(CEP-02)は Search API の要求と分け、記録せずに「無効」を返す(`respondChatStatusWith` で差し替える)。
+ * 利用者メニューの `me` も、記録せずにログイン済みを返す。
  */
 export function useSearchFetchStub() {
   const requests: Request[] = []
@@ -59,6 +62,8 @@ export function useSearchFetchStub() {
     responder = networkError
     chatStatusResponder = chatDisabled
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const me = answerCurrentUser(input)
+      if (me !== null) return me
       const request = input instanceof Request ? input : new Request(input, init)
       if (new URL(request.url).pathname === '/api/chat/v1/status') {
         return chatStatusResponder(request)

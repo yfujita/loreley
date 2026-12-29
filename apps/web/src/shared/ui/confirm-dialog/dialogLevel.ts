@@ -1,13 +1,17 @@
 // 確認ダイアログの危険度と見た目の対応(DS 4.8・admin-view 6 章)。
 //
-// 水準: 通常(ダイアログなし)/ 要確認・標準 / 要確認・警告つき / 要入力確認(`ActionLevel`。`admin/lib/actions.ts`)。
+// 水準: 通常(ダイアログなし)/ 要確認・標準 / 要確認・警告つき / 要入力確認。
 // 色の規則(承認済み): 確認ダイアログが複数の指定を含む場合(強制削除と再書き込みの両方など)、上端の帯と実行ボタンの色は、
 // 含まれる指定のうち最も重いものに合わせる(強制削除=赤 `error` / danger > 再書き込み・ロック解放=琥珀 `warning`)。
 // 警告枠と確認チェックは指定ごとに置く(それは画面・ダイアログ側)。
-import type { ActionLevel } from '@/admin/lib/actions'
-
-/** ダイアログを出す水準(`normal` は出さない)。 */
-export type DialogLevel = Exclude<ActionLevel, 'normal'>
+/** ダイアログを出す水準(DS 4.8。admin-view 6 章の割当)。 */
+export type DialogLevel =
+  // 要確認・標準
+  | 'confirm'
+  // 要確認・警告つき
+  | 'confirm-warning'
+  // 要入力確認
+  | 'confirm-typed'
 
 /** 指定の重さ。`danger`(強制削除など)は `warning`(再書き込み・ロック解放)より重い。 */
 export type Severity = 'danger' | 'warning'

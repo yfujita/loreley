@@ -8,6 +8,7 @@
 // 自動再送・通知はしない(再試行は Query だけ。SFE 5.4)。
 import { client } from './generated/client.gen'
 
+import { leaveOnAuthError } from '@/shared/api/authRedirect'
 import { createFetchWithTimeout } from '@/shared/api/fetchWithTimeout'
 import { normalizeFetchError } from '@/shared/api/normalizeFetchError'
 import { findShapeProblem, ResponseShapeError } from '@/shared/api/responseShape'
@@ -83,4 +84,6 @@ export function configureSearchApiClient(): void {
   })
   client.interceptors.response.use(validateSuccessResponse)
   client.interceptors.error.use(toSearchApiError)
+  // ApiError にした後で判定する(登録の順に呼ばれる)。
+  client.interceptors.error.use(leaveOnAuthError)
 }

@@ -10,6 +10,7 @@ import { useDisplay } from 'vuetify'
 import { useBreadcrumbs } from '@/admin/composables/useBreadcrumbs'
 import { breadcrumbsKey } from '@/admin/lib/injectionKeys'
 import AppSnackbar from '@/shared/ui/AppSnackbar.vue'
+import UserMenu from '@/shared/ui/UserMenu.vue'
 
 import MobileAppBar from './MobileAppBar.vue'
 import type { NavGroupDefinition } from './navItems'
@@ -117,7 +118,11 @@ onBeforeUnmount(() => {
       ref="appBar"
       :drawer-open="drawerOpen === true"
       @toggle="toggleDrawer"
-    />
+    >
+      <template #actions>
+        <UserMenu app="admin" form="icon" />
+      </template>
+    </MobileAppBar>
     <!-- retain-focus・capture-focus: 一時表示(mobile)のときだけ、フォーカスをドロワーの中に閉じ込める(DS 8)。
          常時表示のときに付けると、デスクトップの Tab が奪われる -->
     <v-navigation-drawer
@@ -130,7 +135,12 @@ onBeforeUnmount(() => {
       :width="mobile ? 272 : 232"
       @update:model-value="onDrawerModelUpdate"
     >
-      <SideNav :nav-groups="navGroups" />
+      <SideNav :nav-groups="navGroups">
+        <!-- 幅 840px 未満では上部バーに置くので、ドロワーには出さない。 -->
+        <template v-if="!mobile" #footer>
+          <UserMenu app="admin" form="block" />
+        </template>
+      </SideNav>
     </v-navigation-drawer>
     <v-main id="main" tabindex="-1" class="app-shell__main">
       <div class="app-shell__content">

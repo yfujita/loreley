@@ -1,0 +1,233 @@
+<script setup lang="ts">
+// 利用者メニュー(認証の画面仕様 4 章)。全 View と `/account/` の通常の画面に置く。
+// 利用者(`me`)を読めない間・読めないときは、アイコンだけにし、管理画面の導線を出さない。
+import {
+  computed,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  type ComponentPublicInstance,
+} from 'vue'
+
+import { currentPagePath, passwordUrl } from '@/shared/api/authRedirect'
+import { fetchCurrentUser, logout, type CurrentUser } from '@/shared/api/currentUser'
+import { leavePage } from '@/shared/lib/pageNavigation'
+import { mdiAccountCircleOutline, mdiChevronDown, mdiOpenInNew } from '@/shared/theme/icons'
+import PageAlert from '@/shared/ui/PageAlert.vue'
+
+const props = withDefaults(
+  defineProps<{
+    /** どの画面に置くか。行き先の項目が変わる */
+    app: 'search' | 'chat' | 'admin' | 'account'
+    /**
+     * `responsive`: 幅 600px 以上は名前つき、未満はアイコンだけ。`icon`: 常にアイコンだけ。
+     * `block`: 幅いっぱいの名前つき(サイドバー)
+     */
+    form?: 'responsive' | 'icon' | 'block'
+    /** リンクを別のタブで開く(同じタブで移ると消える内容があるとき) */
+    opensInNewTab?: boolean
+  }>(),
+  { form: 'responsive', opensInNewTab: false },
+)
+
+const user = shallowRef<CurrentUser | null>(null)
+const isOpen = ref(false)
+const isLoggingOut = ref(false)
+const hasLogoutFailed = ref(false)
+const pagePathAtOpen = ref('')
+const list = useTemplateRef<ComponentPublicInstance>('list')
+
+onMounted(async () => {
+  try {
+    user.value = await fetchCurrentUser()
+  } catch {
+    // 読めなくても、ログアウトなどの項目は使える。
+  }
+})
+
+const buttonLabel = computed(() =>
+  user.value === null ? 'アカウントメニュー' : `アカウントメニュー(${user.value.username})`,
+)
+
+type MenuLink = { label: string; href: string }
+
+const links = computed<MenuLink[]>(() => {
+  const isAdminLinkShown = user.value?.role === 'admin' && props.app !== 'admin'
+  // パスワード変更の画面からは、`next` を入れ子にしない。
+  const isPasswordPage = pagePathAtOpen.value.startsWith('/account/password')
+  return [
+    ...(isAdminLinkShown ? [{ label: '管理画面', href: '/admin/' }] : []),
+    ...(props.app === 'admin' ? [{ label: '検索画面', href: '/search/' }] : []),
+    { label: 'API トークン', href: '/account/tokens' },
+    {
+      label: 'パスワードを変更',
+      href: isPasswordPage ? pagePathAtOpen.value : passwordUrl(pagePathAtOpen.value),
+    },
+  ]
+})
+
+function onToggle(open: boolean): void {
+  if (!open) return
+  // SPA の中の移動で URL が変わるので、開くたびに読む。
+  pagePathAtOpen.value = currentPagePath()
+  hasLogoutFailed.value = false
+}
+
+function focusFirstItem(): void {
+  const element = list.value?.$el as HTMLElement | undefined
+  element?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+}
+
+async function logOut(): Promise<void> {
+  if (isLoggingOut.value) return
+  isLoggingOut.value = true
+  hasLogoutFailed.value = false
+  try {
+    await logout()
+  } catch {
+    hasLogoutFailed.value = true
+    isLoggingOut.value = false
+    return
+  }
+  leavePage('/account/login')
+}
+</script>
+
+<template>
+  <!-- `close-on-back` は、開いている間だけにする。常に有効だと、閉じていても Router の移動を 1 タスク遅らせる。 -->
+  <v-menu
+    v-model="isOpen"
+    :close-on-back="isOpen"
+    :close-on-content-click="false"
+    :location="form === 'block' ? 'top start' : 'bottom end'"
+    @update:model-value="onToggle"
+    @after-enter="focusFirstItem"
+  >
+    <template #activator="{ props: activator }">
+      <v-btn
+        v-bind="activator"
+        variant="text"
+        color="on-surface"
+        class="user-menu__button"
+        :class="`user-menu__button--${form}`"
+        :aria-label="buttonLabel"
+        data-testid="user-menu"
+      >
+        <v-icon :icon="mdiAccountCircleOutline" size="20" />
+        <template v-if="user !== null && form !== 'icon'">
+          <span class="user-menu__name">{{ user.username }}</span>
+          <v-icon class="user-menu__chevron" :icon="mdiChevronDown" size="18" />
+        </template>
+      </v-btn>
+    </template>
+    <v-card class="user-menu" width="240" data-testid="user-menu-content">
+      <PageAlert v-if="hasLogoutFailed" class="user-menu__alert" type="error" role="alert">
+        ログアウトできませんでした。しばらくしてから、もう一度お試しください。
+      </PageAlert>
+      <p v-if="user !== null" class="user-menu__user">{{ user.username }}</p>
+      <v-list ref="list" role="menu" aria-label="アカウントメニュー">
+        <v-list-item
+          v-for="link in links"
+          :key="link.label"
+          role="menuitem"
+          :href="link.href"
+          :target="opensInNewTab ? '_blank' : undefined"
+          :rel="opensInNewTab ? 'noopener' : undefined"
+          @click="isOpen = false"
+        >
+          <v-list-item-title class="user-menu__item">
+            {{ link.label }}
+            <template v-if="opensInNewTab">
+              <v-icon :icon="mdiOpenInNew" size="14" />
+              <span class="sr-only">(別タブで開く)</span>
+            </template>
+          </v-list-item-title>
+        </v-list-item>
+        <v-divider class="user-menu__divider" />
+        <v-list-item role="menuitem" :disabled="isLoggingOut" @click="logOut">
+          <v-list-item-title>{{ isLoggingOut ? 'ログアウト中…' : 'ログアウト' }}</v-list-item-title>
+        </v-list-item>
+      </v-list>
+    </v-card>
+  </v-menu>
+</template>
+
+<style scoped>
+.user-menu__button {
+  min-width: 36px;
+  padding-inline: 8px;
+}
+.user-menu__button :deep(.v-btn__content) {
+  gap: 6px;
+}
+.user-menu__name {
+  min-width: 0;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 上部バーに入りきらないときは、名前を縮めて省略する(Chat の会話の画面は、ほかのボタンが多い)。 */
+.user-menu__button--responsive {
+  flex-shrink: 1;
+}
+.user-menu__button--responsive :deep(.v-btn__content) {
+  min-width: 0;
+}
+.user-menu__button--block {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 40px;
+  padding-inline: 12px;
+}
+.user-menu__button--block :deep(.v-btn__content) {
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+}
+.user-menu__button--block .user-menu__name {
+  min-width: 0;
+}
+.user-menu__button--block .user-menu__chevron {
+  margin-left: auto;
+}
+.user-menu__button--icon {
+  width: 36px;
+  padding-inline: 0;
+}
+@media (max-width: 599px) {
+  .user-menu__button--icon,
+  .user-menu__button--responsive {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding-inline: 0;
+  }
+  .user-menu__button--responsive .user-menu__name,
+  .user-menu__button--responsive .user-menu__chevron {
+    display: none;
+  }
+}
+.user-menu {
+  box-shadow: var(--q-shadow-menu, 0 4px 12px rgba(26, 37, 48, 0.16));
+  border-radius: 4px;
+}
+.user-menu__alert {
+  margin: 8px;
+}
+.user-menu__user {
+  margin: 0;
+  padding: 12px 16px 4px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.user-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.user-menu__divider {
+  margin-block: 4px;
+}
+</style>

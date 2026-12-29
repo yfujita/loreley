@@ -17,8 +17,13 @@ defineProps<{
     <header class="search-shell__header">
       <AppLogo class="search-shell__logo" label="検索" :size="view === 'idle' ? 'hero' : 'bar'" />
       <!-- 後から現れても他の要素が動かないように、流れの外に置く(Tab の順はロゴの次、検索欄の前)。 -->
-      <div v-if="$slots['chat-link']" class="search-shell__chat-link">
-        <slot name="chat-link" />
+      <div class="search-shell__actions">
+        <div v-if="$slots['chat-link']" class="search-shell__chat-link">
+          <slot name="chat-link" />
+        </div>
+        <div class="search-shell__user-menu">
+          <slot name="user-menu" />
+        </div>
       </div>
       <div class="search-shell__search">
         <MascotImage v-if="isMascotShown" kind="jump" class="search-shell__mascot" />
@@ -69,14 +74,21 @@ defineProps<{
 .search-shell__search {
   position: relative;
 }
-.search-shell__chat-link {
+/* 右上の導線と利用者メニュー。 */
+.search-shell__actions {
   position: absolute;
   z-index: 2;
   top: 12px;
   right: var(--q-pad-x);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.search-shell__user-menu {
+  margin-left: auto;
 }
 /* 上部バーの中で縦中央。 */
-.search-shell[data-view='results'] .search-shell__chat-link {
+.search-shell[data-view='results'] .search-shell__actions {
   top: calc((var(--q-bar-h) - 36px) / 2);
 }
 /* 下端が検索欄の上端に 6px 重なり、検索欄の後ろに回る(UI v0.2 1.4)。 */
@@ -157,7 +169,7 @@ defineProps<{
     grid-area: auto;
   }
   /* ロゴの段(48px)の右端。 */
-  .search-shell[data-view='results'] .search-shell__chat-link {
+  .search-shell[data-view='results'] .search-shell__actions {
     top: 6px;
   }
 }
@@ -179,9 +191,10 @@ defineProps<{
   .search-shell[data-view='idle'] {
     --q-filter-justify: flex-start;
   }
+  /* 右上のメニューとキャラクターが重ならない高さ。 */
   .search-shell[data-view='idle'] .search-shell__header {
     align-items: stretch;
-    padding-top: max(72px, calc(var(--q-mascot-h) - 40px));
+    padding-top: 112px;
   }
   .search-shell[data-view='idle'] .search-shell__logo {
     align-self: flex-start;
@@ -189,13 +202,13 @@ defineProps<{
   .search-shell[data-view='idle'] .search-shell__search {
     margin-top: 24px;
   }
-  /* 右上はキャラクターと重なるので、左上に置く(文字の左端を余白に揃える)。 */
-  .search-shell[data-view='idle'] .search-shell__chat-link {
+  /* 導線は左上(文字の左端を余白に揃える)、メニューは右上。 */
+  .search-shell[data-view='idle'] .search-shell__actions {
     top: 8px;
-    right: auto;
+    right: 8px;
     left: 2px;
   }
-  .search-shell[data-view='results'] .search-shell__chat-link {
+  .search-shell[data-view='results'] .search-shell__actions {
     top: 2px;
   }
 }
@@ -206,11 +219,19 @@ defineProps<{
     --q-mascot-h: 120px;
   }
 }
-/* 結果の上部バーでは導線がロゴと同じ段に並ぶので、狭い幅では左右の余白を詰める。字形の幅が OS で違う分の
-   余裕も見る(320px は、詰めないとロゴに重なる)。 */
-@media (max-width: 379px) {
+/* 結果の上部バーでは導線とメニューがロゴと同じ段に並ぶので、狭い幅では導線をアイコンだけにする。 */
+@media (max-width: 479px) {
   .search-shell[data-view='results'] .search-shell__chat-link :deep(.v-btn) {
-    padding-inline: 4px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .search-shell[data-view='results'] .search-shell__chat-link :deep(.chat-link__label) {
+    display: none;
+  }
+  .search-shell[data-view='results'] .search-shell__chat-link :deep(.v-icon--start) {
+    margin: 0;
   }
 }
 /* これより狭いと、字幅の広いフォントではキャラクターがロゴに重なる(本文フォントでロゴの幅が変わる)。 */

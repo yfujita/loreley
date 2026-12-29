@@ -136,8 +136,8 @@ test('キーボードの移動先は、固定した上部バーと入力欄に�
   await page.keyboard.press('Shift+Tab')
   await expectUncovered(citations.last())
 
-  // 上部バーから Tab で、上部バーの裏にある出典へ進む。
-  await page.getByRole('button', { name: '新しい会話', exact: true }).focus()
+  // 上部バーの最後の操作(利用者メニュー)から Tab で、上部バーの裏にある出典へ進む。
+  await page.getByTestId('user-menu').focus()
   await placeAt(citations.first(), header.height / 2)
   await page.keyboard.press('Tab')
   await expectUncovered(citations.first())

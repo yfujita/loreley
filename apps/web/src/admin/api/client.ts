@@ -6,6 +6,7 @@
 // HTTP の汎用処理(タイムアウト付き fetch・本文の検査・形の検査の関数・エラーの正規化)は shared/api にある(SFE 12.1)。
 import { client } from './generated/client.gen'
 
+import { leaveOnAuthError } from '@/shared/api/authRedirect'
 import { createFetchWithTimeout } from '@/shared/api/fetchWithTimeout'
 import { findShapeProblem, ResponseShapeError } from '@/shared/api/responseShape'
 import { validateResponseBody } from '@/shared/api/validateResponseBody'
@@ -84,4 +85,6 @@ export function configureApiClient(): void {
   })
   client.interceptors.response.use(validateSuccessResponse)
   client.interceptors.error.use(toApiError)
+  // ApiError にした後で判定する(登録の順に呼ばれる)。
+  client.interceptors.error.use(leaveOnAuthError)
 }

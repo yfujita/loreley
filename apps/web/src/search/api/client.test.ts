@@ -168,7 +168,7 @@ const searchDocuments = ENDPOINTS[0]!.run
 describe('setup(tests/support/setup.ts)が Search のクライアントを設定している', () => {
   it('このファイルが configureSearchApiClient() を呼ぶ前に、setup 済みの client が interceptor を持つ', () => {
     expect(setupClient.interceptors.response.fns.filter((fn) => fn !== null)).toHaveLength(1)
-    expect(setupClient.interceptors.error.fns.filter((fn) => fn !== null)).toHaveLength(1)
+    expect(setupClient.interceptors.error.fns.filter((fn) => fn !== null)).toHaveLength(2)
   })
 })
 
@@ -209,7 +209,7 @@ describe('configureSearchApiClient: baseUrl と冪等性', () => {
     expect(client.interceptors.error.fns).toHaveLength(0)
   })
 
-  it('2 回以上呼んでも interceptor が二重に登録されない(response・error が 1 つずつ。request は置かない)', async () => {
+  it('2 回以上呼んでも interceptor が二重に登録されない(response は 1 つ、error は正規化と認証の 2 つ。request は置かない)', async () => {
     const { client, configureSearchApiClient } = await loadFreshModules()
 
     configureSearchApiClient()
@@ -218,7 +218,7 @@ describe('configureSearchApiClient: baseUrl と冪等性', () => {
 
     expect(registered(client.interceptors.request.fns)).toHaveLength(0)
     expect(registered(client.interceptors.response.fns)).toHaveLength(1)
-    expect(registered(client.interceptors.error.fns)).toHaveLength(1)
+    expect(registered(client.interceptors.error.fns)).toHaveLength(2)
   })
 
   it('setup が設定済みの client に対して呼んでも、interceptor は増えない(search/main.ts と setup の両方が呼ぶ場合)', () => {
@@ -226,7 +226,7 @@ describe('configureSearchApiClient: baseUrl と冪等性', () => {
     configureSearchApiClient()
 
     expect(registered(setupClient.interceptors.response.fns)).toHaveLength(1)
-    expect(registered(setupClient.interceptors.error.fns)).toHaveLength(1)
+    expect(registered(setupClient.interceptors.error.fns)).toHaveLength(2)
   })
 })
 
