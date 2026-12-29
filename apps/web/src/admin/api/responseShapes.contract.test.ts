@@ -25,8 +25,8 @@ describe('responseShapes ↔ OpenAPI', () => {
   })
 
   // 204・205 の宣言は collectSuccessSchemas が拒否する(収集の時点で、宣言した EP を名指しして落ちる)。
-  it('OpenAPI の 2xx は 17 件(200・201・202 を含む)', () => {
-    expect([...successes.values()].flat()).toHaveLength(17)
+  it('OpenAPI の 2xx は 22 件(200・201・202 を含む)', () => {
+    expect([...successes.values()].flat()).toHaveLength(22)
   })
 
   it.each(Object.entries(RESPONSE_SHAPES))('%s', (key, shape: ResponseShape) => {

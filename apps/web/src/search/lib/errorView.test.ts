@@ -31,6 +31,23 @@ describe('describeSearchError: JSON のエラー', () => {
     })
   })
 
+  it.each(ENDPOINTS)(
+    '%s の 503 setup_incomplete は、初期設定の未完了で再試行できる',
+    (endpoint) => {
+      expect(describeSearchError(apiError(503, 'setup_incomplete'), endpoint)).toMatchObject({
+        kind: 'setup_incomplete',
+        isRetryable: true,
+      })
+    },
+  )
+
+  it.each(ENDPOINTS)('%s の 403 origin_not_allowed は、再試行しない', (endpoint) => {
+    expect(describeSearchError(apiError(403, 'origin_not_allowed'), endpoint)).toMatchObject({
+      kind: 'origin_not_allowed',
+      isRetryable: false,
+    })
+  })
+
   it.each([
     [500, 'internal_error'],
     [503, 'http_error'],

@@ -6,20 +6,25 @@
 // - SDK 関数(`listSources` など)・生成の `client`・`{fn}QueryKey` は出さない(Query・mutation 経由だけ。key は queries の key factory)
 export {
   cancelJobMutation,
+  createUserMutation,
   getClusterOptions,
   getDashboardOptions,
   getJobOptions,
   getMetaOptions,
   getSourceOptions,
+  getUserOptions,
   listDocumentsOptions,
   listJobsOptions,
   listSourcesOptions,
+  listUsersOptions,
   registerSourceMutation,
   releaseLockMutation,
   sendOpensearchRequestMutation,
+  setUserPasswordMutation,
   startCrawlMutation,
   startSourceDeleteMutation,
   updateSourceMutation,
+  updateUserMutation,
 } from './generated/@tanstack/vue-query.gen'
 
 export type {
@@ -29,6 +34,7 @@ export type {
   ComponentId,
   ComponentState,
   ComponentStatus,
+  CreateUserBody,
   DashboardResponse,
   Deletion,
   DeletionConfirmation,
@@ -70,9 +76,13 @@ export type {
   ReleaseLockResponse,
   RequestedOptions,
   RerunBlockedReason,
+  Role,
+  SetUserPasswordBody,
   ShardEntry,
   SkippedDocument,
   SkipStage,
+  SourceAccessBody,
+  SourceAccessMode,
   SourceDetailResponse,
   SourceListItem,
   SourceListResponse,
@@ -84,6 +94,10 @@ export type {
   Unavailable,
   UnavailableReason,
   UpdateSourceBody,
+  UpdateUserBody,
+  User,
+  UserListResponse,
+  UserSourceAccess,
 } from './generated/types.gen'
 
 export { configureApiClient } from './client'

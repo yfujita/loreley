@@ -15,6 +15,21 @@ import type { ResponseShape } from '@/shared/api/responseShape'
 const NUMBER = 'number'
 const STRING = 'string'
 
+// ユーザー管理(U1・U3)の `User`。一覧の行と、編集画面の初期値・保存の条件(`version`)に使う項目
+const USER_FIELDS = {
+  username: STRING,
+  role: STRING,
+  enabled: 'boolean',
+  password_change_required: 'boolean',
+  source_access: 'object',
+  updated_at: STRING,
+  version: STRING,
+} as const
+const USER_SHAPE: ResponseShape = {
+  fields: USER_FIELDS,
+  nested: { source_access: { mode: STRING, source_ids: 'string[]' } },
+}
+
 /** キーは `メソッド 生成 SDK の url`(パスのテンプレート。`/jobs/{job_id}` など。パス値を含まない)。 */
 export const RESPONSE_SHAPES: Readonly<Record<string, ResponseShape>> = {
   // ── EP-01・02(S1・S2)
@@ -124,4 +139,10 @@ export const RESPONSE_SHAPES: Readonly<Record<string, ResponseShape>> = {
   },
   // ── EP-14(シェル)。項目はすべて nullable で、画面は欠落を null と同じに扱う
   'GET /meta': { fields: {} },
+  // ── EP-16〜20(U1〜U3)
+  'GET /users': { fields: { items: 'array' }, elements: { items: USER_FIELDS } },
+  'POST /users': USER_SHAPE,
+  'GET /users/{username}': USER_SHAPE,
+  'PUT /users/{username}': USER_SHAPE,
+  'PUT /users/{username}/password': USER_SHAPE,
 }

@@ -1,5 +1,6 @@
 // `/account/` の画面の、失敗の文言(認証の画面仕様 1.3)。サーバーの `message` は画面に出さない。
 import type { AuthApiError } from '@/account/api'
+import { findEntranceFailure } from '@/shared/api/entranceFailure'
 
 export type Notice = {
   type: 'error' | 'warning'
@@ -30,21 +31,8 @@ export function isOutcomeUnknown(error: AuthApiError): boolean {
 export function describeFailure(error: AuthApiError): Notice {
   if (error.kind === 'api') {
     if (error.code === 'unavailable') return CONNECTION_NOTICE
-    if (error.code === 'setup_incomplete') {
-      return {
-        type: 'warning',
-        title: '初期設定が完了していません',
-        message:
-          '起動の直後は、少し待ってからお試しください。解消しない場合は、管理者が api コンテナのログを確認してください。',
-      }
-    }
-    if (error.code === 'origin_not_allowed') {
-      return {
-        type: 'error',
-        title: 'この URL からは操作できません',
-        message: '管理者から案内された URL で開いてください。',
-      }
-    }
+    const entranceFailure = findEntranceFailure(error.code)
+    if (entranceFailure !== null) return entranceFailure
   }
   const isGatewayFailure =
     error.kind === 'invalid_response' && [502, 503, 504].includes(error.status ?? 0)

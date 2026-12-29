@@ -2,7 +2,11 @@
 import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
-import { jsonResponse, networkErrorResponse } from '../../../../../tests/support/admin/apiErrors'
+import {
+  apiErrorResponse,
+  jsonResponse,
+  networkErrorResponse,
+} from '../../../../../tests/support/admin/apiErrors'
 import { runComposable } from '../../../../../tests/support/admin/composableTesting'
 import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
 import { opensearchRequest } from '../../../../../tests/support/admin/fixtures/opensearch'
@@ -27,6 +31,21 @@ describe('useOpenSearchRequest', () => {
     expect(stub.requests).toHaveLength(1)
     expect(result.resultView.value.kind).toBe('result')
     expect(result.isSending.value).toBe(false)
+  })
+
+  it('権限がない(403 forbidden)ときは、理由の文言を失敗に持たせる', async () => {
+    stub.respondWith(apiErrorResponse(403, 'forbidden'))
+    const { result } = await runComposable(() => useOpenSearchRequest(), {
+      queryClient: createTestQueryClient(),
+    })
+    result.form.path = '/_cluster/health'
+
+    await result.submit()
+
+    expect(result.resultView.value).toMatchObject({
+      kind: 'error',
+      failure: { diagnostic: null, failureText: { title: 'この操作を行う権限がありません' } },
+    })
   })
 
   it('完了すると、次の submit() は送れる', async () => {

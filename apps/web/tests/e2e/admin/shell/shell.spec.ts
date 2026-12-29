@@ -64,9 +64,10 @@ test.describe('ナビ(DS 5.1・5.3)', () => {
       'ジョブ',
       '文書の確認',
       'OpenSearch',
+      'ユーザー',
     ])
-    // グループの間の 2 本と、利用者メニューの上の 1 本。
-    await expect(sideNav(page).locator('hr')).toHaveCount(3)
+    // グループの間の 3 本と、利用者メニューの上の 1 本。
+    await expect(sideNav(page).locator('hr')).toHaveCount(4)
     await expect(sideNav(page).getByRole('link', { name: 'データソース' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -196,9 +197,9 @@ test.describe('840px の境(DS 5.1・7。FARC-U-14)', () => {
         await page.keyboard.press('Shift+Tab')
         expect(await inDrawer(), `Shift+Tab ${i + 1} 回目`).toBe(true)
       }
-      // 5 つのリンクを 1 周すると、最初に戻る(循環)
+      // 6 つのリンクを 1 周すると、最初に戻る(循環)
       await links.first().focus()
-      for (let i = 0; i < 5; i++) await page.keyboard.press('Tab')
+      for (let i = 0; i < 6; i++) await page.keyboard.press('Tab')
       await expect(links.first()).toBeFocused()
     })
   }
@@ -213,8 +214,8 @@ test.describe('840px の境(DS 5.1・7。FARC-U-14)', () => {
 
       await page.keyboard.press('Tab')
       await expect(page.getByRole('link', { name: 'メインコンテンツへ移動' })).toBeFocused()
-      for (let i = 0; i < 5; i++) await page.keyboard.press('Tab')
-      await expect(sideNav(page).getByRole('link', { name: 'OpenSearch' })).toBeFocused()
+      for (let i = 0; i < 6; i++) await page.keyboard.press('Tab')
+      await expect(sideNav(page).getByRole('link', { name: 'ユーザー' })).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(page.getByTestId('user-menu')).toBeFocused()
       await page.keyboard.press('Tab')
@@ -567,7 +568,7 @@ test.describe('外部リンク領域(AF-20)', () => {
     await mockMeta(page, meta.noDashboards())
     await page.goto('./')
 
-    await expect(sideNav(page).getByRole('link')).toHaveCount(5)
+    await expect(sideNav(page).getByRole('link')).toHaveCount(6)
     await expect(page.getByText('OpenSearch Dashboards')).toHaveCount(0)
   })
 
@@ -575,7 +576,7 @@ test.describe('外部リンク領域(AF-20)', () => {
     await mockMeta(page, null)
     await page.goto('./')
 
-    await expect(sideNav(page).getByRole('link')).toHaveCount(5)
+    await expect(sideNav(page).getByRole('link')).toHaveCount(6)
     await expect(page.getByText('OpenSearch Dashboards')).toHaveCount(0)
   })
 

@@ -1,11 +1,13 @@
 // 失敗の分類と文言(CF 4.3・CV 4.6)。サーバーの `message` は画面に出さない。
 import type { StreamResult } from '@/chat/api'
+import { ORIGIN_NOT_ALLOWED_FAILURE } from '@/shared/api/entranceFailure'
 
 export type FailureKind =
   | 'chat_disabled'
   | 'destination_changed'
   | 'destination_unreadable'
   | 'request_rejected'
+  | 'origin_not_allowed'
   | 'too_long'
   | 'search_failed'
   | 'llm_call_limit'
@@ -48,6 +50,7 @@ export function toFailureKind(result: FailedResult): FailureKind {
     case 'rejected': {
       const { status, code } = result
       if (code === 'chat_disabled') return 'chat_disabled'
+      if (code === 'origin_not_allowed') return 'origin_not_allowed'
       if (status === 413) return 'too_long'
       const isRequestRejected =
         status === 403 || status === 421 || (code !== null && REQUEST_REJECTION_CODES.has(code))
@@ -98,6 +101,10 @@ export const FAILURE_TEXTS: Record<FailureKind, FailureText> = {
   request_rejected: {
     title: 'この質問は送れませんでした',
     action: '画面を再読み込みしてください。再読み込みすると、会話は消えます。',
+  },
+  origin_not_allowed: {
+    title: ORIGIN_NOT_ALLOWED_FAILURE.title,
+    action: ORIGIN_NOT_ALLOWED_FAILURE.message,
   },
   too_long: {
     title: '会話か、読んだ文書が長すぎます',

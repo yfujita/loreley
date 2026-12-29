@@ -15,6 +15,8 @@ export type FailureAction =
   | { kind: 'jobs-of-source'; sourceId: string; label: string }
   // 「一覧を更新」(呼び出し元の画面が再取得する)
   | { kind: 'reload'; label: string }
+  // 「ユーザー一覧で確認」(U1)
+  | { kind: 'users'; label: string }
 
 export type ExistingJobSummary = {
   jobId: string
@@ -192,7 +194,7 @@ function outcomeUnknownFailure(context: CallFailureContext): OperationFailure {
 
 function unexpectedFailure(
   description: ErrorDescription,
-  context: CallFailureContext,
+  context: Pick<CallFailureContext, 'headline'>,
 ): OperationFailure {
   return failure({
     variant: 'error',
@@ -300,6 +302,21 @@ function lockHeldFailure(description: ErrorDescription, context: FailureContext)
   }
 }
 
+/** 入口の検査の拒否(権限がない・URL が違う・初期設定が未完了)。何も実行されていない。 */
+function rejectedAtEntranceFailure(
+  { title, message }: NonNullable<ErrorDescription['entranceFailure']>,
+  { variant, retryable }: ErrorDescription,
+): OperationFailure {
+  return failure({ variant, title, paragraphs: [plain(message)], canRetry: retryable })
+}
+
+/** Crawler を呼ばない操作のどれにも起きうる失敗(入口の拒否・想定外)。 */
+export function apiCallFailure(description: ErrorDescription, headline: string): OperationFailure {
+  return description.entranceFailure === undefined
+    ? unexpectedFailure(description, { headline })
+    : rejectedAtEntranceFailure(description.entranceFailure, description)
+}
+
 /**
  * Crawler を呼ぶ操作(EP-05〜08)のどれにも起きうる失敗: 結果不明・Crawler への接続・保存先の障害・想定外。
  * 操作ごとの拒否(409 など)は各ダイアログの `refusal.ts` が先に分け、残りをここに渡す。
@@ -309,6 +326,9 @@ export function crawlerCallFailure(
   context: CallFailureContext,
 ): OperationFailure {
   if (description.outcomeUnknown) return outcomeUnknownFailure(context)
+  if (description.entranceFailure !== undefined) {
+    return rejectedAtEntranceFailure(description.entranceFailure, description)
+  }
 
   switch (description.diagnostic.code) {
     case 'crawler_unreachable':

@@ -3,6 +3,7 @@ import { createMemoryHistory } from 'vue-router'
 
 import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 import {
+  mdiAccountMultipleOutline,
   mdiDatabaseOutline,
   mdiFileSearchOutline,
   mdiPlaylistCheck,
@@ -60,6 +61,15 @@ const SPEC = [
     template: 'dashboard',
     parent: undefined,
   },
+  { name: 'users', path: '/users', title: 'ユーザー', template: 'list', parent: undefined },
+  {
+    name: 'user-new',
+    path: '/users/new',
+    title: 'ユーザーを登録',
+    template: 'form',
+    parent: 'users',
+  },
+  { name: 'user-edit', path: '/users/:username', title: null, template: 'form', parent: 'users' },
   {
     name: 'not-found',
     path: '/:pathMatch(.*)*',
@@ -105,10 +115,10 @@ describe('routes(admin-view 4.2 の表のとおり)', () => {
     expect(router.currentRoute.value.name).toBe('source-detail')
   })
 
-  it('ナビに出す route は D1・S1・J1・X1・O1 だけ(S2〜S4・J2・404 は nav を持たない)。ダミー項目なし', () => {
+  it('ナビに出す route は D1・S1・J1・X1・O1・U1 だけ(S2〜S4・J2・U2・U3・404 は nav を持たない)。ダミー項目なし', () => {
     const withNav = routes.filter((route) => route.meta?.nav !== undefined).map((r) => r.name)
 
-    expect(withNav).toEqual(['dashboard', 'sources', 'jobs', 'documents', 'opensearch'])
+    expect(withNav).toEqual(['dashboard', 'sources', 'jobs', 'documents', 'opensearch', 'users'])
   })
 
   it('nav のラベル・アイコン・グループ・順序は admin-view 3 章・4.2 のとおり', () => {
@@ -144,15 +154,21 @@ describe('routes(admin-view 4.2 の表のとおり)', () => {
       group: 'inspect',
       order: 1,
     })
+    expect(navOf('users')).toEqual({
+      label: 'ユーザー',
+      icon: mdiAccountMultipleOutline,
+      group: 'manage',
+      order: 0,
+    })
   })
 
-  it('nav.group はすべて navGroups(overview・operate・inspect)に定義がある', () => {
+  it('nav.group はすべて navGroups(overview・operate・inspect・manage)に定義がある', () => {
     const groupIds = new Set<string>(navGroups.map((group) => group.id))
 
     for (const route of routes) {
       if (route.meta?.nav !== undefined) expect(groupIds.has(route.meta.nav.group)).toBe(true)
     }
-    expect(navGroups.map((group) => group.id)).toEqual(['overview', 'operate', 'inspect'])
+    expect(navGroups.map((group) => group.id)).toEqual(['overview', 'operate', 'inspect', 'manage'])
   })
 
   it('meta.parent は、すべて実在する route 名を指す', () => {

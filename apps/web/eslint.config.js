@@ -16,7 +16,7 @@ import prettier from 'eslint-config-prettier'
 import vue from 'eslint-plugin-vue'
 import tseslint from 'typescript-eslint'
 
-const FEATURES = ['dashboard', 'sources', 'jobs', 'documents', 'opensearch']
+const FEATURES = ['dashboard', 'sources', 'jobs', 'documents', 'opensearch', 'users']
 
 // `@/` は src の別名。`@/admin/lib` と `@/admin/lib/**` のように、モジュール名と配下を一組で扱う。
 // 値の 2 番目の区切り(`shared`・`admin`・`search`・`chat`)が、モジュールの属するアプリ(appOfModule)。

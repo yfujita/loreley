@@ -75,10 +75,11 @@ const errorNote = computed(() => {
     v-if="viewState.kind === 'stale'"
     type="warning"
     role="alert"
-    title="最新の状態を取得できませんでした"
+    :title="viewState.failureText?.title ?? '最新の状態を取得できませんでした'"
     :class="{ 'view-state-body__stale--in-card': !card }"
     :data-testid="testid('stale')"
   >
+    <p v-if="viewState.failureText !== undefined">{{ viewState.failureText.message }}</p>
     <!-- 文言が画面仕様で決まっている画面(D1)は、`stale-message` スロットで本文を置き換える -->
     <slot name="stale-message">
       <p>
@@ -106,8 +107,8 @@ const errorNote = computed(() => {
     <StateBlock
       v-else-if="viewState.kind === 'error'"
       kind="error"
-      :title="texts.errorTitle ?? 'データを取得できません'"
-      :message="texts.errorMessage ?? DEFAULT_ERROR_MESSAGE"
+      :title="viewState.failureText?.title ?? texts.errorTitle ?? 'データを取得できません'"
+      :message="viewState.failureText?.message ?? texts.errorMessage ?? DEFAULT_ERROR_MESSAGE"
       :note="errorNote"
       :heading-level="headingLevel"
       :data-testid="testid('error')"

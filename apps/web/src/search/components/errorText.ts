@@ -1,5 +1,6 @@
 // 失敗の文言のうち、検索の結果とプレビューで同じもの(UI 5.9・6.5)。
 import type { SearchErrorKind } from '@/search/lib/errorView'
+import { ORIGIN_NOT_ALLOWED_FAILURE, SETUP_INCOMPLETE_FAILURE } from '@/shared/api/entranceFailure'
 
 export type ErrorText = { title: string; message: string }
 
@@ -12,6 +13,7 @@ export const RETRYABLE_ERROR_TEXTS: Partial<Record<SearchErrorKind, ErrorText>> 
     title: '検索サービスが一時的に利用できません',
     message: 'しばらくしてから再試行してください。',
   },
+  setup_incomplete: SETUP_INCOMPLETE_FAILURE,
   unexpected_failure: {
     title: UNEXPECTED_ERROR_TITLE,
     message: '時間をおいて再試行してください。続く場合は管理者に連絡してください。',
@@ -30,6 +32,11 @@ export const RETRYABLE_ERROR_TEXTS: Partial<Record<SearchErrorKind, ErrorText>> 
   },
 }
 
+/** 同じ要求では直らないが、理由を示せる失敗(検索の結果とプレビューで同じ文言)。 */
+export const REJECTED_ERROR_TEXTS: Partial<Record<SearchErrorKind, ErrorText>> = {
+  origin_not_allowed: ORIGIN_NOT_ALLOWED_FAILURE,
+}
+
 /** プレビュー(SEP-02)の失敗の文言。 */
 export function describePreviewError(kind: SearchErrorKind): ErrorText {
   if (kind === 'document_not_found') {
@@ -39,7 +46,8 @@ export function describePreviewError(kind: SearchErrorKind): ErrorText {
     }
   }
   return (
-    RETRYABLE_ERROR_TEXTS[kind] ?? {
+    RETRYABLE_ERROR_TEXTS[kind] ??
+    REJECTED_ERROR_TEXTS[kind] ?? {
       title: UNEXPECTED_ERROR_TITLE,
       message: 'ダイアログを閉じて、開き直してください。',
     }

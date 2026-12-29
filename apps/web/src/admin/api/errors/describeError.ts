@@ -2,6 +2,7 @@
 // 画面は結果を表示するだけで、`error.error.code` を直接読まない。
 // ダイアログごとの拒否の組み立て(`lock_held` の既存ジョブ・次の行動など)は、ダイアログの純関数(refusal.ts)が担う。
 import { isApiError, type ApiError, type ApiErrorDetails } from '@/shared/api/apiError'
+import { findEntranceFailure, type EntranceFailureText } from '@/shared/api/entranceFailure'
 
 import {
   ERROR_TABLE,
@@ -12,7 +13,7 @@ import {
 } from '@/admin/api/errors/errorTable'
 import type { LockState } from '@/admin/api/generated/types.gen'
 
-/** 書き込みの操作(EP-03〜08。mutation の名前)。 */
+/** 書き込みの操作(EP-03〜08・17・19・20。mutation の名前)。 */
 export type WriteOperation =
   | 'registerSource'
   | 'updateSource'
@@ -20,6 +21,9 @@ export type WriteOperation =
   | 'startCrawl'
   | 'cancelJob'
   | 'releaseLock'
+  | 'createUser'
+  | 'updateUser'
+  | 'setUserPassword'
 
 /**
  * 文脈: 読み取り(Query)・書き込み(mutation)の操作・O1 のリクエスト送信(EP-15)。
@@ -90,9 +94,29 @@ export type ErrorDescription = {
   finishedJobStatus: string | null
   /** 診断用の補助文字。入力値・パスは含まない */
   diagnostic: { code: string | null; status: number | null }
+  /** 入口の検査の拒否(権限がない・URL が違う・初期設定が未完了)の文言。該当するときだけ持つ */
+  entranceFailure?: EntranceFailureText
 }
 
-const SAVE_OPERATIONS: ReadonlySet<WriteOperation> = new Set(['registerSource', 'updateSource'])
+/** 入力欄を持つ画面の保存(項目別のエラーと、フォーム上部のアラートを使う)。 */
+const FORM_OPERATIONS: ReadonlySet<WriteOperation> = new Set([
+  'registerSource',
+  'updateSource',
+  'createUser',
+  'updateUser',
+])
+/** 同じ内容の再送が安全な保存。ユーザーの保存は、再送のボタンを出さない(認証の画面仕様 5.2)。 */
+const RESEND_SAFE_OPERATIONS: ReadonlySet<WriteOperation> = new Set([
+  'registerSource',
+  'updateSource',
+])
+
+/** 管理画面だけの文言(認証の画面仕様 1.3)。 */
+const FORBIDDEN_FAILURE: EntranceFailureText = {
+  type: 'error',
+  title: 'この操作を行う権限がありません',
+  message: '管理者のロールが必要です。',
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -136,8 +160,9 @@ function codeOf(error: ApiError): string | null {
   return error.kind === 'api' ? error.code : null
 }
 
-function isFormOperation(operation: WriteOperation): boolean {
-  return SAVE_OPERATIONS.has(operation)
+function entranceFailureOf(error: ApiError): EntranceFailureText | null {
+  if (error.kind !== 'api') return null
+  return error.code === 'forbidden' ? FORBIDDEN_FAILURE : findEntranceFailure(error.code)
 }
 
 /**
@@ -146,9 +171,15 @@ function isFormOperation(operation: WriteOperation): boolean {
  */
 export function describeError(error: unknown, context: ErrorContext): ErrorDescription {
   const apiError: ApiError = isApiError(error) ? error : { kind: 'invalid_response' }
-  if (context.operation === 'read') return describeReadError(apiError)
-  if (context.operation === 'sendOpensearchRequest') return describeRelayError(apiError)
-  return describeWriteError(apiError, context.operation)
+  const description = describeByContext(apiError, context)
+  const entranceFailure = entranceFailureOf(apiError)
+  return entranceFailure === null ? description : { ...description, entranceFailure }
+}
+
+function describeByContext(error: ApiError, context: ErrorContext): ErrorDescription {
+  if (context.operation === 'read') return describeReadError(error)
+  if (context.operation === 'sendOpensearchRequest') return describeRelayError(error)
+  return describeWriteError(error, context.operation)
 }
 
 /**
@@ -169,7 +200,11 @@ function describeRelayError(error: ApiError): ErrorDescription {
     retryable: false,
     outcomeUnknown: false,
     resendSafe: false,
-    unexpected: error.kind === 'api' && !isInputError && error.code !== 'unavailable',
+    unexpected:
+      error.kind === 'api' &&
+      !isInputError &&
+      error.code !== 'unavailable' &&
+      entranceFailureOf(error) === null,
     fieldErrors: isInputError ? readFieldErrors(error.details) : [],
     crawlerMessage: null,
     lockState: null,
@@ -217,7 +252,8 @@ function describeReadError(error: ApiError): ErrorDescription {
 }
 
 function describeWriteError(error: ApiError, operation: WriteOperation): ErrorDescription {
-  const isForm = isFormOperation(operation)
+  const isForm = FORM_OPERATIONS.has(operation)
+  const isResendSafe = RESEND_SAFE_OPERATIONS.has(operation)
   const alertTarget: DisplayTarget = isForm ? 'form-alert' : 'dialog-alert'
   const diagnostic = { code: codeOf(error), status: statusOf(error) }
 
@@ -229,7 +265,7 @@ function describeWriteError(error: ApiError, operation: WriteOperation): ErrorDe
       notFound: false,
       retryable: false,
       outcomeUnknown: true,
-      resendSafe: isForm,
+      resendSafe: isResendSafe,
       unexpected: false,
       fieldErrors: [],
       crawlerMessage: null,
@@ -259,8 +295,11 @@ function describeWriteError(error: ApiError, operation: WriteOperation): ErrorDe
     // 項目別は S3・S4 で、`details.errors` があるときだけ。
     // - invalid_request: `details`・`errors` がないものは想定外(本文が JSON として読めない・1 MiB 超など。S-E4)
     // - config_invalid: `errors` が空(分解不能)のときは上部アラートに `crawler_message` を出す(想定外ではない)
-    // - source_already_exists: 識別子の項目の下(`details.errors` はない)
-    const hasFieldInformation = fieldErrors.length > 0 || error.code === 'source_already_exists'
+    // - source_already_exists・username_taken: 識別子(ユーザー名)の項目の下(`details.errors` はない)
+    const hasFieldInformation =
+      fieldErrors.length > 0 ||
+      error.code === 'source_already_exists' ||
+      error.code === 'username_taken'
     target = isForm && hasFieldInformation ? 'field' : alertTarget
     if (error.code === 'invalid_request' && !(isForm && hasFieldInformation)) expected = false
   } else {
@@ -277,7 +316,7 @@ function describeWriteError(error: ApiError, operation: WriteOperation): ErrorDe
     notFound: false,
     retryable: error.retryable && !outcomeUnknown,
     outcomeUnknown,
-    resendSafe: outcomeUnknown && isForm,
+    resendSafe: outcomeUnknown && isResendSafe,
     unexpected: !expected,
     fieldErrors,
     crawlerMessage,

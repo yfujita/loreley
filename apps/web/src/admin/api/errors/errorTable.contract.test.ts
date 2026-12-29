@@ -49,12 +49,12 @@ describe('errorTable ↔ OpenAPI の description', () => {
   // 説明文の書式が変わったとき、収集の検査が it の失敗(名前つき)として現れるよう、it の中で収集する。
   const collect = () => collectCodesFromDescriptions()
 
-  it('OpenAPI の説明文に出る code は、Admin 固有 15 種 + invalid_request・unavailable の計 17 種', () => {
+  it('OpenAPI の説明文に出る code は、Admin 固有 19 種 + invalid_request・unavailable の計 21 種', () => {
     const codesInOpenApi = collect()
     expect([...codesInOpenApi.keys()].sort()).toEqual(
       [...ADMIN_ERROR_CODES, 'invalid_request', 'unavailable'].sort(),
     )
-    expect(codesInOpenApi.size).toBe(17)
+    expect(codesInOpenApi.size).toBe(21)
   })
 
   it('(1) OpenAPI に出る code は、すべて errorTable にある', () => {
@@ -64,22 +64,25 @@ describe('errorTable ↔ OpenAPI の description', () => {
     }
   })
 
-  it('(2) errorTable の Admin 固有 15 種は、OpenAPI のどれかの説明文に出る', () => {
+  it('(2) errorTable の Admin 固有 19 種は、OpenAPI のどれかの説明文に出る', () => {
     const codesInOpenApi = collect()
     for (const code of ADMIN_ERROR_CODES) {
       expect(codesInOpenApi.has(code), `${code} が OpenAPI の説明文にない`).toBe(true)
     }
   })
 
-  it('共通 6 種のうち OpenAPI に宣言がない 4 種(not_found など)は、表の側だけで網羅する', () => {
+  it('共通の code のうち OpenAPI に宣言がない 7 種(not_found など)は、表の側だけで網羅する', () => {
     const codesInOpenApi = collect()
     const commonNotInOpenApi = COMMON_ERROR_CODES.filter((code) => !codesInOpenApi.has(code))
 
     expect([...commonNotInOpenApi].sort()).toEqual([
+      'forbidden',
       'http_error',
       'internal_error',
       'method_not_allowed',
       'not_found',
+      'origin_not_allowed',
+      'setup_incomplete',
     ])
     for (const code of commonNotInOpenApi) expect(ERROR_TABLE).toHaveProperty(code)
   })
@@ -99,6 +102,12 @@ describe('errorTable ↔ OpenAPI の description', () => {
     expect([...(codesInOpenApi.get('config_invalid') ?? [])].sort()).toEqual([
       'register_source',
       'update_source',
+    ])
+    expect([...(codesInOpenApi.get('username_taken') ?? [])]).toEqual(['create_user'])
+    expect([...(codesInOpenApi.get('version_conflict') ?? [])]).toEqual(['update_user'])
+    expect([...(codesInOpenApi.get('cannot_modify_self') ?? [])].sort()).toEqual([
+      'set_user_password',
+      'update_user',
     ])
   })
 })

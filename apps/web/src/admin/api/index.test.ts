@@ -10,7 +10,7 @@ import * as api from '@/admin/api'
 import type * as ApiTypes from '@/admin/api'
 
 describe('公開口の値の export', () => {
-  it('Options 8 + Mutation 7 + configureApiClient・describeError・isValidPathId・isApiError だけ', () => {
+  it('Options 10 + Mutation 10 + configureApiClient・describeError・isValidPathId・isApiError だけ', () => {
     expect(Object.keys(api).sort()).toEqual(
       [
         // 読み取り(EP-01・02・09〜14)
@@ -22,6 +22,12 @@ describe('公開口の値の export', () => {
         'listDocumentsOptions',
         'listJobsOptions',
         'listSourcesOptions',
+        // ユーザー管理(EP-16〜20)
+        'listUsersOptions',
+        'getUserOptions',
+        'createUserMutation',
+        'updateUserMutation',
+        'setUserPasswordMutation',
         // 書き込み(EP-03〜08)と、POST の読み取りの中継(EP-15。O1 のリクエスト送信)
         'cancelJobMutation',
         'registerSourceMutation',
@@ -59,6 +65,11 @@ describe('公開口の値の export', () => {
       'getDashboard',
       'getMeta',
       'sendOpensearchRequest',
+      'listUsers',
+      'getUser',
+      'createUser',
+      'updateUser',
+      'setUserPassword',
     ]) {
       expect(exported, sdkFunction).not.toContain(sdkFunction)
     }

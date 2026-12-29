@@ -27,7 +27,7 @@ async function mountNav(path: string) {
 }
 
 describe('SideNav(DS 5.1・5.3)', () => {
-  it('route の meta.nav から、ダッシュボード | データソース・ジョブ | 文書の確認・OpenSearch の 3 グループを描く(区切り線 2 本)', async () => {
+  it('route の meta.nav から、ダッシュボード | データソース・ジョブ | 文書の確認・OpenSearch | ユーザー の 4 グループを描く(区切り線 3 本)', async () => {
     stub.respondWith(jsonResponse(meta.noDashboards()))
     const { wrapper } = await mountNav('/')
 
@@ -36,10 +36,16 @@ describe('SideNav(DS 5.1・5.3)', () => {
       ['ダッシュボード'],
       ['データソース', 'ジョブ'],
       ['文書の確認', 'OpenSearch'],
+      ['ユーザー'],
     ])
-    expect(wrapper.findAll('hr')).toHaveLength(2)
+    expect(wrapper.findAll('hr')).toHaveLength(3)
     // グループの見出し文字は MVP では出さない(読み上げ用の aria-label だけ)
-    expect(groups.map((group) => group.attributes('aria-label'))).toEqual(['全体', '運用', '確認'])
+    expect(groups.map((group) => group.attributes('aria-label'))).toEqual([
+      '全体',
+      '運用',
+      '確認',
+      '管理',
+    ])
   })
 
   it('各項目は route 名から作る data-testid(nav-{route 名})を持ち、リンク先は route の path', async () => {
@@ -57,6 +63,7 @@ describe('SideNav(DS 5.1・5.3)', () => {
       'nav-jobs': '/jobs',
       'nav-documents': '/documents',
       'nav-opensearch': '/opensearch',
+      'nav-users': '/users',
     })
   })
 
@@ -123,7 +130,7 @@ describe('SideNav(DS 5.1・5.3)', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('ベータ機能')
-    expect(wrapper.findAll('ul.side-nav__group a')).toHaveLength(5)
+    expect(wrapper.findAll('ul.side-nav__group a')).toHaveLength(6)
   })
 
   it('SPA 内の 404 では、どの項目も強調しない', async () => {
@@ -171,7 +178,7 @@ describe('SideNav(DS 5.1・5.3)', () => {
       const { wrapper } = await mountNav('/')
 
       expect(wrapper.find('.external-links').exists()).toBe(false)
-      expect(wrapper.findAll('ul.side-nav__group a')).toHaveLength(5)
+      expect(wrapper.findAll('ul.side-nav__group a')).toHaveLength(6)
     })
 
     it('http・https 以外の URL(javascript: など)は、リンクにしない', async () => {

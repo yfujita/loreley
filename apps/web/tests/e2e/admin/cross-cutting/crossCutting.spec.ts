@@ -16,6 +16,7 @@ import { jobDetail, jobDetails, jobList } from '../../../support/admin/fixtures/
 import { meta } from '../../../support/admin/fixtures/meta'
 import { opensearch } from '../../../support/admin/fixtures/opensearch'
 import { sourceDetails, sourceList } from '../../../support/admin/fixtures/sources'
+import { userList } from '../../../support/admin/fixtures/users'
 import { expectNoHorizontalOverflow } from '../../../support/shared/layout'
 import { mockApi, type MockApiTable, type MockedRequest } from '../../../support/admin/mockApi'
 import { apiFor, caseName, SCREEN_CASES, type ScreenCase } from '../../../support/admin/screenCases'
@@ -135,6 +136,13 @@ test.describe('並べ替えできる表の aria-sort とキーボード操作(DS
       },
       table: 'j1-jobs-table',
       sortableColumns: ['開始'],
+    },
+    {
+      name: 'U1',
+      path: 'users',
+      api: { 'GET /users': jsonResponse(userList.normal()) },
+      table: 'u1-users-table',
+      sortableColumns: ['ユーザー名', '更新日時'],
     },
     ...(
       [
