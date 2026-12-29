@@ -11,9 +11,11 @@ import anyio
 import pytest
 
 from loreley_api.common.concurrency import (
+    CATEGORY_AUTH,
     CATEGORY_CRAWLER,
     CATEGORY_OPENSEARCH,
     CATEGORY_OPENSEARCH_REQUEST,
+    CATEGORY_PASSWORD_HASH,
     CATEGORY_PROBE,
     CATEGORY_SEARCH,
     DEFAULT_CATEGORY_LIMITS,
@@ -49,13 +51,15 @@ class ConcurrencyProbe:
             self.running -= 1
 
 
-def test_the_default_limits_are_16_4_8_4_and_16() -> None:
+def test_the_default_limits_are_16_4_8_4_16_16_and_2() -> None:
     assert dict(DEFAULT_CATEGORY_LIMITS) == {
         CATEGORY_OPENSEARCH: 16,
         CATEGORY_CRAWLER: 4,
         CATEGORY_PROBE: 8,
         CATEGORY_OPENSEARCH_REQUEST: 4,
         CATEGORY_SEARCH: 16,
+        CATEGORY_AUTH: 16,
+        CATEGORY_PASSWORD_HASH: 2,
     }
     assert (
         CATEGORY_OPENSEARCH,
@@ -64,6 +68,7 @@ def test_the_default_limits_are_16_4_8_4_and_16() -> None:
         CATEGORY_OPENSEARCH_REQUEST,
         CATEGORY_SEARCH,
     ) == ("opensearch", "crawler", "probe", "opensearch_request", "search")
+    assert (CATEGORY_AUTH, CATEGORY_PASSWORD_HASH) == ("auth", "password_hash")
 
 
 def test_run_returns_the_value_and_passes_the_arguments_in_another_thread() -> None:

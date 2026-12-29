@@ -13,7 +13,7 @@
 値は出さない(秘密を含みうる。`describe_settings_errors`)。
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Literal, Self
 from urllib.parse import SplitResult
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -30,7 +30,14 @@ from pydantic_core import PydanticCustomError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from loreley_api.admin import AdminSettings
+from loreley_api.common.identifiers import INITIAL_ADMIN_USERNAME
+from loreley_api.common.password_policy import (
+    DEFAULT_INITIAL_ADMIN_PASSWORD,
+    find_password_violations,
+)
+from loreley_api.common.public_origin import normalize_public_origin
 from loreley_api.common.urls import InvalidUrlError, check_url
+from loreley_api.infrastructure.auth_store import AuthStoreConfig
 from loreley_api.infrastructure.crawler_client import CrawlerClientConfig
 from loreley_api.infrastructure.opensearch import IndexNames, OpenSearchConnectionConfig
 from loreley_api.infrastructure.probes import HttpProbeConfig
@@ -61,6 +68,7 @@ LogLevel = Annotated[
     Literal["DEBUG", "INFO", "WARNING", "ERROR"], BeforeValidator(_normalize_log_level)
 ]
 OptionalText = Annotated[str | None, BeforeValidator(_empty_to_none)]
+OptionalSecret = Annotated[SecretStr | None, BeforeValidator(_empty_to_none)]
 
 
 def _invalid(error_type: str) -> PydanticCustomError:
@@ -97,6 +105,13 @@ class Settings(BaseSettings):
     deletions_index_name: str = Field("loreley-deletions", min_length=1)
     # 検索インデックスの**エイリアス**(opensearch-init の実体名の変数とは別物。I-90)。
     search_index_name: str = Field("loreley-documents", min_length=1)
+    users_index_name: str = Field("loreley-users", min_length=1)
+    sessions_index_name: str = Field("loreley-sessions", min_length=1)
+
+    # --- 認証(認証・認可 設計書 9.1・8.2) ---
+    # 空ならローカル構成。設定すると公開構成で、正規化した値を持つ。
+    public_origin: OptionalText = None
+    initial_admin_password: OptionalSecret = None
 
     # --- Crawler・Indexer・死活確認 ---
     crawler_url: str
@@ -140,6 +155,26 @@ class Settings(BaseSettings):
             raise _invalid("url_path")
         return f"{parts.scheme}://{parts.netloc}"
 
+    @field_validator("public_origin")
+    @classmethod
+    def _normalize_public_origin(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return normalize_public_origin(value)
+        except ValueError:
+            raise _invalid("public_origin_invalid") from None
+
+    @field_validator("initial_admin_password")
+    @classmethod
+    def _validate_initial_admin_password(cls, value: SecretStr | None) -> SecretStr | None:
+        # 既定値の `admin` は、規則の唯一の例外(公開構成で使えるかは、起動後に判断する)。
+        if value is None or value.get_secret_value() == DEFAULT_INITIAL_ADMIN_PASSWORD:
+            return value
+        if find_password_violations(value.get_secret_value(), username=INITIAL_ADMIN_USERNAME):
+            raise _invalid("initial_admin_password_invalid")
+        return value
+
     @field_validator("cron_timezone")
     @classmethod
     def _validate_timezone(cls, value: str | None) -> str | None:
@@ -159,6 +194,8 @@ class Settings(BaseSettings):
             self.jobs_index_name,
             self.deletions_index_name,
             self.search_index_name,
+            self.users_index_name,
+            self.sessions_index_name,
         ]
         if len(set(index_names)) != len(index_names):
             raise _invalid("index_names_not_distinct")
@@ -208,10 +245,16 @@ class ApiConfig:
     # Admin API と Search API が共通で使う(出所は `Settings.openapi_enabled` の 1 つ)。
     openapi_enabled: bool
     admin: AdminSettings
+    auth_store: AuthStoreConfig
+    # `None` はローカル構成。Cookie の名前と Origin の検査を決める。
+    public_origin: str | None
+    initial_admin_password: str | None = field(repr=False)
 
 
 def build_config(settings: Settings) -> ApiConfig:
     password = settings.opensearch_password
+    opensearch_password = password.get_secret_value() if password is not None else None
+    initial_password = settings.initial_admin_password
     return ApiConfig(
         host=settings.host,
         port=settings.port,
@@ -219,7 +262,7 @@ def build_config(settings: Settings) -> ApiConfig:
         opensearch=OpenSearchConnectionConfig(
             url=settings.opensearch_url,
             username=settings.opensearch_username,
-            password=password.get_secret_value() if password is not None else None,
+            password=opensearch_password,
             verify_certs=settings.opensearch_verify_certs,
             ca_certs_path=settings.opensearch_ca_certs_path,
             request_timeout_seconds=settings.opensearch_request_timeout_seconds,
@@ -251,6 +294,18 @@ def build_config(settings: Settings) -> ApiConfig:
             dashboards_url=settings.dashboards_url,
             admitting_lock_grace_seconds=settings.admitting_lock_grace_seconds,
             openapi_enabled=settings.openapi_enabled,
+        ),
+        auth_store=AuthStoreConfig(
+            url=settings.opensearch_url,
+            username=settings.opensearch_username,
+            password=opensearch_password,
+            verify_certs=settings.opensearch_verify_certs,
+            users_index=settings.users_index_name,
+            sessions_index=settings.sessions_index_name,
+        ),
+        public_origin=settings.public_origin,
+        initial_admin_password=(
+            initial_password.get_secret_value() if initial_password is not None else None
         ),
     )
 

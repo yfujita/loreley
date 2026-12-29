@@ -30,12 +30,18 @@ CATEGORY_OPENSEARCH_REQUEST = "opensearch_request"
 # Search API の読み取り(SEP-01〜03)専用。Admin の `opensearch` の枠を食わないよう分け、
 # 値 16 は仮値(実測で見直す)。
 CATEGORY_SEARCH = "search"
+# 認証・認可の読み書き(資格情報の検証、セッション・トークン・利用者の操作)。
+CATEGORY_AUTH = "auth"
+# パスワードのハッシュの計算を含む操作。1 回で 64 MiB を使うので、同時に 2 件まで。
+CATEGORY_PASSWORD_HASH = "password_hash"
 DEFAULT_CATEGORY_LIMITS: Mapping[str, int] = {
     CATEGORY_OPENSEARCH: 16,
     CATEGORY_CRAWLER: 4,
     CATEGORY_PROBE: 8,
     CATEGORY_OPENSEARCH_REQUEST: 4,
     CATEGORY_SEARCH: 16,
+    CATEGORY_AUTH: 16,
+    CATEGORY_PASSWORD_HASH: 2,
 }
 
 

@@ -1,0 +1,23 @@
+{
+  "settings": {
+    "index": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "username":                 { "type": "keyword" },
+      "password_hash":            { "type": "keyword", "index": false, "doc_values": false },
+      "role":                     { "type": "keyword" },
+      "enabled":                  { "type": "boolean" },
+      "password_change_required": { "type": "boolean" },
+      "source_access_mode":       { "type": "keyword" },
+      "source_ids":               { "type": "keyword" },
+      "auth_version":             { "type": "keyword" },
+      "created_at":               { "type": "date" },
+      "updated_at":               { "type": "date" }
+    }
+  }
+}

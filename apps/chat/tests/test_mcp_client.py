@@ -11,11 +11,13 @@ import httpx2
 import pytest
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.datastructures import Headers
 from starlette.responses import RedirectResponse
 
 from loreley_chat import mcp_client
 from loreley_chat.mcp_client import McpFailureError, open_mcp_session
 from tests.support import (
+    SESSION_TOKEN,
     FakeMcp,
     ScriptedLlm,
     read,
@@ -48,7 +50,7 @@ def silent_listener() -> Iterator[int]:
 
 
 async def call(url: str, name: str = "echo", arguments: dict | None = None):
-    async with open_mcp_session(url) as session:
+    async with open_mcp_session(url, access_token=SESSION_TOKEN) as session:
         definitions = await session.list_tools()
         result = await session.call_tool(name, arguments or {"value": "x"})
     return definitions, result
@@ -71,6 +73,22 @@ def test_the_tools_are_listed_and_called_over_http() -> None:
     assert [(d.name, d.description) for d in definitions] == [("echo", "echo")]
     assert "value" in definitions[0].input_schema["properties"]
     assert result.content == {"value": "x"}
+
+
+def test_every_request_carries_the_token_of_the_session() -> None:
+    app = http_app(echo_server(), ["127.0.0.1:*"])
+    received: list[str | None] = []
+
+    async def record(scope, receive, send) -> None:
+        if scope["type"] == "http":
+            received.append(Headers(scope=scope).get("authorization"))
+        await app(scope, receive, send)
+
+    with running_server(record) as port:
+        anyio.run(call, f"http://127.0.0.1:{port}/mcp")
+
+    assert received
+    assert set(received) == {f"Bearer {SESSION_TOKEN}"}
 
 
 def test_a_rejected_host_is_a_failure() -> None:
@@ -105,7 +123,7 @@ def test_an_exception_of_the_body_is_not_wrapped() -> None:
         pass
 
     async def main(url: str) -> None:
-        async with open_mcp_session(url) as session:
+        async with open_mcp_session(url, access_token=SESSION_TOKEN) as session:
             await session.list_tools()
             raise BodyError
 
@@ -156,8 +174,8 @@ async def slow_get_document(document_id: str) -> dict[str, str]:
 
 def answer_over_http(url: str, llm: ScriptedLlm) -> list[tuple[str, object]]:
     class HttpMcp(FakeMcp):
-        def open_session(self):
-            return open_mcp_session(url)
+        def open_session(self, access_token: str = SESSION_TOKEN):
+            return open_mcp_session(url, access_token=SESSION_TOKEN)
 
     return summary(run_answer(llm, HttpMcp()))
 
@@ -243,7 +261,9 @@ def test_a_connection_closed_without_an_exception_is_a_failure(
     monkeypatch.setattr(mcp_client, "Client", SelfCancellingClient)
 
     async def main() -> None:
-        async with open_mcp_session("http://127.0.0.1:1/mcp") as session:
+        async with open_mcp_session(
+            "http://127.0.0.1:1/mcp", access_token=SESSION_TOKEN
+        ) as session:
             await session.list_tools()
             raise Unreached
 

@@ -17,6 +17,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from loreley_chat.answer import answer_question
+from loreley_chat.auth import open_auth_api
 from loreley_chat.config import ChatConfig, LlmSettings
 from loreley_chat.contract import AnswerRequest, ChatEvent
 from loreley_chat.llm import LlmConnection, create_llm_client
@@ -27,6 +28,9 @@ OTHER_DOC_ID = "b" * 64
 API_KEY = "test-api-key-0123456789"
 LLM_HOST = "llm.invalid"
 LLM_MODEL = "test-model"
+# 形だけが正しいセッショントークン。
+SESSION_TOKEN = "S" * 43
+SESSION_COOKIE = {"Cookie": f"loreley_session={SESSION_TOKEN}"}
 
 
 def llm_settings(**overrides: Any) -> LlmSettings:
@@ -46,6 +50,8 @@ def chat_config(llm: LlmSettings | None, **overrides: Any) -> ChatConfig:
         "port": 8004,
         "log_level": "INFO",
         "mcp_url": "http://mcp.invalid:8003/mcp",
+        "auth_api_url": "http://api.invalid:8080",
+        "public_origin": "",
     }
     return ChatConfig(llm=llm, **values | overrides)
 
@@ -145,6 +151,30 @@ class ScriptedLlm:
         )
 
 
+# --- 認証 API の差し替え ---
+
+
+class FakeAuthApi:
+    """`api` の `me` の代役。`respond` を差し替え、届いた要求を記録する。"""
+
+    def __init__(self) -> None:
+        self.respond: Callable[[httpx2.Request], httpx2.Response] = lambda _: me_response()
+        self.requests: list[httpx2.Request] = []
+
+    @property
+    def opener(self):
+        return partial(open_auth_api, transport=httpx2.MockTransport(self._handle))
+
+    def _handle(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        return self.respond(request)
+
+
+def me_response(**overrides: Any) -> httpx2.Response:
+    me = {"username": "tanaka", "role": "user", "password_change_required": False}
+    return httpx2.Response(200, json=me | overrides)
+
+
 # --- MCP Server の差し替え ---
 
 
@@ -183,6 +213,8 @@ class FakeMcp:
     tool_names: tuple[str, ...] = ("search_documents", "get_document", "list_sources")
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     num_sessions: int = 0
+    # 接続を開くときに渡されたトークン。
+    access_tokens: list[str] = field(default_factory=list)
 
     def server(self) -> MCPServer:
         server = MCPServer("fake", log_level=None)
@@ -219,16 +251,19 @@ class FakeMcp:
             server.add_tool(available[name], description=f"{name} description")
         return server
 
-    def open_session(self):
+    def open_session(self, access_token: str = SESSION_TOKEN):
         self.num_sessions += 1
-        return open_mcp_session("http://unused", in_memory_server=self.server())
+        self.access_tokens.append(access_token)
+        return open_mcp_session(
+            "http://unused", access_token=access_token, in_memory_server=self.server()
+        )
 
 
 class UnreachableMcp(FakeMcp):
     """接続を受け付けない MCP Server。"""
 
-    def open_session(self):
-        return open_mcp_session("http://127.0.0.1:1/mcp")
+    def open_session(self, access_token: str = SESSION_TOKEN):
+        return open_mcp_session("http://127.0.0.1:1/mcp", access_token=access_token)
 
 
 def tool_error(_: dict[str, Any]) -> dict[str, Any]:

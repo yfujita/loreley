@@ -13,6 +13,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from loreley_chat import server
+from loreley_chat.access_log import AccessLogMiddleware
 from loreley_chat.main import build_app
 from loreley_chat.server import create_app
 from tests.support import (
@@ -20,12 +21,16 @@ from tests.support import (
     LLM_HOST,
     LLM_MODEL,
     OTHER_DOC_ID,
+    SESSION_COOKIE,
+    SESSION_TOKEN,
+    FakeAuthApi,
     FakeMcp,
     ScriptedLlm,
     answer_body,
     chat_config,
     error_response,
     llm_settings,
+    me_response,
     mock_llm_opener,
     read,
     search,
@@ -43,6 +48,7 @@ class Stubs:
     def __init__(self) -> None:
         self.llm = ScriptedLlm(text("答え"))
         self.mcp = FakeMcp()
+        self.auth = FakeAuthApi()
 
     @property
     def is_untouched(self) -> bool:
@@ -50,13 +56,19 @@ class Stubs:
 
 
 @contextmanager
-def chat_client(stubs: Stubs, *, enabled: bool = True) -> Iterator[TestClient]:
+def chat_client(
+    stubs: Stubs, *, enabled: bool = True, public_origin: str = ""
+) -> Iterator[TestClient]:
+    """ログイン済みのブラウザ。公開構成では、Cookie と Host を `public_origin` のものにする。"""
     app = create_app(
-        chat_config(llm_settings() if enabled else None),
+        chat_config(llm_settings() if enabled else None, public_origin=public_origin),
         open_llm=mock_llm_opener(stubs.llm),
+        open_auth=stubs.auth.opener,
         open_session=stubs.mcp.open_session,
     )
-    with TestClient(app, base_url=BASE_URL) as client:
+    cookie_name = "__Host-loreley_session" if public_origin else "loreley_session"
+    with TestClient(app, base_url=public_origin or BASE_URL) as client:
+        client.cookies.set(cookie_name, SESSION_TOKEN)
         yield client
 
 
@@ -76,11 +88,13 @@ def post(client: TestClient, body: Any = None, **headers: str) -> httpx2.Respons
     return client.post(ANSWERS, json=body, headers=ORIGIN | headers)
 
 
-def assert_refused(response: httpx2.Response, status: int, code: str) -> None:
+def assert_refused(
+    response: httpx2.Response, status: int, code: str, *, retryable: bool = False
+) -> None:
     assert response.status_code == status
     assert response.headers["cache-control"] == "no-store"
     error = response.json()["error"]
-    assert (error["code"], error["retryable"]) == (code, False)
+    assert (error["code"], error["retryable"]) == (code, retryable)
     assert set(error) == {"code", "message", "retryable"}
 
 
@@ -258,8 +272,13 @@ def test_when_disabled_nothing_reaches_the_llm_or_mcp(stubs: Stubs) -> None:
         opened.append(connection)
         raise AssertionError("the LLM client must not be created")
 
-    app = create_app(chat_config(None), open_llm=open_llm, open_session=stubs.mcp.open_session)
-    with TestClient(app, base_url=BASE_URL) as client:
+    app = create_app(
+        chat_config(None),
+        open_llm=open_llm,
+        open_auth=stubs.auth.opener,
+        open_session=stubs.mcp.open_session,
+    )
+    with TestClient(app, base_url=BASE_URL, headers=SESSION_COOKIE) as client:
         assert client.get(STATUS).json() == {
             "enabled": False,
             "llm_host": None,
@@ -354,11 +373,169 @@ def test_an_unexpected_exception_is_a_json_500_and_is_logged(
         raise RuntimeError("unexpected-cause")
 
     monkeypatch.setattr(server, "describe_status", explode)
+    app = create_app(chat_config(None), open_auth=FakeAuthApi().opener)
 
-    with TestClient(build_app(chat_config(None)), base_url=BASE_URL) as client:
-        response = client.get(STATUS)
+    with TestClient(AccessLogMiddleware(app), base_url=BASE_URL) as client:
+        response = client.get(STATUS, headers=SESSION_COOKIE)
 
     assert_refused(response, 500, "internal_error")
     assert "unexpected-cause" not in response.text
     [record] = [r for r in caplog.records if r.getMessage() == "unhandled error"]
     assert "unexpected-cause" in str(record.exc_info[1])
+
+
+# --- 認証 -------------------------------------------------------------------------
+
+
+def test_the_session_is_checked_with_only_its_cookie(client: TestClient, stubs: Stubs) -> None:
+    client.cookies.set("other", "value")
+
+    assert post(client).status_code == 200
+
+    [request] = stubs.auth.requests
+    assert request.url == "http://api.invalid:8080/api/auth/v1/me"
+    assert request.headers["cookie"] == f"loreley_session={SESSION_TOKEN}"
+    assert "authorization" not in request.headers
+
+
+def test_each_question_opens_mcp_with_the_token_of_its_asker(
+    client: TestClient, stubs: Stubs
+) -> None:
+    other_token = "T" * 43
+
+    post(client)
+    client.cookies.set("loreley_session", other_token)
+    post(client)
+
+    assert stubs.mcp.access_tokens == [SESSION_TOKEN, other_token]
+
+
+@pytest.mark.parametrize(
+    "cookie",
+    [
+        "",
+        "loreley_session=",
+        "loreley_session=short",
+        f"loreley_session={SESSION_TOKEN}A",
+        # 公開構成の名前は、ローカル構成では読まない。
+        f"__Host-loreley_session={SESSION_TOKEN}",
+    ],
+)
+def test_without_a_well_formed_cookie_nothing_is_called(
+    client: TestClient, stubs: Stubs, cookie: str
+) -> None:
+    client.cookies.clear()
+    headers = {"Cookie": cookie} if cookie else {}
+
+    assert_refused(post(client, **headers), 401, "unauthenticated")
+    assert_refused(client.get(STATUS, headers=headers), 401, "unauthenticated")
+    assert stubs.auth.requests == []
+    assert stubs.is_untouched
+
+
+def raise_connect_error(_: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError("auth-cause")
+
+
+AUTH_FAILURES = [
+    (lambda _: httpx2.Response(401), 401, "unauthenticated", False),
+    (lambda _: me_response(password_change_required=True), 403, "password_change_required", False),
+    (lambda _: httpx2.Response(503), 503, "unavailable", True),
+    (lambda _: httpx2.Response(403), 503, "unavailable", True),
+    (lambda _: httpx2.Response(500), 503, "unavailable", True),
+    (lambda _: httpx2.Response(307, headers={"location": "/x"}), 503, "unavailable", True),
+    (lambda _: httpx2.Response(200, content=b"<html></html>"), 503, "unavailable", True),
+    (lambda _: httpx2.Response(200, json={"username": "tanaka"}), 503, "unavailable", True),
+    (lambda _: me_response(password_change_required="false"), 503, "unavailable", True),
+    (raise_connect_error, 503, "unavailable", True),
+]
+
+
+@pytest.mark.parametrize(("respond", "status", "code", "retryable"), AUTH_FAILURES)
+def test_a_failed_check_refuses_before_the_llm_and_mcp(
+    client: TestClient,
+    stubs: Stubs,
+    respond: Any,
+    status: int,
+    code: str,
+    retryable: bool,
+) -> None:
+    stubs.auth.respond = respond
+
+    for response in (post(client), client.get(STATUS)):
+        assert_refused(response, status, code, retryable=retryable)
+        assert "www-authenticate" not in response.headers
+        assert "auth-cause" not in response.text
+
+    assert len(stubs.auth.requests) == 2
+    assert stubs.is_untouched
+
+
+def test_the_session_is_checked_before_the_chat_is_said_to_be_disabled(stubs: Stubs) -> None:
+    stubs.auth.respond = lambda _: httpx2.Response(401)
+
+    with chat_client(stubs, enabled=False) as client:
+        assert_refused(post(client, {"broken": True}), 401, "unauthenticated")
+
+
+def test_a_failed_check_logs_its_cause_without_the_token(
+    client: TestClient, stubs: Stubs, caplog: pytest.LogCaptureFixture
+) -> None:
+    stubs.auth.respond = raise_connect_error
+
+    post(client)
+
+    [record] = [r for r in caplog.records if r.name == "loreley_chat.auth"]
+    assert record.levelno == logging.ERROR
+    assert "auth-cause" in str(record.exc_info[1])
+    assert SESSION_TOKEN not in caplog.text
+
+
+# --- 公開構成 ----------------------------------------------------------------------
+
+
+PUBLIC_ORIGIN = "https://loreley.example.test"
+
+
+@pytest.fixture
+def public_client(stubs: Stubs) -> Iterator[TestClient]:
+    with chat_client(stubs, public_origin=PUBLIC_ORIGIN) as test_client:
+        yield test_client
+
+
+@pytest.mark.parametrize("host", ["loreley.example.test", "127.0.0.1:8090", "other.test"])
+def test_the_public_configuration_does_not_check_the_host(
+    public_client: TestClient, stubs: Stubs, host: str
+) -> None:
+    assert post(public_client, Host=host, Origin=PUBLIC_ORIGIN).status_code == 200
+    assert public_client.get(STATUS, headers={"Host": host}).status_code == 200
+    [request, _] = stubs.auth.requests
+    assert request.headers["cookie"] == f"__Host-loreley_session={SESSION_TOKEN}"
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://loreley.example.test",
+        "https://loreley.example.test/",
+        "https://loreley.example.test:8443",
+        BASE_URL,
+        "null",
+    ],
+)
+def test_the_public_configuration_accepts_only_its_origin(
+    public_client: TestClient, stubs: Stubs, origin: str
+) -> None:
+    assert_refused(post(public_client, Origin=origin), 403, "origin_not_allowed")
+    assert stubs.auth.requests == []
+    assert stubs.is_untouched
+
+
+def test_the_local_cookie_is_not_read_in_the_public_configuration(
+    public_client: TestClient, stubs: Stubs
+) -> None:
+    public_client.cookies.clear()
+
+    response = post(public_client, Origin=PUBLIC_ORIGIN, Cookie=f"loreley_session={SESSION_TOKEN}")
+
+    assert_refused(response, 401, "unauthenticated")

@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from functools import partial
 from typing import Annotated
 
 import anyio
@@ -13,7 +14,8 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 
 from loreley_chat import request_guard
-from loreley_chat.answer import OpenMcpSession, answer_question
+from loreley_chat.answer import answer_question
+from loreley_chat.auth import AuthApiClient, open_auth_api, session_cookie_name
 from loreley_chat.config import ChatConfig, LlmSettings
 from loreley_chat.contract import (
     AnswerRequest,
@@ -24,7 +26,7 @@ from loreley_chat.contract import (
     refusal_response_parts,
 )
 from loreley_chat.llm import LlmClient, LlmConnection, create_llm_client
-from loreley_chat.mcp_client import open_mcp_session
+from loreley_chat.mcp_client import McpSession, open_mcp_session
 
 ANSWERS_PATH = "/api/chat/v1/answers"
 STATUS_PATH = "/api/chat/v1/status"
@@ -33,7 +35,10 @@ HEALTH_PATH = "/healthz"
 EVENT_BUFFER_SIZE = 8
 NO_STORE = {"Cache-Control": "no-store"}
 
+AuthApiOpener = Callable[..., AbstractAsyncContextManager[AuthApiClient]]
 LlmOpener = Callable[[LlmConnection], AbstractAsyncContextManager[LlmClient]]
+# 引数は、質問した利用者のトークン。
+UserMcpSessionOpener = Callable[[str], AbstractAsyncContextManager[McpSession]]
 
 
 def describe_status(llm: LlmSettings | None) -> StatusResponse:
@@ -43,10 +48,17 @@ def describe_status(llm: LlmSettings | None) -> StatusResponse:
     return StatusResponse(enabled=True, llm_host=llm.host, llm_model=llm.model)
 
 
-async def _accept_answer_request(request: Request, llm: LlmSettings | None) -> AnswerRequest:
-    """順に、Host・Origin、有効か、要求の形、送り先を調べる(CA 3.1)。"""
-    request_guard.require_loopback_host(request.headers)
-    request_guard.require_same_origin(request.headers)
+async def _accept_answer_request(
+    request: Request, config: ChatConfig, auth_api: AuthApiClient
+) -> tuple[AnswerRequest, str]:
+    """順に、Host・Origin、認証、有効か、要求の形、送り先を調べる(CA 3.1)。
+
+    要求と、認証した利用者のトークンを返す。
+    """
+    request_guard.require_allowed_host(request.headers, config.public_origin)
+    request_guard.require_same_origin(request.headers, config.public_origin)
+    access_token = await auth_api.authenticate(request.cookies)
+    llm = config.llm
     if llm is None:
         raise RequestRefusedError(RequestRefusal.CHAT_DISABLED)
 
@@ -62,21 +74,25 @@ async def _accept_answer_request(request: Request, llm: LlmSettings | None) -> A
     displayed = (answer_request.llm_host, answer_request.llm_model)
     if displayed != (status.llm_host, status.llm_model):
         raise RequestRefusedError(RequestRefusal.LLM_DESTINATION_CHANGED)
-    return answer_request
+    return answer_request, access_token
 
 
 def create_app(
     config: ChatConfig,
     *,
     open_llm: LlmOpener = create_llm_client,
-    open_session: OpenMcpSession | None = None,
+    open_auth: AuthApiOpener = open_auth_api,
+    open_session: UserMcpSessionOpener | None = None,
 ) -> FastAPI:
-    """`open_llm` と `open_session` は、テストの差し替え用。"""
-    open_session = open_session or (lambda: open_mcp_session(config.mcp_url))
+    """`open_llm`・`open_auth`・`open_session` は、テストの差し替え用。"""
+    open_session = open_session or (
+        lambda access_token: open_mcp_session(config.mcp_url, access_token=access_token)
+    )
     llm_client: LlmClient | None = None
+    auth_api: AuthApiClient | None = None
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def llm_lifespan() -> AsyncIterator[None]:
         nonlocal llm_client
         # 無効なら LLM のクライアントを作らず、通信の経路を持たない。
         if config.llm is None:
@@ -92,26 +108,37 @@ def create_app(
             llm_client = client
             yield
 
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        nonlocal auth_api
+        cookie_name = session_cookie_name(config.public_origin)
+        async with open_auth(config.auth_api_url, cookie_name=cookie_name) as client:
+            auth_api = client
+            async with llm_lifespan():
+                yield
+
     async def run_answer(
-        answer_request: AnswerRequest, send: MemoryObjectSendStream[ChatEvent]
+        answer_request: AnswerRequest,
+        access_token: str,
+        send: MemoryObjectSendStream[ChatEvent],
     ) -> None:
         async with send:
             await answer_question(
                 answer_request,
                 llm=llm_client,
-                open_session=open_session,
+                open_session=partial(open_session, access_token),
                 max_llm_calls=config.llm.max_calls,
                 emit=send.send,
             )
 
     async def answer_events(request: Request) -> AsyncIterator[MemoryObjectReceiveStream]:
         # 応答を始める前に検査し、失敗を HTTP ステータスで返せるようにする。
-        answer_request = await _accept_answer_request(request, config.llm)
+        answer_request, access_token = await _accept_answer_request(request, config, auth_api)
         send, receive = anyio.create_memory_object_stream[ChatEvent](EVENT_BUFFER_SIZE)
         # 処理は別のタスクで動かし、切断・停止ではここで取り消す。応答のジェネレータの中に
         # 上流の接続を置くと、取り消しの後始末が遅れる経路があるため。
         async with receive, anyio.create_task_group() as tasks:
-            tasks.start_soon(run_answer, answer_request, send)
+            tasks.start_soon(run_answer, answer_request, access_token, send)
             yield receive
             tasks.cancel_scope.cancel()
 
@@ -146,7 +173,9 @@ def create_app(
 
     @app.get(STATUS_PATH)
     async def status(request: Request) -> JSONResponse:
-        request_guard.require_loopback_host(request.headers)
+        request_guard.require_allowed_host(request.headers, config.public_origin)
+        # LLM の接続先を返すので、ログインした利用者にだけ答える。
+        await auth_api.authenticate(request.cookies)
         return JSONResponse(describe_status(config.llm).model_dump(), headers=NO_STORE)
 
     @app.get(HEALTH_PATH)

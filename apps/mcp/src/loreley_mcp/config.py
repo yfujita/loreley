@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     @field_validator("host")
     @classmethod
     def _validate_host(cls, value: str) -> str:
-        """空の値は全インターフェースでの待ち受けになるので拒否する(認証がないため)。"""
+        """空の値は全インターフェースでの待ち受けになるので拒否する。"""
         if not value.strip():
             raise _invalid("host_empty")
         return value

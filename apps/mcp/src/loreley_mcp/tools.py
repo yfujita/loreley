@@ -16,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from pydantic import BaseModel, Field, ValidationError
 
 from loreley_mcp import errors, results
+from loreley_mcp.bearer import bearer_token
 from loreley_mcp.errors import Category, ToolFailure, ToolName
 from loreley_mcp.limits import CallLimits
 from loreley_mcp.search_api import DocumentContent, SearchApiClient, SearchApiError
@@ -52,8 +53,9 @@ async def search_documents(
     dependencies = ctx.request_context.lifespan_context
     return await _run(
         ToolName.SEARCH_DOCUMENTS,
-        dependencies.limits,
-        fetch=lambda: dependencies.search_api.search_documents(
+        ctx,
+        fetch=lambda token: dependencies.search_api.search_documents(
+            token,
             query=query,
             source_ids=source_ids,
             limit=_limit_within_window(limit, offset),
@@ -73,9 +75,9 @@ async def get_document(
     dependencies = ctx.request_context.lifespan_context
     return await _run(
         ToolName.GET_DOCUMENT,
-        dependencies.limits,
-        fetch=lambda: dependencies.search_api.fetch_document(
-            document_id, offset=offset, max_length=max_length
+        ctx,
+        fetch=lambda token: dependencies.search_api.fetch_document(
+            token, document_id, offset=offset, max_length=max_length
         ),
         build=results.build_document_result,
     )
@@ -87,7 +89,7 @@ async def list_sources(
     dependencies = ctx.request_context.lifespan_context
     return await _run(
         ToolName.LIST_SOURCES,
-        dependencies.limits,
+        ctx,
         fetch=dependencies.search_api.list_sources,
         build=lambda sources: results.build_list_sources_result(sources, offset=offset),
     )
@@ -127,18 +129,23 @@ def _limit_within_window(limit: int | None, offset: int | None) -> int | None:
 
 async def _run[ResponseT, ResultT: BaseModel](
     tool: ToolName,
-    limits: CallLimits,
+    ctx: ToolContext,
     *,
-    fetch: Callable[[], Awaitable[ResponseT]],
+    fetch: Callable[[str], Awaitable[ResponseT]],
     build: Callable[[ResponseT], ResultT],
 ) -> ResultT:
     started_at = time.monotonic()
-    if not limits.try_count_call():
+    # 共有の状態に置かず、呼び出しのたびに要求のヘッダーから取る(利用者の混線を防ぐ)。
+    token = bearer_token(ctx.headers)
+    if token is None:
+        raise _rejected(tool, errors.UNAUTHENTICATED, started_at)
+    limits = ctx.request_context.lifespan_context.limits
+    if not limits.try_count_call(token):
         raise _rejected(tool, errors.RATE_LIMITED, started_at)
     try:
         with anyio.fail_after(TOOL_DEADLINE_SECONDS):
             async with limits.concurrency_slot:
-                response = await fetch()
+                response = await fetch(token)
         result = build(response)
     except Exception as error:
         failure = _failure_of(error, tool)

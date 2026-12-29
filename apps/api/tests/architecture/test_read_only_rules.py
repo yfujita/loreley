@@ -286,7 +286,11 @@ def test_the_raw_client_is_called_only_in_the_wrapper_and_only_with_allowed_apis
 
 
 def test_opensearchpy_is_imported_only_under_the_opensearch_infrastructure() -> None:
-    """生のクライアントの型・生成は `infrastructure/opensearch` の外へ出さない(R5 の補強)。"""
+    """生のクライアントの型・生成は、次の 2 つの外へ出さない(R5 の補強)。
+
+    読み取り専用の `infrastructure/opensearch` と、認証・認可の 2 索引の `infrastructure/auth_store`
+    (書き込みの制限は `test_auth_store_rules.py`)。
+    """
     importers = [
         path
         for path, source in load_sources("").items()
@@ -297,7 +301,8 @@ def test_opensearchpy_is_imported_only_under_the_opensearch_infrastructure() -> 
     ]
 
     assert importers  # 空振りしていない
-    assert all(path.startswith(f"{OPENSEARCH_DIRECTORY}/") for path in importers)
+    allowed_directories = (f"{OPENSEARCH_DIRECTORY}/", "infrastructure/auth_store/")
+    assert all(path.startswith(allowed_directories) for path in importers)
 
 
 def test_each_wrapper_method_calls_exactly_its_own_api() -> None:  # (a)(b)

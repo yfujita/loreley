@@ -6,10 +6,10 @@ import も検査する。
 
 モジュールの単位は、トップレベルのパッケージ(またはファイル)が基本。ただし `admin`・`search` は
 内部のサブパッケージ(`admin.routers`・`search.services` など。R4・R-S3)、`infrastructure` は
-3 つのモジュール(`infrastructure.opensearch` など。R6)が単位。`admin`・`search` 直下のファイル
+4 つのモジュール(`infrastructure.opensearch` など。R6)が単位。`admin`・`search` 直下のファイル
 (`app.py` など)は、それぞれ `admin`・`search`。
 
-機能パッケージ(`health`・`admin`・`search`)は `FEATURE_PACKAGES` に足す。足すと
+機能パッケージ(`health`・`admin`・`search`・`auth`)は `FEATURE_PACKAGES` に足す。足すと
 許可表に行ができ、`main` だけがその入口を import できる。機能パッケージどうしと `server` は、
 機能パッケージを import できない(R2・R3)。
 
@@ -25,7 +25,7 @@ from pathlib import PurePosixPath
 
 PACKAGE = "loreley_api"
 
-FEATURE_PACKAGES: frozenset[str] = frozenset({"health", "admin", "search"})
+FEATURE_PACKAGES: frozenset[str] = frozenset({"health", "admin", "search", "auth"})
 
 # 常にどのモジュールからも import してよい(R12: 共通部品。`common` は葉で、誰にも依存しない)。
 COMMON = "common"
@@ -34,6 +34,8 @@ COMMON = "common"
 SERVER = "server"
 MAIN = "main"
 CONFIG = "config"
+# 認証・認可の業務(HTTP に依存しない)。機能どうしは import できないので、共有する業務をここに置く。
+IDENTITY = "identity"
 NAMESPACE = "namespace"
 
 ADMIN = "admin"
@@ -69,7 +71,10 @@ INFRASTRUCTURE = "infrastructure"
 OPENSEARCH = "infrastructure.opensearch"
 CRAWLER_CLIENT = "infrastructure.crawler_client"
 PROBES = "infrastructure.probes"
-INFRASTRUCTURE_MODULES: tuple[str, ...] = (OPENSEARCH, CRAWLER_CLIENT, PROBES)
+AUTH_STORE = "infrastructure.auth_store"
+INFRASTRUCTURE_MODULES: tuple[str, ...] = (OPENSEARCH, CRAWLER_CLIENT, PROBES, AUTH_STORE)
+# `admin`・`search` が import できる infrastructure。利用者と資格情報の保存先は、`identity` を通す。
+FEATURE_INFRASTRUCTURE_MODULES: tuple[str, ...] = (OPENSEARCH, CRAWLER_CLIENT, PROBES)
 
 
 def admin_module(name: str) -> str:
@@ -108,11 +113,14 @@ class LibraryOwners:
 #   `infrastructure.opensearch` の他のファイルは許さないので、ファイル単位で許す。
 #   `urllib3.exceptions` は最長一致で別の所有者になるので、このファイルは `urllib3.exceptions` を
 #   import せず、`urllib3.exceptions.HTTPError` と属性で参照する(D 6章 R5。AAM-U-10)。
+# - `opensearchpy` は、読み取りの `infrastructure.opensearch` と、認証・認可の 2 索引の
+#   `infrastructure.auth_store`。`argon2` は、パスワードを扱う `identity` だけ。
 # - `anyio` は `common/concurrency.py` だけ(`common` 全体には許さない)。
 # - 選ばなかった HTTP クライアントは、どこも import しない。`httpx2` は TestClient 用の dev 依存で、
 #   テストだけが使う(ここで検査するのは `src` 配下だけ)。
 EXTERNAL_LIBRARY_OWNERS: dict[str, LibraryOwners] = {
-    "opensearchpy": LibraryOwners(modules=frozenset({OPENSEARCH})),
+    "opensearchpy": LibraryOwners(modules=frozenset({OPENSEARCH, AUTH_STORE})),
+    "argon2": LibraryOwners(modules=frozenset({IDENTITY})),
     "urllib3": LibraryOwners(
         modules=frozenset({CRAWLER_CLIENT, PROBES}),
         files=frozenset({"infrastructure/opensearch/request_relay.py"}),
@@ -135,7 +143,7 @@ EXTERNAL_LIBRARY_OWNERS: dict[str, LibraryOwners] = {
 # `_check_internal_import` が禁じる(R12・R-S1)。
 LIBRARIES_FORBIDDEN_IN_INFRASTRUCTURE: frozenset[str] = frozenset({"fastapi", "starlette"})
 MODULES_WITHOUT_HTTP: frozenset[str] = frozenset(
-    {*INFRASTRUCTURE_MODULES, *SEARCH_MODULES_WITHOUT_HTTP}
+    {*INFRASTRUCTURE_MODULES, *SEARCH_MODULES_WITHOUT_HTTP, IDENTITY}
 )
 
 
@@ -144,10 +152,11 @@ def build_allowed(
 ) -> dict[str, frozenset[str]]:
     """モジュール → import してよいモジュール(自分自身と `common` は常に許可)。"""
     infrastructure = frozenset(INFRASTRUCTURE_MODULES)
+    feature_infrastructure = frozenset(FEATURE_INFRASTRUCTURE_MODULES)
     allowed: dict[str, frozenset[str]] = {
         # `main` は組み立てる側。設定・口(server)・すべての機能の入口・infrastructure の
         # 生成の入口を import してよい(R1・R6)。
-        MAIN: frozenset({CONFIG, SERVER, *feature_packages, *infrastructure}),
+        MAIN: frozenset({CONFIG, SERVER, IDENTITY, *feature_packages, *infrastructure}),
         # config は、値を各モジュールの設定 dataclass に詰めるため、設定型を持つモジュールの入口
         # (`admin`・`infrastructure.*`)だけを import する。どのモジュールも config に依存しない
         # (main だけが config を使う)ので、循環しない。
@@ -158,6 +167,7 @@ def build_allowed(
         NAMESPACE: frozenset(),
         # R12: common は葉。
         COMMON: frozenset(),
+        IDENTITY: frozenset({AUTH_STORE}),
         # R4: admin の内部は一方向。routers は infrastructure・derivation を import しない。
         # derivation・failures・schemas・crawler_mapping は base に、base は common だけに依存する。
         # `admin`(直下)・services が infrastructure から import するのは Protocol と型だけ(慣習)。
@@ -167,11 +177,12 @@ def build_allowed(
                 admin_module("services"),
                 admin_module("schemas"),
                 admin_module("base"),
-                *infrastructure,
+                IDENTITY,
+                *feature_infrastructure,
             }
         ),
         admin_module("routers"): frozenset(
-            {admin_module("services"), admin_module("schemas"), admin_module("base")}
+            {admin_module("services"), admin_module("schemas"), admin_module("base"), IDENTITY}
         ),
         admin_module("services"): frozenset(
             {
@@ -180,7 +191,8 @@ def build_allowed(
                 admin_module("failures"),
                 admin_module("schemas"),
                 admin_module("base"),
-                *infrastructure,
+                IDENTITY,
+                *feature_infrastructure,
             }
         ),
         admin_module("crawler_mapping"): frozenset({admin_module("base"), CRAWLER_CLIENT}),
@@ -200,7 +212,7 @@ def build_allowed(
                 search_module("services"),
                 search_module("schemas"),
                 search_module("base"),
-                *infrastructure,
+                *feature_infrastructure,
             }
         ),
         search_module("routers"): frozenset(
@@ -216,7 +228,7 @@ def build_allowed(
                 search_module("query"),
                 search_module("derivation"),
                 search_module("base"),
-                *infrastructure,
+                *feature_infrastructure,
             }
         ),
         search_module("criteria"): frozenset({search_module("base")}),
@@ -224,12 +236,14 @@ def build_allowed(
         search_module("derivation"): frozenset({search_module("base")}),
         search_module("schemas"): frozenset({search_module("base")}),
         search_module("base"): frozenset(),
-        # R6: infrastructure の 3 モジュールは互いに依存しない(共有する型は common)。
+        # R6: infrastructure の 4 モジュールは互いに依存しない(共有する型は common)。
         **{module: frozenset() for module in INFRASTRUCTURE_MODULES},
     }
     # R2: 機能パッケージどうしは依存しない(許可表に行がなければ、何も import できない)。
     for feature in feature_packages:
         allowed.setdefault(feature, frozenset())
+    if "auth" in feature_packages:
+        allowed["auth"] = frozenset({IDENTITY})
     return allowed
 
 
@@ -261,7 +275,7 @@ def module_of(dotted: str, feature_packages: Collection[str] = FEATURE_PACKAGES)
         return _admin_module_of(parts)
     if top == SEARCH and SEARCH in feature_packages:
         return _search_module_of(parts)
-    if top in {MAIN, CONFIG, SERVER, COMMON, *feature_packages}:
+    if top in {MAIN, CONFIG, SERVER, COMMON, IDENTITY, *feature_packages}:
         return top
     return None
 

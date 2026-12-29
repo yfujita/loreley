@@ -11,6 +11,8 @@
 #   DELETIONS_INDEX_NAME    削除記録のインデックス名 (loreley-deletions)
 #   JOBS_INDEX_NAME         ジョブ・ロックのインデックス名 (loreley-jobs)
 #   SOURCES_INDEX_NAME      データソース設定のインデックス名 (loreley-sources)
+#   USERS_INDEX_NAME        利用者のインデックス名 (loreley-users)
+#   SESSIONS_INDEX_NAME     セッション・API トークンのインデックス名 (loreley-sessions)
 set -eu
 
 OPENSEARCH_URL="${OPENSEARCH_URL:-http://opensearch:9200}"
@@ -20,6 +22,8 @@ SEARCH_INDEX_ALIAS="${SEARCH_INDEX_ALIAS:-loreley-documents}"
 DELETIONS_INDEX_NAME="${DELETIONS_INDEX_NAME:-loreley-deletions}"
 JOBS_INDEX_NAME="${JOBS_INDEX_NAME:-loreley-jobs}"
 SOURCES_INDEX_NAME="${SOURCES_INDEX_NAME:-loreley-sources}"
+USERS_INDEX_NAME="${USERS_INDEX_NAME:-loreley-users}"
+SESSIONS_INDEX_NAME="${SESSIONS_INDEX_NAME:-loreley-sessions}"
 
 REQUEST_TIMEOUT_SECS=30
 
@@ -171,5 +175,8 @@ extend_mapping "$JOBS_INDEX_NAME" jobs.json
 create_index_if_absent "$SOURCES_INDEX_NAME" sources.json
 # loreley-sources も、項目(description)を足した。拡張前に作った索引にも項目を足す。
 extend_mapping "$SOURCES_INDEX_NAME" sources.json
+# 認証・認可の索引。書くのは api だけで、api は索引がそろうまで何も書かない。
+create_index_if_absent "$USERS_INDEX_NAME" users.json
+create_index_if_absent "$SESSIONS_INDEX_NAME" sessions.json
 
 echo "done: OpenSearch indices are ready"

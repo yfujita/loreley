@@ -69,9 +69,11 @@ class McpSession:
 
 @asynccontextmanager
 async def open_mcp_session(
-    url: str, *, in_memory_server: MCPServer | None = None
+    url: str, *, access_token: str, in_memory_server: MCPServer | None = None
 ) -> AsyncIterator[McpSession]:
     """質問ごとに開いて閉じる。`in_memory_server` はテストの差し替え用。
+
+    `access_token` は質問した利用者のもので、この接続にだけ付ける(認証・認可設計書 13.3)。
 
     SDK の内部のタスクグループは、本体の例外も `ExceptionGroup` に包むので、本体の例外は
     ここで取り出してそのまま送出し直す。接続と切断の失敗は `McpFailureError` にする。
@@ -80,6 +82,7 @@ async def open_mcp_session(
     is_body_complete = False
     try:
         async with httpx2.AsyncClient(
+            headers={"Authorization": f"Bearer {access_token}"},
             timeout=httpx2.Timeout(IDLE_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS),
             # 内部ネットワークの通信なので、環境変数のプロキシを経由させない。
             trust_env=False,

@@ -1,0 +1,20 @@
+{
+  "settings": {
+    "index": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "kind":         { "type": "keyword" },
+      "username":     { "type": "keyword" },
+      "auth_version": { "type": "keyword" },
+      "created_at":   { "type": "date" },
+      "expires_at":   { "type": "date" },
+      "token_id":     { "type": "keyword" },
+      "name":         { "type": "keyword" }
+    }
+  }
+}

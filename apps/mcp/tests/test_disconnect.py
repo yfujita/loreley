@@ -21,6 +21,7 @@ from loreley_mcp.config import McpConfig
 from loreley_mcp.limits import MAX_CONCURRENT_CALLS, CallLimits
 from loreley_mcp.search_api import create_search_api_client
 from loreley_mcp.server import create_app
+from tests.support import AUTHORIZATION
 
 PROTOCOL_VERSION = "2026-07-28"
 MCP_HEADERS = {
@@ -29,7 +30,7 @@ MCP_HEADERS = {
     "MCP-Protocol-Version": PROTOCOL_VERSION,
     "Mcp-Method": "tools/call",
     "Mcp-Name": "list_sources",
-}
+} | AUTHORIZATION
 CALL_BODY = json.dumps(
     {
         "jsonrpc": "2.0",

@@ -1,6 +1,7 @@
 """Search API のクライアント(固定の GET 3 本)と、応答の型、失敗の分類(MA 4.2・5.2)。
 
-`api` には認証のない Admin API も同居するので、任意のパス・メソッド・URL を受ける関数は作らない。
+`api` には Admin API も同居するので、任意のパス・メソッド・URL を受ける関数は作らない。
+認証・認可は Search API が行う。呼び出し元の利用者のトークンは、要求ごとに引数で受ける。
 """
 
 import re
@@ -93,6 +94,7 @@ class _ErrorResponse(BaseModel):
 class FailureKind(StrEnum):
     INVALID_REQUEST = "invalid_request"
     NOT_FOUND = "not_found"
+    UNAUTHENTICATED = "unauthenticated"
     UNAVAILABLE = "unavailable"
     REQUEST_TOO_LONG = "request_too_long"
     UNEXPECTED = "unexpected"
@@ -120,6 +122,7 @@ class SearchApiClient:
 
     async def search_documents(
         self,
+        token: str,
         *,
         query: str,
         source_ids: Sequence[str] | None = None,
@@ -132,10 +135,15 @@ class SearchApiClient:
             params.append(("limit", limit))
         if offset is not None:
             params.append(("offset", offset))
-        return await self._get(f"{API_PREFIX}/documents", params, SearchPage)
+        return await self._get(token, f"{API_PREFIX}/documents", params, SearchPage)
 
     async def fetch_document(
-        self, document_id: str, *, offset: int | None = None, max_length: int | None = None
+        self,
+        token: str,
+        document_id: str,
+        *,
+        offset: int | None = None,
+        max_length: int | None = None,
     ) -> DocumentContent:
         # パスに入る唯一の入力。`/api/admin/` へ抜けないよう、呼び出し元の検査に頼らない。
         if DOCUMENT_ID_PATTERN.fullmatch(document_id) is None:
@@ -146,17 +154,27 @@ class SearchApiClient:
         if max_length is not None:
             params.append(("max_length", max_length))
         path = f"{API_PREFIX}/documents/{quote(document_id, safe='')}"
-        return await self._get(path, params, DocumentContent)
+        return await self._get(token, path, params, DocumentContent)
 
-    async def list_sources(self) -> SourceList:
-        return await self._get(f"{API_PREFIX}/sources", [], SourceList)
+    async def list_sources(self, token: str) -> SourceList:
+        return await self._get(token, f"{API_PREFIX}/sources", [], SourceList)
 
     async def _get[ResponseT: BaseModel](
-        self, path: str, params: list[tuple[str, str | int]], response_type: type[ResponseT]
+        self,
+        token: str,
+        path: str,
+        params: list[tuple[str, str | int]],
+        response_type: type[ResponseT],
     ) -> ResponseT:
         try:
             # 空の `params` を渡すと末尾に `?` が付くので、ないときは `None` にする。
-            request = self._http.build_request("GET", path, params=params or None)
+            # クライアントは全利用者で共有するので、既定のヘッダーには入れず、要求ごとに付ける。
+            request = self._http.build_request(
+                "GET",
+                path,
+                params=params or None,
+                headers={"Authorization": f"Bearer {token}"},
+            )
         except httpx2.InvalidURL as error:
             # パスは固定でクエリは符号化されるので、ここに来るのは長さの超過(64 KiB)だけ。
             raise SearchApiError(FailureKind.REQUEST_TOO_LONG) from error
@@ -182,6 +200,8 @@ def _failure_of(response: httpx2.Response) -> SearchApiError:
     status = response.status_code
     if status == 503:
         return SearchApiError(FailureKind.UNAVAILABLE, status=status)
+    if status in (401, 403):
+        return SearchApiError(FailureKind.UNAUTHENTICATED, status=status)
 
     unexpected = SearchApiError(FailureKind.UNEXPECTED, status=status)
     if status not in (400, 404):

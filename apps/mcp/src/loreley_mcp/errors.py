@@ -20,6 +20,7 @@ class Category(StrEnum):
 
     INVALID_REQUEST = "invalid_request"
     NOT_FOUND = "not_found"
+    UNAUTHENTICATED = "unauthenticated"
     UNAVAILABLE = "unavailable"
     RATE_LIMITED = "rate_limited"
     TOO_LARGE = "too_large"
@@ -41,6 +42,11 @@ UNKNOWN_ARGUMENT = ToolFailure(Category.INVALID_REQUEST, "Invalid arguments: unk
 RATE_LIMITED = ToolFailure(
     Category.RATE_LIMITED,
     "Too many calls in a short time. Wait a few seconds before calling again.",
+)
+UNAUTHENTICATED = ToolFailure(
+    Category.UNAUTHENTICATED,
+    "The access token is missing, expired, or revoked. "
+    "Do not retry; tell the user to issue a new API token.",
 )
 REQUEST_TOO_LONG = ToolFailure(
     Category.TOO_LARGE,
@@ -94,6 +100,8 @@ def from_search_api_error(error: SearchApiError, tool: ToolName) -> ToolFailure:
             return _invalid_arguments(error.field_errors, tool)
         case FailureKind.NOT_FOUND:
             return DOCUMENT_NOT_FOUND
+        case FailureKind.UNAUTHENTICATED:
+            return UNAUTHENTICATED
         case FailureKind.UNAVAILABLE:
             return unavailable(tool)
         case FailureKind.REQUEST_TOO_LONG:
