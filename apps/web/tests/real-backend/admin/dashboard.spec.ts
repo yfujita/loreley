@@ -1,5 +1,5 @@
 // D1 ダッシュボード(AF-18)を実バックエンドで確かめる。api が各コンテナに実際に問い合わせた結果(EP-13)が、
-// 画面のタイルに「正常」として出ることを見る(web は api が http://web:80/admin/ を確認した結果)。
+// 画面のタイルに「正常」として出ることを見る(web は api が http://web:80/healthz を確認した結果)。
 import { expect, test } from '../support/realBackendTest'
 
 const REQUIRED_COMPONENT_IDS = ['crawler', 'indexer', 'opensearch', 'api', 'web']

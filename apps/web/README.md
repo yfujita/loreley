@@ -164,7 +164,7 @@ E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対
 
 ## 実バックエンドのスモークテスト
 
-`tests/real-backend/` は、compose で起動した実際のスタック(`web`(Nginx)→ `api` → `crawler` / `indexer` → OpenSearch、Chat は `web` → `chat` → `mcp` → `api`、Chat View のデータソースの一覧は `web` → `api`)に Chromium から接続して、Admin View の主要な画面と Chat View が実データで動くことを確かめるスモークテスト(12 件。Admin View が 10 件、Chat View が 2 件)。Chat の LLM はスタブ(`tests/integration/llm-stub`)で、実際の LLM は呼ばない。
+`tests/real-backend/` は、compose で起動した実際のスタック(`web`(Nginx)→ `api` → `crawler` / `indexer` → OpenSearch、Chat は `web` → `chat` → `mcp` → `api`、Chat View のデータソースの一覧は `web` → `api`)に Chromium から接続して、ログインと閲覧権限、Admin View の主要な画面、Chat View が実データで動くことを確かめるスモークテスト(14 件。ログインの準備が 1 件、Admin View が 11 件、Chat View が 2 件)。Chat の LLM はスタブ(`tests/integration/llm-stub`)で、実際の LLM は呼ばない。
 
 - モック E2E(`tests/e2e/`)との違い: モック E2E は API をモックし、dev サーバー上で画面の振る舞いを網羅的に確かめる。スモークは、ビルドした `web` と実 API をつないだときに主要な流れが動くことだけを確かめる
 - API の結合テスト(`tests/integration/api/`)との違い: 結合テストは pytest で API を直接呼び、ブラウザ・Nginx・画面を通らない
@@ -182,7 +182,7 @@ E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対
 リポジトリのルートで実行する。スクリプトが、スタックの起動(`up -d --build`)、healthy になるまでの待機、Playwright、後始末(`down -v` と `tests/integration/admin-real-backend/data/` の削除)までを行う。
 
 ```sh
-scripts/run-admin-real-backend-test.sh                     # 全件(12 件)
+scripts/run-admin-real-backend-test.sh                     # 全件(14 件)
 scripts/run-admin-real-backend-test.sh documents           # spec のファイル名で絞る(apps/web からの相対パスか、その一部)
 scripts/run-admin-real-backend-test.sh dashboard sources   # 複数の spec
 scripts/run-admin-real-backend-test.sh -g "題名の一部"      # 題名で絞る
@@ -196,6 +196,10 @@ scripts/run-admin-real-backend-test.sh --help              # 使い方・終了�
 - 終了コード: 0 全成功 / 1 テストの失敗、または引数・事前確認・ロックの失敗(後者は標準エラー出力に理由が出る)/ 10 スタックの起動失敗 / 11 テストは成功したが後始末に失敗 / 130・143 中断
 - `LORELEY_IT_WAIT_TIMEOUT_SECS`(起動後の待機の上限。既定 300 秒)と `deploy/compose/.env.example` の変数はそのまま効く。ただし、ホスト側ポート 7 つ・索引名 4 つ・`LORELEY_CRON_TIMEZONE=Asia/Tokyo` はスクリプトが固定する
 - 所要時間の目安(ローカルの計測): イメージのビルド後は 1 回約 2 分(うち Playwright 約 30 秒)。初回のイメージのビルドを含むと約 3.5 分
+
+### ログインの準備
+
+プロジェクト `setup`(`tests/real-backend/auth.setup.ts`)が、テストの前に 1 回、初期管理者 `admin`/`admin` でログインして初回のパスワード変更を済ませ、セッションの Cookie(`storageState`)を `test-results/real-backend/.auth/` に保存する。全テストと、準備用の Admin API の呼び出し(`Origin` も付ける)がこれを使う。絞り込みの引数を付けても実行される。初期パスワードと公開 Origin は、スクリプトが空に固定する。
 
 ### ポートと排他
 
@@ -233,11 +237,11 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 
 ### テストの方針と対象外
 
-- **データを注入しない**: OpenSearch に直接書き込まない。準備と期待値の取得は、Admin API(`web` 経由の `/api/admin/v1/`)と画面の操作だけで行う
+- **データを注入しない**: OpenSearch に直接書き込まない。準備と期待値の取得は、Auth API(ログインの準備)・Admin API(`web` 経由の `/api/admin/v1/`)・Search API(反映の確認)と画面の操作だけで行う
 - 注入しないと作れない状態は対象外: ロックの解放、本文の上限、要約未生成の実データ(実データでは要約未生成の文書を作れないので、文書の確認の要約未生成タブは 0 件の表示だけを確かめる)
 - テストごとに一意な `source_id`(`rb-<用途>-<時刻>-<乱数>`)と、`data/<source_id>/` の文書を使う。リトライしても衝突しない
 - `workers: 1`(Crawler の Job Runner は直列で、テストはスタックを共有するため)。CI でだけ `retries: 2`。固定の sleep は使わず、上限つきの待ちで反映を待つ
-- テスト 4・5・8・9 は、準備のクロール(worker スコープの fixture `crawledSource`)の結果を共有する
+- テスト 4・5・8・9・11 は、準備のクロール(worker スコープの fixture `crawledSource`)の結果を共有する
 - すべてのテストで、ページの未捕捉の例外(`pageerror`)が 0 件であることを確かめる
 
 ### スキップ・抽出失敗・原本サイズ超過を作る仕組み
@@ -250,7 +254,7 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 
 ### テスト一覧
 
-`tests/real-backend/admin/` の spec 1 つに 1 件(`sources.spec.ts` だけ 3 件)と、`tests/real-backend/chat/chat.spec.ts` の 2 件(プロジェクト `chat-chromium`)。
+`tests/real-backend/admin/` の spec 1 つに 1 件(`sources.spec.ts` だけ 3 件)と、`tests/real-backend/chat/chat.spec.ts` の 2 件(プロジェクト `chat-chromium`)。ほかに、上の「ログインの準備」の 1 件がある。
 
 | #   | spec                 | 確かめること                                                                                                                                                                        |
 | --- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -264,6 +268,7 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 | 8   | `timezone.spec.ts`   | ブラウザ(America/New_York)と cron(Asia/Tokyo)のタイムゾーンが違っても、日時はブラウザの時刻で出る                                                                                   |
 | 9   | `chat.spec.ts`       | Chat View の応答に CSP が付き、データソースを選んで質問すると選んだ範囲の出典が出るまで CSP の違反が 0 件。入力欄の自動の高さが CSP の下で動く。差し込んだ外部の画像は CSP で止まる |
 | 10  | `chat.spec.ts`       | Search View の導線(「チャットで質問」)から Chat View を開ける                                                                                                                       |
+| 11  | `userAccess.spec.ts` | 管理者が画面で利用者を作り、その利用者が初回のパスワード変更の後、許可されたデータソースの文書だけを検索でき、`/admin/` は 403 になる                                               |
 
 ## 依存ルール
 
@@ -486,4 +491,4 @@ docker build -t loreley-web apps/web   # リポジトリのルートで実行
    /bin/rm -f /tmp/loreley-auth-stub.conf
    ```
 
-検索・プレビューまで確かめるときは、compose で全スタックを起動して `http://127.0.0.1:8090/search/` を開く(`deploy/compose/README.md`)。開発用のスタックが動いているときは、`-p <別のプロジェクト名>` と、ホスト側のポートの環境変数(`OPENSEARCH_HOST_PORT`・`INDEXER_HOST_PORT`・`WEB_HOST_PORT`)を変えて、ぶつからないようにする。
+検索・プレビューまで確かめるときは、compose で全スタックを起動して `http://127.0.0.1:8090/search/` を開く(`deploy/compose/README.md`)。開発用のスタックが動いているときは、`-p <別のプロジェクト名>` と、ホスト側のポートの環境変数(`WEB_HOST_PORT`・`MCP_HOST_PORT`)を変えて、ぶつからないようにする。

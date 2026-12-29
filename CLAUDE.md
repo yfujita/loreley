@@ -6,11 +6,11 @@
 
 ## アーキテクチャ
 
-MVPは単一ホスト・単一Crawler・単一Indexer・直列実行・認証なしを前提とする(将来キュー化・複数化・認証追加を見据えた疎結合構成)。
+MVPは単一ホスト・単一Crawler・単一Indexer・直列実行を前提とする(将来キュー化・複数化を見据えた疎結合構成)。全 View・全 API はログインが必須(ブラウザは Cookie のセッション、MCP クライアントは利用者ごとの API トークン)。
 
 - **Crawler**(`crawler`): 社内ドキュメントソースを巡回して原本を取得する。ジョブ・ロック・リースの管理、Indexerへの開始・終了通知を行う
 - **Indexer**(`indexer`): 抽出・正規化・要約生成を行い、検索インデックスとStore層に登録する。削除の判断・実行(Deletion Manager)も担当する唯一のコンポーネント
-- **Search API / Admin API**(`api`): 検索・管理操作の窓口
+- **Auth API / Search API / Admin API**(`api`): ログイン・検索・管理操作の窓口。認証・認可もここで判定する
 - **MCP Server**(`mcp`): AIエージェント向けインターフェース(Streamable HTTP)。Search API を HTTP で呼ぶ読み取り専用のアダプタ。外部の AI エージェントと、`chat` が使う
 - **Chat API**(`chat`): Chat View の質問に、外部の LLM と MCP Server の Tool を使って回答と出典を返す。既定で無効。会話も文書も保存しない
 - **Web UI**(`web`): 利用者向けSearch View・Chat Viewと、管理者向けAdmin View
@@ -28,6 +28,7 @@ CrawlerとIndexerは別コンテナで、メッセージブローカーを介さ
   - Search API の設計: `docs/v0.x/system-design/api/search/`(同上。`search-api-v0.x`(仕様)・`search-api-architecture-v0.x`・`search-api-module-structure-v0.x`)
   - MCP Server の設計: `docs/v0.x/system-design/api/mcp/`(同上。`mcp-server-v0.x`(Tool の仕様)・`mcp-server-architecture-v0.x`・`mcp-server-module-structure-v0.x`)
   - Chat の設計: `docs/v0.x/system-design/ui-chat/`(`ui-chat-functions-v0.x`(機能)・`ui-chat-frontend-v0.x`(フロントエンド))と `docs/v0.x/system-design/api/chat/`(`chat-api-v0.x`(仕様)・`chat-api-architecture-v0.x`・`chat-api-module-structure-v0.x`)
+  - 認証・認可の設計: `docs/v0.x/system-design/auth/`(同上。`auth-design-v0.x`。画面仕様は `docs/v0.x/ui-design/auth-views-v0.x.md`)
 - UIデザイン仕様: `docs/v0.x/ui-design/`(仕様書・ワイヤーフレーム・静的HTMLモック(`mockups/`)。版番号が最大のファイルが最新。Web UI実装時の参照先。`web-ui-designer` が作成・更新する)
 - タスク管理: `agent_tasks/`(新規タスクは `scripts/new-task.sh` で作成する)
 - 作業ワークフロー: `.claude/rules/task-workflow.md`

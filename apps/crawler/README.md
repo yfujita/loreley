@@ -57,6 +57,8 @@ LORELEY_CRAWLER_INDEXER_URL=http://localhost:8000 \
   uv run python -m loreley_crawler.main
 ```
 
+compose は OpenSearch と Indexer をホストに公開しない。先に [一時的に publish する手順](../../deploy/compose/README.md#opensearchindexer-を一時的に-publish-する開発用)で 9203・8000 に出す。
+
 `python -m loreley_crawler.main` は単一プロセスで uvicorn を起動する(`--workers`・`--reload` は使わない)。既定の待ち受けは `127.0.0.1:8001`(Indexer の 8000 と重ならない)。
 
 ### Docker
@@ -456,10 +458,16 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 ### 11.1 登録とクロール
 
-同梱の compose では、`web` サービス経由の Admin API に登録する(認証はない)。
+同梱の compose では、`web` サービス経由の Admin API に登録する。`admin` ロールでのログインが要る(先にブラウザで初回のパスワード変更を済ませる)。書き込みには `Origin` も要る。
 
 ```sh
-curl -X POST http://127.0.0.1:8090/api/admin/v1/sources -H 'Content-Type: application/json' -d '{
+# ログインして、セッションの Cookie をファイルに保存する(終わったら消す。パスワードはシェルの履歴に残る)
+curl -c ~/loreley-cookies.txt http://127.0.0.1:8090/api/auth/v1/login \
+  -H 'Origin: http://127.0.0.1:8090' -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<パスワード>"}'
+
+curl -X POST -b ~/loreley-cookies.txt http://127.0.0.1:8090/api/admin/v1/sources \
+  -H 'Origin: http://127.0.0.1:8090' -H 'Content-Type: application/json' -d '{
   "source_id": "wiki",
   "connector_type": "web",
   "connector_config": {"start_urls": ["https://wiki.example/docs/"]},
@@ -468,7 +476,10 @@ curl -X POST http://127.0.0.1:8090/api/admin/v1/sources -H 'Content-Type: applic
   "min_delete_count": 10,
   "schedule_cron": "0 2 * * *"
 }'
-curl -X POST http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
+curl -X POST -b ~/loreley-cookies.txt -H 'Origin: http://127.0.0.1:8090' \
+  http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
+
+rm ~/loreley-cookies.txt
 ```
 
 `connector_config` の項目は次のとおり。登録時の違反は `config_invalid`(`{項目名}: {違反の種類}`。値は返さない)になる。
@@ -550,7 +561,7 @@ curl -X POST http://127.0.0.1:8090/api/admin/v1/sources/wiki/crawl-jobs
 
 **接続先と秘密情報**
 
-- **Docker Desktop では、Web のソースからホストのサービスに接続できる**。`host.docker.internal`(192.168.65.x など)を経由すると、ホストの `127.0.0.1` にだけ公開したポートにも届く。固定の拒否範囲でも compose のサブネットでも防げない。ホストに公開した OpenSearch(認証なし)の索引一覧が検索索引に入ることを実測した。認証のない Admin API(`127.0.0.1:8090`)にも届きうる(未確認)。データソースを登録できる人を信頼する前提とする。範囲を足して狭める手順は `deploy/compose/README.md`
+- **Docker Desktop では、Web のソースからホストのサービスに接続できる**。`host.docker.internal`(192.168.65.x など)を経由すると、ホストの `127.0.0.1` にだけ公開したポートにも届く。固定の拒否範囲でも compose のサブネットでも防げない。ホストに公開した OpenSearch(認証なし)の索引一覧が検索索引に入ることを実測した(compose が OpenSearch をホストに公開していたときの測定。今は公開しないが、手元で publish した OpenSearch やホストのほかのサービスには届きうる)。データソースを登録できる人を信頼する前提とする。範囲を足して狭める手順は `deploy/compose/README.md`
 - 固定の拒否範囲は外せない。`100.64.0.0/10` を社内網に使う環境(一部の VPN など)のサイトは取り込めない
 - `?key=<値>`・`?auth=<値>` で秘密を渡す URL は範囲内になり、索引とジョブ記録に残りうる(`key`・`auth` はページの識別に使うサイトがあるため)
 - パスに埋め込まれたトークン(`/share/<token>/`)は判別できない。`exclude_prefixes` で除く。設定値に書くと、そのまま保存される

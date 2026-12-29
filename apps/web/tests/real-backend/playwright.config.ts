@@ -4,6 +4,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
 import { readRealBackendEnvironment } from './support/environment'
+import { ADMIN_STORAGE_STATE } from './support/session'
 
 // スクリプトの実行中でなければ、ここで止める(一覧の表示 `--list` を含め、何も実行しない)。
 const environment = readRealBackendEnvironment()
@@ -28,16 +29,28 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
+    // 管理者のログインと初回のパスワード変更。`dependencies` に指定した側のテストがあるときだけ、先に実行される。
+    { name: 'setup', testDir: '.', testMatch: 'auth.setup.ts' },
     // 末尾のスラッシュが要る。遷移は先頭にスラッシュのない相対パス(`goto('sources')`)で書く。
     {
       name: 'chromium',
       testDir: './admin',
-      use: { ...devices['Desktop Chrome'], baseURL: `${environment.origin}/admin/` },
+      dependencies: ['setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `${environment.origin}/admin/`,
+        storageState: ADMIN_STORAGE_STATE,
+      },
     },
     {
       name: 'chat-chromium',
       testDir: './chat',
-      use: { ...devices['Desktop Chrome'], baseURL: `${environment.origin}/chat/` },
+      dependencies: ['setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `${environment.origin}/chat/`,
+        storageState: ADMIN_STORAGE_STATE,
+      },
     },
   ],
 })
