@@ -28,6 +28,7 @@
 #                                   ただし、下の「固定する値」(ポート・索引名・cron のタイムゾーン)は上書きされる。
 #
 # 固定する値(テストが前提にする):
+#   公開 Origin と初期パスワード(どちらも空)・利用者とセッションの索引名(既定値)は、scripts/lib/it-common.sh が固定する。
 #   ホスト側ポート 9203・8000・8001・8080・8090・8003(mcp)・8005(LLM のスタブ)、索引名 4 つ(既定値)、
 #   LORELEY_CRON_TIMEZONE=Asia/Tokyo、mcp の許可する Origin・Host(compose の既定)、
 #   Playwright の設定に渡す LORELEY_REAL_BACKEND_*(接続先 http://127.0.0.1:8090・文書の置き場所・

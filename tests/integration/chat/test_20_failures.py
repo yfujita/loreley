@@ -5,42 +5,68 @@ import pytest
 from conftest import Corpus, requires_compose_control
 from support import (
     LLM_API_KEY,
+    ChatUser,
     answer_text,
-    ask,
     done_data,
     error_code,
-    fetch_status,
     log_text,
-    post_answer,
     stopped_service,
     stub_records,
     stub_records_since,
     tool_outputs,
+    wait_until,
 )
 
 QUESTION = "経費精算"
 
 
 @requires_compose_control
-def test_the_search_fails_without_calling_the_llm_while_mcp_is_down(corpus: Corpus) -> None:
+def test_the_search_fails_without_calling_the_llm_while_mcp_is_down(
+    corpus: Corpus, user: ChatUser
+) -> None:
     num_previous_records = len(stub_records())
 
     with stopped_service("mcp"):
-        events = ask(QUESTION)
+        events = user.ask(QUESTION)
         assert error_code(events) == "search_failed"
         assert stub_records_since(num_previous_records) == []
 
-    assert done_data(ask(QUESTION))["outcome"] == "answered"
+    assert done_data(user.ask(QUESTION))["outcome"] == "answered"
+
+
+def wait_until_authenticated(user: ChatUser) -> None:
+    """`api` を起動し直した直後は、初期セットアップの確認が済むまで認証が通らない。"""
+    wait_until(lambda: user.fetch_status().status_code == 200, "認証が通る状態", 30.0)
+
+
+@requires_compose_control
+def test_a_question_is_refused_without_calling_the_llm_while_api_is_down(
+    user: ChatUser,
+) -> None:
+    """`chat` は利用者を `api` で確かめるので、確かめられないときは何も始めない。"""
+    num_previous_records = len(stub_records())
+
+    with stopped_service("api"):
+        response = user.post_answer(QUESTION)
+
+    assert response.status_code == 503, response.text
+    assert response.json()["error"]["code"] == "unavailable"
+    assert stub_records_since(num_previous_records) == []
+    wait_until_authenticated(user)
 
 
 @requires_compose_control
 def test_a_search_failure_is_not_reported_as_no_document_while_api_is_down(
-    corpus: Corpus,
+    corpus: Corpus, user: ChatUser
 ) -> None:
     num_previous_records = len(stub_records())
 
-    with stopped_service("api"):
-        events = ask(QUESTION)
+    with user.answer_stream(f"{QUESTION} [stub:linger]") as stream:
+        next(stream)
+        # 認証が済み、スタブが検索を呼ぶ前に待っている間に止める。
+        wait_until(lambda: len(stub_records()) > num_previous_records, "LLM が呼ばれた状態", 10.0)
+        with stopped_service("api"):
+            events = list(stream)
 
     assert error_code(events) == "search_failed"
     last_record = stub_records_since(num_previous_records)[-1]
@@ -48,10 +74,12 @@ def test_a_search_failure_is_not_reported_as_no_document_while_api_is_down(
     assert "The search service could not complete the request." in tool_output
 
 
-def test_the_answer_is_marked_incomplete_after_the_mcp_rate_limit(corpus: Corpus) -> None:
+def test_the_answer_is_marked_incomplete_after_the_mcp_rate_limit(
+    corpus: Corpus, user: ChatUser
+) -> None:
     num_previous_records = len(stub_records())
 
-    events = ask(f"{QUESTION} [stub:burst]")
+    events = user.ask(f"{QUESTION} [stub:burst]")
 
     done = done_data(events)
     assert done["outcome"] == "answered"
@@ -63,13 +91,15 @@ def test_the_answer_is_marked_incomplete_after_the_mcp_rate_limit(corpus: Corpus
     assert any("Too many calls in a short time." in output for output in outputs), outputs
 
 
-def test_the_api_key_stays_out_of_the_answer_the_status_and_the_log(corpus: Corpus) -> None:
-    response = post_answer(f"{QUESTION} [stub:echo_key]")
+def test_the_api_key_stays_out_of_the_answer_the_status_and_the_log(
+    corpus: Corpus, user: ChatUser
+) -> None:
+    response = user.post_answer(f"{QUESTION} [stub:echo_key]")
 
     assert response.status_code == 200
     assert "llm_unavailable" in response.text
     assert LLM_API_KEY not in response.text
-    assert LLM_API_KEY not in fetch_status().text
+    assert LLM_API_KEY not in user.fetch_status().text
     log = log_text("chat")
     # スタブはキーを返しているので、伏せた形で記録されていれば、伏せる処理が効いている。
     assert "stub error: Bearer ***" in log
@@ -77,12 +107,12 @@ def test_the_api_key_stays_out_of_the_answer_the_status_and_the_log(corpus: Corp
 
 
 @requires_compose_control
-def test_a_stopped_llm_is_reported_as_unavailable(corpus: Corpus) -> None:
+def test_a_stopped_llm_is_reported_as_unavailable(corpus: Corpus, user: ChatUser) -> None:
     with stopped_service("llm-stub"):
-        events = ask(QUESTION)
+        events = user.ask(QUESTION)
 
     assert error_code(events) == "llm_unavailable"
-    assert done_data(ask(QUESTION))["outcome"] == "answered"
+    assert done_data(user.ask(QUESTION))["outcome"] == "answered"
 
 
 @pytest.mark.parametrize(
@@ -90,9 +120,9 @@ def test_a_stopped_llm_is_reported_as_unavailable(corpus: Corpus) -> None:
     [("drop", ""), ("cut", "途中まで"), ("error_event", "途中まで")],
 )
 def test_a_broken_llm_response_ends_with_an_error(
-    corpus: Corpus, scenario: str, delivered_text: str
+    corpus: Corpus, user: ChatUser, scenario: str, delivered_text: str
 ) -> None:
-    events = ask(f"{QUESTION} [stub:{scenario}]")
+    events = user.ask(f"{QUESTION} [stub:{scenario}]")
 
     assert error_code(events) == "llm_unavailable"
     assert answer_text(events[:-1]) == delivered_text

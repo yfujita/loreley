@@ -3,19 +3,23 @@ OpenSearch への合成データの書き込み。
 
 書き込みの安全条件は、mcp の結合テスト(tests/integration/mcp/support.py)の `SyntheticData` と同じ:
 接続先が `loreley-it` の OpenSearch だと確認できたときだけ書き、この実行が作った `it-chat-` で始まる
-`source_id` だけを消す。
+`source_id`・利用者・資格情報だけを消す。
+
+利用者とセッションは、`api` が書くのと同じ形で 2 つの索引に直接書き、そのセッションの Cookie で呼ぶ
+(認証・認可設計書 4 章・14.2)。
 """
 
 import hashlib
 import json
 import os
+import secrets
 import subprocess
 import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -40,6 +44,13 @@ ALLOW_COMPOSE_CONTROL_ENV = "LORELEY_IT_ALLOW_COMPOSE_CONTROL"
 SEARCH_INDEX = "loreley-documents"
 SOURCES_INDEX = "loreley-sources"
 SOURCE_ID_PREFIX = "it-chat-"
+USERS_INDEX = "loreley-users"
+SESSIONS_INDEX = "loreley-sessions"
+USERNAME_PREFIX = "it-chat-"
+# ローカル構成の Cookie の名前。
+SESSION_COOKIE_NAME = "loreley_session"
+# llm-stub/server.py の `LINGER_SECONDS` と揃える。
+STUB_LINGER_SECONDS = 3.0
 OPENSEARCH_HOST = "127.0.0.1"
 
 REQUEST_TIMEOUT_SECONDS = 90.0
@@ -70,45 +81,66 @@ def answer_body(question: str, **overrides: Any) -> dict[str, Any]:
     return body | overrides
 
 
-@contextmanager
-def answer_stream(question: str, **overrides: Any) -> Iterator[Iterator[ReceivedEvent]]:
-    """配信を受ける。ブロックを抜けると接続を閉じる(途中で抜ければ中止になる)。"""
-    with (
-        httpx2.Client(trust_env=False, timeout=REQUEST_TIMEOUT_SECONDS) as client,
-        client.stream(
-            "POST",
+def session_headers(token: str) -> dict[str, str]:
+    return {"Cookie": f"{SESSION_COOKIE_NAME}={token}", "Origin": WEB_URL}
+
+
+@dataclass(frozen=True)
+class ChatUser:
+    """ログイン中の利用者 1 人(セッションの Cookie を持つブラウザ)。"""
+
+    token: str
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return session_headers(self.token)
+
+    @contextmanager
+    def answer_stream(self, question: str, **overrides: Any) -> Iterator[Iterator[ReceivedEvent]]:
+        """配信を受ける。ブロックを抜けると接続を閉じる(途中で抜ければ中止になる)。"""
+        with (
+            httpx2.Client(trust_env=False, timeout=REQUEST_TIMEOUT_SECONDS) as client,
+            client.stream(
+                "POST",
+                ANSWERS_URL,
+                json=answer_body(question, **overrides),
+                headers=self.headers,
+            ) as response,
+        ):
+            if response.status_code != 200:
+                response.read()
+            assert response.status_code == 200, response.text
+            yield (
+                ReceivedEvent(sse.event, json.loads(sse.data), time.monotonic())
+                for sse in httpx2.EventSource(response)
+            )
+
+    def ask(self, question: str, **overrides: Any) -> list[ReceivedEvent]:
+        with self.answer_stream(question, **overrides) as events:
+            return list(events)
+
+    def post_answer(self, question: str, **overrides: Any) -> httpx2.Response:
+        """配信を始める前に失敗する要求や、失敗の本文を調べる要求を送る。"""
+        return httpx2.post(
             ANSWERS_URL,
             json=answer_body(question, **overrides),
-            headers={"Origin": WEB_URL},
-        ) as response,
-    ):
-        if response.status_code != 200:
-            response.read()
-        assert response.status_code == 200, response.text
-        yield (
-            ReceivedEvent(sse.event, json.loads(sse.data), time.monotonic())
-            for sse in httpx2.EventSource(response)
+            headers=self.headers,
+            trust_env=False,
+            timeout=REQUEST_TIMEOUT_SECONDS,
         )
 
+    def get(self, path: str, **params: str) -> httpx2.Response:
+        """`web` の View と API への GET。"""
+        return httpx2.get(
+            f"{WEB_URL}{path}",
+            params=params,
+            headers=self.headers,
+            trust_env=False,
+            timeout=10.0,
+        )
 
-def ask(question: str, **overrides: Any) -> list[ReceivedEvent]:
-    with answer_stream(question, **overrides) as events:
-        return list(events)
-
-
-def post_answer(question: str, **overrides: Any) -> httpx2.Response:
-    """配信を始める前に失敗する要求や、失敗の本文を調べる要求を送る。"""
-    return httpx2.post(
-        ANSWERS_URL,
-        json=answer_body(question, **overrides),
-        headers={"Origin": WEB_URL},
-        trust_env=False,
-        timeout=REQUEST_TIMEOUT_SECONDS,
-    )
-
-
-def fetch_status() -> httpx2.Response:
-    return httpx2.get(STATUS_URL, trust_env=False, timeout=10.0)
+    def fetch_status(self) -> httpx2.Response:
+        return httpx2.get(STATUS_URL, headers=self.headers, trust_env=False, timeout=10.0)
 
 
 def answer_text(events: Sequence[ReceivedEvent]) -> str:
@@ -237,10 +269,10 @@ def recreate_chat(env: dict[str, str]) -> None:
     wait_healthy("chat")
 
 
-def chat_status_is_reachable_with(expected: dict[str, Any]) -> bool:
+def chat_status_is_reachable_with(user: ChatUser, expected: dict[str, Any]) -> bool:
     """作り直した直後は、Nginx が前のアドレスを最大 10 秒覚えている。"""
     try:
-        response = fetch_status()
+        response = user.fetch_status()
     except httpx2.HTTPError:
         return False
     return response.status_code == 200 and response.json() == expected
@@ -278,6 +310,10 @@ def verify_loreley_it_opensearch() -> None:
     assert node_name == hostname, (
         f"接続先のノード名 {node_name!r} が、コンテナのホスト名 {hostname!r} と違います"
     )
+
+
+def credential_id_of(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def compute_document_id(source_id: str, external_id: str) -> str:
@@ -321,6 +357,66 @@ class SyntheticData:
         verify_loreley_it_opensearch()
         self._http = httpx2.Client(base_url=OPENSEARCH_URL, timeout=60.0, trust_env=False)
         self._source_ids: list[str] = []
+        self._usernames: list[str] = []
+        self._credential_ids: list[str] = []
+
+    def create_user(
+        self, *, source_ids: Sequence[str] | None = None, password_change_required: bool = False
+    ) -> ChatUser:
+        """利用者とセッションを書く。`source_ids` が `None` なら、閲覧範囲は全部。"""
+        username = f"{USERNAME_PREFIX}{uuid.uuid4().hex[:12]}"
+        auth_version = secrets.token_hex(16)
+        now = datetime.now(UTC)
+        written_at = now.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        self._create(
+            USERS_INDEX,
+            username,
+            {
+                "username": username,
+                # このテストはログインしないので、照合できない値でよい。
+                "password_hash": "not-a-password-hash",
+                "role": "user",
+                "enabled": True,
+                "password_change_required": password_change_required,
+                "source_access_mode": "all" if source_ids is None else "selected",
+                "source_ids": list(source_ids or []),
+                "auth_version": auth_version,
+                "created_at": written_at,
+                "updated_at": written_at,
+            },
+        )
+        self._usernames.append(username)
+
+        token = secrets.token_urlsafe(32)
+        credential_id = credential_id_of(token)
+        self._create(
+            SESSIONS_INDEX,
+            credential_id,
+            {
+                "kind": "session",
+                "username": username,
+                "auth_version": auth_version,
+                "created_at": written_at,
+                "expires_at": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            },
+        )
+        self._credential_ids.append(credential_id)
+        return ChatUser(token)
+
+    def delete_session(self, user: ChatUser) -> None:
+        """ログアウトと同じく、セッションの文書を消す。"""
+        credential_id = credential_id_of(user.token)
+        response = self._http.delete(
+            f"/{SESSIONS_INDEX}/_doc/{credential_id}", params={"refresh": "true"}
+        )
+        assert response.status_code == 200, response.text
+        self._credential_ids.remove(credential_id)
+
+    def _create(self, index: str, record_id: str, source: dict[str, Any]) -> None:
+        response = self._http.put(
+            f"/{index}/_create/{record_id}", params={"refresh": "true"}, json=source
+        )
+        assert response.status_code == 201, response.text
 
     def create_source(self, label: str) -> str:
         source_id = f"{SOURCE_ID_PREFIX}{label}-{uuid.uuid4().hex[:8]}"
@@ -369,5 +465,14 @@ class SyntheticData:
                     f"/{SOURCES_INDEX}/_doc/{source_id}", params={"refresh": "true"}
                 )
                 assert response.status_code == 200, response.text
+            for index, record_ids in (
+                (SESSIONS_INDEX, self._credential_ids),
+                (USERS_INDEX, self._usernames),
+            ):
+                for record_id in record_ids:
+                    response = self._http.delete(
+                        f"/{index}/_doc/{record_id}", params={"refresh": "true"}
+                    )
+                    assert response.status_code == 200, response.text
         finally:
             self._http.close()

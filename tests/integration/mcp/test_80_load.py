@@ -16,11 +16,11 @@ import pytest
 from conftest import Corpus
 from support import (
     RATE_LIMIT_REFILL_SECONDS,
+    McpUser,
     SyntheticData,
     SyntheticDocument,
     TimedResult,
     call_concurrently,
-    call_successfully,
     error_text,
     service_log_lines,
 )
@@ -95,15 +95,16 @@ def outcome_of(timed: TimedResult) -> str:
     return f"unexpected: {message}"
 
 
-def run_scenario(label: str, num_calls: int, corpus: Corpus) -> Counter[str]:
-    """枠が満杯の状態から `num_calls` 件を同時に呼び、観測値を出力して、結果の件数を返す。"""
+def run_scenario(label: str, callers: list[McpUser], corpus: Corpus) -> Counter[str]:
+    """枠が満杯の状態から、`callers` の 1 要素につき 1 件を同時に呼び、観測値を出力して、結果の件数を返す。"""
     mix = [
         ("search_documents", {"query": "経費 精算", "limit": 20}),
         ("get_document", {"document_id": corpus.long_id}),
         ("search_documents", {"query": "手順", "limit": 20}),
         ("list_sources", {}),
     ]
-    calls = [mix[number % len(mix)] for number in range(num_calls)]
+    num_calls = len(callers)
+    calls = [(caller, *mix[number % len(mix)]) for number, caller in enumerate(callers)]
 
     time.sleep(RATE_LIMIT_REFILL_SECONDS)
     num_mcp_lines = len(service_log_lines("mcp"))
@@ -158,20 +159,45 @@ def load_documents(synthetic_data: SyntheticData) -> None:
 
 @pytest.mark.parametrize("num_calls", [4, 10])
 def test_parallel_calls_within_the_burst_all_succeed(
-    corpus: Corpus, load_documents: None, num_calls: int
+    corpus: Corpus, user: McpUser, load_documents: None, num_calls: int
 ) -> None:
-    outcomes = run_scenario(f"parallel-{num_calls}", num_calls, corpus)
+    outcomes = run_scenario(f"parallel-{num_calls}", [user] * num_calls, corpus)
 
     assert outcomes["ok"] == num_calls
 
 
 def test_calls_beyond_the_burst_are_rejected_and_later_calls_recover(
-    corpus: Corpus, load_documents: None
+    corpus: Corpus, user: McpUser, load_documents: None
 ) -> None:
-    outcomes = run_scenario("excess-30", 30, corpus)
+    outcomes = run_scenario("excess-30", [user] * 30, corpus)
 
     assert outcomes["rate_limited"] >= 1
     assert outcomes["ok"] + outcomes["unavailable"] >= 10
 
     time.sleep(RATE_LIMIT_REFILL_SECONDS)
-    call_successfully("search_documents", {"query": "経費"})
+    user.call_successfully("search_documents", {"query": "経費"})
+
+
+def test_three_users_calling_at_once_all_succeed_within_the_total_burst(
+    corpus: Corpus, synthetic_data: SyntheticData, load_documents: None
+) -> None:
+    """利用者ごとの枠(10 回)を 3 人が使い切っても、全体の枠(30 回)に収まる。"""
+    users = [synthetic_data.create_user() for _ in range(3)]
+    time.sleep(RATE_LIMIT_REFILL_SECONDS)
+
+    outcomes = run_scenario("users-3x10", users * 10, corpus)
+
+    assert outcomes["ok"] + outcomes["unavailable"] == 30
+
+
+def test_a_user_who_reaches_the_limit_does_not_block_another(
+    corpus: Corpus, synthetic_data: SyntheticData
+) -> None:
+    busy, other = synthetic_data.create_user(), synthetic_data.create_user()
+    time.sleep(RATE_LIMIT_REFILL_SECONDS)
+
+    results = call_concurrently([(busy, "list_sources", {})] * 15)
+
+    assert any(RATE_LIMITED_MESSAGE in error_text(timed.result) for timed in results)
+    assert RATE_LIMITED_MESSAGE in error_text(busy.call_tool("list_sources"))
+    other.call_successfully("list_sources")

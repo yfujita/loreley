@@ -9,7 +9,7 @@
 参照する設計書の章:
     - admin-api-v0.6.md 7.1(EP-12)、8.1(EP-13)、8.2(EP-14)
     - api-base-design-v0.7.md 8 章(compose)、6 章(`/healthz`)
-    - deploy/compose/compose.yaml(`api` の環境変数・共通変数)、apps/web(実 `web`。api が `http://web:80/admin/` を確認する)
+    - deploy/compose/compose.yaml(`api` の環境変数・共通変数)、apps/web(実 `web`。api が `http://web:80/healthz` を確認する)
 
 扱うシナリオ: AIT-01
 """
@@ -61,7 +61,7 @@ def test_dashboard_lists_eight_components_in_fixed_order_with_web_normal(api: Ad
 
     【前提と手順】
     前提: スクリプトが 5 サービス(opensearch・indexer・crawler・api・web)の healthy を待った後。`web` は
-    実 `web`(apps/web のビルド)で、api が `LORELEY_API_WEB_URL`(`http://web:80`)の `/admin/` を確認する。
+    実 `web`(apps/web のビルド)で、api が `LORELEY_API_WEB_URL`(`http://web:80`)の `/healthz` を確認する。
     手順: EP-13 を呼ぶ。
 
     【期待する結果とその根拠】
@@ -74,8 +74,8 @@ def test_dashboard_lists_eight_components_in_fixed_order_with_web_normal(api: Ad
 
     【単体テストでは確認できず実機で確認する点】
     コンテナ内の api から、内部ネットワークのサービス名(`crawler:8001`・`indexer:8000`・`opensearch:9200`・
-    `web:80`)で実コンポーネントの `/healthz`・`cluster.health`・`/admin/` の 200 に届くこと(HO-55 の実効の
-    確認。compose が `LORELEY_API_WEB_URL` を渡し、実 `web` が `/admin/` に 200 を返すこと)。
+    `web:80`)で実コンポーネントの `/healthz`・`cluster.health` に届くこと(HO-55 の実効の
+    確認。compose が `LORELEY_API_WEB_URL` を渡し、実 `web` が `/healthz` に 200 を返すこと)。
     """
     body = expect_json(api.dashboard(), 200)
 
@@ -126,19 +126,19 @@ def test_meta_returns_the_cron_timezone_given_by_the_common_variable(api: AdminA
     assert body["dashboards_url"] is None, f"dashboards_url must be null when unset: {body}"
 
 
-def test_opensearch_cluster_lists_the_four_loreley_indices(api: AdminApi) -> None:
+def test_opensearch_cluster_lists_the_loreley_indices(api: AdminApi) -> None:
     """【何を確認するか】
-    EP-12 `GET /opensearch/cluster` の `indices[]` に、`opensearch-init` が作った 4 つの索引が現れ、
+    EP-12 `GET /opensearch/cluster` の `indices[]` に、`opensearch-init` が作った 6 つの索引が現れ、
     切り詰めがないこと。
 
     【前提と手順】
-    前提: `opensearch-init` が 4 つの索引を作成済み。手順: EP-12 を呼ぶ。
+    前提: `opensearch-init` が 6 つの索引を作成済み。手順: EP-12 を呼ぶ。
 
     【期待する結果とその根拠】
     `loreley-documents-000001`(検索インデックスの実体)・`loreley-deletions`・`loreley-jobs`・
-    `loreley-sources` が `indices[].name` に含まれる(B 7.1。`cat.indices` の `index`)。`truncated=false`、
+    `loreley-sources`・`loreley-users`・`loreley-sessions` が `indices[].name` に含まれる(B 7.1。`cat.indices` の `index`)。`truncated=false`、
     `total_indices` は `indices[]` の件数に等しい(切り詰めがなければ一致。B 7.1)。9203 を共有する他の
-    索引が混ざっても壊れないよう、4 つが含まれることだけを確認する(部分集合)。
+    索引が混ざっても壊れないよう、6 つが含まれることだけを確認する(部分集合)。
 
     【単体テストでは確認できず実機で確認する点】
     実 OpenSearch の `cat.indices`・`cat.shards`・`cat.nodes`・`cluster.health` を、api が実際に読めて
@@ -148,7 +148,7 @@ def test_opensearch_cluster_lists_the_four_loreley_indices(api: AdminApi) -> Non
 
     index_names = {index["name"] for index in body["indices"]}
     assert index_names >= EXPECTED_INDEX_NAMES, (
-        f"the four Loreley indices must exist: missing {sorted(EXPECTED_INDEX_NAMES - index_names)}"
+        f"the six Loreley indices must exist: missing {sorted(EXPECTED_INDEX_NAMES - index_names)}"
     )
     assert body["truncated"] is False, f"the index list must not be truncated: {body['truncated']}"
     assert body["total_indices"] == len(body["indices"]), (

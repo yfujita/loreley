@@ -7,11 +7,10 @@ from typing import Any
 import pytest
 
 from support import (
+    ChatUser,
     SyntheticData,
     SyntheticDocument,
-    ask,
     done_data,
-    post_answer,
     stub_records,
     stub_records_since,
     tool_outputs,
@@ -65,11 +64,11 @@ def assert_never_sent_to_llm(document: ScopedDocument, records: list[dict[str, A
 
 
 def test_only_the_selected_source_is_searched_and_cited(
-    north: ScopedDocument, south: ScopedDocument
+    north: ScopedDocument, south: ScopedDocument, user: ChatUser
 ) -> None:
     num_previous_records = len(stub_records())
 
-    events = ask(f"{QUESTION} [stub:read_all]", source_ids=[north.source_id])
+    events = user.ask(f"{QUESTION} [stub:read_all]", source_ids=[north.source_id])
 
     done = done_data(events)
     assert done["outcome"] == "answered"
@@ -81,9 +80,9 @@ def test_only_the_selected_source_is_searched_and_cited(
 
 
 def test_every_selected_source_is_searched_and_cited(
-    north: ScopedDocument, south: ScopedDocument
+    north: ScopedDocument, south: ScopedDocument, user: ChatUser
 ) -> None:
-    events = ask(f"{QUESTION} [stub:read_all]", source_ids=[north.source_id, south.source_id])
+    events = user.ask(f"{QUESTION} [stub:read_all]", source_ids=[north.source_id, south.source_id])
 
     done = done_data(events)
     assert done["outcome"] == "answered"
@@ -92,11 +91,11 @@ def test_every_selected_source_is_searched_and_cited(
 
 
 def test_an_unknown_source_finds_nothing_instead_of_searching_everything(
-    north: ScopedDocument,
+    north: ScopedDocument, user: ChatUser
 ) -> None:
     num_previous_records = len(stub_records())
 
-    events = ask(QUESTION, source_ids=["it-chat-unknown"])
+    events = user.ask(QUESTION, source_ids=["it-chat-unknown"])
 
     done = done_data(events)
     assert done["outcome"] == "not_found"
@@ -105,7 +104,7 @@ def test_an_unknown_source_finds_nothing_instead_of_searching_everything(
 
 
 def test_a_document_outside_the_selected_sources_is_not_read(
-    north: ScopedDocument, south: ScopedDocument
+    north: ScopedDocument, south: ScopedDocument, user: ChatUser
 ) -> None:
     num_previous_records = len(stub_records())
     # 出典の題名はクライアントが送った値がそのまま LLM に渡るので、実際の題名とは違う値にする。
@@ -117,7 +116,7 @@ def test_a_document_outside_the_selected_sources_is_not_read(
         }
     ]
 
-    events = ask("給餌の時刻 [stub:reread]", history=history, source_ids=[north.source_id])
+    events = user.ask("給餌の時刻 [stub:reread]", history=history, source_ids=[north.source_id])
 
     done = done_data(events)
     assert done["outcome"] == "no_citation"
@@ -134,11 +133,11 @@ def test_a_document_outside_the_selected_sources_is_not_read(
     ids=["empty", "null", "bad_format", "too_many"],
 )
 def test_invalid_source_ids_are_rejected_before_calling_the_llm(
-    source_ids: list[str] | None,
+    source_ids: list[str] | None, user: ChatUser
 ) -> None:
     num_previous_records = len(stub_records())
 
-    response = post_answer(QUESTION, source_ids=source_ids)
+    response = user.post_answer(QUESTION, source_ids=source_ids)
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "invalid_request"

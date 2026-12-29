@@ -24,6 +24,12 @@ networks:
   web-site: {}
 
 services:
+  opensearch:
+    # 本番用の compose.yaml は OpenSearch をホストに公開しない(認証がないため)。テストが実データを読み書き
+    # するためだけに、ループバックに publish する。
+    ports:
+      - "127.0.0.1:${OPENSEARCH_HOST_PORT:-9203}:9200"
+
   web-site:
     # 相対パスは、最初の compose ファイル(deploy/compose/)が基準。
     build: ../../tests/integration/crawler/web-site
@@ -39,6 +45,10 @@ services:
       interval: 3s
 
   indexer:
+    # 本番用の compose.yaml は Indexer をホストに公開しない(認証がないため)。テストのために、ループバックに
+    # publish する。
+    ports:
+      - "127.0.0.1:${INDEXER_HOST_PORT:-8000}:8000"
     environment:
       LORELEY_INDEXER_MAX_RAW_BYTES: *max_raw_bytes
       # 削除ワーカーの走査間隔(既定 2 秒)。終了通知から削除完了までの待ちを短くする。

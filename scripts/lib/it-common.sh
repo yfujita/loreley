@@ -524,6 +524,11 @@ run_integration_test() {
   export CHAT_LLM_MODEL=""
   export CHAT_LLM_REASONING_EFFORT=""
   export CHAT_LLM_MAX_CALLS=20
+  # 手元の .env やシェルの値で、Cookie の名前・Origin の検査・初期パスワード・索引名が変わらないように固定する。
+  export LORELEY_PUBLIC_ORIGIN=""
+  export LORELEY_INITIAL_ADMIN_PASSWORD=""
+  export LORELEY_USERS_INDEX_NAME="loreley-users"
+  export LORELEY_SESSIONS_INDEX_NAME="loreley-sessions"
 
   # trap を最初に登録する。ロックの取得・`up` の途中で失敗・中断しても、on_exit がフラグに応じて後始末する。
   trap on_exit EXIT

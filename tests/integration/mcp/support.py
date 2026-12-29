@@ -3,24 +3,30 @@
 
 書き込みの安全条件は、api の結合テスト(tests/integration/api/support.py)の
 `SyntheticDocumentWriter` と同じ: 接続先が `loreley-it` の OpenSearch だと確認できたときだけ書き、
-この実行が作った `it-mcp-` で始まる `source_id` だけを消す。
+この実行が作った `it-mcp-` で始まる `source_id`・利用者・資格情報だけを消す。
+
+この構成には `web` がなく、`api` も publish しないので、利用者と API トークンは、`api` が書くのと
+同じ形で 2 つの索引に直接書く(認証・認可設計書 4 章・14.2)。
 """
 
 import hashlib
 import json
 import os
+import secrets
 import subprocess
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
 import anyio
 import httpx2
 from mcp.client import Client
+from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult
 
 MCP_URL = os.environ.get("LORELEY_IT_MCP_URL", "http://127.0.0.1:8003")
@@ -32,6 +38,11 @@ ALLOW_COMPOSE_CONTROL_ENV = "LORELEY_IT_ALLOW_COMPOSE_CONTROL"
 SEARCH_INDEX = "loreley-documents"
 SOURCES_INDEX = "loreley-sources"
 SOURCE_ID_PREFIX = "it-mcp-"
+USERS_INDEX = "loreley-users"
+SESSIONS_INDEX = "loreley-sessions"
+USERNAME_PREFIX = "it-mcp-"
+# `api` の起動直後は、初期セットアップが終わるまで 503 になる(認証設計 8.1)。
+SETUP_TIMEOUT_SECONDS = 30.0
 OPENSEARCH_HOST = "127.0.0.1"
 
 DOCKER_TIMEOUT_SECONDS = 60.0
@@ -47,26 +58,60 @@ RATE_LIMIT_REFILL_SECONDS = 6.0
 _last_paced_call_at = 0.0
 
 
-def call_tool(name: str, arguments: dict[str, Any] | None = None) -> CallToolResult:
-    """回数制限に当たらないように間隔を空けて、Tool を 1 回呼ぶ。"""
-    global _last_paced_call_at
-    remaining = _last_paced_call_at + PACED_CALL_INTERVAL_SECONDS - time.monotonic()
-    if remaining > 0:
-        time.sleep(remaining)
-    _last_paced_call_at = time.monotonic()
+@dataclass(frozen=True)
+class McpUser:
+    """API トークンを持つ利用者 1 人の MCP クライアント。"""
 
-    async def call() -> CallToolResult:
-        async with Client(MCP_ENDPOINT) as client:
-            return await client.call_tool(name, arguments or {})
+    token: str
 
-    return anyio.run(call)
+    def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> CallToolResult:
+        """回数制限に当たらないように間隔を空けて、Tool を 1 回呼ぶ。"""
+        global _last_paced_call_at
+        remaining = _last_paced_call_at + PACED_CALL_INTERVAL_SECONDS - time.monotonic()
+        if remaining > 0:
+            time.sleep(remaining)
+        _last_paced_call_at = time.monotonic()
+
+        async def call() -> CallToolResult:
+            async with open_client(self.token) as client:
+                return await client.call_tool(name, arguments or {})
+
+        return anyio.run(call)
+
+    def call_successfully(
+        self, name: str, arguments: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        result = self.call_tool(name, arguments)
+        assert result.is_error is False, error_text(result)
+        assert result.structured_content is not None
+        return result.structured_content
+
+    def wait_until_ready(self) -> None:
+        """Tool の呼び出しが成功するまで待つ(`api` の初期セットアップの完了)。"""
+        deadline = time.monotonic() + SETUP_TIMEOUT_SECONDS
+        while (result := self.call_tool("list_sources")).is_error:
+            assert time.monotonic() < deadline, error_text(result)
+            time.sleep(1)
 
 
-def call_successfully(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
-    result = call_tool(name, arguments)
-    assert result.is_error is False, error_text(result)
-    assert result.structured_content is not None
-    return result.structured_content
+@asynccontextmanager
+async def open_client(token: str) -> AsyncIterator[Client]:
+    async with (
+        httpx2.AsyncClient(
+            headers=bearer_headers(token), timeout=DOCKER_TIMEOUT_SECONDS, trust_env=False
+        ) as http,
+        Client(streamable_http_client(MCP_ENDPOINT, http_client=http)) as client,
+    ):
+        yield client
+
+
+def bearer_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def generate_api_token() -> str:
+    """`api` が発行するのと同じ形の API トークン(保存しなければ、無効なトークンになる)。"""
+    return f"lrly_{secrets.token_urlsafe(32)}"
 
 
 def error_text(result: CallToolResult) -> str:
@@ -79,22 +124,32 @@ class TimedResult:
     elapsed_secs: float
 
 
-def call_concurrently(calls: Sequence[tuple[str, dict[str, Any]]]) -> list[TimedResult]:
-    """間隔を空けずに、同時に呼ぶ(負荷の確認用)。戻り値は `calls` の順。"""
+def call_concurrently(
+    calls: Sequence[tuple[McpUser, str, dict[str, Any]]],
+) -> list[TimedResult]:
+    """間隔を空けずに、同時に呼ぶ(接続は利用者ごとに 1 つ)。戻り値は `calls` の順。"""
 
     async def run() -> list[TimedResult]:
         results: dict[int, TimedResult] = {}
+        users = list(dict.fromkeys(user for user, _, _ in calls))
 
-        async with Client(MCP_ENDPOINT) as client:
+        async def call(client: Client, index: int, name: str, arguments: dict[str, Any]) -> None:
+            started_at = time.monotonic()
+            result = await client.call_tool(name, arguments)
+            results[index] = TimedResult(result, time.monotonic() - started_at)
 
-            async def call(index: int, name: str, arguments: dict[str, Any]) -> None:
-                started_at = time.monotonic()
-                result = await client.call_tool(name, arguments)
-                results[index] = TimedResult(result, time.monotonic() - started_at)
+        async def run_calls_of(user: McpUser) -> None:
+            async with (
+                open_client(user.token) as client,
+                anyio.create_task_group() as calls_of_user,
+            ):
+                for index, (owner, name, arguments) in enumerate(calls):
+                    if owner == user:
+                        calls_of_user.start_soon(call, client, index, name, arguments)
 
-            async with anyio.create_task_group() as task_group:
-                for index, (name, arguments) in enumerate(calls):
-                    task_group.start_soon(call, index, name, arguments)
+        async with anyio.create_task_group() as task_group:
+            for user in users:
+                task_group.start_soon(run_calls_of, user)
         return [results[index] for index in range(len(calls))]
 
     return anyio.run(run)
@@ -233,6 +288,57 @@ class SyntheticData:
         verify_loreley_it_opensearch()
         self._http = httpx2.Client(base_url=OPENSEARCH_URL, timeout=60.0, trust_env=False)
         self._source_ids: list[str] = []
+        self._usernames: list[str] = []
+        self._credential_ids: list[str] = []
+
+    def create_user(self, *, source_ids: Sequence[str] | None = None) -> McpUser:
+        """利用者と API トークンを書く。`source_ids` が `None` なら、閲覧範囲は全部。"""
+        username = f"{USERNAME_PREFIX}{uuid.uuid4().hex[:12]}"
+        auth_version = secrets.token_hex(16)
+        now = datetime.now(UTC)
+        written_at = now.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        self._create(
+            USERS_INDEX,
+            username,
+            {
+                "username": username,
+                # このテストはログインしないので、照合できない値でよい。
+                "password_hash": "not-a-password-hash",
+                "role": "user",
+                "enabled": True,
+                "password_change_required": False,
+                "source_access_mode": "all" if source_ids is None else "selected",
+                "source_ids": list(source_ids or []),
+                "auth_version": auth_version,
+                "created_at": written_at,
+                "updated_at": written_at,
+            },
+        )
+        self._usernames.append(username)
+
+        token = generate_api_token()
+        credential_id = hashlib.sha256(token.encode()).hexdigest()
+        self._create(
+            SESSIONS_INDEX,
+            credential_id,
+            {
+                "kind": "api_token",
+                "username": username,
+                "auth_version": auth_version,
+                "created_at": written_at,
+                "expires_at": (now + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                "token_id": str(uuid.uuid4()),
+                "name": "mcp integration test",
+            },
+        )
+        self._credential_ids.append(credential_id)
+        return McpUser(token)
+
+    def _create(self, index: str, record_id: str, source: dict[str, Any]) -> None:
+        response = self._http.put(
+            f"/{index}/_create/{record_id}", params={"refresh": "true"}, json=source
+        )
+        assert response.status_code == 201, response.text
 
     def create_source(self, label: str, *, description: str, connector_config: dict) -> str:
         source_id = f"{SOURCE_ID_PREFIX}{label}-{uuid.uuid4().hex[:8]}"
@@ -281,5 +387,14 @@ class SyntheticData:
                     f"/{SOURCES_INDEX}/_doc/{source_id}", params={"refresh": "true"}
                 )
                 assert response.status_code == 200, response.text
+            for index, record_ids in (
+                (SESSIONS_INDEX, self._credential_ids),
+                (USERS_INDEX, self._usernames),
+            ):
+                for record_id in record_ids:
+                    response = self._http.delete(
+                        f"/{index}/_doc/{record_id}", params={"refresh": "true"}
+                    )
+                    assert response.status_code == 200, response.text
         finally:
             self._http.close()

@@ -5,6 +5,12 @@
 # 接続先や API キーは使われない。`LORELEY_IT_CHAT_*` は、テストが値を変えて `chat` を作り直すためのもの。
 
 services:
+  opensearch:
+    # 本番用の compose.yaml は OpenSearch をホストに公開しない(認証がないため)。テストが実データを読み書き
+    # するためだけに、ループバックに publish する。
+    ports:
+      - "127.0.0.1:${OPENSEARCH_HOST_PORT:-9203}:9200"
+
   api:
     healthcheck:
       # test はイメージの HEALTHCHECK のものを使う。確認間隔だけ縮める(イメージは 15 秒)。
