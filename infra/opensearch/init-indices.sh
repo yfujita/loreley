@@ -173,7 +173,7 @@ create_index_if_absent "$JOBS_INDEX_NAME" jobs.json
 # loreley-jobs は、Crawler のために項目を拡張した。拡張前に作った索引にも項目を足す。
 extend_mapping "$JOBS_INDEX_NAME" jobs.json
 create_index_if_absent "$SOURCES_INDEX_NAME" sources.json
-# loreley-sources も、項目(description)を足した。拡張前に作った索引にも項目を足す。
+# loreley-sources も、項目(description・registration_id)を足した。拡張前に作った索引にも項目を足す。
 extend_mapping "$SOURCES_INDEX_NAME" sources.json
 # 認証・認可の索引。書くのは api だけで、api は索引がそろうまで何も書かない。
 create_index_if_absent "$USERS_INDEX_NAME" users.json

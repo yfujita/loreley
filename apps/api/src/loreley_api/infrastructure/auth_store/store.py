@@ -101,9 +101,6 @@ class OpenSearchAuthStore:
 
         return self._guarded("users.list", search)
 
-    def refresh_users(self) -> None:
-        self._guarded("users.refresh", self._writer.refresh_users)
-
     def create_user(self, record: UserRecord) -> DocumentVersion:
         def create() -> DocumentVersion:
             response = self._writer.create_user(

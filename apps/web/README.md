@@ -11,7 +11,7 @@ Loreley の Web UI。Vue 3 + Vuetify 4 + Vite の 4 つの SPA を持つ。
 
 `web` コンテナは 4 つを配信し、`/` は `/search/` に 302 する(下の「[`web` コンテナ](#web-コンテナdocker-ビルド)」)。
 
-`/search/`・`/chat/`・`/admin/` はログインが要る。全 View の利用者メニュー(`shared/ui/UserMenu.vue`)は `GET /api/auth/v1/me` を読み、API が 401・要変更の 403 を返したら、`/account/` へページごと移る(`shared/api/authRedirect.ts`)。Auth API は OpenAPI がないので、型と呼び出しは手書き(`shared/api/authApi.ts`・`account/api/`)。
+`/search/`・`/chat/`・`/admin/` はログインが要る。全 View の利用者メニュー(`shared/ui/UserMenu.vue`)は `GET /api/auth/v1/me` を読み、API が 401・要変更の 403 を返したら、`/account/` へページごと移る(`shared/api/authRedirect.ts`)。Auth API は OpenAPI がないので、型と呼び出しは手書き(`shared/api/authApi.ts`・`account/api/`)。別のタブで利用者が替わったら、ログイン画面以外の各画面は読み直す(`shared/api/tabUser.ts`。認証の設計 11 章)。
 
 Admin View の画面は 9 つ(ダッシュボード D1、データソース一覧 S1・詳細 S2・登録 S3・編集 S4、ジョブ一覧 J1・詳細 J2、文書確認 X1、OpenSearch 状態 O1。記号は `docs/v0.x/ui-design/admin-view-v0.1.md` の画面一覧による)と、SPA 内の 404。
 

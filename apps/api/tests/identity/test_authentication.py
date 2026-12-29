@@ -2,13 +2,14 @@ import dataclasses
 
 import pytest
 
-from loreley_api.common.access import Principal, Role, SelectedSources
+from loreley_api.common.access import Principal, Role
 from loreley_api.identity import CredentialKind, StoreUnavailableError
+from tests.fakes.principals import granted
 from tests.identity.conftest import World
 
 
 def test_the_principal_is_made_from_the_current_user_document(world: World) -> None:
-    access = SelectedSources(frozenset({"hr-docs"}))
+    access = granted("hr-docs")
     world.add_user("tanaka", source_access=access)
     token = world.services.sessions.login("tanaka", "correct-horse-battery").token
 

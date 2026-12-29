@@ -10,7 +10,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 
-from loreley_api.common.access import Role, SelectedSources, SourceAccess
+from loreley_api.common.access import GrantedSourceAccess, Role
 from loreley_api.common.clock import Clock
 from loreley_api.common.identifiers import Username
 from loreley_api.identity.errors import (
@@ -41,7 +41,7 @@ class UserAccount:
     role: Role
     enabled: bool
     password_change_required: bool
-    source_access: SourceAccess
+    source_access: GrantedSourceAccess
     created_at: datetime
     updated_at: datetime
     version: DocumentVersion
@@ -62,7 +62,7 @@ class UserAdminService:
         return _account_of(user.record, user.version)
 
     def create_user(
-        self, username: Username, *, password: str, role: Role, source_access: SourceAccess
+        self, username: Username, *, password: str, role: Role, source_access: GrantedSourceAccess
     ) -> UserAccount:
         """要変更の利用者を作る。`UsernameTakenError`・`StoreUnavailableError`。
 
@@ -91,7 +91,7 @@ class UserAdminService:
         acting_username: str,
         role: Role,
         enabled: bool,
-        source_access: SourceAccess,
+        source_access: GrantedSourceAccess,
         expected_version: DocumentVersion,
     ) -> UserAccount:
         """ロール・有効・閲覧範囲を全置換する。無効にすると、資格情報がすべて無効になる。
@@ -149,30 +149,6 @@ class UserAdminService:
         logger.info("user password reset: username=%s", username)
         return _account_of(updated.record, updated.version)
 
-    def remove_source_from_all_users(self, source_id: str) -> None:
-        """データソースの登録の前に呼ぶ。同じ ID の削除前の権限が生き返るのを防ぐ。
-
-        `StoreUnavailableError` のときは、呼び出し側は登録を中継しない。
-        """
-        self._store.refresh_users()
-        for user in self._store.list_users():
-            if _grants(user.record, source_id):
-                self._remove_source(user, source_id)
-
-    def _remove_source(self, user: StoredUser, source_id: str) -> None:
-        now = self._clock.now()
-
-        def apply_change(latest: StoredUser | None) -> UserRecord | None:
-            if latest is None or not _grants(latest.record, source_id):
-                return None
-            remaining = latest.record.source_access.source_ids - {source_id}
-            return dataclasses.replace(
-                latest.record, source_access=SelectedSources(remaining), updated_at=now
-            )
-
-        update_with_retry(self._store, user, apply_change)
-        logger.info("source permission removed: username=%s", user.record.username)
-
     def _require_user(self, username: Username) -> StoredUser:
         user = self._store.get_user(username)
         if user is None:
@@ -185,7 +161,7 @@ def new_user_record(
     *,
     password_hash: str,
     role: Role,
-    source_access: SourceAccess,
+    source_access: GrantedSourceAccess,
     now: datetime,
 ) -> UserRecord:
     """新しい利用者は有効で、初回のログインでパスワードの変更が必要。"""
@@ -200,11 +176,6 @@ def new_user_record(
         created_at=now,
         updated_at=now,
     )
-
-
-def _grants(user: UserRecord, source_id: str) -> bool:
-    access = user.source_access
-    return isinstance(access, SelectedSources) and source_id in access.source_ids
 
 
 def _account_of(record: UserRecord, version: DocumentVersion) -> UserAccount:

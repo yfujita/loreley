@@ -379,7 +379,11 @@ class SyntheticData:
                 "enabled": True,
                 "password_change_required": password_change_required,
                 "source_access_mode": "all" if source_ids is None else "selected",
-                "source_ids": list(source_ids or []),
+                # 合成のデータソースは `registration_id` を持たないので、空の値で付与する。
+                "source_grants": [
+                    {"source_id": source_id, "registration_id": ""}
+                    for source_id in source_ids or []
+                ],
                 "auth_version": auth_version,
                 "created_at": written_at,
                 "updated_at": written_at,

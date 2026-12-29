@@ -14,7 +14,12 @@
       "enabled":                  { "type": "boolean" },
       "password_change_required": { "type": "boolean" },
       "source_access_mode":       { "type": "keyword" },
-      "source_ids":               { "type": "keyword" },
+      "source_grants": {
+        "properties": {
+          "source_id":       { "type": "keyword" },
+          "registration_id": { "type": "keyword" }
+        }
+      },
       "auth_version":             { "type": "keyword" },
       "created_at":               { "type": "date" },
       "updated_at":               { "type": "date" }

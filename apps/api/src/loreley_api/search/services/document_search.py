@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from functools import partial
 
-from loreley_api.common.access import AllSources, SourceAccess
+from loreley_api.common.access import AllSources, GrantedSourceAccess
 from loreley_api.common.concurrency import CATEGORY_SEARCH, BlockingRunner
 from loreley_api.common.results import Failed
 from loreley_api.infrastructure.opensearch import DocumentsReader
@@ -19,6 +19,7 @@ from loreley_api.search.derivation.document_view import read_search_hit
 from loreley_api.search.query.builder import build_search_body
 from loreley_api.search.query.highlight import HIGHLIGHT_FIELD
 from loreley_api.search.services.unreadable_log import log_unreadable_document
+from loreley_api.search.services.visible_sources import VisibleSourceResolver
 
 
 class DocumentSearchService:
@@ -28,12 +29,14 @@ class DocumentSearchService:
         documents: DocumentsReader,
         runner: BlockingRunner,
         new_marks: Callable[[], HighlightMarks],
+        visible_sources: VisibleSourceResolver,
     ) -> None:
         self._documents = documents
         self._runner = runner
         self._new_marks = new_marks
+        self._visible_sources = visible_sources
 
-    async def search(self, criteria: SearchCriteria, access: SourceAccess) -> SearchPage:
+    async def search(self, criteria: SearchCriteria, granted: GrantedSourceAccess) -> SearchPage:
         """契約で非 null の項目が読めないヒットは、その行だけ除く。`total` は除外前のまま。
 
         次のページの `offset` は `offset + limit`、続きがあるのは
@@ -43,6 +46,9 @@ class DocumentSearchService:
         `score` は `all` の利用者にだけ返す: 索引全体の語の統計から計算されるので、語を変えて
         比べると、許可外の文書にその語があるかを推測できるため。
         """
+        access = await self._visible_sources.resolve(
+            granted, candidates=criteria.source_ids or None
+        )
         is_restricted = not isinstance(access, AllSources)
         if is_restricted and not selected_search_targets(criteria.source_ids, access):
             return SearchPage(items=(), total=0, limit=criteria.limit, offset=criteria.offset)

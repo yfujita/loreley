@@ -2,20 +2,20 @@ import dataclasses
 
 import pytest
 
-from loreley_api.common.access import AllSources, Role, SelectedSources
+from loreley_api.common.access import AllSources, Role
 from loreley_api.common.identifiers import Username
 from loreley_api.identity import (
     CannotModifySelfError,
     DocumentVersion,
-    StoreUnavailableError,
     UsernameTakenError,
     UserNotFoundError,
     VersionConflictError,
 )
+from tests.fakes.principals import granted
 from tests.identity.conftest import PASSWORD, World
 
 TANAKA = Username("tanaka")
-NO_SOURCES = SelectedSources(frozenset())
+NO_SOURCES = granted()
 
 
 def create(world: World, username: str = "tanaka"):
@@ -170,36 +170,3 @@ def test_an_unknown_user_is_not_found(world: World) -> None:
         world.services.users.set_temporary_password(
             TANAKA, password="temporary-password", acting_username="admin"
         )
-
-
-def test_a_reregistered_source_is_removed_from_every_user(world: World) -> None:
-    world.add_user("tanaka", source_access=SelectedSources(frozenset({"hr", "dev"})))
-    world.add_user("suzuki", source_access=SelectedSources(frozenset({"dev"})))
-    world.add_user("admin", source_access=AllSources())
-
-    world.services.users.remove_source_from_all_users("hr")
-
-    assert world.store.calls[0] == "refresh_users"
-    assert world.user("tanaka").source_access == SelectedSources(frozenset({"dev"}))
-    assert world.user("suzuki").source_access == SelectedSources(frozenset({"dev"}))
-    assert world.user("admin").source_access == AllSources()
-    assert world.store.calls.count("update_user") == 1
-
-
-def test_a_removal_keeps_a_concurrent_change(world: World) -> None:
-    record = world.add_user("tanaka", source_access=SelectedSources(frozenset({"hr"})))
-    edited = dataclasses.replace(record, source_access=SelectedSources(frozenset({"hr", "new"})))
-    world.store.before_update.append(lambda: world.store.put_user(edited))
-
-    world.services.users.remove_source_from_all_users("hr")
-
-    assert world.user("tanaka").source_access == SelectedSources(frozenset({"new"}))
-
-
-@pytest.mark.parametrize("operation", ["refresh_users", "list_users", "update_user"])
-def test_a_removal_that_fails_is_reported(world: World, operation: str) -> None:
-    world.add_user("tanaka", source_access=SelectedSources(frozenset({"hr"})))
-    world.store.failing.add(operation)
-
-    with pytest.raises(StoreUnavailableError):
-        world.services.users.remove_source_from_all_users("hr")

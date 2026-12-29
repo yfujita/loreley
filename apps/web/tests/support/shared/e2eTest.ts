@@ -18,14 +18,25 @@ async function mockCurrentUser(page: Page): Promise<void> {
   )
 }
 
-/** E2E 用の `test`。モックしていない `/api/` への要求があれば、テストを失敗させる(E 10.2)。 */
-export const test = base.extend({
+/** API の捕捉と `me` の既定を置いてから渡し、終わりに未モックの要求がないことを確かめる。 */
+async function useGuardedPage(page: Page, use: (page: Page) => Promise<void>): Promise<void> {
+  const guard = await guardUnmockedApi(page)
+  await mockCurrentUser(page)
+
+  await use(page)
+
+  guard.assertNone()
+}
+
+/**
+ * E2E 用の `test`。モックしていない `/api/` への要求があれば、テストを失敗させる(E 10.2)。
+ * `otherPage` は、同じ context の別のタブ(Cookie と `BroadcastChannel` を共有する)。
+ */
+export const test = base.extend<{ otherPage: Page }>({
   page: async ({ page }, use) => {
-    const guard = await guardUnmockedApi(page)
-    await mockCurrentUser(page)
-
-    await use(page)
-
-    guard.assertNone()
+    await useGuardedPage(page, use)
+  },
+  otherPage: async ({ context }, use) => {
+    await useGuardedPage(await context.newPage(), use)
   },
 })

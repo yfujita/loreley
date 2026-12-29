@@ -1,9 +1,13 @@
 """ユーザー管理(EP-16〜20)。入力の値の検証と、`identity` の呼び出し。
 
 パスワードのハッシュを計算する操作は `password_hash` の枠、ほかは `auth` の枠で呼ぶ。
+
+閲覧範囲の API の形は `source_id` の列挙だけ。保存するときは、サーバーが現在の
+`registration_id` を読んで結び付け(クライアントからは受けない)、応答には、いまも一致する
+`source_id` だけを載せる。
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 
 from loreley_api.admin.base.codes import Reason, SourceAccessMode
@@ -29,9 +33,10 @@ from loreley_api.admin.schemas.users import (
 from loreley_api.common.access import (
     MAX_SELECTED_SOURCES,
     AllSources,
+    GrantedSourceAccess,
+    GrantedSources,
     Role,
-    SelectedSources,
-    SourceAccess,
+    SourceGrant,
 )
 from loreley_api.common.concurrency import (
     CATEGORY_AUTH,
@@ -66,11 +71,12 @@ class UserManagementService:
 
     async def list_users(self) -> UserListResponse:
         accounts = await self._call(CATEGORY_AUTH, self._users.list_users)
-        return UserListResponse(items=[_user_of(account) for account in accounts])
+        registrations = await self._fetch_granted_registrations(accounts)
+        return UserListResponse(items=[_user_of(account, registrations) for account in accounts])
 
     async def get_user(self, username: Username) -> User:
         account = await self._call(CATEGORY_AUTH, partial(self._users.get_user, username))
-        return _user_of(account)
+        return _user_of(account, await self._fetch_granted_registrations([account]))
 
     async def create_user(self, body: CreateUserBody) -> User:
         violations: list[FieldViolation] = []
@@ -81,7 +87,8 @@ class UserManagementService:
             violations.append(FieldViolation("username", Reason.UNSUPPORTED))
         violations += _password_violations(body.password, username=body.username)
         violations += _role_violations(body.role)
-        violations += await self._source_access_violations(body.source_access)
+        access_violations, registrations = await self._check_source_access(body.source_access)
+        violations += access_violations
         # 形の合わないユーザー名は違反を足しているが、型の絞り込みのため条件に含める。
         if violations or username is None:
             raise invalid_request(violations)
@@ -93,16 +100,18 @@ class UserManagementService:
                 username,
                 password=body.password,
                 role=Role(body.role),
-                source_access=_source_access_of(body.source_access),
+                source_access=_granted_access_of(body.source_access, registrations),
             ),
         )
-        return _user_of(account)
+        # 読み直さない: 作成の後に 503 を返すと、やり直しが `username_taken` になる。
+        return _user_of(account, registrations)
 
     async def update_user(
         self, username: Username, body: UpdateUserBody, *, acting_username: str
     ) -> User:
         violations = _role_violations(body.role)
-        violations += await self._source_access_violations(body.source_access)
+        access_violations, registrations = await self._check_source_access(body.source_access)
+        violations += access_violations
         expected_version = DocumentVersion.parse(body.version)
         if expected_version is None:
             violations.append(FieldViolation("version", Reason.FORMAT))
@@ -117,11 +126,11 @@ class UserManagementService:
                 acting_username=acting_username,
                 role=Role(body.role),
                 enabled=body.enabled,
-                source_access=_source_access_of(body.source_access),
+                source_access=_granted_access_of(body.source_access, registrations),
                 expected_version=expected_version,
             ),
         )
-        return _user_of(account)
+        return _user_of(account, registrations)
 
     async def set_password(
         self, username: Username, body: SetUserPasswordBody, *, acting_username: str
@@ -139,48 +148,52 @@ class UserManagementService:
                 acting_username=acting_username,
             ),
         )
-        return _user_of(account)
+        return _user_of(account, await self._fetch_granted_registrations([account]))
 
-    async def _source_access_violations(self, access: SourceAccessBody) -> list[FieldViolation]:
+    async def _check_source_access(
+        self, access: SourceAccessBody
+    ) -> tuple[list[FieldViolation], dict[str, str]]:
+        """違反と、指定されたデータソースの現在の `registration_id`。
+
+        違反がなければ、指定された `source_id` はすべて 2 つ目に含まれる。
+        """
         violations: list[FieldViolation] = []
         if access.mode not in SourceAccessMode:
             violations.append(FieldViolation("source_access.mode", Reason.UNSUPPORTED))
+        registrations: dict[str, str] = {}
         # 件数などの違反があるときは、1 件ずつの検査(データソースの読み取り)をしない。
         if len(access.source_ids) > MAX_SELECTED_SOURCES:
             violations.append(FieldViolation("source_access.source_ids", Reason.RANGE))
         elif access.mode == SourceAccessMode.ALL and access.source_ids:
             violations.append(FieldViolation("source_access.source_ids", Reason.EXCLUSIVE))
         else:
-            violations += await self._source_id_violations(access.source_ids)
-        return violations
+            registrations = await self._fetch_registrations(
+                source_id
+                for source_id in access.source_ids
+                if SOURCE_ID_PATTERN.fullmatch(source_id)
+            )
+            violations += _source_id_violations(access.source_ids, registrations)
+        return violations, registrations
 
-    async def _source_id_violations(self, source_ids: Sequence[str]) -> list[FieldViolation]:
-        """形式の違反と、重複・未登録の違反。"""
-        existing_ids = await self._find_existing_sources(
-            [source_id for source_id in source_ids if SOURCE_ID_PATTERN.fullmatch(source_id)]
+    async def _fetch_granted_registrations(self, accounts: Sequence[UserAccount]) -> dict[str, str]:
+        return await self._fetch_registrations(
+            grant.source_id
+            for account in accounts
+            if isinstance(account.source_access, GrantedSources)
+            for grant in account.source_access.grants
         )
-        violations: list[FieldViolation] = []
-        seen_ids: set[str] = set()
-        for index, source_id in enumerate(source_ids):
-            field = f"source_access.source_ids[{index}]"
-            if SOURCE_ID_PATTERN.fullmatch(source_id) is None:
-                violations.append(FieldViolation(field, Reason.FORMAT))
-            elif source_id in seen_ids or source_id not in existing_ids:
-                violations.append(FieldViolation(field, Reason.UNSUPPORTED))
-            seen_ids.add(source_id)
-        return violations
 
-    async def _find_existing_sources(self, source_ids: Sequence[str]) -> set[str]:
-        results = await self._runner.run(
-            CATEGORY_OPENSEARCH, self._sources.check_existence, source_ids
+    async def _fetch_registrations(self, source_ids: Iterable[str]) -> dict[str, str]:
+        """存在するデータソースの現在の `registration_id`。読めなければ 503。"""
+        unique_ids = sorted(set(source_ids))
+        if not unique_ids:
+            return {}
+        result = await self._runner.run(
+            CATEGORY_OPENSEARCH, self._sources.get_registrations, unique_ids
         )
-        existing_ids: set[str] = set()
-        for source_id, result in results.items():
-            if isinstance(result, Failed):
-                raise unavailable()
-            if result.value is not None:
-                existing_ids.add(source_id)
-        return existing_ids
+        if isinstance(result, Failed):
+            raise unavailable()
+        return result.value
 
     async def _call[T](self, category: str, operation: Callable[[], T]) -> T:
         """`identity` の操作を呼び、失敗を Admin API のエラーにする。"""
@@ -198,6 +211,22 @@ class UserManagementService:
             raise unavailable() from None
 
 
+def _source_id_violations(
+    source_ids: Sequence[str], registrations: Mapping[str, str]
+) -> list[FieldViolation]:
+    """形式の違反と、重複・未登録の違反。"""
+    violations: list[FieldViolation] = []
+    seen_ids: set[str] = set()
+    for index, source_id in enumerate(source_ids):
+        field = f"source_access.source_ids[{index}]"
+        if SOURCE_ID_PATTERN.fullmatch(source_id) is None:
+            violations.append(FieldViolation(field, Reason.FORMAT))
+        elif source_id in seen_ids or source_id not in registrations:
+            violations.append(FieldViolation(field, Reason.UNSUPPORTED))
+        seen_ids.add(source_id)
+    return violations
+
+
 def _password_violations(password: str, *, username: str) -> list[FieldViolation]:
     return [
         FieldViolation("password", Reason(violation))
@@ -209,20 +238,27 @@ def _role_violations(role: str) -> list[FieldViolation]:
     return [] if role in Role else [FieldViolation("role", Reason.UNSUPPORTED)]
 
 
-def _source_access_of(access: SourceAccessBody) -> SourceAccess:
-    """検証済みの指定を、閲覧範囲の型にする。"""
+def _granted_access_of(
+    access: SourceAccessBody, registrations: Mapping[str, str]
+) -> GrantedSourceAccess:
+    """検証済みの指定を、現在の `registration_id` に結び付けた権限にする。"""
     if access.mode == SourceAccessMode.ALL:
         return AllSources()
-    return SelectedSources(frozenset(access.source_ids))
+    return GrantedSources(
+        frozenset(
+            SourceGrant(source_id, registrations[source_id]) for source_id in access.source_ids
+        )
+    )
 
 
-def _user_of(account: UserAccount) -> User:
+def _user_of(account: UserAccount, registrations: Mapping[str, str]) -> User:
     match account.source_access:
         case AllSources():
             source_access = UserSourceAccess(mode=SourceAccessMode.ALL, source_ids=[])
-        case SelectedSources(source_ids):
+        case GrantedSources() as granted:
             source_access = UserSourceAccess(
-                mode=SourceAccessMode.SELECTED, source_ids=sorted(source_ids)
+                mode=SourceAccessMode.SELECTED,
+                source_ids=sorted(granted.effective(registrations).source_ids),
             )
     return User(
         username=account.username,

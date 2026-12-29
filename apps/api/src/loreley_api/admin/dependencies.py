@@ -108,7 +108,6 @@ def build_admin_dependencies(
             relay=relay,
             sources=readers.sources,
             jobs=readers.jobs,
-            users=users,
             runner=runner,
         ),
         crawl_commands=CrawlCommandService(crawler=crawler, relay=relay),

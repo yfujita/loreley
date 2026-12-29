@@ -1,7 +1,7 @@
 # 認証・認可 設計書 v0.1
 
 - 版: v0.1
-- 更新日: 2026-12-29
+- 更新日: 2026-12-30(PR #170 のレビューを受けて、再登録と閲覧権限の方式を 3.3 に改めた)
 - 前版: なし(新規)
 - 状態: 実装済み(17 章の「未決」のうち、nginx の 302・503 と `action.auto_create_index` は結合テストで確認した)。タスク `20261229_add_auth_foundation`(GitHub Issue #166)
 - 位置づけ: 認証・認可の契約(API・保存形式・設定・nginx・画面の機能)と処理方式の正本。既存の設計書と食い違うところは、15 章の表のとおり本書を正とする
@@ -66,24 +66,34 @@ api ── OpenSearch: loreley-users, loreley-sessions, loreley-sources …
 
 ### 3.2 閲覧範囲(D3)
 
-利用者の文書に、`source_access_mode` と `source_ids` を持つ。
+利用者の文書に、`source_access_mode` と `source_grants`(`source_id` と、付与した時点の `registration_id` の組。3.3)を持つ。
 
 | `mode` | 意味 |
 | --- | --- |
 | `all` | 全データソース。あとから登録されたものも含む |
-| `selected` | `source_ids` に列挙したものだけ。空なら何も見えない |
+| `selected` | `source_grants` のうち有効なもの(3.3)だけ。空なら何も見えない |
 
 - 新規ユーザーの既定は `selected` + 空(確定。権限なしを全件許可にしない)。どの利用者にも付いていないデータソースは、`all` の利用者だけに見える。
 - **保存先を利用者側にする理由**: 認証で利用者の文書を必ずリアルタイム GET するので、追加の読み取りなしに、refresh を待たず最新の権限で判定できる。Issue の第一候補(`loreley-sources` への追加)は採らない。(a) 利用者から見える一覧を得るには検索が要り、refresh 待ちに依存する。(b) `loreley-sources` に書くのは Crawler だけで、更新は全置換である(事実。`apps/crawler/src/loreley_crawler/sources/records.py` の `build_body`)ため、権限が設定更新で消える。
 - **グループを作らない理由**: 「全員に見せる」は `all`、「一部だけ」は列挙で表せ、完了条件の「異なる閲覧権限を持つユーザー間の出し分け」を満たす。人数が増えて列挙が負担になったら、利用者に `group_ids` を足し、閲覧範囲を求める 1 か所(5.3 の手順 6)で和集合を取れば拡張できる。
 
-### 3.3 データソースの削除と再登録
+### 3.3 データソースの削除と再登録(D21)
 
-同じ `source_id` を再登録したとき、削除前の権限が生き返るのを防ぐ。`POST /api/admin/v1/sources`(EP-03)は、Crawler に中継する前に次を行う。
+同じ `source_id` を削除して登録し直しても、削除前の権限は効かない。権限を `source_id` だけでなく、データソースの 1 回の登録を表す値にも結び付ける。
 
-1. `loreley-sources` を ID で `status` も含めて読む(`mget`。リアルタイム)。設定があり `deleting` でなければ、何もせず中継する。
-2. なければ(または `deleting` なら。読んだ直後に削除が終わると、中継した登録が新規になるため)、`loreley-users` を refresh し、`source_ids` にその ID を持つ利用者から取り除く(7.4 の条件付き更新)。
-3. 1・2 が失敗したら 503 `unavailable` で、Crawler には中継しない。
+| 項目 | 内容 |
+| --- | --- |
+| `registration_id` | `loreley-sources` の文書に持つ乱数(16 バイトの 16 進)。**Crawler が新規に登録するたびに作る**。同じ内容の再送(200)・更新・`deleting` への変更では変えない |
+| 導入前のデータソース | `registration_id` を持たない。固定の空値として扱う。更新しても足さない。削除して登録し直すと必ず非空になるので、空値に付けた権限は引き継がれない |
+| 権限の保存 | 利用者の文書の `source_grants`。`{source_id, registration_id}` の列挙 |
+| 有効な権限 | データソースが存在し、現在の `registration_id` が付与時の値と一致するもの。読めない値(文字列でない)はどれにも一致しない |
+| 判定 | 要求のたびに `loreley-sources` を ID で読む(`mget`。refresh を待たない)。1 件でも読めなければ 503 `unavailable`(許可にしない) |
+| 使う場所 | Search API の全経路(12 章)と、EP-16〜20 の応答(7.2) |
+
+- データソースの登録(EP-03)は、利用者の文書に触らない。効かなくなった組は利用者の文書に残るが、害はなく、その利用者を次に EP-19 で保存すると消える。
+- 採らなかった案: 登録の前に、利用者の閲覧範囲からその ID を取り除く。状態の確認・除去・登録が不可分でないため、(a) 登録済みと読んだ後に削除が完了すると、権限が残ったまま同じ ID が新規に登録される。(b) 削除中に管理者が付け直した権限が、再登録の後も残る。
+
+**残る制約**: 管理者がユーザー編集画面を開いた後にデータソースが登録し直され、そのまま保存すると、権限は新しいデータソースに付く。API は `source_id` だけを受け、保存時点の `registration_id` に結び付けるためである(クライアントからは受けない)。同じ ID を別の内容に使い回すときは、登録し直した後で利用者の閲覧範囲を確かめる。
 
 ## 4. 保存形式(OpenSearch)
 
@@ -99,7 +109,7 @@ api ── OpenSearch: loreley-users, loreley-sessions, loreley-sources …
 | `enabled` | boolean | 無効なら、ログインも既存の資格情報も使えない |
 | `password_change_required` | boolean | 要変更 |
 | `source_access_mode` | keyword | `all` / `selected` |
-| `source_ids` | keyword | `selected` のときの列挙。`all` なら空配列 |
+| `source_grants` | `source_id`(keyword)と `registration_id`(keyword)の組の配列 | `selected` のときの権限(3.3)。`all` なら空配列 |
 | `auth_version` | keyword | 乱数 16 バイトの 16 進。変えると、その利用者の全資格情報が無効になる |
 | `created_at` / `updated_at` | date | UTC。形式は既存の `common/timestamps.py` に従う |
 
@@ -143,6 +153,10 @@ api ── OpenSearch: loreley-users, loreley-sessions, loreley-sources …
 
 - `infrastructure` のモジュールは互いに import できない(R6。事実。`dependency_rules.py`)。`auth_store` は `infrastructure.opensearch` を使わず、自分の設定型 `AuthStoreConfig`(URL・認証・証明書の検証・CA のパス・2 つの索引名)を持つ。値は `config.py` が詰め、CA のパスは既存の `resolve_ca_certs` の結果を `main.py` が渡す。
 - 通信の例外は `auth_store` の中で固定の失敗に変え、外に漏らさない。
+
+### 4.4 `loreley-sources` に足す項目
+
+`registration_id`(keyword。3.3)を足す。書くのは今までどおり Crawler だけで、`api` は読むだけである。既存の索引には、`opensearch-init` が `extend_mapping` で項目を足す。
 
 ## 5. 認証
 
@@ -194,7 +208,7 @@ api ── OpenSearch: loreley-users, loreley-sessions, loreley-sources …
 | `username` | 文字列 |
 | `role` | 列挙 `Role`(`admin`・`user`) |
 | `password_change_required` | 真偽値 |
-| `source_access` | `AllSources`(項目なし)か `SelectedSources`(`source_ids: frozenset[str]`)。`None` は使わない |
+| `source_access` | `AllSources`(項目なし)か `GrantedSources`(保存された `source_id`・`registration_id` の組)。`None` は使わない。絞り込みに使う `SelectedSources`(有効な `source_ids`)には、Search API が現在の値と照合して変える(12.1) |
 
 トークン・そのハッシュ・`auth_version` は `Principal` に入れない。それらが要る Auth API(AU-02・04〜07)は、`Principal` とセッションの文書 ID を組にした別の型を、Auth API の中だけで使う。
 
@@ -369,6 +383,8 @@ Admin API の guard(`admin` だけ)の下に置く。Admin の OpenAPI と型生
 ```
 
 - `version` は `{_seq_no}.{_primary_term}`。クライアントは中身を解釈しない。
+- `source_access.source_ids` は、応答では**有効な権限だけ**(3.3)。削除された、または登録し直されたデータソースは現れない。保存(EP-17・19)では、サーバーが現在の `registration_id` を読んで結び付ける。API の形に `registration_id` は出ない。
+- このため、EP-16・18・20 も `loreley-sources` を読み、失敗は 503 になる。
 - 入力の違反は 6.4。データソースの存在は、`loreley-sources` を ID で読んで確かめる。
 
 ### 7.3 エラー
@@ -390,7 +406,6 @@ Admin API の guard(`admin` だけ)の下に置く。Admin の OpenAPI と型生
 | --- | --- |
 | EP-19 | 再試行しない。409 `version_conflict` |
 | EP-20 | 読み直して書き直す(管理者の再設定を優先する) |
-| 3.3 の権限の除去 | 読み直し、`source_ids` だけを変えて書き直す |
 | AU-04 | 読み直し、**`auth_version` が現在のパスワードの照合に使った文書の値と違うか、`enabled=false` なら、書かずに中止して 401 `unauthenticated`**。同じなら(ロール・閲覧範囲だけの変更)、読み直した文書にハッシュ・`auth_version`・要変更だけを反映して書き直す |
 
 再試行は最大 5 回で、解けなければ 503。AU-04 の中止は、照合の後に入った管理者の再設定・無効化を、古いパスワードを知る人の変更で上書きしないため。
@@ -547,13 +562,17 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 | API トークン | `/account/tokens` | 一覧・発行・削除(確認あり)。発行直後だけトークンと Claude Code の登録コマンドを表示し、コピーできる。閉じると二度と出ない |
 | ユーザー一覧(U1) | `/admin/users` | ナビの新しいグループ「管理」。ユーザー名・ロール・状態(有効・無効・初回変更待ち)・閲覧範囲(「すべて」か件数)・更新日時 |
 | ユーザー登録(U2) | `/admin/users/new` | ユーザー名・仮パスワード・ロール・閲覧範囲 |
-| ユーザー編集(U3) | `/admin/users/{username}` | ロール・有効・閲覧範囲。閲覧範囲はデータソースの一覧(EP-01)から選ぶ。一覧にない保存済みの ID は、保存時に外れることを示す。仮パスワードの設定は別のダイアログ。自分のロール・有効・仮パスワードは操作できない。`version_conflict` は読み直しを促す |
+| ユーザー編集(U3) | `/admin/users/{username}` | ロール・有効・閲覧範囲。閲覧範囲はデータソースの一覧(EP-01)から選ぶ。一覧にない保存済みの ID は、保存時に外れることを示す(API は有効な権限だけを返すので、削除されたデータソースは通常ここに現れない。7.2)。仮パスワードの設定は別のダイアログ。自分のロール・有効・仮パスワードは操作できない。`version_conflict` は読み直しを促す |
 
 共通:
 
 - **利用者メニュー**(`shared/ui/UserMenu.vue`): 3 つの View と、`/account/` の通常の画面(ログインと要変更のときを除く)に置く。ユーザー名、管理画面(**`admin` のときだけ**。確定)、検索画面(Admin View だけ)、API トークン、パスワード変更、ログアウト。`shared/api/currentUser.ts` が `me` を読む。Auth API のクライアントは、`shared/api/chatStatus.ts` と同じ形の手書きにする。
 - ログアウトは、成功したらページごと `/account/login` に移り、メモリ上の検索結果と会話を消す。503 なら画面に残って失敗を示す。
 - 4 つのアプリ(`App.vue`)は、起動時に 1 回、「戻る」で画面がメモリごと復元(bfcache)されたら読み直す登録をする(`shared/lib/pageNavigation.ts`)。ログアウトの後に、別の画面の履歴から前の利用者の内容が現れないようにするため。
+- **別のタブで利用者が替わったとき**(`shared/api/tabUser.ts`・`currentUser.ts`): Cookie は全タブで共通なので、前の利用者の会話・検索結果が残ったまま、新しい利用者の要求が出ることを防ぐ。ログイン画面を除く全画面が対象。
+  - 各タブは、最初に読めた利用者名を持つ。ログイン・パスワード変更・ログアウトに成功したタブは、`BroadcastChannel`(`loreley-session`)で同じ Origin の全タブに知らせる。ログアウトか、別の利用者名(利用者が未確定なら全部)のログインを受けたタブは、本文を隠してから読み直す。同じ利用者の再ログインでは何もしない。
+  - 通知は取りこぼすことがある(ログインの応答が途中で失われた場合など)ので、タブが再び表示されたときに `me` を読み直して比べる(401・要変更は、下の既存の遷移)。
+  - Chat は、前の会話の履歴を付ける送信の直前にも `me` で確かめる。違えば送らずに読み直し、確かめられなければ送らずに失敗にする。
 - **API の 401・403 の扱い**(`shared/api/authRedirect.ts`。Admin・Search・Chat と、手書きの Auth API の各クライアントから呼ぶ。**例外はログイン画面の `me` だけ**で、401 ならフォームを出す。変更画面とトークン画面の `me` は移る): 401 `unauthenticated` は `/account/login?next=…`、403 `password_change_required` は `/account/password?next=…` へページごと移る。それ以外の 403 は通常のエラーとして表示する。Admin の書き込み中も同じ(401 は処理の前に返るので、結果不明にはならない)。
 - Search・Chat の「データソースなし」の文言は、「閲覧できるデータソースがありません。必要なら管理者に依頼してください」に変える。データソースが未登録の場合と区別しない。
 
@@ -562,6 +581,8 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 ### 12.1 規則
 
 有効な対象 = 閲覧範囲 ∩ 要求の `source_ids`(省略時は閲覧範囲の全体)。確定(積集合)。
+
+`selected` の閲覧範囲は、保存された権限のうち現在の `registration_id` に一致するもの(3.3)。要求ごとに `loreley-sources` を `mget` で読んで求め、判定が要る ID(SEP-01 は要求の `source_ids`、SEP-02 は文書の `source_id`)だけを読む。読めなければ 503。`all` は読まない。
 
 | 閲覧範囲 | 要求 | フィルター |
 | --- | --- | --- |
@@ -580,8 +601,8 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 | 経路 | 対応 |
 | --- | --- |
 | SEP-01 `GET /documents` | 上のフィルターを `bool.filter` に入れる。`total`・ハイライト・ページ送りも対象の中だけになる |
-| SEP-02 `GET /documents/{document_id}` | 取得後、本文を整形する前に `source_id` を確かめる。範囲外は 404 `document_not_found`(存在しない場合と同じ応答) |
-| SEP-03 `GET /sources` | 設定の一覧を読んだ直後に絞る。件数とジョブは、残ったものだけを読む |
+| SEP-02 `GET /documents/{document_id}` | 取得後、本文を整形する前に `source_id` と `registration_id` を確かめる(文書を読んだ後に照合するので、間に登録し直されても古い権限では返さない)。範囲外は 404 `document_not_found`(存在しない場合と同じ応答) |
+| SEP-03 `GET /sources` | 設定の一覧を読んだ直後に絞る(一覧は検索なので、照合は別に `mget` で行う)。件数とジョブは、残ったものだけを読む |
 | OpenAPI JSON・未定義のパス | guard の下(ログイン必須) |
 
 ほかに検索・件数・候補を返す経路はない。Admin API の文書一覧(EP-11)などは `admin` だけが使う。
@@ -595,7 +616,7 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 - **利用者の資格情報をそのまま渡す**。`chat` は Cookie のセッショントークンを `Authorization: Bearer` に載せて `mcp` を呼び、`mcp` は受け取った値を Search API にそのまま送る。判定は Search API の 1 か所で行われ、失効・権限変更が回答の途中でも効く。
 - 採らなかった案: (a) 共有のサービス用の鍵 + 利用者名のヘッダー。鍵を持つ側が誰にでもなれる。(b) 短命の代理トークンの発行。Auth API と失効の管理が増える。`chat` と `mcp` は同じ運用者の内部コンテナなので、下のリスクを受け入れて単純さを取る。
 - セッショントークンが `chat`・`mcp` のメモリを通る。ログ・例外・LLM への入力に載せない。
-- **受け入れるリスク**: 管理者が Chat を使うと、管理操作のできる資格情報が `chat` と `mcp` を通る。Admin API は Bearer を受けないが、これは通常の経路での取り違えを防ぐだけである。`chat` か `mcp` が侵害されると、受け取った値を `Cookie` に載せ、`Origin` を偽って、`api` の Admin API を直接呼べる。影響は、侵害の間に Chat を使った利用者の権限で、セッションの期限(12 時間)かログアウトまで。気になる運用では、管理者が Chat 用に `user` の利用者を別に持つ。外部の MCP クライアントの API トークンは、Admin API では Cookie に載せても使えない(5.3 の手順 4)ので、このリスクに当たらない。
+- **受け入れるリスク**: 管理者が Chat を使うと、管理操作のできる資格情報が `chat` と `mcp` を通る。Admin API は Bearer を受けないが、これは通常の経路での取り違えを防ぐだけである。`chat` か `mcp` が侵害されると、受け取った値を `Cookie` に載せ、`Origin` を偽って、`api` の Admin API を直接呼べる。Admin API を通した影響は、侵害の間に Chat を使った利用者の権限で、セッションの期限(12 時間)かログアウトまで。**ただし影響の全体はこれに限らない**。compose は全コンテナが同じネットワークで、OpenSearch の Security Plugin は無効なので、`chat`・`mcp`・`web` のどれが侵害されても、利用者の資格情報なしで OpenSearch を直接読み書きできる(利用者とセッションの索引を含む)。ネットワーク分離と検索専用の代理トークンは Issue #171 で扱う。社内公開の前に対応する。気になる運用では、管理者が Chat 用に `user` の利用者を別に持つ。外部の MCP クライアントの API トークンは、Admin API では Cookie に載せても使えない(5.3 の手順 4)ので、このリスクに当たらない。
 
 ### 13.2 `mcp`
 
@@ -643,7 +664,7 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 | `identity/`(新) | HTTP に依存しない業務: パスワード、トークン、資格情報の検証、試行制限、利用者の更新、初期管理者と掃除 | `common`、`infrastructure.auth_store` の Protocol |
 | `infrastructure/auth_store/`(新) | 2 つの索引の読み書き。`opensearchpy` を使う。書き込みができる唯一の場所で、対象は 2 つの索引だけ | `common` |
 | `auth/`(新。機能パッケージ) | Auth API のサブアプリと guard の ASGI の層 | `identity`・`common` |
-| `admin/` | EP-16〜20、EP-03 の前処理(3.3) | 加えて `identity` |
+| `admin/` | EP-16〜20(権限と `registration_id` の結び付けを含む。7.2) | 加えて `identity` |
 | `search/` | 閲覧範囲の受け取りとフィルター | 変更なし(型は `common`) |
 | `server/` | `SubAppMount` に任意の `guard` を足す。共通の middleware の内側に置く(503 などにも `no-store` とアクセスログが付く) | 変更なし(`auth` を知らない) |
 | `main.py` | 組み立て、背景のスレッドの開始と停止 | |
@@ -688,7 +709,7 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 | 更新の競合 | 単体 | AU-04 の照合の後に EP-20・無効化が入ると、401 で、管理者の設定が残る。EP-19 が入ったときは両方の変更が残る。AU-01 の照合の後に EP-20 が入ると、発行されたセッションは無効 |
 | 索引と ID | 単体 + 結合(`api`) | 文書なしは 401、索引なしは 503。実行中に索引を消しても自動作成されない(最後に実行し、索引を戻す)。`..`・`a/b`・大文字のユーザー名で OpenSearch を呼ばない |
 | Cookie | 単体 | 2 つの構成の名前と属性、削除時の一致。`api` と `chat` の両方 |
-| 再登録 | 結合(`api`) | 削除して同じ ID で登録し直すと、以前の権限が戻らない |
+| 再登録 | 単体 + 結合(`api`・`crawler`) | 削除して同じ ID で登録し直すと、以前の権限が戻らない。3.3 の (a)・(b) の順序でも戻らない。`registration_id` は再送・更新で変わらず、新規の登録で変わる。読めないときは 503 |
 | MCP | 結合(`mcp`) | Bearer なしは 401。2 人の利用者を同時に呼んでも結果が混ざらない。`/mcp/` と未定義のパスも Bearer なしは 401 で、`/healthz` だけ 200。無効なトークンは Tool エラー。1 人が上限に達しても別のトークンは成功する。負荷の実測(`test_80_load.py`)を、複数のトークンでもやり直す |
 | Chat | 結合(`chat`) | 未ログインは 401 で、LLM のスタブに要求が届かない。範囲外の文書が回答・出典・LLM への入力に出ない。回答の途中の失効。逐次配信が続くこと |
 | nginx | 結合(`api`) | 10.1 の表の全行(`web` は起動済み)。`/healthz`。4 つの View の HTML に `frame-ancestors 'none'`。`api` 停止時に View が 503 で、HTML もアセットも返さない。`next` に `?`・`&` を含む URL |
@@ -706,7 +727,8 @@ compose の `LORELEY_INITIAL_ADMIN_PASSWORD` → `api` の `LORELEY_API_INITIAL_
 | 同 2.3 | OpenSearch・Indexer を 127.0.0.1 に公開 | 9.2(公開しない) |
 | 同 5.2 | 共通のエラー `code` | `unauthenticated`・`forbidden`・`password_change_required`・`origin_not_allowed`・`setup_incomplete` を足す |
 | admin-api v0.7 / v0.8 EP-13 | `web` は `/admin/` の 200 で判定 | `/healthz` に変える |
-| 同 EP-03・EP-15 | 登録は中継だけ。中継は到達できる人が使える | 3.3 の前処理を足す。`admin` だけ |
+| 同 EP-03・EP-15 | 登録は中継だけ。中継は到達できる人が使える | EP-03 は中継だけのまま。どちらも `admin` だけ |
+| crawler-architecture v0.6 3.1・3.2 | `loreley-sources` の項目 | `registration_id` を足す(3.3・4.4)。Crawler の API の応答には含めない |
 | search-api v0.2 1 章(範囲外)、SAPI-K-17 | 認証・認可は範囲外 | 12 章を足す。応答の形は変えないが、`selected` の利用者の `score` は `null` になる |
 | mcp-server-architecture v0.3 4.3(MCP-P-26。確定(G1)) | 回数はプロセス全体で毎秒 2 回・連続 10 回。`chat` と外部のエージェントで共有。認証を入れるときに見直す | 13.2。値はトークンごとに移し、全体の上限を別に置く。同時 4 件は変えない |
 | mcp-server v0.2 MCP-K-4、mcp-server-architecture v0.3 5.3 | 認証しない。Search API への受け渡しは未決 | 13.2 |
@@ -741,8 +763,9 @@ OpenSearch の停止中は、guard が資格情報を確かめられないため
 | D18 | Chat → MCP → Search は、利用者の資格情報をそのまま渡す | 判定を 1 か所にし、失効がすぐ効く |
 | D19 | `mcp` の回数制限をトークンごとにし、全体の上限を別に置く | 1 人の連続呼び出しで、ほかの利用者を止めない |
 | D20 | `selected` の利用者には `score` を返さない(`null`) | 許可外の文書の語の有無を推測させない |
+| D21 | 閲覧権限を `source_id` と `registration_id` の組で持ち、判定のたびに照合する | 削除・再登録・権限の変更がどの順で重なっても、古い権限が新しいデータソースに効かない。排他の仕組みを足さずに済む |
 
-本人のパスワード変更で API トークンも無効になること(5.7)、データソースの再登録時に古い権限を消すこと(3.3)、ユーザー名 `new` の予約(4.1)、2 つの索引の自動作成の禁止(4.3)、`chat`・`mcp` の侵害時のリスクの受け入れ(13.1)も、本書で決めた。
+本人のパスワード変更で API トークンも無効になること(5.7)、ユーザー名 `new` の予約(4.1)、2 つの索引の自動作成の禁止(4.3)、`chat`・`mcp` の侵害時のリスクの受け入れ(13.1)も、本書で決めた。
 
 ## 17. 未決・提案
 
@@ -765,7 +788,7 @@ OpenSearch の停止中は、guard が資格情報を確かめられないため
 | 1 | 土台: スキーマと init、`auth_store`、`identity`、設定、依存ルール | `infra/opensearch`、`apps/api`(`identity`・`infrastructure/auth_store`・`config.py`・`common/concurrency.py`) | — |
 | 2a | Auth API と guard、`server`・`main` の組み立て、背景のスレッド | `apps/api`(`auth`・`server`・`main.py`) | 1 |
 | 2b | Search の認可 | `apps/api/src/loreley_api/search` | 1 |
-| 2c | EP-16〜20、EP-03 の前処理、EP-13 の確認先、OpenAPI の書き出しと型生成 | `apps/api/src/loreley_api/admin`、`apps/web/openapi`・生成物 | 1 |
+| 2c | EP-16〜20、EP-13 の確認先、OpenAPI の書き出しと型生成 | `apps/api/src/loreley_api/admin`、`apps/web/openapi`・生成物 | 1 |
 | 2d | `mcp` と `chat` の伝播と認証 | `apps/mcp`・`apps/chat` | なし(6・13 章の契約だけ) |
 | 2e | nginx、Dockerfile、エラーページ、`account` アプリ、利用者メニュー、401 の扱い | `apps/web`(`src/admin/features` を除く) | なし(6・10・11 章の契約だけ) |
 | 3a | Admin のユーザー画面 | `apps/web/src/admin` | 2c・2e |

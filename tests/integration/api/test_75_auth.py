@@ -36,6 +36,7 @@ from auth_support import (
 from support import (
     ADMIN_API_PREFIX,
     SEARCH_API_PREFIX,
+    SOURCES_INDEX,
     AdminApi,
     OpenSearchProbe,
     SourceDirectory,
@@ -75,6 +76,11 @@ def assert_api_token_revoked(token: str) -> None:
 
 def assert_api_token_usable(token: str) -> None:
     expect_json(fetch(SEARCH_SOURCES_PATH, bearer_headers(token)), 200)
+
+
+def listed_source_ids(user: UserSession) -> list[str]:
+    body = expect_json(user.get(SEARCH_SOURCES_PATH), 200)
+    return [item["source_id"] for item in body["items"]]
 
 
 def past_instant() -> str:
@@ -290,11 +296,19 @@ def test_registering_a_deleted_source_again_does_not_restore_permissions(
 ) -> None:
     source_id = source_directory.source_id
     register_source(api, source_directory)
-    username = user_admin.create(source_access=selected_sources([source_id]))["username"]
+    # SEP-03 の一覧は検索なので、登録の直後は refresh するまで出ない。
+    opensearch.refresh(SOURCES_INDEX)
+    user = user_admin.create_signed_in(source_access=selected_sources([source_id]))
+    assert listed_source_ids(user) == [source_id]
     accepted = expect_json(api.start_source_delete(source_id), 202)
     assert wait_for_job_terminal(api, accepted["job_id"])["status"] == "succeeded"
     wait_for_lock_released(opensearch, source_id)
 
     register_source(api, source_directory)
+    opensearch.refresh(SOURCES_INDEX)
 
-    assert user_admin.get(username)["source_access"] == selected_sources([])
+    assert listed_source_ids(user) == []
+    assert user_admin.get(user.username)["source_access"] == selected_sources([])
+    # 保存し直すと、新しい登録に付与される。
+    user_admin.update(user.username, source_access=selected_sources([source_id]))
+    assert listed_source_ids(user) == [source_id]

@@ -147,18 +147,48 @@ def test_get_never_leaks_an_exception(
     assert reader.get("a", None) == Failed("timeout", "store", "ConnectionTimeout")
 
 
-def test_check_existence_reads_all_the_ids_at_once_without_the_source(
+def test_get_registrations_reads_only_the_registration_ids_of_all_the_ids_at_once(
     reader: OpenSearchSourcesReader, fake_client: FakeOpenSearchClient
 ) -> None:
-    fake_client.script("mget", mget_response(mget_doc("a"), mget_doc("b", found=False)))
+    fake_client.script(
+        "mget",
+        mget_response(
+            mget_doc("new", {"registration_id": "r1"}),
+            mget_doc("legacy", {}),
+            mget_doc("broken", {"registration_id": 1}),
+            mget_doc("gone", found=False),
+        ),
+    )
 
-    assert reader.check_existence(["a", "b"]) == {"a": Ok(StoredRecord("a", {})), "b": Ok(None)}
+    result = reader.get_registrations(["new", "legacy", "broken", "gone"])
+
+    # 項目がない記録は空の値、読めない値と存在しないものはキーを持たない。
+    assert result == Ok({"new": "r1", "legacy": ""})
     [request] = fake_client.requests
-    assert (request.body, request.query_params) == ({"ids": ["a", "b"]}, {"_source": False})
+    assert request.body == {"ids": ["new", "legacy", "broken", "gone"]}
+    assert request.query_params == {"_source_includes": ["registration_id"]}
 
 
-def test_check_existence_of_no_ids_reads_nothing(
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(ConnectionTimeout("TIMEOUT", "x", None), id="whole-request"),
+        pytest.param(
+            mget_response(mget_doc("a", {}), {"_id": "b", "error": {"type": "x"}}),
+            id="one-document",
+        ),
+    ],
+)
+def test_get_registrations_fails_instead_of_answering_in_part(
+    reader: OpenSearchSourcesReader, fake_client: FakeOpenSearchClient, reply: object
+) -> None:
+    fake_client.script("mget", reply)
+
+    assert isinstance(reader.get_registrations(["a", "b"]), Failed)
+
+
+def test_get_registrations_of_no_ids_reads_nothing(
     reader: OpenSearchSourcesReader, fake_client: FakeOpenSearchClient
 ) -> None:
-    assert reader.check_existence([]) == {}
+    assert reader.get_registrations([]) == Ok({})
     assert fake_client.requests == []

@@ -35,9 +35,8 @@ from loreley_api.admin.schemas.common import JobAccepted, SourceSettings
 from loreley_api.admin.schemas.sources import RegisterSourceBody, UpdateSourceBody
 from loreley_api.admin.services.crawler_relay import CrawlerRelay, WithStatus
 from loreley_api.admin.services.crawler_responses import to_job_accepted, to_source_settings
-from loreley_api.common.concurrency import CATEGORY_AUTH, CATEGORY_OPENSEARCH, BlockingRunner
+from loreley_api.common.concurrency import CATEGORY_OPENSEARCH, BlockingRunner
 from loreley_api.common.results import Failed
-from loreley_api.identity import StoreUnavailableError, UserAdminService
 from loreley_api.infrastructure.crawler_client import CrawlerClient, CrawlerSourceSettings
 from loreley_api.infrastructure.opensearch import JobsReader, SourcesReader
 
@@ -57,20 +56,17 @@ class SourceCommandService:
         relay: CrawlerRelay,
         sources: SourcesReader,
         jobs: JobsReader,
-        users: UserAdminService,
         runner: BlockingRunner,
     ) -> None:
         self._crawler = crawler
         self._relay = relay
         self._sources = sources
         self._jobs = jobs
-        self._users = users
         self._runner = runner
 
     async def register(self, body: RegisterSourceBody) -> WithStatus[SourceSettings]:
         """EP-03。201(新規)または 200(同じ内容がすでに登録されていた)。"""
         valid = _validate_settings(body)
-        await self._revoke_permissions_left_on_new_registration(body.source_id)
         succeeded = await self._relay.send(
             CrawlerOperation.REGISTER_SOURCE,
             partial(
@@ -106,28 +102,6 @@ class SourceCommandService:
         if accepted is None:
             raise crawler_error()  # 受け付けたかもしれない(B 10.2)
         return accepted
-
-    async def _revoke_permissions_left_on_new_registration(self, source_id: str) -> None:
-        """未登録か削除中の `source_id` を登録する前に、利用者の閲覧範囲からその ID を取り除く。
-
-        同じ ID の再登録で、削除前の閲覧権限が生き返るのを防ぐ。削除中も取り除くのは、この読み取りの
-        直後に削除が終わると、中継した登録が新規になるため。失敗したら 503 にして、Crawler には
-        中継しない。
-        """
-        found = await self._runner.run(
-            CATEGORY_OPENSEARCH, self._sources.get, source_id, ["status"]
-        )
-        if isinstance(found, Failed):
-            raise unavailable()
-        document = found.value
-        if document is not None and source_condition_of(document.source) is SourceCondition.ACTIVE:
-            return
-        try:
-            await self._runner.run(
-                CATEGORY_AUTH, self._users.remove_source_from_all_users, source_id
-            )
-        except StoreUnavailableError:
-            raise unavailable() from None
 
     async def _verify_delete_rerun(self, source_id: str, rerun_of: str) -> None:
         """データソースが `deleting` で、最新の削除ジョブが `rerun_of` かつ `failed` であること。

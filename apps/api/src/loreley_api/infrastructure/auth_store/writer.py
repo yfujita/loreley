@@ -1,7 +1,7 @@
 """OpenSearch への書き込み。`api` で書き込みを行う唯一の場所。
 
-呼んでよい API は `create`・`index`・`delete`・`delete_by_query`・`indices.refresh` で、索引は
-利用者と資格情報の 2 つだけ(`tests/architecture` が検査する)。
+呼んでよい API は `create`・`index`・`delete`・`delete_by_query` で、索引は利用者と資格情報の
+2 つだけ(`tests/architecture` が検査する)。
 """
 
 from collections.abc import Mapping
@@ -36,9 +36,6 @@ class AuthStoreWriter:
             if_primary_term=expected.primary_term,
             refresh="true",
         )
-
-    def refresh_users(self) -> None:
-        self._write_client.indices.refresh(index=self._users_index)
 
     def create_credential(
         self, *, document_id: str, document: Mapping[str, object], refresh: bool

@@ -13,7 +13,7 @@
 
 障害の注入(`behavior` は `FakeBehavior`):
 - 呼び出し全体の失敗: `readers.behavior.inject("jobs.get_locks", failed, times=None)`
-  (操作名は `sources.list_all`・`sources.get`・`sources.check_existence`・`jobs.get_locks`・
+  (操作名は `sources.list_all`・`sources.get`・`sources.get_registrations`・`jobs.get_locks`・
   `jobs.get_jobs`・
   `jobs.list_jobs`・`jobs.latest_by_source`・`jobs.latest_crawl_id`・`jobs.list_skipped`・
   `jobs.list_oversize`・`deletions.get_result`・`search_index.count_by_source`・
@@ -40,6 +40,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from loreley_api.common.access import read_registration_id
 from loreley_api.common.results import Failed, Ok, Result
 from loreley_api.common.timestamps import parse_instant
 from loreley_api.infrastructure.opensearch import (
@@ -92,7 +93,7 @@ OPERATIONS = frozenset(
     {
         "sources.list_all",
         "sources.get",
-        "sources.check_existence",
+        "sources.get_registrations",
         "jobs.latest_by_source",
         "jobs.get_locks",
         "jobs.get_jobs",
@@ -358,19 +359,24 @@ class _InMemorySourcesReader:
             return Ok(None)
         return Ok(StoredRecord(source_id, _project(source, fields)))
 
-    def check_existence(self, source_ids: Sequence[str]) -> RecordResults:
-        """`mget`。キーは `source_id`。"""
+    def get_registrations(self, source_ids: Sequence[str]) -> Result[dict[str, str]]:
+        """`mget`。存在するものだけの `source_id` → `registration_id`。"""
         unique_ids = list(dict.fromkeys(source_ids))
-        intercepted = self._store.behavior.enter("sources.check_existence", _key_of(unique_ids))
+        intercepted = self._store.behavior.enter("sources.get_registrations", _key_of(unique_ids))
         if intercepted is not None:
-            return dict.fromkeys(unique_ids, intercepted.value)
-        results: RecordResults = {}
+            return intercepted.value
+        registrations: dict[str, str] = {}
         for source_id in unique_ids:
-            failure = _document_failure(self._store, "sources.check_existence", source_id)
+            failure = _document_failure(self._store, "sources.get_registrations", source_id)
+            if failure is not None:
+                return failure
             source = self._store.live.sources.get(source_id)
-            found = None if source is None else StoredRecord(source_id, {})
-            results[source_id] = failure if failure is not None else Ok(found)
-        return results
+            if source is None:
+                continue
+            registration_id = read_registration_id(source)
+            if registration_id is not None:
+                registrations[source_id] = registration_id
+        return Ok(registrations)
 
 
 class _InMemoryJobsReader:

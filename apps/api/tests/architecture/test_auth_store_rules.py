@@ -1,6 +1,6 @@
 """`infrastructure/auth_store` の呼び出しの制限(認証・認可 設計書 14.1)の AST 検査。
 
-- 書き込み(`create`・`index`・`delete`・`delete_by_query`・`indices.refresh`)は `writer.py` だけ。
+- 書き込み(`create`・`index`・`delete`・`delete_by_query`)は `writer.py` だけ。
 - 書き込みの索引は、設定の 2 つ(`self._users_index`・`self._sessions_index`)だけ。
 - ほかのファイルが呼んでよいのは、読み取りと `close` だけ。
 
@@ -17,7 +17,7 @@ from tests.architecture.test_read_only_rules import attribute_chain, find_client
 AUTH_STORE_DIRECTORY = "infrastructure/auth_store"
 WRITER_FILE = f"{AUTH_STORE_DIRECTORY}/writer.py"
 
-ALLOWED_WRITE_CALLS = frozenset({"create", "index", "delete", "delete_by_query", "indices.refresh"})
+ALLOWED_WRITE_CALLS = frozenset({"create", "index", "delete", "delete_by_query"})
 ALLOWED_OTHER_CALLS = frozenset({"get", "search", "indices.exists", "close"})
 ALLOWED_INDEX_ARGUMENTS = (["self", "_users_index"], ["self", "_sessions_index"])
 

@@ -1,6 +1,12 @@
 // ログイン中の利用者(AU-03 `GET /me`)とログアウト(AU-02)。全 View の利用者メニューと `account/` が使う。
 import { requestAuthApi } from '@/shared/api/authApi'
 import type { ResponseShape } from '@/shared/api/responseShape'
+import {
+  announceLogout,
+  discardPageOnAnnouncedSwitch,
+  keepPageOnlyFor,
+  rememberTabUser,
+} from '@/shared/api/tabUser'
 
 export type Role = 'admin' | 'user'
 
@@ -30,14 +36,41 @@ export function toCurrentUser(body: unknown): CurrentUser {
   }
 }
 
-/** `staysOnUnauthenticated` は、ログイン画面だけが使う(未ログインならフォームを出す)。 */
-export async function fetchCurrentUser(
-  options: { staysOnUnauthenticated?: boolean } = {},
-): Promise<CurrentUser> {
+type CurrentUserOptions = { staysOnUnauthenticated?: boolean }
+
+async function requestCurrentUser(options: CurrentUserOptions = {}): Promise<CurrentUser> {
   const body = await requestAuthApi({ method: 'GET', path: '/me', shape: ME_SHAPE, ...options })
   return toCurrentUser(body)
 }
 
+/** `staysOnUnauthenticated` は、ログイン画面だけが使う(未ログインならフォームを出す)。 */
+export async function fetchCurrentUser(options?: CurrentUserOptions): Promise<CurrentUser> {
+  const user = await requestCurrentUser(options)
+  rememberTabUser(user.username)
+  return user
+}
+
+/**
+ * ログイン中の利用者が、このタブの利用者のままかを確かめる。違えば画面を捨てて false を返す。
+ * 401・要変更はページごと移り、ほかの失敗は投げる。
+ */
+export async function confirmTabUser(): Promise<boolean> {
+  const user = await requestCurrentUser()
+  return keepPageOnlyFor(user.username)
+}
+
+/** 利用者が替わったら画面を捨てる登録。ログイン画面以外の各アプリが、起動時に 1 回呼ぶ。 */
+export function discardPageWhenUserSwitches(): void {
+  discardPageOnAnnouncedSwitch()
+  // 通知が出ないまま替わることがある(ログインの応答が途中で失われたときなど)ので、表示のたびに確かめる。
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return
+    // 読めなければ画面を残し、次に表示したときに確かめ直す。
+    confirmTabUser().catch(() => {})
+  })
+}
+
 export async function logout(): Promise<void> {
   await requestAuthApi({ method: 'POST', path: '/logout' })
+  announceLogout()
 }

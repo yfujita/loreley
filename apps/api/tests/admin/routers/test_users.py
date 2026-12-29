@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from loreley_api.common.access import AllSources, Role, SelectedSources, SourceAccess
+from loreley_api.common.access import AllSources, GrantedSourceAccess, GrantedSources, Role
 from loreley_api.common.concurrency import (
     CATEGORY_AUTH,
     CATEGORY_OPENSEARCH,
@@ -22,6 +22,7 @@ from tests.fakes.clock import DEFAULT_NOW
 from tests.fakes.in_memory_auth_store import InMemoryAuthStore
 from tests.fakes.in_memory_readers import InMemoryReaders
 from tests.fakes.inline_runner import InlineRunner
+from tests.fakes.principals import granted
 
 USERS = f"{ADMIN_PREFIX}/users"
 PASSWORD = "temporary-password"
@@ -32,13 +33,13 @@ def put_user(
     username: str,
     *,
     role: Role = Role.USER,
-    source_access: SourceAccess | None = None,
+    source_access: GrantedSourceAccess | None = None,
 ) -> UserRecord:
     record = new_user_record(
         Username(username),
         password_hash="hashed:stored-password",
         role=role,
-        source_access=source_access or SelectedSources(frozenset()),
+        source_access=source_access or granted(),
         now=DEFAULT_NOW,
     )
     return store.put_user(record).record
@@ -88,9 +89,11 @@ def violations_of(response: Any) -> set[tuple[str, str]]:
 
 
 def test_the_list_has_every_user_in_username_order_without_secrets(
-    client: TestClient, auth_store: InMemoryAuthStore
+    client: TestClient, auth_store: InMemoryAuthStore, readers: InMemoryReaders
 ) -> None:
-    put_user(auth_store, "tanaka", source_access=SelectedSources(frozenset({"b", "a"})))
+    readers.put_source("a")
+    readers.put_source("b")
+    put_user(auth_store, "tanaka", source_access=granted("b", "a"))
     put_user(auth_store, "admin", role=Role.ADMIN, source_access=AllSources())
 
     response = client.get(USERS)
@@ -145,6 +148,73 @@ def test_an_unknown_query_is_rejected(client: TestClient, path: str) -> None:
     response = client.get(f"{USERS}{path}?page=1")
 
     assert violations_of(response) == {("page", "unknown_field")}
+
+
+# --- 閲覧権限と `registration_id` ---
+
+
+@pytest.mark.parametrize("path", ["", "/tanaka"])
+def test_only_the_permissions_matching_the_current_registration_are_returned(
+    client: TestClient, auth_store: InMemoryAuthStore, readers: InMemoryReaders, path: str
+) -> None:
+    readers.put_source("current", registration_id="r1")
+    readers.put_source("recreated", registration_id="r2")
+    put_user(
+        auth_store,
+        "tanaka",
+        source_access=granted("current", "recreated", "gone", registration_id="r1"),
+    )
+
+    body = client.get(f"{USERS}{path}").json()
+
+    user = body["items"][0] if path == "" else body
+    assert user["source_access"] == {"mode": "selected", "source_ids": ["current"]}
+
+
+def test_a_saved_permission_is_bound_to_the_current_registration_id(
+    client: TestClient, auth_store: InMemoryAuthStore, readers: InMemoryReaders
+) -> None:
+    readers.put_source("docs", registration_id="r1")
+    readers.put_source("legacy")
+
+    response = client.post(
+        USERS, json=create_body(source_access=access("selected", "docs", "legacy"))
+    )
+
+    assert response.status_code == 201
+    saved = stored(auth_store, "tanaka").source_access
+    assert isinstance(saved, GrantedSources)
+    assert {(grant.source_id, grant.registration_id) for grant in saved.grants} == {
+        ("docs", "r1"),
+        ("legacy", ""),
+    }
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("get", "", None),
+        ("get", "/tanaka", None),
+        ("put", "/tanaka/password", {"password": PASSWORD}),
+    ],
+)
+def test_a_failure_to_read_the_registrations_of_a_response_is_503(
+    client: TestClient,
+    auth_store: InMemoryAuthStore,
+    readers: InMemoryReaders,
+    method: str,
+    path: str,
+    body: dict[str, Any] | None,
+) -> None:
+    put_user(auth_store, "tanaka", source_access=granted("docs"))
+    readers.fail_document(
+        "sources.get_registrations", "docs", Failed("unavailable", "store", "ConnectionError")
+    )
+
+    response = client.request(method, f"{USERS}{path}", json=body)
+
+    assert response.status_code == 503
+    assert error_code(response) == "unavailable"
 
 
 # --- EP-17: 登録 ---
@@ -313,7 +383,7 @@ def test_the_role_the_state_and_the_sources_are_replaced(
     assert response.json()["version"] == version_of(auth_store, "tanaka")
     after = stored(auth_store, "tanaka")
     assert (after.role, after.enabled) == (Role.ADMIN, False)
-    assert after.source_access == SelectedSources(frozenset({"docs"}))
+    assert after.source_access == granted("docs")
     assert after.auth_version != before.auth_version
     assert inline_runner.categories == [CATEGORY_OPENSEARCH, CATEGORY_AUTH]
 
@@ -352,7 +422,7 @@ def test_the_own_sources_can_be_changed(client: TestClient, auth_store: InMemory
     response = client.put(f"{USERS}/admin", json=update_body(auth_store, "admin", role="admin"))
 
     assert response.status_code == 200
-    assert stored(auth_store, "admin").source_access == SelectedSources(frozenset())
+    assert stored(auth_store, "admin").source_access == granted()
 
 
 def test_updating_a_missing_user_is_404(client: TestClient) -> None:
@@ -467,7 +537,7 @@ def test_a_failure_to_check_the_sources_is_503(
     client: TestClient, auth_store: InMemoryAuthStore, readers: InMemoryReaders
 ) -> None:
     readers.fail_document(
-        "sources.check_existence", "docs", Failed("unavailable", "store", "ConnectionError")
+        "sources.get_registrations", "docs", Failed("unavailable", "store", "ConnectionError")
     )
 
     response = client.post(USERS, json=create_body(source_access=access("selected", "docs")))

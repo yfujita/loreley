@@ -53,9 +53,6 @@ class InMemoryAuthStore:
         self._enter("list_users")
         return tuple(self.users[name] for name in sorted(self.users, key=str))
 
-    def refresh_users(self) -> None:
-        self._enter("refresh_users")
-
     def create_user(self, record: UserRecord) -> DocumentVersion:
         self._enter("create_user")
         if record.username in self.users:

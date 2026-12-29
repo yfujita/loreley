@@ -18,6 +18,7 @@ import type { Exchange } from '@/chat/lib/conversation'
 import { CHAT_FACES } from '@/chat/lib/face'
 import { settledAnnouncement } from '@/chat/lib/outcome'
 import { describeScope } from '@/chat/lib/sourceScope'
+import { confirmTabUser } from '@/shared/api/currentUser'
 import { hasSourceRow, listedSources } from '@/shared/lib/sourceFilter'
 import { preloadMascots } from '@/shared/ui/MascotImage.vue'
 import SourceFilter from '@/shared/ui/SourceFilter.vue'
@@ -37,6 +38,7 @@ const conversation = useConversation({
   destination: () => chatStatus.destination.value,
   sourceIds: () => sourceScope.selectedIds.value,
   reloadStatus: chatStatus.reload,
+  confirmUser: confirmTabUser,
   markDisabled: chatStatus.markDisabled,
   // 読み直しは失敗の直後に終わることがあるので、失敗の文を消さずに続ける。
   onDestinationChanged: () =>

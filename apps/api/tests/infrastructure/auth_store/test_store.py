@@ -12,7 +12,7 @@ from opensearchpy.exceptions import (
     TransportError,
 )
 
-from loreley_api.common.access import AllSources, Role, SelectedSources
+from loreley_api.common.access import AllSources, Role
 from loreley_api.common.identifiers import CredentialId, Username
 from loreley_api.infrastructure.auth_store import (
     AuthStoreConfig,
@@ -25,6 +25,7 @@ from loreley_api.infrastructure.auth_store import (
     UserRecord,
     create_auth_store,
 )
+from tests.fakes.principals import granted
 from tests.log_records import server_side_text
 
 NOW = datetime(2026, 12, 29, 1, 2, 3, 456000, tzinfo=UTC)
@@ -83,7 +84,7 @@ def user_source(**changes: object) -> dict[str, object]:
         "enabled": True,
         "password_change_required": False,
         "source_access_mode": "selected",
-        "source_ids": ["hr-docs"],
+        "source_grants": [{"source_id": "hr-docs", "registration_id": "r1"}],
         "auth_version": "v1",
         "created_at": "2026-12-29T01:02:03.456Z",
         "updated_at": "2026-12-29T01:02:03.456Z",
@@ -98,7 +99,7 @@ def user_record() -> UserRecord:
         role=Role.USER,
         enabled=True,
         password_change_required=False,
-        source_access=SelectedSources(frozenset({"hr-docs"})),
+        source_access=granted("hr-docs", registration_id="r1"),
         auth_version="v1",
         created_at=NOW,
         updated_at=NOW,
@@ -148,8 +149,8 @@ def test_a_user_is_read_by_id_with_its_version() -> None:
     assert read_client.calls == [("get", {"index": "users", "id": "tanaka"})]
 
 
-def test_access_to_all_sources_ignores_the_listed_ids() -> None:
-    store, _, _ = make_store(get=found(user_source(source_access_mode="all", source_ids=[])))
+def test_access_to_all_sources_ignores_the_grants() -> None:
+    store, _, _ = make_store(get=found(user_source(source_access_mode="all", source_grants=[])))
 
     assert store.get_user(TANAKA).record.source_access == AllSources()
 
@@ -201,8 +202,10 @@ def test_a_missing_index_is_logged_as_an_error(caplog: pytest.LogCaptureFixture)
         {"enabled": "true"},
         {"password_hash": None},
         {"source_access_mode": "everything"},
-        {"source_ids": "hr-docs"},
-        {"source_ids": [1]},
+        {"source_grants": "hr-docs"},
+        {"source_grants": ["hr-docs"]},
+        {"source_grants": [{"source_id": "hr-docs"}]},
+        {"source_grants": [{"source_id": 1, "registration_id": "r1"}]},
         {"username": "suzuki"},
         {"created_at": "yesterday"},
     ],

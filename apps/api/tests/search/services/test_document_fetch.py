@@ -17,6 +17,7 @@ from loreley_api.search.base.errors import DocumentNotFoundError, SearchUnavaila
 from loreley_api.search.base.models import DocumentContent
 from loreley_api.search.query.fields import FETCH_SOURCE_INCLUDES
 from loreley_api.search.services.document_fetch import DocumentFetchService
+from loreley_api.search.services.visible_sources import VisibleSourceResolver
 from tests.fakes.in_memory_readers import (
     SEARCH_TIMEOUT,
     SEARCH_UNAVAILABLE,
@@ -157,7 +158,14 @@ async def test_the_read_is_one_get_of_the_document_id_with_the_fetch_fields(
     inline_runner: InlineRunner,
 ) -> None:
     reader = RecordingDocumentsReader(Ok(None))
-    service = DocumentFetchService(documents=reader, runner=inline_runner)  # type: ignore[arg-type]
+    service = DocumentFetchService(
+        documents=reader,  # type: ignore[arg-type]
+        runner=inline_runner,  # type: ignore[arg-type]
+        visible_sources=VisibleSourceResolver(
+            sources=InMemoryReaders().sources,
+            runner=inline_runner,  # type: ignore[arg-type]
+        ),
+    )
 
     with pytest.raises(DocumentNotFoundError):
         await service.fetch(fetch_criteria(), ALL_SOURCES)

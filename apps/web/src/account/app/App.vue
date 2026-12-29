@@ -5,6 +5,7 @@ import type { Component } from 'vue'
 import LoginPage from '@/account/pages/LoginPage.vue'
 import PasswordPage from '@/account/pages/PasswordPage.vue'
 import TokensPage from '@/account/pages/TokensPage.vue'
+import { discardPageWhenUserSwitches } from '@/shared/api/currentUser'
 import { reloadWhenRestoredFromHistory } from '@/shared/lib/pageNavigation'
 import AppSnackbar from '@/shared/ui/AppSnackbar.vue'
 
@@ -16,6 +17,8 @@ const PAGES: ReadonlyMap<string, Component> = new Map<string, Component>([
 const page = PAGES.get(window.location.pathname.replace(/\/$/, '')) ?? LoginPage
 
 reloadWhenRestoredFromHistory()
+// ログイン画面は前の利用者の内容を持たないので、読み直さない(入力中の値を消さない)。
+if (page !== LoginPage) discardPageWhenUserSwitches()
 </script>
 
 <template>

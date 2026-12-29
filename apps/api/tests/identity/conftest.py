@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from loreley_api.common.access import AllSources, Role, SourceAccess
+from loreley_api.common.access import AllSources, GrantedSourceAccess, Role
 from loreley_api.common.identifiers import Username
 from loreley_api.identity import Authentication, IdentityServices, build_identity_services
 from loreley_api.identity.users import new_user_record
@@ -27,7 +27,7 @@ class World:
         *,
         password: str = PASSWORD,
         role: Role = Role.USER,
-        source_access: SourceAccess | None = None,
+        source_access: GrantedSourceAccess | None = None,
         **changes: object,
     ) -> UserRecord:
         """既定は、パスワードの変更が済んだ有効な利用者。`changes` は `UserRecord` の項目。"""

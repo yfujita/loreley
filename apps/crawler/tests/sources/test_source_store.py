@@ -66,7 +66,10 @@ def test_registering_a_new_source_creates_an_active_record_with_the_updated_time
     assert isinstance(result, Registered)
     assert result.record.status is SourceStatus.ACTIVE
     assert result.record.updated_at == DEFAULT_NOW
-    assert repository.body_of("docs") == stored_body(updated_at="2026-11-13T00:00:00.000Z")
+    saved = repository.body_of("docs") or {}
+    assert saved == stored_body(
+        updated_at="2026-11-13T00:00:00.000Z", registration_id=saved["registration_id"]
+    )
 
 
 def test_the_registered_record_has_every_field_of_architecture_3_2(
@@ -85,6 +88,7 @@ def test_the_registered_record_has_every_field_of_architecture_3_2(
         "schedule_cron",
         "status",
         "updated_at",
+        "registration_id",
     }
     assert (repository.body_of("docs") or {})["schedule_cron"] is None
     assert (repository.body_of("docs") or {})["description"] is None
@@ -966,6 +970,55 @@ def test_a_deleted_source_can_be_registered_again(
     store.delete("docs")
 
     assert isinstance(store.register(make_new_source("docs", ttl=1)), Registered)
+
+
+# --- `registration_id`(閲覧権限を結び付ける値) ---
+
+
+def registration_id_of(repository: InMemoryRepository) -> object:
+    return (repository.body_of("docs") or {}).get("registration_id")
+
+
+def test_every_new_registration_gets_a_different_random_registration_id(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    store = make_store(repository, clock)
+    store.register(make_new_source("docs"))
+    first = registration_id_of(repository)
+    store.mark_deleting("docs")
+    store.delete("docs")
+
+    store.register(make_new_source("docs"))
+
+    second = registration_id_of(repository)
+    assert isinstance(first, str) and isinstance(second, str)
+    assert len(first) == len(second) == 32
+    assert first != second
+
+
+def test_a_resend_an_update_and_mark_deleting_keep_the_registration_id(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    store = make_store(repository, clock)
+    store.register(make_new_source("docs"))
+    registration_id = registration_id_of(repository)
+
+    store.register(make_new_source("docs"))
+    assert registration_id_of(repository) == registration_id
+    assert isinstance(store.update("docs", make_settings(ttl=1)), Updated)
+    assert registration_id_of(repository) == registration_id
+    store.mark_deleting("docs")
+    assert registration_id_of(repository) == registration_id
+
+
+def test_updating_a_record_without_a_registration_id_does_not_add_one(
+    repository: InMemoryRepository, clock: FixedClock
+) -> None:
+    repository.seed("docs", stored_body())
+
+    assert isinstance(make_store(repository, clock).update("docs", make_settings(ttl=1)), Updated)
+
+    assert "registration_id" not in (repository.body_of("docs") or {})
 
 
 # --- R7: 書き込みは create か読んだ版を条件にした操作だけ ---

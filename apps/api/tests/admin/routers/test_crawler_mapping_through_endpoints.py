@@ -124,10 +124,8 @@ def test_a_failure_of_the_crawler_call_is_the_documented_error_for_every_endpoin
 
     assert error_of(response) == expected
     assert [request.operation for request in crawler.requests] == [operation.value]
-    # 書き込み系だけが失敗する。OpenSearch の読み取りは起きない(`lock_state` は 409 のときだけ。
-    # 登録は、中継の前にデータソースが未登録かを読む)。
-    pre_reads = ["sources.get"] if operation is CrawlerOperation.REGISTER_SOURCE else []
-    assert [call.operation for call in readers.behavior.calls] == pre_reads
+    # 書き込み系だけが失敗する。OpenSearch の読み取りは起きない(`lock_state` は 409 のときだけ)。
+    assert readers.behavior.calls == []
 
 
 def test_a_crawler_failure_does_not_stop_the_read_endpoints(

@@ -7,7 +7,13 @@
 from collections.abc import Mapping
 from datetime import datetime
 
-from loreley_api.common.access import AllSources, Role, SelectedSources, SourceAccess
+from loreley_api.common.access import (
+    AllSources,
+    GrantedSourceAccess,
+    GrantedSources,
+    Role,
+    SourceGrant,
+)
 from loreley_api.common.identifiers import Username
 from loreley_api.common.timestamps import format_instant, parse_instant
 from loreley_api.infrastructure.auth_store.ports import CredentialKind, CredentialRecord, UserRecord
@@ -22,7 +28,8 @@ class DocumentShapeError(Exception):
 
 def user_to_document(record: UserRecord) -> dict[str, object]:
     access = record.source_access
-    is_selected = isinstance(access, SelectedSources)
+    is_selected = isinstance(access, GrantedSources)
+    grants = sorted(access.grants, key=lambda grant: grant.source_id) if is_selected else []
     return {
         "username": record.username.value,
         "password_hash": record.password_hash,
@@ -30,7 +37,10 @@ def user_to_document(record: UserRecord) -> dict[str, object]:
         "enabled": record.enabled,
         "password_change_required": record.password_change_required,
         "source_access_mode": SOURCE_ACCESS_SELECTED if is_selected else SOURCE_ACCESS_ALL,
-        "source_ids": sorted(access.source_ids) if is_selected else [],
+        "source_grants": [
+            {"source_id": grant.source_id, "registration_id": grant.registration_id}
+            for grant in grants
+        ],
         "auth_version": record.auth_version,
         "created_at": format_instant(record.created_at),
         "updated_at": format_instant(record.updated_at),
@@ -112,15 +122,18 @@ def _instant(document: Mapping[str, object], name: str) -> datetime:
     return parse_instant(_string(document, name))
 
 
-def _source_access(document: Mapping[str, object]) -> SourceAccess:
+def _source_access(document: Mapping[str, object]) -> GrantedSourceAccess:
     mode = _string(document, "source_access_mode")
     if mode == SOURCE_ACCESS_ALL:
         return AllSources()
-    source_ids = document.get("source_ids")
-    if (
-        mode != SOURCE_ACCESS_SELECTED
-        or not isinstance(source_ids, list)
-        or not all(isinstance(source_id, str) for source_id in source_ids)
-    ):
+    grants = document.get("source_grants")
+    if mode != SOURCE_ACCESS_SELECTED or not isinstance(grants, list):
         raise DocumentShapeError("invalid source access")
-    return SelectedSources(frozenset(source_ids))
+    return GrantedSources(frozenset(_source_grant(as_object(grant)) for grant in grants))
+
+
+def _source_grant(document: Mapping[str, object]) -> SourceGrant:
+    return SourceGrant(
+        source_id=_string(document, "source_id"),
+        registration_id=_string(document, "registration_id"),
+    )

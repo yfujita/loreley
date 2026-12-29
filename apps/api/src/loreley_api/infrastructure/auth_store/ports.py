@@ -10,7 +10,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol, Self
 
-from loreley_api.common.access import Role, SourceAccess
+from loreley_api.common.access import GrantedSourceAccess, Role
 from loreley_api.common.identifiers import CredentialId, Username
 
 _VERSION_PATTERN = re.compile(r"([0-9]{1,19})\.([0-9]{1,19})")
@@ -55,7 +55,7 @@ class UserRecord:
     role: Role
     enabled: bool
     password_change_required: bool
-    source_access: SourceAccess
+    source_access: GrantedSourceAccess
     # 変えると、この利用者の全資格情報が無効になる。
     auth_version: str = field(repr=False)
     created_at: datetime
@@ -98,8 +98,6 @@ class AuthStore(Protocol):
     def list_users(self) -> tuple[StoredUser, ...]:
         """全利用者(`username` の昇順)。直前の書き込みは、refresh 済みのものだけが見える。"""
         ...
-
-    def refresh_users(self) -> None: ...
 
     def create_user(self, record: UserRecord) -> DocumentVersion:
         """同じ名前があれば `DocumentConflictError`。"""

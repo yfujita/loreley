@@ -7,7 +7,16 @@ export function leavePage(url: string): void {
 }
 
 /**
- * この画面が「戻る」「進む」でメモリごと復元(bfcache)されたら、読み直す。各アプリが起動時に 1 回呼ぶ。
+ * この画面の内容(会話・検索結果・キャッシュ)を捨てて読み直す。
+ * `reload()` は、新しい応答が届くまで今の画面を表示し続けるので、先に本文を隠す。
+ */
+export function discardPage(): void {
+  document.body.style.display = 'none'
+  window.location.reload()
+}
+
+/**
+ * この画面が「戻る"「進む」でメモリごと復元(bfcache)されたら、読み直す。各アプリが起動時に 1 回呼ぶ。
  * どの経路でこの画面を離れても、ログアウトの後に前の利用者の検索結果や会話が現れないようにするため。
  */
 export function reloadWhenRestoredFromHistory(): void {

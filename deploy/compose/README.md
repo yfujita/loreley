@@ -135,6 +135,7 @@ cp .env.example .env
 2. `.env` に `LORELEY_PUBLIC_ORIGIN`(利用者がブラウザで開く `https://…`)と `LORELEY_INITIAL_ADMIN_PASSWORD`(`admin` 以外の 12 文字以上)を設定する
 3. 外部から MCP を使うなら、プロキシで `/mcp` を `127.0.0.1:8003` に中継し、`MCP_ALLOWED_HOSTS` に公開ホスト名と `mcp:8003` を設定する(例 `mcp:8003,loreley.example.com`)
 4. ホストにログインできる人と、`.env` を読める人を限る
+5. 社内に公開する前に、コンテナ間の信頼境界(Issue #171)に対応する。今の構成では、`chat`・`mcp`・`web` のどれかが侵害されると、利用者の資格情報なしで OpenSearch を読み書きできる
 
 **TLS プロキシを含むこの構成は、このリポジトリでは実機で検証していない**。
 
@@ -457,7 +458,7 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 - **OpenSearch(9200)と Indexer(8000)は publish しない**。どちらも認証がなく、OpenSearch は利用者とセッションを書き換えられ、Indexer は `DELETE` でソースの文書を全削除できる。ホストの 9203・8000 を使うのは、結合テストの上書き(`tests/integration/*/compose.test.yaml`)と、上の開発用の一時的な手順だけ
 - `api` と `chat` も publish せず、`web` が `/api/` で中継する。認証・認可は `api` が行い、`chat` は `api` に確かめてから動く
 - **Crawler は、この compose ではホストに公開しない**(設計書 `crawler-architecture-v0.6.md` 10 章のとおり)。Crawler API には認証がないため。ホスト上の任意のプロセスが、FileSystem Connector の `connector_config.root` に `/data/documents` 以外のコンテナ内のパスを登録して、Crawler の実行ユーザーが読める(対象の拡張子の)ファイルを OpenSearch に索引できてしまうため。ホストの結合テスト(pytest)だけは、`tests/integration/crawler/compose.test.yaml` が `127.0.0.1:8001` に publish する(`CRAWLER_HOST_PORT` でホスト側のポート番号だけ変えられる)。Admin API(`api`)のように内部ネットワークから呼ぶ側は、サービス名(`http://crawler:8001`)で呼ぶので、Crawler の publish は不要(`api` はそうしている。`api` 自身もホストに公開せず、`web` が中継する)。将来は、Connector が許可するルートディレクトリを制限する仕組みが望ましい(未対応)
-- コンテナ間は、compose の内部ネットワークでサービス名(`http://opensearch:9200` など)で通信する。内部ネットワークは信頼の境界の内側で、コンテナ間に認証は足していない。Docker を操作できる人は、ホストの管理者として信頼する
+- コンテナ間は、compose の内部ネットワークでサービス名(`http://opensearch:9200` など)で通信する。内部ネットワークは信頼の境界の内側で、コンテナ間に認証は足していない(OpenSearch の Security Plugin も無効なので、どのコンテナからも直接読み書きできる。分離は Issue #171)。Docker を操作できる人は、ホストの管理者として信頼する
 
 ## OpenSearch のバージョン固定方針
 
