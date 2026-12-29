@@ -7,17 +7,19 @@ export function leavePage(url: string): void {
 }
 
 /**
- * この画面の内容(会話・検索結果・キャッシュ)を捨てて読み直す。
- * `reload()` は、新しい応答が届くまで今の画面を表示し続けるので、先に本文を隠す。
+ * この画面の内容(会話・検索結果・キャッシュ)を捨てて、同じパスを読み直す。利用者が替わったときに使う。
+ * クエリ(検索語など)は前の利用者のものなので、引き継がない。
+ * `replace()` は、新しい応答が届くまで今の画面を表示し続けるので、先に本文を隠す。
  */
 export function discardPage(): void {
   document.body.style.display = 'none'
-  window.location.reload()
+  window.location.replace(window.location.pathname)
 }
 
 /**
- * この画面が「戻る"「進む」でメモリごと復元(bfcache)されたら、読み直す。各アプリが起動時に 1 回呼ぶ。
+ * この画面が「戻る」「進む」でメモリごと復元(bfcache)されたら、読み直す。各アプリが起動時に 1 回呼ぶ。
  * どの経路でこの画面を離れても、ログアウトの後に前の利用者の検索結果や会話が現れないようにするため。
+ * クエリは残す: 履歴をたどる通常の操作で、同じ利用者が検索の結果に戻れるように。
  */
 export function reloadWhenRestoredFromHistory(): void {
   // `reload()` は、新しい応答が届くまで今の画面を表示し続けるので、メモリに残す前に本文を隠しておく。

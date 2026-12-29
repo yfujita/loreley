@@ -46,13 +46,16 @@ describe('reloadWhenRestoredFromHistory', () => {
 describe('discardPage', () => {
   afterEach(() => document.body.removeAttribute('style'))
 
-  it('本文を隠してから読み直す', () => {
-    const isHiddenAtReload: boolean[] = []
-    const reload = vi.fn(() => isHiddenAtReload.push(isBodyHidden()))
-    vi.stubGlobal('window', { location: { reload } })
+  it('本文を隠してから、クエリを落とした同じパスに、履歴を置き換えて移る', () => {
+    const isHiddenAtReplace: boolean[] = []
+    const replace = vi.fn(() => isHiddenAtReplace.push(isBodyHidden()))
+    vi.stubGlobal('window', {
+      location: { pathname: '/search/', search: '?q=secret', hash: '#top', replace },
+    })
 
     discardPage()
 
-    expect(isHiddenAtReload).toEqual([true])
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/search/')
+    expect(isHiddenAtReplace).toEqual([true])
   })
 })

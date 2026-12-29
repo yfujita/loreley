@@ -5,6 +5,7 @@ Crawler の削除・登録は、保存先を直接書き換えて再現する(`r
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -53,7 +54,21 @@ class Services:
         assert self.admin.post(USERS, json=body).status_code == 201
 
     def admin_view_of_permissions(self) -> list[str]:
-        return self.admin.get(f"{USERS}/tanaka").json()["source_access"]["source_ids"]
+        return self.user_as_read_by_the_admin()["source_access"]["source_ids"]
+
+    def user_as_read_by_the_admin(self) -> dict[str, Any]:
+        """編集画面を開いたときに読む内容(EP-18)。"""
+        return self.admin.get(f"{USERS}/tanaka").json()
+
+    def save(self, opened: dict[str, Any], source_ids: list[str]) -> Any:
+        """`opened` を読んだ画面からの保存(EP-19)。"""
+        body = {
+            "role": "user",
+            "enabled": True,
+            "source_access": {"mode": "selected", "source_ids": source_ids},
+            "version": opened["version"],
+        }
+        return self.admin.put(f"{USERS}/tanaka", json=body)
 
     def sources_visible_to_the_user(self) -> list[str]:
         app = create_app(
@@ -122,15 +137,59 @@ def test_saving_again_after_the_registration_grants_the_new_source(services: Ser
     services.crawler_registers("first")
     services.grant()
     services.crawler_registers("second")
-    user = services.admin.get(f"{USERS}/tanaka").json()
 
-    body = {
-        "role": "user",
-        "enabled": True,
-        "source_access": {"mode": "selected", "source_ids": [SOURCE_ID]},
-        "version": user["version"],
-    }
-    response = services.admin.put(f"{USERS}/tanaka", json=body)
+    response = services.save(services.user_as_read_by_the_admin(), [SOURCE_ID])
 
     assert response.json()["source_access"]["source_ids"] == [SOURCE_ID]
     assert services.sources_visible_to_the_user() == [SOURCE_ID]
+
+
+@pytest.mark.parametrize(
+    "source_ids", [pytest.param([SOURCE_ID], id="kept"), pytest.param([], id="removed")]
+)
+def test_saving_a_screen_opened_before_the_registration_is_a_conflict(
+    services: Services, source_ids: list[str]
+) -> None:
+    services.crawler_registers("first")
+    services.grant()
+    opened = services.user_as_read_by_the_admin()
+
+    services.crawler_registers("second")
+    response = services.save(opened, source_ids)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "version_conflict"
+    assert services.sources_visible_to_the_user() == []
+
+
+def test_a_registration_between_the_two_reads_of_a_save_is_a_conflict(services: Services) -> None:
+    services.crawler_registers("first")
+    services.grant()
+    opened = services.user_as_read_by_the_admin()
+
+    # 1 回目の読み取り(結び付ける値)の後、2 回目(照合)の前に登録し直される。
+    def register_again_before_the_second_read() -> None:
+        services.readers.behavior.before(
+            "sources.get_registrations", lambda: services.crawler_registers("second")
+        )
+
+    services.readers.behavior.before(
+        "sources.get_registrations", register_again_before_the_second_read
+    )
+    response = services.save(opened, [SOURCE_ID])
+
+    assert response.status_code == 409
+    assert services.sources_visible_to_the_user() == []
+
+
+def test_a_registration_of_a_source_without_a_permission_does_not_conflict(
+    services: Services,
+) -> None:
+    services.crawler_registers("first")
+    services.grant()
+    opened = services.user_as_read_by_the_admin()
+
+    services.readers.put_source("other", registration_id="new")
+    response = services.save(opened, [SOURCE_ID])
+
+    assert response.status_code == 200

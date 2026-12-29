@@ -20,12 +20,14 @@ from loreley_api.infrastructure.auth_store import UserRecord
 from tests.admin.factories import ADMIN_PREFIX, SENTINEL, errors_of
 from tests.fakes.clock import DEFAULT_NOW
 from tests.fakes.in_memory_auth_store import InMemoryAuthStore
-from tests.fakes.in_memory_readers import InMemoryReaders
+from tests.fakes.in_memory_readers import STORE_UNAVAILABLE, InMemoryReaders
 from tests.fakes.inline_runner import InlineRunner
 from tests.fakes.principals import granted
 
 USERS = f"{ADMIN_PREFIX}/users"
 PASSWORD = "temporary-password"
+# 形は正しい `version`(保存された利用者の版とは関係ない)。
+WELL_FORMED_VERSION = f"1.1.{'0' * 64}"
 
 
 def put_user(
@@ -49,8 +51,8 @@ def stored(store: InMemoryAuthStore, username: str) -> UserRecord:
     return store.users[Username(username)].record
 
 
-def version_of(store: InMemoryAuthStore, username: str) -> str:
-    return str(store.users[Username(username)].version)
+def version_of(client: TestClient, username: str) -> str:
+    return client.get(f"{USERS}/{username}").json()["version"]
 
 
 def access(mode: str = "selected", *source_ids: str) -> dict[str, Any]:
@@ -67,12 +69,12 @@ def create_body(**overrides: Any) -> dict[str, Any]:
     }
 
 
-def update_body(store: InMemoryAuthStore, username: str, **overrides: Any) -> dict[str, Any]:
+def update_body(client: TestClient, username: str, **overrides: Any) -> dict[str, Any]:
     return {
         "role": "user",
         "enabled": True,
         "source_access": access(),
-        "version": version_of(store, username),
+        "version": version_of(client, username),
         **overrides,
     }
 
@@ -109,7 +111,7 @@ def test_the_list_has_every_user_in_username_order_without_secrets(
         "source_access": {"mode": "selected", "source_ids": ["a", "b"]},
         "created_at": format_instant(DEFAULT_NOW),
         "updated_at": format_instant(DEFAULT_NOW),
-        "version": version_of(auth_store, "tanaka"),
+        "version": version_of(client, "tanaka"),
     }
     assert items[0]["source_access"] == {"mode": "all", "source_ids": []}
     assert "hashed:" not in response.text
@@ -215,6 +217,7 @@ def test_a_failure_to_read_the_registrations_of_a_response_is_503(
 
     assert response.status_code == 503
     assert error_code(response) == "unavailable"
+    assert "update_user" not in auth_store.calls
 
 
 # --- EP-17: 登録 ---
@@ -367,30 +370,25 @@ def test_the_role_the_state_and_the_sources_are_replaced(
 ) -> None:
     before = put_user(auth_store, "tanaka")
     readers.put_source("docs")
-
-    response = client.put(
-        f"{USERS}/tanaka",
-        json=update_body(
-            auth_store,
-            "tanaka",
-            role="admin",
-            enabled=False,
-            source_access=access("selected", "docs"),
-        ),
+    body = update_body(
+        client, "tanaka", role="admin", enabled=False, source_access=access("selected", "docs")
     )
+    inline_runner.categories.clear()
+
+    response = client.put(f"{USERS}/tanaka", json=body)
 
     assert response.status_code == 200
-    assert response.json()["version"] == version_of(auth_store, "tanaka")
+    assert inline_runner.categories == [CATEGORY_OPENSEARCH, CATEGORY_AUTH, CATEGORY_AUTH]
+    assert response.json()["version"] == version_of(client, "tanaka")
     after = stored(auth_store, "tanaka")
     assert (after.role, after.enabled) == (Role.ADMIN, False)
     assert after.source_access == granted("docs")
     assert after.auth_version != before.auth_version
-    assert inline_runner.categories == [CATEGORY_OPENSEARCH, CATEGORY_AUTH]
 
 
 def test_an_old_version_is_a_conflict(client: TestClient, auth_store: InMemoryAuthStore) -> None:
     put_user(auth_store, "tanaka")
-    body = update_body(auth_store, "tanaka", role="admin")
+    body = update_body(client, "tanaka", role="admin")
     put_user(auth_store, "tanaka")
 
     response = client.put(f"{USERS}/tanaka", json=body)
@@ -406,7 +404,7 @@ def test_the_own_role_and_state_cannot_be_changed(
 ) -> None:
     before = put_user(auth_store, "admin", role=Role.ADMIN, source_access=AllSources())
     body = update_body(
-        auth_store, "admin", **{"role": "admin", "source_access": access("all"), **change}
+        client, "admin", **{"role": "admin", "source_access": access("all"), **change}
     )
 
     response = client.put(f"{USERS}/admin", json=body)
@@ -419,14 +417,19 @@ def test_the_own_role_and_state_cannot_be_changed(
 def test_the_own_sources_can_be_changed(client: TestClient, auth_store: InMemoryAuthStore) -> None:
     put_user(auth_store, "admin", role=Role.ADMIN, source_access=AllSources())
 
-    response = client.put(f"{USERS}/admin", json=update_body(auth_store, "admin", role="admin"))
+    response = client.put(f"{USERS}/admin", json=update_body(client, "admin", role="admin"))
 
     assert response.status_code == 200
     assert stored(auth_store, "admin").source_access == granted()
 
 
 def test_updating_a_missing_user_is_404(client: TestClient) -> None:
-    body = {"role": "user", "enabled": True, "source_access": access(), "version": "1.1"}
+    body = {
+        "role": "user",
+        "enabled": True,
+        "source_access": access(),
+        "version": WELL_FORMED_VERSION,
+    }
 
     response = client.put(f"{USERS}/nobody", json=body)
 
@@ -434,15 +437,25 @@ def test_updating_a_missing_user_is_404(client: TestClient) -> None:
     assert error_code(response) == "user_not_found"
 
 
-@pytest.mark.parametrize("version", ["", "1", "a.b", "1.1.1", "-1.1"])
+@pytest.mark.parametrize(
+    "version",
+    [
+        "",
+        "1",
+        "1.1",
+        "1.1.1",
+        f"1.{'0' * 64}",
+        f"-1.1.{'0' * 64}",
+        f"1.1.{'0' * 63}",
+        f"1.1.{'A' * 64}",
+    ],
+)
 def test_a_malformed_version_is_rejected(
     client: TestClient, auth_store: InMemoryAuthStore, version: str
 ) -> None:
     put_user(auth_store, "tanaka")
 
-    response = client.put(
-        f"{USERS}/tanaka", json=update_body(auth_store, "tanaka", version=version)
-    )
+    response = client.put(f"{USERS}/tanaka", json=update_body(client, "tanaka", version=version))
 
     assert violations_of(response) == {("version", "format")}
 
@@ -464,7 +477,23 @@ def test_the_temporary_password_requires_a_change_and_revokes_the_credentials(
     after = stored(auth_store, "tanaka")
     assert after.password_hash == f"hashed:{PASSWORD}"
     assert after.auth_version != record.auth_version
-    assert inline_runner.categories == [CATEGORY_PASSWORD_HASH]
+    assert inline_runner.categories == [CATEGORY_AUTH, CATEGORY_PASSWORD_HASH]
+    assert response.json()["version"] == version_of(client, "tanaka")
+
+
+def test_the_temporary_password_does_not_read_the_registrations_after_writing(
+    client: TestClient, auth_store: InMemoryAuthStore, readers: InMemoryReaders
+) -> None:
+    readers.put_source("docs")
+    put_user(auth_store, "tanaka", source_access=granted("docs"))
+    auth_store.before_update.append(
+        lambda: readers.behavior.inject("sources.get_registrations", STORE_UNAVAILABLE, times=None)
+    )
+
+    response = client.put(f"{USERS}/tanaka/password", json={"password": PASSWORD})
+
+    assert response.status_code == 200
+    assert response.json()["source_access"]["source_ids"] == ["docs"]
 
 
 def test_the_own_password_cannot_be_set_here(
@@ -512,7 +541,12 @@ def test_an_invalid_temporary_password_is_rejected(
         (
             "put",
             "/tanaka",
-            {"role": "user", "enabled": True, "source_access": access(), "version": "1.1"},
+            {
+                "role": "user",
+                "enabled": True,
+                "source_access": access(),
+                "version": WELL_FORMED_VERSION,
+            },
         ),
         ("put", "/tanaka/password", {"password": PASSWORD}),
     ],

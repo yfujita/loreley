@@ -15,13 +15,17 @@ function sessionChannel(): BroadcastChannel {
   return channel
 }
 
-/** このタブの内容の持ち主を覚える。最初に読めた利用者から変えない。 */
-export function rememberTabUser(username: string): void {
+/**
+ * `me` で読めた利用者を、このタブの内容の持ち主と照合する。持ち主が未確定ならその利用者を覚え(最初に
+ * 覚えた利用者から変えない)、持ち主と違えば画面を捨てて false を返す。
+ */
+export function checkTabUser(username: string): boolean {
   tabUsername ??= username
+  return keepPageOnlyFor(username)
 }
 
 /** `username` がこのタブの利用者でなければ(未確定を含む)、画面を捨てて false を返す。 */
-export function keepPageOnlyFor(username: string): boolean {
+function keepPageOnlyFor(username: string): boolean {
   if (username === tabUsername) return true
   discardPage()
   return false

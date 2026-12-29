@@ -267,6 +267,24 @@ def test_a_failure_to_check_the_registration_is_503_and_shows_nothing(
     assert readers.documents.requested_bodies == []
 
 
+def test_a_registration_while_the_document_is_being_read_does_not_show_it(
+    readers: InMemoryReaders, inline_runner: InlineRunner
+) -> None:
+    readers.put_source("secret", connector_type="file_system", registration_id="r1")
+    seed_document(readers)
+    client = client_of(readers, inline_runner, selected_principal("secret", registration_id="r1"))
+    # 権限の照合を文書の読み取りより先にすると、古い権限のまま返してしまう。
+    readers.behavior.before(
+        "documents.get",
+        lambda: readers.put_source("secret", connector_type="file_system", registration_id="r2"),
+    )
+
+    response = client.get(DOCUMENT)
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "document_not_found"
+
+
 # --- guard の付け忘れ ---
 
 

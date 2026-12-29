@@ -94,6 +94,39 @@ describe('別のタブからの通知', () => {
   })
 })
 
+describe('`me` で読めた利用者の照合', () => {
+  async function rememberTanaka() {
+    stub.routes({ 'GET /me': TANAKA })
+    const modules = await loadModules()
+    await modules.fetchCurrentUser()
+    stub.routes({ 'GET /me': SATO })
+    return modules
+  }
+
+  it('利用者を読み直して違えば、画面を捨てる', async () => {
+    const { fetchCurrentUser, discardPage } = await rememberTanaka()
+
+    await fetchCurrentUser()
+
+    expect(discardPage).toHaveBeenCalledOnce()
+  })
+
+  it('起動時に読めなければ、確認で読めた利用者を覚え、画面を残す', async () => {
+    stub.routes({ 'GET /me': authError(503, 'unavailable') })
+    const { fetchCurrentUser, confirmTabUser, discardPage } = await loadModules()
+    await expect(fetchCurrentUser()).rejects.toMatchObject({ status: 503 })
+
+    stub.routes({ 'GET /me': TANAKA })
+    await expect(confirmTabUser()).resolves.toBe(true)
+    await expect(confirmTabUser()).resolves.toBe(true)
+    expect(discardPage).not.toHaveBeenCalled()
+
+    stub.routes({ 'GET /me': SATO })
+    await expect(confirmTabUser()).resolves.toBe(false)
+    expect(discardPage).toHaveBeenCalledOnce()
+  })
+})
+
 describe('ログアウトの通知', () => {
   it('成功したら知らせる', async () => {
     stub.routes({ 'POST /logout': noContent })

@@ -66,7 +66,7 @@ export function useConversation(options: ConversationOptions) {
     notifySettled()
   }
 
-  // 別のタブの利用者の切り替えを通知で捉えそこねても、前の利用者の履歴を送らないための、送信直前の確認。
+  // 別のタブの利用者の切り替えを通知で捉えそこねても、前の利用者の入力と履歴を送らないための、送信直前の確認。
   // true なら送ってよい。
   async function confirmSender(request: number): Promise<boolean> {
     try {
@@ -91,7 +91,7 @@ export function useConversation(options: ConversationOptions) {
     connection = new AbortController()
     const history = toHistory(exchanges.value)
     exchanges.value = startExchange(exchanges.value, request, question, sourceIds)
-    if (history.length > 0 && !(await confirmSender(request))) return
+    if (!(await confirmSender(request))) return
 
     const result = await streamAnswer(
       {

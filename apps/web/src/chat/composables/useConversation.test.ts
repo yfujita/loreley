@@ -50,9 +50,12 @@ describe('データソースの範囲', () => {
 })
 
 describe('送信直前の利用者の確認', () => {
-  /** 回答まで終えた会話(次の送信は履歴を含む)を作る。 */
+  /** 回答まで終えた会話(次の送信は履歴を含む)を作る。`confirmUser` は 2 回目の送信から使う。 */
   async function createAnsweredConversation(confirmUser: () => Promise<boolean>) {
-    const conversation = createConversation(() => [], confirmUser)
+    const conversation = createConversation(
+      () => [],
+      vi.fn(confirmUser).mockResolvedValueOnce(true),
+    )
     void conversation.send('前の質問')
     await flushPromises()
     stub.lastAnswer().send(deltaFrame('回答です。') + doneFrame(answered()))
@@ -60,16 +63,15 @@ describe('送信直前の利用者の確認', () => {
     return conversation
   }
 
-  it('履歴がなければ確かめない', async () => {
-    const confirmUser = vi.fn(async () => true)
+  it('履歴がなくても確かめ、利用者が替わっていたら送らない', async () => {
+    const confirmUser = vi.fn(async () => false)
     const conversation = createConversation(() => [], confirmUser)
 
     void conversation.send('q')
     await flushPromises()
 
-    expect(confirmUser).not.toHaveBeenCalled()
-    expect(stub.answers).toHaveLength(1)
-    conversation.cancel()
+    expect(confirmUser).toHaveBeenCalledOnce()
+    expect(stub.answers).toHaveLength(0)
   })
 
   it('利用者が替わっていたら、履歴を送らない', async () => {
