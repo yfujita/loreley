@@ -2,18 +2,19 @@
 
 ## 基本情報
 
-- 状態: in_progress
-- 現在工程: PR と CI の確認
+- 状態: done
+- 現在工程: 完了(PR #173 のマージはユーザー)
 - 最終更新: 2026-12-30
-- 最新作業記録: 0003-install-workflow.md
+- 最新作業記録: 0004-document-workflow-in-readme.md
 
 ## 現在の状況
 
-agent-dev-workflow の導入、検証、レビュー対応まで完了(0003)。
+agent-dev-workflow の導入、検証、レビュー対応まで完了(0003)。README への追記も完了(0004)。PR #173 の CI の結果は PR を参照。
 
 ## 次のアクション
 
-1. PR を作り、`ci-result` を確認する
+1. ユーザーが PR #173 を確認してマージする
+2. 新しいセッションで、エージェントと Hook の認識を確認する
 
 ## 未解決事項
 
