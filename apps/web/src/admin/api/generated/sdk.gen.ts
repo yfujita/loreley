@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CancelJobData, CancelJobErrors, CancelJobResponses, GetClusterData, GetClusterErrors, GetClusterResponses, GetDashboardData, GetDashboardErrors, GetDashboardResponses, GetJobData, GetJobErrors, GetJobResponses, GetMetaData, GetMetaErrors, GetMetaResponses, GetSourceData, GetSourceErrors, GetSourceResponses, ListDocumentsData, ListDocumentsErrors, ListDocumentsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, RegisterSourceData, RegisterSourceErrors, RegisterSourceResponses, ReleaseLockData, ReleaseLockErrors, ReleaseLockResponses, SendOpensearchRequestData, SendOpensearchRequestErrors, SendOpensearchRequestResponses, StartCrawlData, StartCrawlErrors, StartCrawlResponses, StartSourceDeleteData, StartSourceDeleteErrors, StartSourceDeleteResponses, UpdateSourceData, UpdateSourceErrors, UpdateSourceResponses } from './types.gen';
+import type { CancelJobData, CancelJobErrors, CancelJobResponses, CreateUserData, CreateUserErrors, CreateUserResponses, GetClusterData, GetClusterErrors, GetClusterResponses, GetDashboardData, GetDashboardErrors, GetDashboardResponses, GetJobData, GetJobErrors, GetJobResponses, GetMetaData, GetMetaErrors, GetMetaResponses, GetSourceData, GetSourceErrors, GetSourceResponses, GetUserData, GetUserErrors, GetUserResponses, ListDocumentsData, ListDocumentsErrors, ListDocumentsResponses, ListJobsData, ListJobsErrors, ListJobsResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ListUsersData, ListUsersErrors, ListUsersResponses, RegisterSourceData, RegisterSourceErrors, RegisterSourceResponses, ReleaseLockData, ReleaseLockErrors, ReleaseLockResponses, SendOpensearchRequestData, SendOpensearchRequestErrors, SendOpensearchRequestResponses, SetUserPasswordData, SetUserPasswordErrors, SetUserPasswordResponses, StartCrawlData, StartCrawlErrors, StartCrawlResponses, StartSourceDeleteData, StartSourceDeleteErrors, StartSourceDeleteResponses, UpdateSourceData, UpdateSourceErrors, UpdateSourceResponses, UpdateUserData, UpdateUserErrors, UpdateUserResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -120,3 +120,49 @@ export const listDocuments = <ThrowOnError extends boolean = false>(options: Opt
  * Release Lock
  */
 export const releaseLock = <ThrowOnError extends boolean = false>(options: Options<ReleaseLockData, ThrowOnError>): RequestResult<ReleaseLockResponses, ReleaseLockErrors, ThrowOnError> => (options.client ?? client).delete<ReleaseLockResponses, ReleaseLockErrors, ThrowOnError>({ url: '/sources/{source_id}/lock', ...options });
+
+/**
+ * List Users
+ */
+export const listUsers = <ThrowOnError extends boolean = false>(options?: Options<ListUsersData, ThrowOnError>): RequestResult<ListUsersResponses, ListUsersErrors, ThrowOnError> => (options?.client ?? client).get<ListUsersResponses, ListUsersErrors, ThrowOnError>({ url: '/users', ...options });
+
+/**
+ * Create User
+ */
+export const createUser = <ThrowOnError extends boolean = false>(options: Options<CreateUserData, ThrowOnError>): RequestResult<CreateUserResponses, CreateUserErrors, ThrowOnError> => (options.client ?? client).post<CreateUserResponses, CreateUserErrors, ThrowOnError>({
+    url: '/users',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get User
+ */
+export const getUser = <ThrowOnError extends boolean = false>(options: Options<GetUserData, ThrowOnError>): RequestResult<GetUserResponses, GetUserErrors, ThrowOnError> => (options.client ?? client).get<GetUserResponses, GetUserErrors, ThrowOnError>({ url: '/users/{username}', ...options });
+
+/**
+ * Update User
+ */
+export const updateUser = <ThrowOnError extends boolean = false>(options: Options<UpdateUserData, ThrowOnError>): RequestResult<UpdateUserResponses, UpdateUserErrors, ThrowOnError> => (options.client ?? client).put<UpdateUserResponses, UpdateUserErrors, ThrowOnError>({
+    url: '/users/{username}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Set User Password
+ */
+export const setUserPassword = <ThrowOnError extends boolean = false>(options: Options<SetUserPasswordData, ThrowOnError>): RequestResult<SetUserPasswordResponses, SetUserPasswordErrors, ThrowOnError> => (options.client ?? client).put<SetUserPasswordResponses, SetUserPasswordErrors, ThrowOnError>({
+    url: '/users/{username}/password',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});

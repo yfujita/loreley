@@ -13,7 +13,8 @@
 
 障害の注入(`behavior` は `FakeBehavior`):
 - 呼び出し全体の失敗: `readers.behavior.inject("jobs.get_locks", failed, times=None)`
-  (操作名は `sources.list_all`・`sources.get`・`jobs.get_locks`・`jobs.get_jobs`・
+  (操作名は `sources.list_all`・`sources.get`・`sources.check_existence`・`jobs.get_locks`・
+  `jobs.get_jobs`・
   `jobs.list_jobs`・`jobs.latest_by_source`・`jobs.latest_crawl_id`・`jobs.list_skipped`・
   `jobs.list_oversize`・`deletions.get_result`・`search_index.count_by_source`・
   `search_index.list_extract_failed`・`search_index.list_summary_pending`・
@@ -91,6 +92,7 @@ OPERATIONS = frozenset(
     {
         "sources.list_all",
         "sources.get",
+        "sources.check_existence",
         "jobs.latest_by_source",
         "jobs.get_locks",
         "jobs.get_jobs",
@@ -355,6 +357,20 @@ class _InMemorySourcesReader:
         if source is None:
             return Ok(None)
         return Ok(StoredRecord(source_id, _project(source, fields)))
+
+    def check_existence(self, source_ids: Sequence[str]) -> RecordResults:
+        """`mget`。キーは `source_id`。"""
+        unique_ids = list(dict.fromkeys(source_ids))
+        intercepted = self._store.behavior.enter("sources.check_existence", _key_of(unique_ids))
+        if intercepted is not None:
+            return dict.fromkeys(unique_ids, intercepted.value)
+        results: RecordResults = {}
+        for source_id in unique_ids:
+            failure = _document_failure(self._store, "sources.check_existence", source_id)
+            source = self._store.live.sources.get(source_id)
+            found = None if source is None else StoredRecord(source_id, {})
+            results[source_id] = failure if failure is not None else Ok(found)
+        return results
 
 
 class _InMemoryJobsReader:

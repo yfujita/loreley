@@ -21,7 +21,7 @@ DASHBOARD = f"{ADMIN_PREFIX}/dashboard"
 CRAWLER_URL = "http://crawler.invalid:8001"
 INDEXER_URL = "http://indexer.invalid:8000"
 WEB_URL = "http://web.invalid:80"
-CONFIGURED_URLS = [f"{CRAWLER_URL}/healthz", f"{INDEXER_URL}/healthz", f"{WEB_URL}/admin/"]
+CONFIGURED_URLS = [f"{CRAWLER_URL}/healthz", f"{INDEXER_URL}/healthz", f"{WEB_URL}/healthz"]
 COMPONENT_KEYS = {"id", "state", "reason", "checked_at"}
 
 

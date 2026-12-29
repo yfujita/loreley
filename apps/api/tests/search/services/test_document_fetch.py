@@ -25,6 +25,7 @@ from tests.fakes.in_memory_readers import (
 )
 from tests.fakes.inline_runner import InlineRunner
 from tests.search.factories import (
+    ALL_SOURCES,
     DOCUMENT_ID,
     SENTINEL,
     fetch_criteria,
@@ -77,7 +78,7 @@ async def test_a_document_is_returned_with_the_first_range_of_the_content(
 ) -> None:
     seed_document(readers)
 
-    content = await service.fetch(fetch_criteria())
+    content = await service.fetch(fetch_criteria(), ALL_SOURCES)
 
     assert content == DocumentContent(
         document_id=DOCUMENT_ID,
@@ -100,7 +101,7 @@ async def test_the_range_and_the_next_offset_follow_the_criteria(
 ) -> None:
     seed_document(readers, content="0123456789", truncated=True)
 
-    content = await service.fetch(fetch_criteria(offset=2, max_length=4))
+    content = await service.fetch(fetch_criteria(offset=2, max_length=4), ALL_SOURCES)
 
     assert (content.content, content.offset, content.length) == ("2345", 2, 4)
     assert (content.total_length, content.next_offset, content.truncated) == (10, 6, True)
@@ -111,7 +112,7 @@ async def test_an_offset_beyond_the_content_is_an_empty_range(
 ) -> None:
     seed_document(readers)
 
-    content = await service.fetch(fetch_criteria(offset=500))
+    content = await service.fetch(fetch_criteria(offset=500), ALL_SOURCES)
 
     assert (content.content, content.length, content.total_length) == ("", 0, 10)
     assert content.next_offset is None
@@ -123,7 +124,7 @@ async def test_an_extract_failed_document_has_no_content(
     seed_document(readers, index_status="extract_failed", content=None)
 
     with caplog.at_level(logging.DEBUG):
-        content = await service.fetch(fetch_criteria(offset=3))
+        content = await service.fetch(fetch_criteria(offset=3), ALL_SOURCES)
 
     assert (content.content, content.length, content.total_length, content.next_offset) == (
         None,
@@ -140,7 +141,7 @@ async def test_an_unknown_index_status_with_a_content_is_sliced_and_returned_as_
 ) -> None:
     seed_document(readers, index_status="reindexing")
 
-    content = await service.fetch(fetch_criteria(max_length=3))
+    content = await service.fetch(fetch_criteria(max_length=3), ALL_SOURCES)
 
     assert (content.index_status, content.content, content.total_length) == (
         "reindexing",
@@ -159,7 +160,7 @@ async def test_the_read_is_one_get_of_the_document_id_with_the_fetch_fields(
     service = DocumentFetchService(documents=reader, runner=inline_runner)  # type: ignore[arg-type]
 
     with pytest.raises(DocumentNotFoundError):
-        await service.fetch(fetch_criteria())
+        await service.fetch(fetch_criteria(), ALL_SOURCES)
 
     assert reader.get_arguments == [(DOCUMENT_ID, FETCH_SOURCE_INCLUDES)]
     assert inline_runner.categories == [CATEGORY_SEARCH]
@@ -172,7 +173,7 @@ async def test_a_missing_document_is_a_not_found_error_without_the_id(
     readers: InMemoryReaders, service: DocumentFetchService, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.DEBUG), pytest.raises(DocumentNotFoundError) as raised:
-        await service.fetch(fetch_criteria(document_id="b" * 64))
+        await service.fetch(fetch_criteria(document_id="b" * 64), ALL_SOURCES)
 
     assert str(raised.value) == "the document is not found"
     assert "b" * 64 not in caplog.text
@@ -188,7 +189,7 @@ async def test_a_failed_read_is_a_search_unavailable_error(
     readers.behavior.inject("documents.get", failed)
 
     with pytest.raises(SearchUnavailableError):
-        await service.fetch(fetch_criteria())
+        await service.fetch(fetch_criteria(), ALL_SOURCES)
 
 
 async def test_a_failure_of_the_document_itself_is_a_search_unavailable_error(
@@ -198,7 +199,7 @@ async def test_a_failure_of_the_document_itself_is_a_search_unavailable_error(
     readers.fail_document("documents.get", DOCUMENT_ID, SEARCH_UNAVAILABLE)
 
     with pytest.raises(SearchUnavailableError):
-        await service.fetch(fetch_criteria())
+        await service.fetch(fetch_criteria(), ALL_SOURCES)
 
 
 async def test_a_failure_has_a_fixed_message_without_the_document_id_or_a_cause(
@@ -207,7 +208,7 @@ async def test_a_failure_has_a_fixed_message_without_the_document_id_or_a_cause(
     readers.behavior.inject("documents.get", SEARCH_UNAVAILABLE)
 
     with caplog.at_level(logging.DEBUG), pytest.raises(SearchUnavailableError) as raised:
-        await service.fetch(fetch_criteria(document_id="c" * 64))
+        await service.fetch(fetch_criteria(document_id="c" * 64), ALL_SOURCES)
 
     assert str(raised.value) == "the data store is unavailable"
     assert raised.value.__cause__ is None
@@ -250,7 +251,7 @@ async def test_a_document_with_an_unreadable_value_is_a_503_and_an_error_log(
     seed_document(readers, **overrides)
 
     with caplog.at_level(logging.DEBUG), pytest.raises(SearchUnavailableError):
-        await service.fetch(fetch_criteria())
+        await service.fetch(fetch_criteria(), ALL_SOURCES)
 
     records = error_records(caplog)
     assert [record.getMessage() for record in records] == [
@@ -274,7 +275,7 @@ async def test_the_error_log_of_an_unreadable_document_has_no_value_or_text(
     )
 
     with caplog.at_level(logging.DEBUG), pytest.raises(SearchUnavailableError) as raised:
-        await service.fetch(fetch_criteria())
+        await service.fetch(fetch_criteria(), ALL_SOURCES)
 
     assert len(error_records(caplog)) == 1
     assert SENTINEL not in caplog.text

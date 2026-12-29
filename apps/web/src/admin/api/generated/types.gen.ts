@@ -116,6 +116,27 @@ export type ComponentStatus = {
 };
 
 /**
+ * CreateUserBody
+ *
+ * EP-17 の本文。
+ */
+export type CreateUserBody = {
+    /**
+     * Password
+     */
+    password: string;
+    /**
+     * Role
+     */
+    role: 'admin' | 'user';
+    source_access: SourceAccessBody;
+    /**
+     * Username
+     */
+    username: string;
+};
+
+/**
  * DashboardResponse
  *
  * 固定の順(`ComponentId` の宣言順)で常に 8 件。
@@ -1033,6 +1054,23 @@ export type RequestedOptions = {
 export type RerunBlockedReason = 'not_crawl' | 'not_failed' | 'stalled' | 'superseded' | 'source_deleting' | 'source_missing';
 
 /**
+ * Role
+ */
+export type Role = 'admin' | 'user';
+
+/**
+ * SetUserPasswordBody
+ *
+ * EP-20 の本文。
+ */
+export type SetUserPasswordBody = {
+    /**
+     * Password
+     */
+    password: string;
+};
+
+/**
  * ShardEntry
  */
 export type ShardEntry = {
@@ -1105,6 +1143,29 @@ export type SkippedDocument = {
     stage: SkipStage | null;
     unavailable: Unavailable;
 };
+
+/**
+ * SourceAccessBody
+ *
+ * 閲覧範囲の指定。`mode=all` のとき `source_ids` は空。
+ */
+export type SourceAccessBody = {
+    /**
+     * Mode
+     */
+    mode: 'all' | 'selected';
+    /**
+     * Source Ids
+     */
+    source_ids: Array<string>;
+};
+
+/**
+ * SourceAccessMode
+ *
+ * 利用者の閲覧範囲の指定のしかた(EP-16〜20)。
+ */
+export type SourceAccessMode = 'all' | 'selected';
 
 /**
  * SourceDetailResponse
@@ -1395,6 +1456,82 @@ export type UpdateSourceBody = {
      * Ttl Seconds
      */
     ttl_seconds?: number;
+};
+
+/**
+ * UpdateUserBody
+ *
+ * EP-19 の本文(全置換なので、全項目が必須)。
+ */
+export type UpdateUserBody = {
+    /**
+     * Enabled
+     */
+    enabled: boolean;
+    /**
+     * Role
+     */
+    role: 'admin' | 'user';
+    source_access: SourceAccessBody;
+    /**
+     * Version
+     */
+    version: string;
+};
+
+/**
+ * User
+ */
+export type User = {
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Enabled
+     */
+    enabled: boolean;
+    /**
+     * Password Change Required
+     */
+    password_change_required: boolean;
+    role: Role;
+    source_access: UserSourceAccess;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Username
+     */
+    username: string;
+    /**
+     * Version
+     */
+    version: string;
+};
+
+/**
+ * UserListResponse
+ *
+ * EP-16。全件を `username` の昇順で返す。
+ */
+export type UserListResponse = {
+    /**
+     * Items
+     */
+    items: Array<User>;
+};
+
+/**
+ * UserSourceAccess
+ */
+export type UserSourceAccess = {
+    mode: SourceAccessMode;
+    /**
+     * Source Ids
+     */
+    source_ids: Array<string>;
 };
 
 export type GetDashboardData = {
@@ -1697,7 +1834,7 @@ export type RegisterSourceErrors = {
      */
     502: ErrorResponse;
     /**
-     * Service Unavailable. error.code: crawler_unavailable, crawler_unreachable
+     * Service Unavailable. error.code: unavailable, crawler_unavailable, crawler_unreachable
      */
     503: ErrorResponse;
     /**
@@ -2014,3 +2151,187 @@ export type ReleaseLockResponses = {
 };
 
 export type ReleaseLockResponse2 = ReleaseLockResponses[keyof ReleaseLockResponses];
+
+export type ListUsersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/users';
+};
+
+export type ListUsersErrors = {
+    /**
+     * Bad Request. error.code: invalid_request
+     */
+    400: ErrorResponse;
+    /**
+     * Service Unavailable. error.code: unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type ListUsersError = ListUsersErrors[keyof ListUsersErrors];
+
+export type ListUsersResponses = {
+    /**
+     * Successful Response
+     */
+    200: UserListResponse;
+};
+
+export type ListUsersResponse = ListUsersResponses[keyof ListUsersResponses];
+
+export type CreateUserData = {
+    body: CreateUserBody;
+    path?: never;
+    query?: never;
+    url: '/users';
+};
+
+export type CreateUserErrors = {
+    /**
+     * Bad Request. error.code: invalid_request
+     */
+    400: ErrorResponse;
+    /**
+     * Conflict. error.code: username_taken
+     */
+    409: ErrorResponse;
+    /**
+     * Service Unavailable. error.code: unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type CreateUserError = CreateUserErrors[keyof CreateUserErrors];
+
+export type CreateUserResponses = {
+    /**
+     * Successful Response
+     */
+    201: User;
+};
+
+export type CreateUserResponse = CreateUserResponses[keyof CreateUserResponses];
+
+export type GetUserData = {
+    body?: never;
+    path: {
+        /**
+         * Username
+         */
+        username: string;
+    };
+    query?: never;
+    url: '/users/{username}';
+};
+
+export type GetUserErrors = {
+    /**
+     * Bad Request. error.code: invalid_request
+     */
+    400: ErrorResponse;
+    /**
+     * Not Found. error.code: user_not_found
+     */
+    404: ErrorResponse;
+    /**
+     * Service Unavailable. error.code: unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type GetUserError = GetUserErrors[keyof GetUserErrors];
+
+export type GetUserResponses = {
+    /**
+     * Successful Response
+     */
+    200: User;
+};
+
+export type GetUserResponse = GetUserResponses[keyof GetUserResponses];
+
+export type UpdateUserData = {
+    body: UpdateUserBody;
+    path: {
+        /**
+         * Username
+         */
+        username: string;
+    };
+    query?: never;
+    url: '/users/{username}';
+};
+
+export type UpdateUserErrors = {
+    /**
+     * Bad Request. error.code: invalid_request
+     */
+    400: ErrorResponse;
+    /**
+     * Not Found. error.code: user_not_found
+     */
+    404: ErrorResponse;
+    /**
+     * Conflict. error.code: version_conflict, cannot_modify_self
+     */
+    409: ErrorResponse;
+    /**
+     * Service Unavailable. error.code: unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type UpdateUserError = UpdateUserErrors[keyof UpdateUserErrors];
+
+export type UpdateUserResponses = {
+    /**
+     * Successful Response
+     */
+    200: User;
+};
+
+export type UpdateUserResponse = UpdateUserResponses[keyof UpdateUserResponses];
+
+export type SetUserPasswordData = {
+    body: SetUserPasswordBody;
+    path: {
+        /**
+         * Username
+         */
+        username: string;
+    };
+    query?: never;
+    url: '/users/{username}/password';
+};
+
+export type SetUserPasswordErrors = {
+    /**
+     * Bad Request. error.code: invalid_request
+     */
+    400: ErrorResponse;
+    /**
+     * Not Found. error.code: user_not_found
+     */
+    404: ErrorResponse;
+    /**
+     * Conflict. error.code: cannot_modify_self
+     */
+    409: ErrorResponse;
+    /**
+     * Service Unavailable. error.code: unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type SetUserPasswordError = SetUserPasswordErrors[keyof SetUserPasswordErrors];
+
+export type SetUserPasswordResponses = {
+    /**
+     * Successful Response
+     */
+    200: User;
+};
+
+export type SetUserPasswordResponse = SetUserPasswordResponses[keyof SetUserPasswordResponses];

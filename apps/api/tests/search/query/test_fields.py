@@ -14,7 +14,7 @@ from loreley_api.search.query.fields import (
     SearchStage,
     boosted_field_names,
 )
-from tests.search.factories import HIGHLIGHT_MARKS, search_criteria
+from tests.search.factories import ALL_SOURCES, HIGHLIGHT_MARKS, search_criteria
 
 
 def test_the_fields_and_the_weights_are_the_ones_of_the_design() -> None:
@@ -63,7 +63,7 @@ def test_the_clauses_that_grow_with_the_keyword_are_the_ones_that_were_measured(
     変えてこのテストが落ちたら、最大長の入力(SC 13.3)を当たる文書を置いた実機にハイライトつきで
     送って測り直す。
     """
-    body = build_search_body(search_criteria(keyword="x"), HIGHLIGHT_MARKS)
+    body = build_search_body(search_criteria(keyword="x"), HIGHLIGHT_MARKS, ALL_SOURCES)
     bool_query = body["query"]["bool"]
     [either_match] = bool_query["must"]
 

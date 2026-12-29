@@ -16,6 +16,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from loreley_api.server import SubAppMount, create_app
 from tests.log_records import server_side_text
@@ -432,3 +433,48 @@ def test_the_lifespan_of_a_mounted_app_itself_is_not_run() -> None:
     with TestClient(app) as client:
         assert client.get(f"{PREFIX_A}/whoami").status_code == 200
     assert events == []
+
+
+# --- guard(サブアプリを包む層。共通の middleware の内側に置く) ---
+
+
+def refusing_guard(app: ASGIApp) -> ASGIApp:
+    async def refuse(scope: Scope, receive: Receive, send: Send) -> None:
+        await PlainTextResponse("refused", status_code=401)(scope, receive, send)
+
+    return refuse
+
+
+def failing_guard(app: ASGIApp) -> ASGIApp:
+    async def fail(scope: Scope, receive: Receive, send: Send) -> None:
+        raise RuntimeError(SENTINEL_EXCEPTION)
+
+    return fail
+
+
+@pytest.mark.parametrize(("guard", "status"), [(refusing_guard, 401), (failing_guard, 500)])
+def test_a_response_of_the_guard_gets_the_common_handling(
+    logs: pytest.LogCaptureFixture, guard, status: int
+) -> None:
+    app = create_app(mounts=[SubAppMount(PREFIX_A, create_dummy_app("a"), guard=guard)])
+
+    response = TestClient(app, raise_server_exceptions=True).get(f"{PREFIX_A}/whoami")
+
+    assert response.status_code == status
+    assert response.headers["cache-control"] == "no-store"
+    assert len(access_lines(logs)) == 1
+    assert SENTINEL_EXCEPTION not in server_side_text(logs.records)
+
+
+def test_a_guard_applies_only_to_its_own_mount() -> None:
+    client = TestClient(
+        create_app(
+            mounts=[
+                SubAppMount(PREFIX_A, create_dummy_app("a"), guard=refusing_guard),
+                SubAppMount(PREFIX_B, create_dummy_app("b")),
+            ]
+        )
+    )
+
+    assert client.get(f"{PREFIX_A}/whoami").status_code == 401
+    assert client.get(f"{PREFIX_B}/whoami").status_code == 200

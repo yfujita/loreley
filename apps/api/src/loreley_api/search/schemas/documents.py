@@ -36,7 +36,7 @@ class DocumentSearchItem(ResponseModel):
     # `indexed`・`extract_failed` 以外の文字列も、そのまま返す(S 2.6)。
     index_status: str
     source_updated_at: str | None
-    # 同じ検索の中での相対値。キーワードなしは `null`。
+    # 同じ検索の中での相対値。キーワードなしと、閲覧範囲が `selected` の利用者は `null`。
     score: float | None
 
 

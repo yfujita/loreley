@@ -1,4 +1,5 @@
-"""HTTP の表記の検査と、FastAPI の依存関係(`Depends`。SD' 4.3。A 5.3)。
+"""HTTP の表記の検査と、FastAPI の依存関係(`Depends`。SD' 4.3。A 5.3)。利用者の閲覧範囲の
+受け取りもここに置く。
 
 ここが扱うのは「表記」だけ: 未知のクエリパラメータ(出現順)、整数の表記、`source_ids` の繰り返し
 (他のパラメータの重複は最後の値。Starlette の `get` が最後の値を返す)。値の規則(長さ・範囲・
@@ -17,6 +18,7 @@ from typing import Annotated
 
 from fastapi import Depends, Path, Query, Request
 
+from loreley_api.common.access import PRINCIPAL_STATE_KEY, Principal, SourceAccess
 from loreley_api.common.http.handlers import format_field_name_part
 from loreley_api.search.base.models import FetchCriteria, SearchCriteria
 from loreley_api.search.base.violations import FieldViolation, Reason
@@ -90,5 +92,15 @@ async def reject_any_query(request: Request) -> None:
         )
 
 
+async def read_source_access(request: Request) -> SourceAccess:
+    """guard が置いた `Principal` の閲覧範囲。
+
+    ないときは `AttributeError`(500)にする。guard の付け忘れを、全件の許可にしないため。
+    """
+    principal: Principal = getattr(request.state, PRINCIPAL_STATE_KEY)
+    return principal.source_access
+
+
+SourceAccessOfPrincipal = Annotated[SourceAccess, Depends(read_source_access)]
 SearchCriteriaRequest = Annotated[SearchCriteria, Depends(read_search_request)]
 FetchCriteriaRequest = Annotated[FetchCriteria, Depends(read_fetch_request)]

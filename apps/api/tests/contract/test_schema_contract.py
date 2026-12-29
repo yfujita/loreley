@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from loreley_api.common.access import AllSources
 from loreley_api.infrastructure.opensearch import JobListQuery, PageRequest, queries
 from loreley_api.infrastructure.opensearch.ports import CountTarget
 from loreley_api.search.base.models import HighlightMarks, SearchCriteria
@@ -152,6 +153,7 @@ def search_bodies() -> list[Body]:
         build_search_body(
             SearchCriteria(keyword=keyword, source_ids=source_ids, limit=10, offset=0),
             HighlightMarks(start="\ue0000123456789abcdef", end="\ue0010123456789abcdef"),
+            AllSources(),
         )
         for keyword in ("経費精算 手順", None)
         for source_ids in (("docs-share", "wiki"), ())

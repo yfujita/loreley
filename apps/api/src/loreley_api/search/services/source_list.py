@@ -2,11 +2,13 @@
 
 import logging
 
+from loreley_api.common.access import SourceAccess
 from loreley_api.common.concurrency import CATEGORY_SEARCH, BlockingRunner
 from loreley_api.common.results import Failed
 from loreley_api.infrastructure.opensearch import JobsReader, SearchIndexReader, SourcesReader
 from loreley_api.search.base.errors import SearchUnavailableError
 from loreley_api.search.base.models import SourceSummary
+from loreley_api.search.base.visibility import is_visible
 from loreley_api.search.derivation.source_summary import read_source_summary
 
 logger = logging.getLogger(__name__)
@@ -26,8 +28,10 @@ class SourceListService:
         self._search_index = search_index
         self._runner = runner
 
-    async def list_sources(self) -> tuple[SourceSummary, ...]:
-        """`source_id` の昇順。1 つでも読み取りが失敗したら、全体を `SearchUnavailableError`。
+    async def list_sources(self, access: SourceAccess) -> tuple[SourceSummary, ...]:
+        """閲覧範囲の中のデータソースを `source_id` の昇順で返す。件数とジョブも、その分だけ読む。
+
+        1 つでも読み取りが失敗したら、全体を `SearchUnavailableError`。
 
         直列に読み、最初の `Failed` で打ち切る。`run_all` は使わない: 期限が必須で、期限切れの
         `Abandoned` が「リクエスト全体の期限なし」(S 2.7)と衝突しうるため(SD' 4.5)。
@@ -35,7 +39,10 @@ class SourceListService:
         listed = await self._runner.run(CATEGORY_SEARCH, self._sources.list_all)
         if isinstance(listed, Failed):
             raise SearchUnavailableError()
-        records = sorted(listed.value, key=lambda record: record.record_id)
+        records = sorted(
+            (record for record in listed.value if is_visible(record.record_id, access)),
+            key=lambda record: record.record_id,
+        )
         if not records:
             return ()
         source_ids = [record.record_id for record in records]

@@ -19,6 +19,10 @@ class ErrorCode(StrEnum):
     SOURCE_ALREADY_EXISTS = "source_already_exists"
     JOB_NOT_CANCELLABLE = "job_not_cancellable"
     JOB_ALREADY_FINISHED = "job_already_finished"
+    USER_NOT_FOUND = "user_not_found"
+    USERNAME_TAKEN = "username_taken"
+    VERSION_CONFLICT = "version_conflict"
+    CANNOT_MODIFY_SELF = "cannot_modify_self"
     CRAWLER_ERROR = "crawler_error"
     CRAWLER_UNAVAILABLE = "crawler_unavailable"
     CRAWLER_UNREACHABLE = "crawler_unreachable"
@@ -72,7 +76,7 @@ class ComponentId(StrEnum):
     """
 
     # 上の docstring は OpenAPI の `description` に出る。`web` は今は `web` コンテナ(Nginx)の
-    # `/admin/` の確認なので説明が古いが、OpenAPI を変えないために文面を直していない
+    # `/healthz` の確認なので説明が古いが、OpenAPI を変えないために文面を直していない
     # (直すのは、OpenAPI の更新を伴う別タスク)。
 
     CRAWLER = "crawler"
@@ -200,8 +204,15 @@ class OversizeDetector(StrEnum):
     INDEXER = "indexer"
 
 
+class SourceAccessMode(StrEnum):
+    """利用者の閲覧範囲の指定のしかた(EP-16〜20)。"""
+
+    ALL = "all"
+    SELECTED = "selected"
+
+
 class ApiTag(StrEnum):
-    """OpenAPI のタグ(6 種)。操作の対象のリソースで決める(A 5.4。AAM-P-4)。
+    """OpenAPI のタグ(7 種)。操作の対象のリソースで決める(A 5.4。AAM-P-4)。
 
     EP-06・EP-08 は `SOURCES`(ソースに対する操作)、EP-07 は `JOBS`(ジョブに対する操作)。
     B の領域の見出し「クロール操作」はタグではない。
@@ -213,3 +224,4 @@ class ApiTag(StrEnum):
     OPENSEARCH = "opensearch"
     DASHBOARD = "dashboard"
     META = "meta"
+    USERS = "users"

@@ -124,6 +124,7 @@ async def _handle_api_error(request: Request, error: Exception) -> JSONResponse:
         error.message,
         retryable=error.retryable,
         details=error.details,
+        headers=error.headers,
     )
 
 

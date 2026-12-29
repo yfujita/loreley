@@ -145,3 +145,20 @@ def test_get_never_leaks_an_exception(
     fake_client.script("mget", ConnectionTimeout("TIMEOUT", "x", None))
 
     assert reader.get("a", None) == Failed("timeout", "store", "ConnectionTimeout")
+
+
+def test_check_existence_reads_all_the_ids_at_once_without_the_source(
+    reader: OpenSearchSourcesReader, fake_client: FakeOpenSearchClient
+) -> None:
+    fake_client.script("mget", mget_response(mget_doc("a"), mget_doc("b", found=False)))
+
+    assert reader.check_existence(["a", "b"]) == {"a": Ok(StoredRecord("a", {})), "b": Ok(None)}
+    [request] = fake_client.requests
+    assert (request.body, request.query_params) == ({"ids": ["a", "b"]}, {"_source": False})
+
+
+def test_check_existence_of_no_ids_reads_nothing(
+    reader: OpenSearchSourcesReader, fake_client: FakeOpenSearchClient
+) -> None:
+    assert reader.check_existence([]) == {}
+    assert fake_client.requests == []

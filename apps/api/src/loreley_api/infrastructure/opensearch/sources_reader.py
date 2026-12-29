@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from loreley_api.common.results import Result
 from loreley_api.infrastructure.opensearch import queries
 from loreley_api.infrastructure.opensearch.failure import ResultLimitExceededError, guarded_read
-from loreley_api.infrastructure.opensearch.ports import MAX_SOURCES, StoredRecord
+from loreley_api.infrastructure.opensearch.ports import MAX_SOURCES, RecordResults, StoredRecord
 from loreley_api.infrastructure.opensearch.reading import fetch_documents
 from loreley_api.infrastructure.opensearch.readonly_client import ReadOnlyOpenSearch
 from loreley_api.infrastructure.opensearch.responses import parse_counted_search
@@ -31,6 +31,16 @@ class OpenSearchSourcesReader:
             include_source=fields is None or len(fields) > 0,
         )
         return results[source_id]
+
+    def check_existence(self, source_ids: Sequence[str]) -> RecordResults:
+        return fetch_documents(
+            self._readonly,
+            index=self._sources_index,
+            ids=source_ids,
+            target="store",
+            operation="sources.check_existence",
+            include_source=False,
+        )
 
     def _read_all(self) -> tuple[StoredRecord, ...]:
         response = self._readonly.search(index=self._sources_index, body=queries.sources_all_body())

@@ -27,6 +27,7 @@ class InMemoryAuthStore:
         self.calls: list[str] = []
         # 次の `update_user` の直前に 1 回だけ実行する操作(競合の再現)。
         self.before_update: list[Callable[[], None]] = []
+        self.close_count = 0
         self._seq_no = 0
 
     def put_user(self, record: UserRecord) -> StoredUser:
@@ -35,6 +36,10 @@ class InMemoryAuthStore:
         stored = StoredUser(record, DocumentVersion(self._seq_no, 1))
         self.users[record.username] = stored
         return stored
+
+    def close(self) -> None:
+        """`main` が、クライアントの停止で呼ぶ。"""
+        self.close_count += 1
 
     def find_missing_indices(self) -> tuple[str, ...]:
         self._enter("find_missing_indices")

@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
+from loreley_api.common.access import AllSources
 from loreley_api.common.concurrency import BlockingRunner
 from loreley_api.common.results import Ok
 from loreley_api.infrastructure.opensearch import ScoredHit, ScoredPage
@@ -16,6 +17,9 @@ from tests.fakes.in_memory_readers import InMemoryReaders
 from tests.fakes.inline_runner import InlineRunner
 
 SEARCH_PREFIX = "/api/search/v1"
+
+# 閲覧範囲に関心のないテストが使う(制限なし)。
+ALL_SOURCES = AllSources()
 
 # 64 桁の小文字 16 進(S 2.4)。
 DOCUMENT_ID = "a" * 64

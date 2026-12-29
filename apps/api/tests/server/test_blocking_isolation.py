@@ -40,6 +40,7 @@ from tests.admin.write_requests import crawler_accepted_body
 from tests.fakes.clock import FixedClock
 from tests.fakes.in_memory_readers import InMemoryReaders
 from tests.fakes.local_http_server import LocalHttpServer, StubReply, local_http_server
+from tests.fakes.principals import PrincipalLayer
 from tests.search.factories import make_search_readers
 
 pytestmark = pytest.mark.anyio
@@ -222,7 +223,7 @@ async def search_client(
             SubAppMount(SEARCH_API_PREFIX, create_search_app(search)),
         ],
     )
-    transport = httpx2.ASGITransport(app=app)
+    transport = httpx2.ASGITransport(app=PrincipalLayer(app))
     async with httpx2.AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client
 

@@ -1,0 +1,477 @@
+"""EP-16〜20: ユーザー管理。`client` は `admin`(名前は `admin`)として呼ぶ。"""
+
+import dataclasses
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from loreley_api.common.access import AllSources, Role, SelectedSources, SourceAccess
+from loreley_api.common.concurrency import (
+    CATEGORY_AUTH,
+    CATEGORY_OPENSEARCH,
+    CATEGORY_PASSWORD_HASH,
+)
+from loreley_api.common.identifiers import Username
+from loreley_api.common.results import Failed
+from loreley_api.common.timestamps import format_instant
+from loreley_api.identity.users import new_user_record
+from loreley_api.infrastructure.auth_store import UserRecord
+from tests.admin.factories import ADMIN_PREFIX, SENTINEL, errors_of
+from tests.fakes.clock import DEFAULT_NOW
+from tests.fakes.in_memory_auth_store import InMemoryAuthStore
+from tests.fakes.in_memory_readers import InMemoryReaders
+from tests.fakes.inline_runner import InlineRunner
+
+USERS = f"{ADMIN_PREFIX}/users"
+PASSWORD = "temporary-password"
+
+
+def put_user(
+    store: InMemoryAuthStore,
+    username: str,
+    *,
+    role: Role = Role.USER,
+    source_access: SourceAccess | None = None,
+) -> UserRecord:
+    record = new_user_record(
+        Username(username),
+        password_hash="hashed:stored-password",
+        role=role,
+        source_access=source_access or SelectedSources(frozenset()),
+        now=DEFAULT_NOW,
+    )
+    return store.put_user(record).record
+
+
+def stored(store: InMemoryAuthStore, username: str) -> UserRecord:
+    return store.users[Username(username)].record
+
+
+def version_of(store: InMemoryAuthStore, username: str) -> str:
+    return str(store.users[Username(username)].version)
+
+
+def access(mode: str = "selected", *source_ids: str) -> dict[str, Any]:
+    return {"mode": mode, "source_ids": list(source_ids)}
+
+
+def create_body(**overrides: Any) -> dict[str, Any]:
+    return {
+        "username": "tanaka",
+        "password": PASSWORD,
+        "role": "user",
+        "source_access": access(),
+        **overrides,
+    }
+
+
+def update_body(store: InMemoryAuthStore, username: str, **overrides: Any) -> dict[str, Any]:
+    return {
+        "role": "user",
+        "enabled": True,
+        "source_access": access(),
+        "version": version_of(store, username),
+        **overrides,
+    }
+
+
+def error_code(response: Any) -> str:
+    return response.json()["error"]["code"]
+
+
+def violations_of(response: Any) -> set[tuple[str, str]]:
+    return {(error["field"], error["reason"]) for error in errors_of(response)}
+
+
+# --- EP-16・18: 参照 ---
+
+
+def test_the_list_has_every_user_in_username_order_without_secrets(
+    client: TestClient, auth_store: InMemoryAuthStore
+) -> None:
+    put_user(auth_store, "tanaka", source_access=SelectedSources(frozenset({"b", "a"})))
+    put_user(auth_store, "admin", role=Role.ADMIN, source_access=AllSources())
+
+    response = client.get(USERS)
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["username"] for item in items] == ["admin", "tanaka"]
+    assert items[1] == {
+        "username": "tanaka",
+        "role": "user",
+        "enabled": True,
+        "password_change_required": True,
+        "source_access": {"mode": "selected", "source_ids": ["a", "b"]},
+        "created_at": format_instant(DEFAULT_NOW),
+        "updated_at": format_instant(DEFAULT_NOW),
+        "version": version_of(auth_store, "tanaka"),
+    }
+    assert items[0]["source_access"] == {"mode": "all", "source_ids": []}
+    assert "hashed:" not in response.text
+    assert stored(auth_store, "tanaka").auth_version not in response.text
+
+
+def test_one_user_is_returned(client: TestClient, auth_store: InMemoryAuthStore) -> None:
+    put_user(auth_store, "tanaka")
+
+    response = client.get(f"{USERS}/tanaka")
+
+    assert response.status_code == 200
+    assert response.json()["username"] == "tanaka"
+
+
+def test_a_missing_user_is_404(client: TestClient) -> None:
+    response = client.get(f"{USERS}/nobody")
+
+    assert response.status_code == 404
+    assert error_code(response) == "user_not_found"
+
+
+@pytest.mark.parametrize(("method", "suffix"), [("get", ""), ("put", ""), ("put", "/password")])
+@pytest.mark.parametrize("username", ["Tanaka", "-a", "a" * 65, "a%20b"])
+def test_a_malformed_username_in_the_path_is_rejected_without_reading(
+    client: TestClient, auth_store: InMemoryAuthStore, method: str, suffix: str, username: str
+) -> None:
+    response = client.request(method, f"{USERS}/{username}{suffix}", json={})
+
+    assert violations_of(response) == {("username", "format")}
+    assert auth_store.calls == []
+
+
+@pytest.mark.parametrize("path", ["", "/tanaka"])
+def test_an_unknown_query_is_rejected(client: TestClient, path: str) -> None:
+    response = client.get(f"{USERS}{path}?page=1")
+
+    assert violations_of(response) == {("page", "unknown_field")}
+
+
+# --- EP-17: 登録 ---
+
+
+def test_a_user_is_created_as_requiring_a_password_change(
+    client: TestClient,
+    auth_store: InMemoryAuthStore,
+    readers: InMemoryReaders,
+    inline_runner: InlineRunner,
+) -> None:
+    readers.put_source("hr-docs")
+
+    response = client.post(USERS, json=create_body(source_access=access("selected", "hr-docs")))
+
+    assert response.status_code == 201
+    created = response.json()
+    assert created["password_change_required"] is True
+    assert created["enabled"] is True
+    assert created["source_access"] == {"mode": "selected", "source_ids": ["hr-docs"]}
+    assert PASSWORD not in response.text
+    assert stored(auth_store, "tanaka").password_hash == f"hashed:{PASSWORD}"
+    assert inline_runner.categories == [CATEGORY_OPENSEARCH, CATEGORY_PASSWORD_HASH]
+
+
+def test_an_admin_with_all_sources_is_created(
+    client: TestClient, auth_store: InMemoryAuthStore
+) -> None:
+    response = client.post(USERS, json=create_body(role="admin", source_access=access("all")))
+
+    assert response.status_code == 201
+    assert stored(auth_store, "tanaka").role is Role.ADMIN
+    assert stored(auth_store, "tanaka").source_access == AllSources()
+
+
+def test_a_taken_username_is_409(client: TestClient, auth_store: InMemoryAuthStore) -> None:
+    put_user(auth_store, "tanaka")
+
+    response = client.post(USERS, json=create_body())
+
+    assert response.status_code == 409
+    assert error_code(response) == "username_taken"
+    assert stored(auth_store, "tanaka").password_hash == "hashed:stored-password"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({"username": "Tanaka"}, ("username", "format")),
+        ({"username": "a/b"}, ("username", "format")),
+        ({"username": "new"}, ("username", "unsupported")),
+        ({"password": "short"}, ("password", "range")),
+        ({"password": "x" * 129}, ("password", "range")),
+        ({"password": "temporary\npassword"}, ("password", "format")),
+        ({"username": "tanaka-tanaka", "password": "tanaka-tanaka"}, ("password", "unsupported")),
+        ({"role": "root"}, ("role", "unsupported")),
+        ({"source_access": access("some")}, ("source_access.mode", "unsupported")),
+        ({"source_access": access("all", "docs")}, ("source_access.source_ids", "exclusive")),
+        (
+            {"source_access": access("selected", *(f"s{n}" for n in range(1_001)))},
+            ("source_access.source_ids", "range"),
+        ),
+        (
+            {"source_access": access("selected", "../x")},
+            ("source_access.source_ids[0]", "format"),
+        ),
+        (
+            {"source_access": access("selected", "docs", "docs")},
+            ("source_access.source_ids[1]", "unsupported"),
+        ),
+        (
+            {"source_access": access("selected", "no-such-source")},
+            ("source_access.source_ids[0]", "unsupported"),
+        ),
+    ],
+)
+def test_an_invalid_value_is_rejected_without_writing(
+    client: TestClient,
+    auth_store: InMemoryAuthStore,
+    readers: InMemoryReaders,
+    overrides: dict[str, Any],
+    expected: tuple[str, str],
+) -> None:
+    readers.put_source("docs")
+
+    response = client.post(USERS, json=create_body(**overrides))
+
+    assert violations_of(response) == {expected}
+    assert auth_store.calls == []
+
+
+def test_all_the_violations_are_returned_without_the_values(client: TestClient) -> None:
+    body = create_body(
+        username=SENTINEL,
+        password="short",
+        role=SENTINEL,
+        source_access=access(SENTINEL, f"{SENTINEL}/"),
+    )
+
+    response = client.post(USERS, json=body)
+
+    assert violations_of(response) == {
+        ("username", "format"),
+        ("password", "range"),
+        ("role", "unsupported"),
+        ("source_access.mode", "unsupported"),
+        ("source_access.source_ids[0]", "format"),
+    }
+    assert SENTINEL not in response.text
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            {},
+            {
+                ("username", "required"),
+                ("password", "required"),
+                ("role", "required"),
+                ("source_access", "required"),
+            },
+        ),
+        (create_body(role=1), {("role", "type")}),
+        (create_body(extra=True), {("extra", "unknown_field")}),
+        (
+            create_body(source_access={"mode": "all"}),
+            {("source_access.source_ids", "required")},
+        ),
+        (
+            create_body(source_access=access("selected", 1)),
+            {("source_access.source_ids[0]", "type")},
+        ),
+    ],
+)
+def test_a_body_of_the_wrong_shape_is_rejected(
+    client: TestClient, body: dict[str, Any], expected: set[tuple[str, str]]
+) -> None:
+    assert violations_of(client.post(USERS, json=body)) == expected
+
+
+# --- EP-19: 更新 ---
+
+
+def test_the_role_the_state_and_the_sources_are_replaced(
+    client: TestClient,
+    auth_store: InMemoryAuthStore,
+    readers: InMemoryReaders,
+    inline_runner: InlineRunner,
+) -> None:
+    before = put_user(auth_store, "tanaka")
+    readers.put_source("docs")
+
+    response = client.put(
+        f"{USERS}/tanaka",
+        json=update_body(
+            auth_store,
+            "tanaka",
+            role="admin",
+            enabled=False,
+            source_access=access("selected", "docs"),
+        ),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["version"] == version_of(auth_store, "tanaka")
+    after = stored(auth_store, "tanaka")
+    assert (after.role, after.enabled) == (Role.ADMIN, False)
+    assert after.source_access == SelectedSources(frozenset({"docs"}))
+    assert after.auth_version != before.auth_version
+    assert inline_runner.categories == [CATEGORY_OPENSEARCH, CATEGORY_AUTH]
+
+
+def test_an_old_version_is_a_conflict(client: TestClient, auth_store: InMemoryAuthStore) -> None:
+    put_user(auth_store, "tanaka")
+    body = update_body(auth_store, "tanaka", role="admin")
+    put_user(auth_store, "tanaka")
+
+    response = client.put(f"{USERS}/tanaka", json=body)
+
+    assert response.status_code == 409
+    assert error_code(response) == "version_conflict"
+    assert stored(auth_store, "tanaka").role is Role.USER
+
+
+@pytest.mark.parametrize("change", [{"role": "user"}, {"enabled": False}])
+def test_the_own_role_and_state_cannot_be_changed(
+    client: TestClient, auth_store: InMemoryAuthStore, change: dict[str, Any]
+) -> None:
+    before = put_user(auth_store, "admin", role=Role.ADMIN, source_access=AllSources())
+    body = update_body(
+        auth_store, "admin", **{"role": "admin", "source_access": access("all"), **change}
+    )
+
+    response = client.put(f"{USERS}/admin", json=body)
+
+    assert response.status_code == 409
+    assert error_code(response) == "cannot_modify_self"
+    assert stored(auth_store, "admin") == before
+
+
+def test_the_own_sources_can_be_changed(client: TestClient, auth_store: InMemoryAuthStore) -> None:
+    put_user(auth_store, "admin", role=Role.ADMIN, source_access=AllSources())
+
+    response = client.put(f"{USERS}/admin", json=update_body(auth_store, "admin", role="admin"))
+
+    assert response.status_code == 200
+    assert stored(auth_store, "admin").source_access == SelectedSources(frozenset())
+
+
+def test_updating_a_missing_user_is_404(client: TestClient) -> None:
+    body = {"role": "user", "enabled": True, "source_access": access(), "version": "1.1"}
+
+    response = client.put(f"{USERS}/nobody", json=body)
+
+    assert response.status_code == 404
+    assert error_code(response) == "user_not_found"
+
+
+@pytest.mark.parametrize("version", ["", "1", "a.b", "1.1.1", "-1.1"])
+def test_a_malformed_version_is_rejected(
+    client: TestClient, auth_store: InMemoryAuthStore, version: str
+) -> None:
+    put_user(auth_store, "tanaka")
+
+    response = client.put(
+        f"{USERS}/tanaka", json=update_body(auth_store, "tanaka", version=version)
+    )
+
+    assert violations_of(response) == {("version", "format")}
+
+
+# --- EP-20: 仮パスワード ---
+
+
+def test_the_temporary_password_requires_a_change_and_revokes_the_credentials(
+    client: TestClient, auth_store: InMemoryAuthStore, inline_runner: InlineRunner
+) -> None:
+    record = put_user(auth_store, "tanaka")
+    auth_store.put_user(dataclasses.replace(record, password_change_required=False))
+
+    response = client.put(f"{USERS}/tanaka/password", json={"password": PASSWORD})
+
+    assert response.status_code == 200
+    assert response.json()["password_change_required"] is True
+    assert PASSWORD not in response.text
+    after = stored(auth_store, "tanaka")
+    assert after.password_hash == f"hashed:{PASSWORD}"
+    assert after.auth_version != record.auth_version
+    assert inline_runner.categories == [CATEGORY_PASSWORD_HASH]
+
+
+def test_the_own_password_cannot_be_set_here(
+    client: TestClient, auth_store: InMemoryAuthStore
+) -> None:
+    put_user(auth_store, "admin", role=Role.ADMIN)
+
+    response = client.put(f"{USERS}/admin/password", json={"password": PASSWORD})
+
+    assert response.status_code == 409
+    assert error_code(response) == "cannot_modify_self"
+
+
+def test_setting_the_password_of_a_missing_user_is_404(client: TestClient) -> None:
+    response = client.put(f"{USERS}/nobody/password", json={"password": PASSWORD})
+
+    assert response.status_code == 404
+    assert error_code(response) == "user_not_found"
+
+
+@pytest.mark.parametrize(
+    ("password", "reason"),
+    [("short", "range"), ("temporary\tpassword", "format"), ("tanaka-tanaka", "unsupported")],
+)
+def test_an_invalid_temporary_password_is_rejected(
+    client: TestClient, auth_store: InMemoryAuthStore, password: str, reason: str
+) -> None:
+    put_user(auth_store, "tanaka-tanaka")
+
+    response = client.put(f"{USERS}/tanaka-tanaka/password", json={"password": password})
+
+    assert violations_of(response) == {("password", reason)}
+    assert auth_store.calls == []
+
+
+# --- 保存先の失敗 ---
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("get", "", None),
+        ("post", "", create_body()),
+        ("get", "/tanaka", None),
+        (
+            "put",
+            "/tanaka",
+            {"role": "user", "enabled": True, "source_access": access(), "version": "1.1"},
+        ),
+        ("put", "/tanaka/password", {"password": PASSWORD}),
+    ],
+)
+def test_a_store_failure_is_503(
+    client: TestClient,
+    auth_store: InMemoryAuthStore,
+    method: str,
+    path: str,
+    body: dict[str, Any] | None,
+) -> None:
+    auth_store.failing.add("*")
+
+    response = client.request(method, f"{USERS}{path}", json=body)
+
+    assert response.status_code == 503
+    assert error_code(response) == "unavailable"
+    assert response.json()["error"]["retryable"] is True
+
+
+def test_a_failure_to_check_the_sources_is_503(
+    client: TestClient, auth_store: InMemoryAuthStore, readers: InMemoryReaders
+) -> None:
+    readers.fail_document(
+        "sources.check_existence", "docs", Failed("unavailable", "store", "ConnectionError")
+    )
+
+    response = client.post(USERS, json=create_body(source_access=access("selected", "docs")))
+
+    assert response.status_code == 503
+    assert error_code(response) == "unavailable"
+    assert auth_store.calls == []

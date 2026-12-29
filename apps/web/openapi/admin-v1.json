@@ -180,6 +180,39 @@
         "title": "ComponentStatus",
         "type": "object"
       },
+      "CreateUserBody": {
+        "additionalProperties": false,
+        "description": "EP-17 の本文。",
+        "properties": {
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "user"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "source_access": {
+            "$ref": "#/components/schemas/SourceAccessBody"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password",
+          "role",
+          "source_access"
+        ],
+        "title": "CreateUserBody",
+        "type": "object"
+      },
       "DashboardResponse": {
         "description": "固定の順(`ComponentId` の宣言順)で常に 8 件。\n\n各コンポーネントの失敗は `components[].state` で表すので、`unavailable` もエラー応答もない。",
         "properties": {
@@ -2288,6 +2321,29 @@
         "title": "RerunBlockedReason",
         "type": "string"
       },
+      "Role": {
+        "enum": [
+          "admin",
+          "user"
+        ],
+        "title": "Role",
+        "type": "string"
+      },
+      "SetUserPasswordBody": {
+        "additionalProperties": false,
+        "description": "EP-20 の本文。",
+        "properties": {
+          "password": {
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "SetUserPasswordBody",
+        "type": "object"
+      },
       "ShardEntry": {
         "properties": {
           "index": {
@@ -2459,6 +2515,42 @@
         ],
         "title": "SkippedDocument",
         "type": "object"
+      },
+      "SourceAccessBody": {
+        "additionalProperties": false,
+        "description": "閲覧範囲の指定。`mode=all` のとき `source_ids` は空。",
+        "properties": {
+          "mode": {
+            "enum": [
+              "all",
+              "selected"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "source_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "source_ids"
+        ],
+        "title": "SourceAccessBody",
+        "type": "object"
+      },
+      "SourceAccessMode": {
+        "description": "利用者の閲覧範囲の指定のしかた(EP-16〜20)。",
+        "enum": [
+          "all",
+          "selected"
+        ],
+        "title": "SourceAccessMode",
+        "type": "string"
       },
       "SourceDetailResponse": {
         "description": "EP-02。`StoredSourceSettings` の項目すべてに、ロック・直近のジョブ・登録文書数を足す。",
@@ -3097,6 +3189,122 @@
         ],
         "title": "UpdateSourceBody",
         "type": "object"
+      },
+      "UpdateUserBody": {
+        "additionalProperties": false,
+        "description": "EP-19 の本文(全置換なので、全項目が必須)。",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "user"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "source_access": {
+            "$ref": "#/components/schemas/SourceAccessBody"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "enabled",
+          "source_access",
+          "version"
+        ],
+        "title": "UpdateUserBody",
+        "type": "object"
+      },
+      "User": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "password_change_required": {
+            "title": "Password Change Required",
+            "type": "boolean"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "source_access": {
+            "$ref": "#/components/schemas/UserSourceAccess"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "role",
+          "enabled",
+          "password_change_required",
+          "source_access",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "User",
+        "type": "object"
+      },
+      "UserListResponse": {
+        "description": "EP-16。全件を `username` の昇順で返す。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/User"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "UserListResponse",
+        "type": "object"
+      },
+      "UserSourceAccess": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/SourceAccessMode"
+          },
+          "source_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "source_ids"
+        ],
+        "title": "UserSourceAccess",
+        "type": "object"
       }
     }
   },
@@ -3648,7 +3856,7 @@
                 }
               }
             },
-            "description": "Service Unavailable. error.code: crawler_unavailable, crawler_unreachable"
+            "description": "Service Unavailable. error.code: unavailable, crawler_unavailable, crawler_unreachable"
           },
           "504": {
             "content": {
@@ -4237,6 +4445,330 @@
         "summary": "Release Lock",
         "tags": [
           "sources"
+        ]
+      }
+    },
+    "/users": {
+      "get": {
+        "operationId": "list_users",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request. error.code: invalid_request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable. error.code: unavailable"
+          }
+        },
+        "summary": "List Users",
+        "tags": [
+          "users"
+        ]
+      },
+      "post": {
+        "operationId": "create_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request. error.code: invalid_request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. error.code: username_taken"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable. error.code: unavailable"
+          }
+        },
+        "summary": "Create User",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{username}": {
+      "get": {
+        "operationId": "get_user",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request. error.code: invalid_request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found. error.code: user_not_found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable. error.code: unavailable"
+          }
+        },
+        "summary": "Get User",
+        "tags": [
+          "users"
+        ]
+      },
+      "put": {
+        "operationId": "update_user",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request. error.code: invalid_request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found. error.code: user_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. error.code: version_conflict, cannot_modify_self"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable. error.code: unavailable"
+          }
+        },
+        "summary": "Update User",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{username}/password": {
+      "put": {
+        "operationId": "set_user_password",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUserPasswordBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request. error.code: invalid_request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found. error.code: user_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. error.code: cannot_modify_self"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable. error.code: unavailable"
+          }
+        },
+        "summary": "Set User Password",
+        "tags": [
+          "users"
         ]
       }
     }

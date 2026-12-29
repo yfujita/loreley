@@ -7,6 +7,7 @@ import pytest
 from loreley_api.common.logging_setup import RESTRICTED_LOGGER_NAMES
 from tests.fakes.clock import FixedClock
 from tests.fakes.inline_runner import InlineRunner
+from tests.signed_in_app import SignedInApp, install_signed_in_app
 
 
 @pytest.fixture
@@ -66,3 +67,8 @@ def forbid_network_connections(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket.socket, "connect_ex", refuse)
     monkeypatch.setattr(socket, "create_connection", refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
+
+
+@pytest.fixture
+def signed_in_app(monkeypatch: pytest.MonkeyPatch) -> SignedInApp:
+    return install_signed_in_app(monkeypatch)

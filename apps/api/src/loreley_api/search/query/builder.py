@@ -1,5 +1,6 @@
 """検索の本文(OpenSearch の `_search` の body)の組み立て(SEP-01。SC 4.2)。"""
 
+from loreley_api.common.access import SourceAccess
 from loreley_api.search.base.models import HighlightMarks, SearchCriteria
 from loreley_api.search.query.fields import (
     BIGRAM_PHRASE,
@@ -14,13 +15,16 @@ from loreley_api.search.query.highlight import highlight_settings
 from loreley_api.search.query.sorting import sort_of
 
 
-def build_search_body(criteria: SearchCriteria, marks: HighlightMarks) -> dict[str, object]:
+def build_search_body(
+    criteria: SearchCriteria, marks: HighlightMarks, access: SourceAccess
+) -> dict[str, object]:
     """毎回新しい辞書を返す(定数の辞書を共有して、呼び出し側の変更が次の呼び出しに残らないように)。
 
     `marks` は省略できない: 既定値を置くと、固定の目印が本番の経路に入りうる(SD' 4.6)。
+    `access` も省略できない: 閲覧範囲の当て忘れを、全件の検索にしないため。
     """
     return {
-        "query": _query_of(criteria),
+        "query": _query_of(criteria, access),
         "from": criteria.offset,
         "size": criteria.limit,
         # 正確な件数(`total`)のため。上限で切らない(SC 4.9)。
@@ -31,8 +35,8 @@ def build_search_body(criteria: SearchCriteria, marks: HighlightMarks) -> dict[s
     }
 
 
-def _query_of(criteria: SearchCriteria) -> dict[str, object]:
-    filters = build_filters(criteria)
+def _query_of(criteria: SearchCriteria, access: SourceAccess) -> dict[str, object]:
+    filters = build_filters(criteria, access)
     if criteria.keyword is None:
         # キーワードも絞り込みもなければ全件。`zero_terms_query` は使わない(SC 4.2)。
         return {"bool": {"filter": filters}} if filters else {"match_all": {}}

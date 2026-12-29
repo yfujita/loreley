@@ -19,6 +19,7 @@ from loreley_api.search.services.source_list import SourceListService
 from tests.fakes.in_memory_readers import InMemoryReaders
 from tests.fakes.inline_runner import InlineRunner
 from tests.search.factories import (
+    ALL_SOURCES,
     DOCUMENT_ID,
     HIGHLIGHT_MARKS,
     fetch_criteria,
@@ -78,8 +79,8 @@ async def test_without_the_marks_maker_every_search_has_new_random_marks(
         make_search_readers(readers),
     )
 
-    await deps.document_search.search(search_criteria())
-    await deps.document_search.search(search_criteria())
+    await deps.document_search.search(search_criteria(), ALL_SOURCES)
+    await deps.document_search.search(search_criteria(), ALL_SOURCES)
 
     first, second = readers.documents.requested_bodies
     assert START_PATTERN.fullmatch(first["highlight"]["pre_tags"][0])
@@ -96,7 +97,7 @@ async def test_the_given_marks_maker_is_used(
         new_marks=fixed_marks,
     )
 
-    await deps.document_search.search(search_criteria())
+    await deps.document_search.search(search_criteria(), ALL_SOURCES)
 
     [body] = readers.documents.requested_bodies
     assert body["highlight"]["pre_tags"] == [HIGHLIGHT_MARKS.start]
@@ -116,9 +117,9 @@ async def test_every_service_reads_through_the_given_readers_and_the_given_runne
         make_search_readers(readers),
     )
 
-    await deps.document_search.search(search_criteria())
-    await deps.document_fetch.fetch(fetch_criteria())
-    await deps.source_list.list_sources()
+    await deps.document_search.search(search_criteria(), ALL_SOURCES)
+    await deps.document_fetch.fetch(fetch_criteria(), ALL_SOURCES)
+    await deps.source_list.list_sources(ALL_SOURCES)
 
     assert [call.operation for call in readers.behavior.calls] == [
         "documents.search",

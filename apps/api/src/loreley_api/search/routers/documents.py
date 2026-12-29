@@ -12,7 +12,11 @@ from loreley_api.search.routers.api_errors import (
     domain_errors_as_api_errors,
     error_responses,
 )
-from loreley_api.search.routers.request_input import FetchCriteriaRequest, SearchCriteriaRequest
+from loreley_api.search.routers.request_input import (
+    FetchCriteriaRequest,
+    SearchCriteriaRequest,
+    SourceAccessOfPrincipal,
+)
 from loreley_api.search.schemas.documents import (
     DocumentContentResponse,
     DocumentSearchItem,
@@ -77,9 +81,11 @@ def create_documents_router(
         tags=[TAG],
         responses=error_responses(ErrorCode.UNAVAILABLE),
     )
-    async def search_documents(criteria: SearchCriteriaRequest) -> DocumentSearchResponse:
+    async def search_documents(
+        criteria: SearchCriteriaRequest, access: SourceAccessOfPrincipal
+    ) -> DocumentSearchResponse:
         with domain_errors_as_api_errors():
-            page = await document_search.search(criteria)
+            page = await document_search.search(criteria, access)
         return _to_search_response(page)
 
     @router.get(
@@ -87,9 +93,11 @@ def create_documents_router(
         tags=[TAG],
         responses=error_responses(ErrorCode.DOCUMENT_NOT_FOUND, ErrorCode.UNAVAILABLE),
     )
-    async def fetch_document(criteria: FetchCriteriaRequest) -> DocumentContentResponse:
+    async def fetch_document(
+        criteria: FetchCriteriaRequest, access: SourceAccessOfPrincipal
+    ) -> DocumentContentResponse:
         with domain_errors_as_api_errors():
-            content = await document_fetch.fetch(criteria)
+            content = await document_fetch.fetch(criteria, access)
         return _to_content_response(content)
 
     return router

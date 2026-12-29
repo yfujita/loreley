@@ -3,8 +3,8 @@
 import { queryOptions, type UseMutationOptions } from '@tanstack/vue-query';
 
 import { client } from '../client.gen';
-import { cancelJob, getCluster, getDashboard, getJob, getMeta, getSource, listDocuments, listJobs, listSources, type Options, registerSource, releaseLock, sendOpensearchRequest, startCrawl, startSourceDelete, updateSource } from '../sdk.gen';
-import type { CancelJobData, CancelJobError, CancelJobResponse2, GetClusterData, GetClusterError, GetClusterResponse, GetDashboardData, GetDashboardError, GetDashboardResponse, GetJobData, GetJobError, GetJobResponse, GetMetaData, GetMetaError, GetMetaResponse, GetSourceData, GetSourceError, GetSourceResponse, ListDocumentsData, ListDocumentsError, ListDocumentsResponse, ListJobsData, ListJobsError, ListJobsResponse, ListSourcesData, ListSourcesError, ListSourcesResponse, RegisterSourceData, RegisterSourceError, RegisterSourceResponse, ReleaseLockData, ReleaseLockError, ReleaseLockResponse2, SendOpensearchRequestData, SendOpensearchRequestError, SendOpensearchRequestResponse, StartCrawlData, StartCrawlError, StartCrawlResponse, StartSourceDeleteData, StartSourceDeleteError, StartSourceDeleteResponse, UpdateSourceData, UpdateSourceError, UpdateSourceResponse } from '../types.gen';
+import { cancelJob, createUser, getCluster, getDashboard, getJob, getMeta, getSource, getUser, listDocuments, listJobs, listSources, listUsers, type Options, registerSource, releaseLock, sendOpensearchRequest, setUserPassword, startCrawl, startSourceDelete, updateSource, updateUser } from '../sdk.gen';
+import type { CancelJobData, CancelJobError, CancelJobResponse2, CreateUserData, CreateUserError, CreateUserResponse, GetClusterData, GetClusterError, GetClusterResponse, GetDashboardData, GetDashboardError, GetDashboardResponse, GetJobData, GetJobError, GetJobResponse, GetMetaData, GetMetaError, GetMetaResponse, GetSourceData, GetSourceError, GetSourceResponse, GetUserData, GetUserError, GetUserResponse, ListDocumentsData, ListDocumentsError, ListDocumentsResponse, ListJobsData, ListJobsError, ListJobsResponse, ListSourcesData, ListSourcesError, ListSourcesResponse, ListUsersData, ListUsersError, ListUsersResponse, RegisterSourceData, RegisterSourceError, RegisterSourceResponse, ReleaseLockData, ReleaseLockError, ReleaseLockResponse2, SendOpensearchRequestData, SendOpensearchRequestError, SendOpensearchRequestResponse, SetUserPasswordData, SetUserPasswordError, SetUserPasswordResponse, StartCrawlData, StartCrawlError, StartCrawlResponse, StartSourceDeleteData, StartSourceDeleteError, StartSourceDeleteResponse, UpdateSourceData, UpdateSourceError, UpdateSourceResponse, UpdateUserData, UpdateUserError, UpdateUserResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -292,6 +292,93 @@ export const releaseLockMutation = (options?: Partial<Options<ReleaseLockData>>)
     const mutationOptions: UseMutationOptions<ReleaseLockResponse2, ReleaseLockError, Options<ReleaseLockData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await releaseLock({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listUsersQueryKey = (options?: Options<ListUsersData>) => createQueryKey('listUsers', options);
+
+/**
+ * List Users
+ */
+export const listUsersOptions = (options?: Options<ListUsersData>) => queryOptions<ListUsersResponse, ListUsersError, ListUsersResponse, ReturnType<typeof listUsersQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listUsers({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listUsersQueryKey(options)
+});
+
+/**
+ * Create User
+ */
+export const createUserMutation = (options?: Partial<Options<CreateUserData>>): UseMutationOptions<CreateUserResponse, CreateUserError, Options<CreateUserData>> => {
+    const mutationOptions: UseMutationOptions<CreateUserResponse, CreateUserError, Options<CreateUserData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createUser({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getUserQueryKey = (options: Options<GetUserData>) => createQueryKey('getUser', options);
+
+/**
+ * Get User
+ */
+export const getUserOptions = (options: Options<GetUserData>) => queryOptions<GetUserResponse, GetUserError, GetUserResponse, ReturnType<typeof getUserQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getUser({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getUserQueryKey(options)
+});
+
+/**
+ * Update User
+ */
+export const updateUserMutation = (options?: Partial<Options<UpdateUserData>>): UseMutationOptions<UpdateUserResponse, UpdateUserError, Options<UpdateUserData>> => {
+    const mutationOptions: UseMutationOptions<UpdateUserResponse, UpdateUserError, Options<UpdateUserData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateUser({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Set User Password
+ */
+export const setUserPasswordMutation = (options?: Partial<Options<SetUserPasswordData>>): UseMutationOptions<SetUserPasswordResponse, SetUserPasswordError, Options<SetUserPasswordData>> => {
+    const mutationOptions: UseMutationOptions<SetUserPasswordResponse, SetUserPasswordError, Options<SetUserPasswordData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await setUserPassword({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

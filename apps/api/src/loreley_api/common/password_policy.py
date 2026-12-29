@@ -20,13 +20,14 @@ def find_password_violations(
 ) -> tuple[PasswordViolation, ...]:
     """新しいパスワードの違反をすべて返す(なければ空)。入力は加工しない。
 
-    `range`: 長さ(コードポイント数)、`format`: 制御文字、`unsupported`: ユーザー名と同じ、または
-    `current_password`(本人の変更のときに渡す)と同じ。
+    `range`: 長さ(コードポイント数)、`format`: 制御文字・対にならないサロゲート(UTF-8 にできず、
+    ハッシュの計算が失敗する)、`unsupported`: ユーザー名と同じ、または `current_password`
+    (本人の変更のときに渡す)と同じ。
     """
     violations: list[PasswordViolation] = []
     if not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
         violations.append("range")
-    if any(unicodedata.category(character) == "Cc" for character in password):
+    if any(unicodedata.category(character) in ("Cc", "Cs") for character in password):
         violations.append("format")
     if password in (username, current_password):
         violations.append("unsupported")

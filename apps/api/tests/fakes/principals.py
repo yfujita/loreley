@@ -37,6 +37,6 @@ class PrincipalLayer:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
-            state = {**scope.get("state", {}), PRINCIPAL_STATE_KEY: self._principal}
-            scope = {**scope, "state": state}
+            # `scope` を複製すると、外側のアクセスログがルートを読めない(guard も複製しない)。
+            scope.setdefault("state", {})[PRINCIPAL_STATE_KEY] = self._principal
         await self._app(scope, receive, send)

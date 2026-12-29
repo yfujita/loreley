@@ -19,6 +19,7 @@ from tests.admin.factories import make_admin_dependencies
 from tests.fakes.clock import FixedClock
 from tests.fakes.in_memory_readers import InMemoryReaders
 from tests.fakes.inline_runner import InlineRunner
+from tests.fakes.principals import PrincipalLayer
 from tests.openapi_structure import iter_operations, structure_problems
 from tests.search.factories import make_search_dependencies
 
@@ -46,7 +47,7 @@ def make_client(
             ),
         ],
     )
-    return TestClient(app)
+    return TestClient(PrincipalLayer(app))
 
 
 def error_code_of(response: Any) -> str:

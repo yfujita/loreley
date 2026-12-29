@@ -170,6 +170,10 @@ class SourcesReader(Protocol):
         """R-2: 1 件の取得。`fields` が `None` なら全項目、空なら存在確認だけ(`_source` なし)。"""
         ...
 
+    def check_existence(self, source_ids: Sequence[str]) -> RecordResults:
+        """R-2 の複数版: 存在確認だけ。キーは `source_id` で、なければ `Ok(None)`。"""
+        ...
+
 
 class DocumentsReader(Protocol):
     """Search API の文書の読み取り(検索インデックスのエイリアス)。クエリの意味は知らない。"""

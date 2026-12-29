@@ -1,7 +1,7 @@
 """EP-13 を、実クライアント(`HttpHealthProbe`)とローカル HTTP スタブで確かめる。
 
 偽のプローブでは見えない、実 HTTP での振る舞い(受けたメソッド・パス・回数、リダイレクトを追わない、
-確認自身のタイムアウト、接続拒否、`web` の `/admin/`)を、EP の応答まで通して確かめる(C 11章 10)。
+確認自身のタイムアウト、接続拒否、`web` の `/healthz`)を、EP の応答まで通して確かめる(C 11章 10)。
 `BlockingRunner` も実物(スレッドで実行)。OpenSearch の確認だけは、生のクライアントの偽物を使う。
 """
 
@@ -120,7 +120,7 @@ def test_every_component_is_normal_and_each_target_receives_one_get(
     for server, expected_path in (
         (crawler_stub, "/healthz"),
         (indexer, "/healthz"),
-        (web_stub, "/admin/"),
+        (web_stub, "/healthz"),
     ):
         [request] = server.requests
         assert (request.method, request.path) == ("GET", expected_path)
@@ -207,8 +207,8 @@ def test_a_redirect_from_an_optional_target_is_not_followed(
 def test_the_web_target_without_the_trailing_slash_redirect_is_not_followed(
     crawler_stub: LocalHttpServer, indexer: LocalHttpServer, web_stub: LocalHttpServer
 ) -> None:
-    """`web` は Nginx の `/admin/` を確認する。リダイレクトは追わず、`unexpected_status`。"""
-    web_stub.set_default_reply(StubReply(301, headers={"Location": "/admin/"}))
+    """`web` は Nginx の `/healthz` を確認する。リダイレクトは追わず、`unexpected_status`。"""
+    web_stub.set_default_reply(StubReply(301, headers={"Location": "/healthz/"}))
     fake_opensearch = FakeOpenSearchClient()
     fake_opensearch.script("cluster.health", OPENSEARCH_HEALTH)
     client, probe = make_client(
@@ -222,7 +222,7 @@ def test_the_web_target_without_the_trailing_slash_redirect_is_not_followed(
     probe.close()
 
     assert states_of(response.json())["web"] == ("abnormal", "unexpected_status")
-    assert [request.path for request in web_stub.requests] == ["/admin/"]
+    assert [request.path for request in web_stub.requests] == ["/healthz"]
 
 
 def test_a_target_that_does_not_answer_is_undetermined_timeout_within_the_deadline(

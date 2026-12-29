@@ -25,8 +25,10 @@ from loreley_api.admin.base.constants import (
     SOURCE_ID_PATTERN,
 )
 from loreley_api.admin.base.errors import FieldViolation, invalid_request
+from loreley_api.common.access import Principal
 from loreley_api.common.http.body import read_limited_body
 from loreley_api.common.http.handlers import describe_validation_errors, format_field_name_part
+from loreley_api.common.identifiers import Username
 
 JOB_ID_MAX_BYTES = 256
 JSON_MEDIA_TYPE = "application/json"
@@ -58,8 +60,25 @@ async def read_job_id(job_id: Annotated[str, Path()]) -> str:
     return job_id
 
 
+async def read_username(username: Annotated[str, Path()]) -> Username:
+    parsed = Username.parse(username)
+    if parsed is None:
+        raise invalid_request([FieldViolation("username", Reason.FORMAT)])
+    return parsed
+
+
 SourceIdPath = Annotated[str, Depends(read_source_id)]
 JobIdPath = Annotated[str, Depends(read_job_id)]
+UsernamePath = Annotated[Username, Depends(read_username)]
+
+
+# --- 認証済みの利用者 ---
+
+
+async def read_acting_username(request: Request) -> str:
+    """操作している利用者。guard が置く `Principal` がなければ、500 になる(素通りさせない)。"""
+    principal: Principal = request.state.principal
+    return principal.username
 
 
 # --- クエリ ---

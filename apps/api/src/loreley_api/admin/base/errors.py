@@ -26,6 +26,10 @@ _MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.SOURCE_ALREADY_EXISTS: "the source already exists",
     ErrorCode.JOB_NOT_CANCELLABLE: "the job cannot be cancelled",
     ErrorCode.JOB_ALREADY_FINISHED: "the job has already finished",
+    ErrorCode.USER_NOT_FOUND: "the user is not found",
+    ErrorCode.USERNAME_TAKEN: "the username is already taken",
+    ErrorCode.VERSION_CONFLICT: "the user has been updated by another request",
+    ErrorCode.CANNOT_MODIFY_SELF: "you cannot make this change to your own account",
     ErrorCode.CRAWLER_ERROR: "the crawler returned an unexpected response",
     ErrorCode.CRAWLER_UNAVAILABLE: "the crawler is unavailable",
     ErrorCode.CRAWLER_UNREACHABLE: "the crawler is unreachable",
@@ -85,6 +89,22 @@ def source_config_not_found() -> AdminApiError:
 
 def job_not_found() -> AdminApiError:
     return AdminApiError(ErrorCode.JOB_NOT_FOUND, 404)
+
+
+def user_not_found() -> AdminApiError:
+    return AdminApiError(ErrorCode.USER_NOT_FOUND, 404)
+
+
+def username_taken() -> AdminApiError:
+    return AdminApiError(ErrorCode.USERNAME_TAKEN, 409)
+
+
+def version_conflict() -> AdminApiError:
+    return AdminApiError(ErrorCode.VERSION_CONFLICT, 409)
+
+
+def cannot_modify_self() -> AdminApiError:
+    return AdminApiError(ErrorCode.CANNOT_MODIFY_SELF, 409)
 
 
 def delete_rerun_not_allowed() -> AdminApiError:

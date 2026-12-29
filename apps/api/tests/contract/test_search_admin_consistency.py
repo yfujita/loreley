@@ -19,6 +19,7 @@ import pytest
 
 from loreley_api.admin.schemas.sources import SourceListItem
 from loreley_api.admin.services.source_catalog import SourceCatalogService
+from loreley_api.common.access import AllSources
 from loreley_api.search.base.models import LastCrawl, SourceSummary
 from loreley_api.search.services.source_list import SourceListService
 from tests.admin.factories import at, make_admin_dependencies, seed_job
@@ -255,7 +256,7 @@ async def admin_items(service: SourceCatalogService) -> dict[str, SourceListItem
 
 
 async def search_rows(service: SourceListService) -> dict[str, SourceSummary]:
-    return {row.source_id: row for row in await service.list_sources()}
+    return {row.source_id: row for row in await service.list_sources(AllSources())}
 
 
 def last_crawl_of(item: SourceListItem) -> dict[str, str | None] | None:
