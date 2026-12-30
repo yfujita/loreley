@@ -14,7 +14,6 @@ import {
   type Notice,
 } from '@/account/lib/failureText'
 import { readNext, resolveNext } from '@/account/lib/next'
-import { currentPagePath, loginUrl } from '@/shared/api/authRedirect'
 import { fetchCurrentUser, logout, PAGE_AFTER_LOGOUT } from '@/shared/api/currentUser'
 import { leavePage } from '@/shared/lib/pageNavigation'
 import {
@@ -64,10 +63,8 @@ const summaryItems = computed(() =>
 async function load(): Promise<void> {
   loadFailure.value = null
   try {
-    const current = await fetchCurrentUser()
-    // 未ログインの人にフォームを一瞬も出さないように、読み込み中の表示のまま移る。
-    if (current.isGuest) return leavePage(loginUrl(currentPagePath()))
-    user.value = current
+    // 未ログインなら、`fetchCurrentUser` がログイン画面へ移り、決着しない(フォームを一瞬も出さない)。
+    user.value = await fetchCurrentUser()
   } catch (error) {
     loadFailure.value = describeFailure(error as AuthApiError)
   }

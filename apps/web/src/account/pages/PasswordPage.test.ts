@@ -1,5 +1,5 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { setupVuetify } from '@/account/app/setupVuetify'
 import { leavePage } from '@/shared/lib/pageNavigation'
@@ -34,6 +34,22 @@ async function openPage(options: { required?: boolean; next?: string } = {}) {
   })
   await settle()
   return wrapper
+}
+
+/** account の App と同じく guest を使わない画面にして、開いた直後のタブ(読み込み直したモジュール)で開く。 */
+async function openInNewTabWithoutGuest() {
+  vi.resetModules()
+  const { disallowGuestInTab } = await import('@/shared/api/tabUser')
+  const { discardPage } = await import('@/shared/lib/pageNavigation')
+  const newVuetify = await import('@/account/app/setupVuetify')
+  const { default: NewPasswordPage } = await import('./PasswordPage.vue')
+  disallowGuestInTab()
+  const page = mount(NewPasswordPage, {
+    attachTo: document.body,
+    global: { plugins: [newVuetify.setupVuetify()] },
+  })
+  await settle()
+  return { page, discardPage: vi.mocked(discardPage) }
 }
 
 const field = (page: VueWrapper, id: string) => page.get<HTMLInputElement>(`#a2-${id}-password`)
@@ -185,13 +201,9 @@ describe('PasswordPage', () => {
     window.history.replaceState(null, '', '/account/password?next=/chat/')
     stub.routes({ 'GET /me': jsonResponder(GUEST_ME) })
 
-    const page = mount(PasswordPage, {
-      attachTo: document.body,
-      global: { plugins: [setupVuetify()] },
-    })
-    await settle()
+    const { page, discardPage } = await openInNewTabWithoutGuest()
 
-    expect(leavePage).toHaveBeenCalledExactlyOnceWith(
+    expect(discardPage).toHaveBeenCalledExactlyOnceWith(
       '/account/login?next=/account/password?next=/chat/',
     )
     expect(page.find('form').exists()).toBe(false)

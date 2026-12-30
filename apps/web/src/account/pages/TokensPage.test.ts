@@ -1,5 +1,5 @@
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setupVuetify } from '@/account/app/setupVuetify'
 import { leavePage } from '@/shared/lib/pageNavigation'
@@ -39,6 +39,22 @@ async function openPage(): Promise<VueWrapper> {
   })
   await settle()
   return page
+}
+
+/** account の App と同じく guest を使わない画面にして、開いた直後のタブ(読み込み直したモジュール)で開く。 */
+async function openInNewTabWithoutGuest() {
+  vi.resetModules()
+  const { disallowGuestInTab } = await import('@/shared/api/tabUser')
+  const { discardPage } = await import('@/shared/lib/pageNavigation')
+  const { setupVuetify } = await import('@/account/app/setupVuetify')
+  const { default: NewTokensPage } = await import('./TokensPage.vue')
+  disallowGuestInTab()
+  const page = mount(NewTokensPage, {
+    attachTo: document.body,
+    global: { plugins: [setupVuetify()] },
+  })
+  await settle()
+  return { page, discardPage: vi.mocked(discardPage) }
 }
 
 const body = () => new DOMWrapper(document.body)
@@ -83,9 +99,9 @@ describe('TokensPage', () => {
     window.history.replaceState(null, '', '/account/tokens')
     stub.routes({ 'GET /me': jsonResponder(GUEST_ME) })
 
-    const page = await openPage()
+    const { page, discardPage } = await openInNewTabWithoutGuest()
 
-    expect(leavePage).toHaveBeenCalledExactlyOnceWith('/account/login?next=/account/tokens')
+    expect(discardPage).toHaveBeenCalledExactlyOnceWith('/account/login?next=/account/tokens')
     expect(page.find('form').exists()).toBe(false)
     expect(page.text()).not.toContain('発行済みのトークン')
     expect(stub.requests.filter((request) => request.path === '/tokens')).toEqual([])

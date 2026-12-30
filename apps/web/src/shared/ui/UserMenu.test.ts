@@ -159,16 +159,39 @@ describe('UserMenu', () => {
     expect(stub.requests).toHaveLength(2)
   })
 
-  it('読み直している間は、失敗の表示と「再試行」を残す', async () => {
+  it('読み直している間は、項目を残して「再試行中…」にし、状態でも知らせる', async () => {
     stub.routes({ 'GET /me': authError(503, 'unavailable') })
     await openMenu({ app: 'search' })
+    const retry = content().get('[data-testid="user-menu-retry"]')
 
     stub.routes({ 'GET /me': () => new Promise<Response>(() => {}) })
-    await content().get('[data-testid="user-menu-retry"]').trigger('click')
+    await retry.trigger('click')
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(itemLabels()).toEqual(['再試行中…', 'ログアウト'])
+    expect(retry.attributes('aria-disabled')).toBe('true')
+    expect(content().get('[role="status"]').text()).toBe('ログイン状態を確認しています')
+    // 重ねて押しても、送るのは 1 回。
+    expect(stub.requests).toHaveLength(2)
+  })
+
+  it('読み直しにも失敗したら、「再試行」に戻して押し直せる', async () => {
+    stub.routes({ 'GET /me': authError(503, 'unavailable') })
+    await openMenu({ app: 'search' })
+    const retry = content().get('[data-testid="user-menu-retry"]')
+
+    await retry.trigger('click')
     await flushPromises()
 
     expect(itemLabels()).toEqual(['再試行', 'ログアウト'])
-    expect(description()).toBe('ログイン状態を確認できません')
+    expect(retry.attributes('aria-disabled')).toBeUndefined()
+    expect(content().get('[role="status"]').text()).toBe('ログイン状態を確認できません')
+
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(stub.requests).toHaveLength(3)
   })
 
   it('フォーカスのあった「再試行」が消えたら、最初の項目に移す', async () => {

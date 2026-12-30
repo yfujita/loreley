@@ -44,6 +44,7 @@ type Account = { status: 'loading' | 'failed' } | { status: 'ready'; user: Curre
 
 const account = shallowRef<Account>({ status: 'loading' })
 const isOpen = ref(false)
+const isRetrying = ref(false)
 const isLoggingOut = ref(false)
 const hasLogoutFailed = ref(false)
 const pagePathAtOpen = ref('')
@@ -61,6 +62,14 @@ async function loadUser(): Promise<void> {
     // 読めなくても、ログアウトは使える。
     account.value = { status: 'failed' }
   }
+}
+
+// 無効にするとフォーカスが外れるので、項目は `aria-disabled` にして、重ねて押しても送らないことはここで守る。
+async function retryLoadUser(): Promise<void> {
+  if (isRetrying.value) return
+  isRetrying.value = true
+  await loadUser()
+  isRetrying.value = false
 }
 
 onMounted(loadUser)
@@ -180,7 +189,7 @@ async function logOut(): Promise<void> {
       <div v-if="hasDescription" :id="descriptionId" class="user-menu__description">
         <p v-if="unknownStatus !== null" class="user-menu__note" role="status">
           {{
-            unknownStatus === 'loading'
+            unknownStatus === 'loading' || isRetrying
               ? 'ログイン状態を確認しています'
               : 'ログイン状態を確認できません'
           }}
@@ -222,9 +231,10 @@ async function logOut(): Promise<void> {
           v-if="unknownStatus === 'failed'"
           role="menuitem"
           data-testid="user-menu-retry"
-          @click="loadUser"
+          :aria-disabled="isRetrying ? 'true' : undefined"
+          @click="retryLoadUser"
         >
-          <v-list-item-title>再試行</v-list-item-title>
+          <v-list-item-title>{{ isRetrying ? '再試行中…' : '再試行' }}</v-list-item-title>
         </v-list-item>
         <template v-if="!isGuest">
           <v-divider

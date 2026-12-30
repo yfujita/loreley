@@ -152,6 +152,21 @@ test('閲覧できるデータソースがなければ、ログインを勧め�
   await expect(page.getByTestId('q1-state-no-sources')).not.toContainText('管理者に依頼')
 })
 
+test('閲覧できるデータソースがない 0 件も、ログインを勧める', async ({ page }) => {
+  await mockSearchApi(page, {
+    sources: { body: { items: [] } },
+    documents: { body: searchResults.noMatches() },
+  })
+  await mockMe(page, GUEST)
+
+  await page.goto('./?q=a')
+
+  await expect(page.getByTestId('q1-state-empty')).toContainText(
+    'ログインすると、閲覧できる場合があります。',
+  )
+  await expect(page.getByTestId('q1-state-empty')).not.toContainText('管理者に依頼')
+})
+
 test('検索の 401(guest が無効になった)は、next を付けてログイン画面へ移る', async ({ page }) => {
   await mockSearchApi(page, {
     sources: { body: sources.list() },

@@ -130,6 +130,7 @@ def test_the_account_page_and_the_search_and_chat_assets_need_no_login(user: Use
         assert web_get(script).status_code == 200
 
 
+@pytest.mark.usefixtures("guest_enabled")
 def test_admin_assets_are_served_only_to_an_admin(
     admin_sign_in: AdminSignIn, user: UserSession
 ) -> None:
