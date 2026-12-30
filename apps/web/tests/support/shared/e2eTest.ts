@@ -13,7 +13,12 @@ async function mockCurrentUser(page: Page): Promise<void> {
     (url) => url.pathname === '/api/auth/v1/me',
     (route) =>
       route.fulfill({
-        json: { username: 'admin', role: 'admin', password_change_required: false },
+        json: {
+          username: 'admin',
+          role: 'admin',
+          password_change_required: false,
+          is_guest: false,
+        },
       }),
   )
 }

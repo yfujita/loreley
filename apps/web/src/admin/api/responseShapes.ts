@@ -21,6 +21,8 @@ const USER_FIELDS = {
   role: STRING,
   enabled: 'boolean',
   password_change_required: 'boolean',
+  is_guest: 'boolean',
+  needs_public_approval: 'boolean',
   source_access: 'object',
   updated_at: STRING,
   version: STRING,

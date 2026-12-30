@@ -515,7 +515,7 @@ describe('書き込み: 項目別エラー(S3・S4。E 6.3・6.4)', () => {
   })
 })
 
-describe('全 28 code × 読み取り・書き込み', () => {
+describe('全 29 code × 読み取り・書き込み', () => {
   const ALL_CODES: KnownErrorCode[] = [...ADMIN_ERROR_CODES, ...COMMON_ERROR_CODES]
 
   it.each(ALL_CODES)(
@@ -557,8 +557,8 @@ describe('全 28 code × 読み取り・書き込み', () => {
   })
 })
 
-// E 6.3 の表からの手書きの期待値(実装のコピーにしない)。28 code × {読み取り・フォーム(S3 の保存)・ダイアログ(DLG-1 の起動)}。
-describe('28 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
+// E 6.3 の表からの手書きの期待値(実装のコピーにしない)。29 code × {読み取り・フォーム(S3 の保存)・ダイアログ(DLG-1 の起動)}。
+describe('29 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
   const FORM: ErrorContext = { operation: 'registerSource' }
   const DIALOG: ErrorContext = { operation: 'startCrawl' }
 
@@ -725,6 +725,13 @@ describe('28 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
       form: formAlert(),
       dialog: alertError(),
     },
+    {
+      code: 'cannot_modify_guest',
+      status: 409,
+      read: { notFound: false, unexpected: true },
+      form: formAlert(true),
+      dialog: alertError(true),
+    },
     // ── 入口の検査(認証の設計 5.4)
     {
       code: 'forbidden',
@@ -802,7 +809,7 @@ describe('28 code × 文脈の期待値(E 6.2・6.3・6.5)', () => {
       ...(row.details !== undefined && { details: row.details }),
     })
 
-  it('表は 28 code を過不足なく持つ', () => {
+  it('表は 29 code を過不足なく持つ', () => {
     expect(ROWS.map((row) => row.code).sort()).toEqual(
       [...ADMIN_ERROR_CODES, ...COMMON_ERROR_CODES].sort(),
     )

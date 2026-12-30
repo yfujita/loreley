@@ -14,6 +14,7 @@ from loreley_api.admin.base.codes import Reason, SourceAccessMode
 from loreley_api.admin.base.constants import SOURCE_ID_PATTERN
 from loreley_api.admin.base.errors import (
     FieldViolation,
+    cannot_modify_guest,
     cannot_modify_self,
     invalid_request,
     unavailable,
@@ -50,7 +51,9 @@ from loreley_api.common.password_policy import find_password_violations
 from loreley_api.common.results import Failed
 from loreley_api.common.timestamps import format_instant
 from loreley_api.identity import (
+    CannotModifyGuestError,
     CannotModifySelfError,
+    GuestRoleNotAllowedError,
     StoreUnavailableError,
     UserAccount,
     UserAdminService,
@@ -222,6 +225,11 @@ class UserManagementService:
             raise version_conflict() from None
         except CannotModifySelfError:
             raise cannot_modify_self() from None
+        except CannotModifyGuestError:
+            raise cannot_modify_guest() from None
+        except GuestRoleNotAllowedError:
+            # guest かどうかは利用者を読むまで分からないので、ほかの入力の違反とは別に返す。
+            raise invalid_request([FieldViolation("role", Reason.UNSUPPORTED)]) from None
         except StoreUnavailableError:
             raise unavailable() from None
 
@@ -280,6 +288,8 @@ def _user_of(account: UserAccount, registrations: Mapping[str, str]) -> User:
         role=account.role,
         enabled=account.enabled,
         password_change_required=account.password_change_required,
+        is_guest=account.is_guest,
+        needs_public_approval=account.needs_public_approval,
         source_access=source_access,
         created_at=format_instant(account.created_at),
         updated_at=format_instant(account.updated_at),

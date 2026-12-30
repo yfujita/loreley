@@ -58,4 +58,15 @@ describe('discardPage', () => {
     expect(replace).toHaveBeenCalledExactlyOnceWith('/search/')
     expect(isHiddenAtReplace).toEqual([true])
   })
+
+  it('移り先を指定すると、本文を隠してからそこへ移る', () => {
+    const isHiddenAtReplace: boolean[] = []
+    const replace = vi.fn(() => isHiddenAtReplace.push(isBodyHidden()))
+    vi.stubGlobal('window', { location: { pathname: '/account/tokens', replace } })
+
+    discardPage('/account/login?next=/account/tokens')
+
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/account/login?next=/account/tokens')
+    expect(isHiddenAtReplace).toEqual([true])
+  })
 })

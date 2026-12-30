@@ -180,7 +180,7 @@ def idle_before_and_after_each_test(api: AdminApi) -> Iterator[None]:
 
 @pytest.fixture(scope="session")
 def compose_control() -> ComposeControl:
-    """障害系(`test_90_*`)だけが使う。スクリプトが許可していない実行では skip する。"""
+    """コンテナを操作するテスト(`test_03`・`test_89`・`test_90_*`)が使う。スクリプトが許可していない実行では skip する。"""
     if not is_compose_control_allowed():
         pytest.skip("LORELEY_IT_ALLOW_COMPOSE_CONTROL=1 でないため、コンテナの停止・起動は行わない")
     return ComposeControl()

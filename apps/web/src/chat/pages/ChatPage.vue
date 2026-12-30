@@ -19,7 +19,8 @@ import { CHAT_FACES } from '@/chat/lib/face'
 import { settledAnnouncement } from '@/chat/lib/outcome'
 import { describeScope } from '@/chat/lib/sourceScope'
 import { confirmTabUser } from '@/shared/api/currentUser'
-import { hasSourceRow, listedSources } from '@/shared/lib/sourceFilter'
+import { useIsGuestTab } from '@/shared/api/tabUser'
+import { hasSourceRow, listedSources, noSourcesAdvice } from '@/shared/lib/sourceFilter'
 import { preloadMascots } from '@/shared/ui/MascotImage.vue'
 import SourceFilter from '@/shared/ui/SourceFilter.vue'
 
@@ -32,6 +33,7 @@ const restoredExchangeId = ref<number | null>(null)
 /** 画面で 1 つの読み上げ(`role="status"`)の文。開始と終了だけを知らせる。 */
 const announcement = ref('')
 
+const isGuest = useIsGuestTab()
 const chatStatus = useChatStatus(() => conversation.exchanges.value.length > 0)
 const sourceScope = useSourceScope()
 const conversation = useConversation({
@@ -242,7 +244,7 @@ onUnmounted(() => window.removeEventListener('pagehide', conversation.cancel))
           {{ describeScope(sourceScope.selectedIds.value) }}。
         </span>
         <p v-if="!isSourceRowShown" class="chat-page__no-sources">
-          閲覧できるデータソースがありません。必要なら管理者に依頼してください。
+          閲覧できるデータソースがありません。{{ noSourcesAdvice(isGuest) }}
         </p>
         <!-- 選択は会話を始める前だけ変えられる(前の対象で得た内容が、次の回答に混ざらないように)。 -->
         <ConversationSources

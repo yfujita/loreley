@@ -57,7 +57,7 @@ function rowTestid(row: UserRow): string {
     data-testid="u1-users-table"
   >
     <template #[`item.username`]="{ item }">
-      <span class="users-table__name">
+      <span class="users-table__name" :class="{ 'users-table__name--stacked': mobile }">
         <router-link
           class="text-id users-table__link"
           :class="{ 'users-table__link--tap': mobile }"
@@ -65,6 +65,9 @@ function rowTestid(row: UserRow): string {
           >{{ item.username }}</router-link
         >
         <span v-if="item.isSelf" class="text-caption-sm text-on-surface-variant">(自分)</span>
+        <span v-if="item.isGuest" class="text-caption-sm text-on-surface-variant"
+          >(未ログインの利用者)</span
+        >
       </span>
     </template>
     <template #[`item.status`]="{ item }">
@@ -88,6 +91,10 @@ function rowTestid(row: UserRow): string {
   align-items: center;
   gap: 0 6px;
   min-width: 0;
+}
+/* カード状に積むときは値が右寄せなので、折り返した行もそろえる */
+.users-table__name--stacked {
+  justify-content: flex-end;
 }
 /* 64 文字のユーザー名は折り返す */
 .users-table__link {

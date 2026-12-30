@@ -16,7 +16,9 @@ test('表示し直したときに利用者が替わっていたら、検索語�
 
   // 別のタブでの切り替えで Cookie が替わり、以降の `me` が別の利用者になった状態。
   await page.route('**/api/auth/v1/me', (route) =>
-    route.fulfill({ json: { username: 'sato', role: 'user', password_change_required: false } }),
+    route.fulfill({
+      json: { username: 'sato', role: 'user', password_change_required: false, is_guest: false },
+    }),
   )
   const reloaded = page.waitForEvent('load')
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))

@@ -15,12 +15,24 @@ from loreley_api.common.identifiers import CredentialId, Username
 
 _VERSION_PATTERN = re.compile(r"([0-9]{1,19})\.([0-9]{1,19})")
 
+# 組み込みの guest のパスワードハッシュの固定値。Argon2 の形でないので、どのパスワードとも
+# 一致しない(旧版のコードが読んでも、ログインできない)。
+GUEST_PASSWORD_HASH = "!"
+
 
 class StoreUnavailableError(Exception):
     """OpenSearch との通信の失敗、索引がない、保存された形の異常。応答は 503 `unavailable`。
 
     原因は `auth_store` がログに出す。メッセージは固定文で、接続先や ID を持たない。
     """
+
+
+class InvalidUserDocumentError(StoreUnavailableError):
+    """利用者の文書の形の異常(文書は読めた)。組み込みの guest だけは、無効として扱う。"""
+
+
+class RejectedRequestError(StoreUnavailableError):
+    """OpenSearch が要求を 400 で拒否した(古いマッピングへの書き込みなど)。通信はできている。"""
 
 
 class DocumentConflictError(Exception):
@@ -49,6 +61,14 @@ class CredentialKind(StrEnum):
 
 
 @dataclass(frozen=True)
+class GuestSettings:
+    """組み込みの guest だけが持つ項目。"""
+
+    # 公開構成での匿名利用を、管理者が許可したか。
+    public_allowed: bool
+
+
+@dataclass(frozen=True)
 class UserRecord:
     username: Username
     password_hash: str = field(repr=False)
@@ -60,6 +80,12 @@ class UserRecord:
     auth_version: str = field(repr=False)
     created_at: datetime
     updated_at: datetime
+    # `None` は一般の利用者(名前が `guest` でも)。
+    guest: GuestSettings | None = None
+
+    @property
+    def is_guest(self) -> bool:
+        return self.guest is not None
 
 
 @dataclass(frozen=True)

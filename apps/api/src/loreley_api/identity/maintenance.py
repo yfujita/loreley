@@ -1,4 +1,4 @@
-"""初期管理者の作成と、期限切れの資格情報の掃除(背景のスレッド 1 本)。
+"""初期管理者と組み込みの guest の作成、期限切れの資格情報の掃除(背景のスレッド 1 本)。
 
 OpenSearch が落ちていても `api` は起動するので、準備は起動後に、できるまで繰り返す。
 準備が終わるまで、guard は Auth・Admin・Search API を 503 `setup_incomplete` にする。
@@ -11,11 +11,13 @@ from loreley_api.common.access import AllSources, Role
 from loreley_api.common.clock import Clock
 from loreley_api.common.identifiers import INITIAL_ADMIN_USERNAME, Username
 from loreley_api.common.password_policy import DEFAULT_INITIAL_ADMIN_PASSWORD
+from loreley_api.identity.guest_setup import GuestSetup
 from loreley_api.identity.passwords import PasswordHasher
 from loreley_api.identity.users import new_user_record
 from loreley_api.infrastructure.auth_store import (
     AuthStore,
     DocumentConflictError,
+    StoredUser,
     StoreUnavailableError,
 )
 
@@ -59,6 +61,7 @@ class IdentityMaintenance:
         self._setup_state = setup_state
         self._initial_password = initial_admin_password or DEFAULT_INITIAL_ADMIN_PASSWORD
         self._is_public = is_public
+        self._guest_setup = GuestSetup(store=store, clock=clock)
         self._retry_interval_seconds = retry_interval_seconds
         self._cleanup_interval_seconds = cleanup_interval_seconds
         self._stopping = threading.Event()
@@ -76,9 +79,12 @@ class IdentityMaintenance:
     def try_complete_setup(self) -> bool:
         """初期セットアップを 1 回試みる。済んだら `True`。例外は送出しない。"""
         try:
-            is_ready = self._ensure_initial_admin()
+            is_ready = self._ensure_initial_users()
         except StoreUnavailableError:
             # 原因は `auth_store` がログに出している。
+            return False
+        except DocumentConflictError:
+            # guest の書き込みが競合した。次の回で読み直してやり直す。
             return False
         except Exception as error:
             # スレッドが黙って終わると、全要求が 503 のままになるので、記録して繰り返す。
@@ -102,7 +108,7 @@ class IdentityMaintenance:
         while not self._stopping.wait(self._cleanup_interval_seconds):
             self.delete_expired_credentials()
 
-    def _ensure_initial_admin(self) -> bool:
+    def _ensure_initial_users(self) -> bool:
         # 索引がない間に書くと、マッピングの合わない索引ができうるので、何も書かない。
         missing_indices = self._store.find_missing_indices()
         if missing_indices:
@@ -110,20 +116,36 @@ class IdentityMaintenance:
             return False
         username = Username(INITIAL_ADMIN_USERNAME)
         admin = self._store.get_user(username)
-        has_known_password = self._initial_password == DEFAULT_INITIAL_ADMIN_PASSWORD
+        # 公開構成の拒否は、guest を含めて何も書く前に確かめる。
+        if self._is_public and not self._is_safe_to_publish(admin):
+            return False
+        guest = self._guest_setup.read_state()
         if admin is None:
-            if self._is_public and has_known_password:
-                logger.error(
-                    "initial admin is not created: set LORELEY_INITIAL_ADMIN_PASSWORD to a new "
-                    "password (12 characters or more) when LORELEY_PUBLIC_ORIGIN is set"
-                )
-                return False
+            is_new_installation = guest.is_absent or guest.untouched is not None
+            if is_new_installation and not self._is_public:
+                # guest が索引への最初の書き込みになるよう、`admin` より先に作る。
+                self._guest_setup.enable_for_new_installation(guest.untouched)
+                self._create_admin(username)
+                return True
+            if guest.untouched is not None:
+                self._guest_setup.advance_version(guest.untouched)
             self._create_admin(username)
-            return True
-        still_has_default_password = (
-            self._is_public
-            and admin.record.password_change_required
-            and self._hasher.verify(admin.record.password_hash, DEFAULT_INITIAL_ADMIN_PASSWORD)
+        if guest.is_absent:
+            self._guest_setup.create_disabled()
+        return True
+
+    def _is_safe_to_publish(self, admin: StoredUser | None) -> bool:
+        """公開構成で、`admin` が既知のパスワードで使える状態にならないか。"""
+        if admin is None:
+            if self._initial_password != DEFAULT_INITIAL_ADMIN_PASSWORD:
+                return True
+            logger.error(
+                "initial admin is not created: set LORELEY_INITIAL_ADMIN_PASSWORD to a new "
+                "password (12 characters or more) when LORELEY_PUBLIC_ORIGIN is set"
+            )
+            return False
+        still_has_default_password = admin.record.password_change_required and self._hasher.verify(
+            admin.record.password_hash, DEFAULT_INITIAL_ADMIN_PASSWORD
         )
         if still_has_default_password:
             logger.error(

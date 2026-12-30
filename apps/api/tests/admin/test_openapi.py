@@ -214,7 +214,7 @@ OPERATIONS: dict[str, ExpectedOperation] = {
         "users",
         {200},
         INVALID_REQUEST
-        | {404: {"user_not_found"}, 409: {"cannot_modify_self"}}
+        | {404: {"user_not_found"}, 409: {"cannot_modify_self", "cannot_modify_guest"}}
         | STORE_UNAVAILABLE,
         ("SetUserPasswordBody", True),
     ),

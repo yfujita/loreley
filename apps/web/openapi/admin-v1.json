@@ -3233,6 +3233,14 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "is_guest": {
+            "title": "Is Guest",
+            "type": "boolean"
+          },
+          "needs_public_approval": {
+            "title": "Needs Public Approval",
+            "type": "boolean"
+          },
           "password_change_required": {
             "title": "Password Change Required",
             "type": "boolean"
@@ -3261,6 +3269,8 @@
           "role",
           "enabled",
           "password_change_required",
+          "is_guest",
+          "needs_public_approval",
           "source_access",
           "created_at",
           "updated_at",
@@ -4753,7 +4763,7 @@
                 }
               }
             },
-            "description": "Conflict. error.code: cannot_modify_self"
+            "description": "Conflict. error.code: cannot_modify_self, cannot_modify_guest"
           },
           "503": {
             "content": {

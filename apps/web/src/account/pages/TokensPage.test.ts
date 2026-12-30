@@ -1,10 +1,12 @@
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setupVuetify } from '@/account/app/setupVuetify'
+import { leavePage } from '@/shared/lib/pageNavigation'
 
 import {
   authError,
+  GUEST_ME,
   jsonResponder,
   ME,
   networkFailure,
@@ -37,6 +39,22 @@ async function openPage(): Promise<VueWrapper> {
   })
   await settle()
   return page
+}
+
+/** account の App と同じく guest を使わない画面にして、開いた直後のタブ(読み込み直したモジュール)で開く。 */
+async function openInNewTabWithoutGuest() {
+  vi.resetModules()
+  const { disallowGuestInTab } = await import('@/shared/api/tabUser')
+  const { discardPage } = await import('@/shared/lib/pageNavigation')
+  const { setupVuetify } = await import('@/account/app/setupVuetify')
+  const { default: NewTokensPage } = await import('./TokensPage.vue')
+  disallowGuestInTab()
+  const page = mount(NewTokensPage, {
+    attachTo: document.body,
+    global: { plugins: [setupVuetify()] },
+  })
+  await settle()
+  return { page, discardPage: vi.mocked(discardPage) }
 }
 
 const body = () => new DOMWrapper(document.body)
@@ -75,6 +93,28 @@ describe('TokensPage', () => {
     stub.routes({ 'GET /tokens': list(0) })
     const empty = await openPage()
     expect(empty.text()).toContain('API トークンはまだありません')
+  })
+
+  it('未ログインなら、フォームと一覧を出さずにログイン画面へ移る', async () => {
+    window.history.replaceState(null, '', '/account/tokens')
+    stub.routes({ 'GET /me': jsonResponder(GUEST_ME) })
+
+    const { page, discardPage } = await openInNewTabWithoutGuest()
+
+    expect(discardPage).toHaveBeenCalledExactlyOnceWith('/account/login?next=/account/tokens')
+    expect(page.find('form').exists()).toBe(false)
+    expect(page.text()).not.toContain('発行済みのトークン')
+    expect(stub.requests.filter((request) => request.path === '/tokens')).toEqual([])
+  })
+
+  it('利用者を読めなくても、フォームと一覧を出す', async () => {
+    stub.routes({ 'GET /me': authError(503, 'unavailable') })
+
+    const page = await openPage()
+
+    expect(page.find('form').exists()).toBe(true)
+    expect(page.get('[data-testid="a3-list"]').text()).toContain('token-0')
+    expect(leavePage).not.toHaveBeenCalled()
   })
 
   it('一覧の取得の失敗は「再試行」で読み直せる', async () => {

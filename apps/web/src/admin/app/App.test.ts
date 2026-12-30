@@ -16,7 +16,7 @@ describe('Admin のルート', () => {
   it('利用者の切り替えと、「戻る」での復元で、画面を捨てる登録をする', () => {
     shallowMount(App)
 
-    expect(discardPageWhenUserSwitches).toHaveBeenCalledOnce()
+    expect(discardPageWhenUserSwitches).toHaveBeenCalledExactlyOnceWith({ allowsGuest: false })
     expect(reloadWhenRestoredFromHistory).toHaveBeenCalledOnce()
   })
 })

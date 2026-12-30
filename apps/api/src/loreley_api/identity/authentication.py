@@ -28,6 +28,7 @@ def principal_of(user: UserRecord) -> Principal:
         role=user.role,
         password_change_required=user.password_change_required,
         source_access=user.source_access,
+        is_guest=user.is_guest,
     )
 
 
@@ -56,8 +57,10 @@ class Authenticator:
         ):
             return None
         stored = self._store.get_user(credential.username)
+        # guest はセッションも API トークンも持たない。文書が残っていても使わせない。
         if (
             stored is None
+            or stored.record.is_guest
             or not stored.record.enabled
             or stored.record.auth_version != credential.auth_version
         ):

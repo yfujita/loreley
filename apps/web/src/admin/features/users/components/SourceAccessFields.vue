@@ -11,15 +11,20 @@ import StatusTag from '@/shared/ui/StatusTag.vue'
 
 import RadioFieldset from '@/admin/features/users/components/RadioFieldset.vue'
 
-const props = defineProps<{
-  options: readonly { sourceId: string; isDeleting: boolean }[]
-  /** 一覧の取得状態。`listed` でないと、選択肢を出せない */
-  status: 'loading' | 'failed' | 'listed'
-  /** 保存済みの閲覧範囲の ID(U3)。一覧にないものは、保存すると外れる */
-  savedIds: readonly string[]
-  /** 一覧がないと保存済みの値のまま送るので、範囲の切り替えも止める(U3) */
-  isModeLocked: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    options: readonly { sourceId: string; isDeleting: boolean }[]
+    /** 一覧の取得状態。`listed` でないと、選択肢を出せない */
+    status: 'loading' | 'failed' | 'listed'
+    /** 保存済みの閲覧範囲の ID(U3)。一覧にないものは、保存すると外れる */
+    savedIds: readonly string[]
+    /** 一覧がないと保存済みの値のまま送るので、範囲の切り替えも止める(U3) */
+    isModeLocked: boolean
+    /** この範囲が何に効くかの説明 */
+    description?: string
+  }>(),
+  { description: '検索・チャット・API トークンで見つけられる文書の範囲です。' },
+)
 
 const mode = defineModel<SourceAccessMode>('mode', { required: true })
 const selectedIds = defineModel<string[]>('selectedIds', { required: true })
@@ -52,9 +57,7 @@ function setChecked(sourceId: string, isChecked: boolean): void {
 
 <template>
   <div class="source-access">
-    <p class="text-caption-sm text-on-surface-variant">
-      検索・チャット・API トークンで見つけられる文書の範囲です。
-    </p>
+    <p class="text-caption-sm text-on-surface-variant">{{ description }}</p>
     <RadioFieldset
       v-model="mode"
       legend="閲覧の範囲"

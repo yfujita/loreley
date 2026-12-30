@@ -1,4 +1,7 @@
-"""認証と閲覧範囲。`chat` は利用者を `api` で確かめ、その資格情報で `mcp` → Search API を呼ぶ。"""
+"""認証と閲覧範囲。`chat` は利用者を `api` で確かめ、その資格情報で `mcp` → Search API を呼ぶ。
+
+ログインしていない要求(組み込みの guest)の扱いは `test_45_guest.py`。
+"""
 
 import json
 
@@ -28,11 +31,19 @@ QUERY = "オカピ"
 
 
 @pytest.mark.parametrize(
-    "headers",
-    [{"Origin": WEB_URL}, session_headers("A" * 43), session_headers("malformed")],
+    ("guest_enabled", "headers"),
+    [
+        (False, {"Origin": WEB_URL}),
+        # 使えないセッションは、guest が有効でも guest として扱わない。
+        (True, session_headers("A" * 43)),
+        (True, session_headers("malformed")),
+    ],
     ids=["no-cookie", "unknown-session", "malformed-token"],
 )
-def test_a_request_without_a_usable_session_never_reaches_the_llm(headers: dict[str, str]) -> None:
+def test_a_request_without_a_usable_session_never_reaches_the_llm(
+    guest_enabled: bool, headers: dict[str, str], synthetic_data: SyntheticData
+) -> None:
+    synthetic_data.set_guest(enabled=guest_enabled)
     num_previous_records = len(stub_records())
 
     answer = httpx2.post(

@@ -32,7 +32,14 @@ export const networkFailure: Responder = () => {
   throw new TypeError('Failed to fetch')
 }
 
-export const ME = { username: 'tanaka', role: 'user', password_change_required: false }
+export const ME = {
+  username: 'tanaka',
+  role: 'user',
+  password_change_required: false,
+  is_guest: false,
+}
+/** 未ログインの利用者(組み込みの guest)の `me`。 */
+export const GUEST_ME = { ...ME, username: 'guest', is_guest: true }
 
 /**
  * ほかの API のテストの代役が使う。View の利用者メニューが読む `me` なら、ログイン済みの応答を返す。

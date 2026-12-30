@@ -14,7 +14,7 @@ import {
   type Notice,
 } from '@/account/lib/failureText'
 import { readNext, resolveNext } from '@/account/lib/next'
-import { fetchCurrentUser, logout } from '@/shared/api/currentUser'
+import { fetchCurrentUser, logout, PAGE_AFTER_LOGOUT } from '@/shared/api/currentUser'
 import { leavePage } from '@/shared/lib/pageNavigation'
 import {
   findPasswordProblem,
@@ -63,6 +63,7 @@ const summaryItems = computed(() =>
 async function load(): Promise<void> {
   loadFailure.value = null
   try {
+    // 未ログインなら、`fetchCurrentUser` がログイン画面へ移り、決着しない(フォームを一瞬も出さない)。
     user.value = await fetchCurrentUser()
   } catch (error) {
     loadFailure.value = describeFailure(error as AuthApiError)
@@ -168,7 +169,7 @@ async function logOut(): Promise<void> {
     failureElement.value?.focus()
     return
   }
-  leavePage('/account/login')
+  leavePage(PAGE_AFTER_LOGOUT)
 }
 </script>
 

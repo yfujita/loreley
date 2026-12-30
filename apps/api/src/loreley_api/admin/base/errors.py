@@ -30,6 +30,7 @@ _MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.USERNAME_TAKEN: "the username is already taken",
     ErrorCode.VERSION_CONFLICT: "the user has been updated by another request",
     ErrorCode.CANNOT_MODIFY_SELF: "you cannot make this change to your own account",
+    ErrorCode.CANNOT_MODIFY_GUEST: "this change cannot be made to the built-in guest",
     ErrorCode.CRAWLER_ERROR: "the crawler returned an unexpected response",
     ErrorCode.CRAWLER_UNAVAILABLE: "the crawler is unavailable",
     ErrorCode.CRAWLER_UNREACHABLE: "the crawler is unreachable",
@@ -105,6 +106,10 @@ def version_conflict() -> AdminApiError:
 
 def cannot_modify_self() -> AdminApiError:
     return AdminApiError(ErrorCode.CANNOT_MODIFY_SELF, 409)
+
+
+def cannot_modify_guest() -> AdminApiError:
+    return AdminApiError(ErrorCode.CANNOT_MODIFY_GUEST, 409)
 
 
 def delete_rerun_not_allowed() -> AdminApiError:

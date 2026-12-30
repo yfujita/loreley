@@ -28,6 +28,7 @@ describe('fetchCurrentUser(AU-03)', () => {
       username: 'tanaka',
       role: 'user',
       isPasswordChangeRequired: true,
+      isGuest: false,
     })
   })
 

@@ -1,4 +1,4 @@
-"""Auth API の EP(AU-01〜08。認証・認可設計書 6 章)。
+"""Auth API の EP(AU-01〜08。認証・認可設計書 6 章)。AU-09 は `internal.py`。
 
 各 EP は、資格情報の確認 → 入力の検査 → `identity` の呼び出しの順に処理する。Origin と初期
 セットアップは、サブアプリを包む guard が先に調べている。
@@ -32,7 +32,7 @@ from loreley_api.auth.schemas import (
 )
 from loreley_api.common.access import Principal
 from loreley_api.common.concurrency import CATEGORY_AUTH, CATEGORY_PASSWORD_HASH, BlockingRunner
-from loreley_api.common.http.errors import error_response
+from loreley_api.common.http.errors import ApiError, error_response
 from loreley_api.common.timestamps import format_instant
 from loreley_api.identity import (
     ApiTokenInfo,
@@ -48,6 +48,7 @@ def _to_me(principal: Principal) -> MeResponse:
         username=principal.username,
         role=principal.role,
         password_change_required=principal.password_change_required,
+        is_guest=principal.is_guest,
     )
 
 
@@ -104,9 +105,16 @@ def create_auth_router(
 
     @router.get("/me")
     async def fetch_me(request: Request) -> MeResponse:
-        authentication = await gate.authenticate_session(request)
+        try:
+            principal = await gate.authenticate_viewer(request)
+        except ApiError as error:
+            if error.status_code != 401:
+                raise
+            # ログイン画面が「ログインせずに使う」を出すかを判断する。
+            guest_available = await gate.is_guest_available()
+            raise errors.unauthenticated(guest_available=guest_available) from None
         reject_unknown_query(request)
-        return _to_me(authentication.principal)
+        return _to_me(principal)
 
     @router.put("/password", response_model=MeResponse)
     async def change_password(request: Request, response: Response) -> MeResponse | JSONResponse:
@@ -178,13 +186,18 @@ def create_auth_router(
     @router.get("/verify", status_code=204)
     async def verify_view_access(request: Request) -> Response:
         """nginx の `auth_request` 用。2xx・401・403 以外は、nginx では失敗になる。"""
-        authentication = await gate.authenticate_session(request)
+        # guest を認めるのは `view=user` だけ。guest の Admin View は、403 ではなくログイン画面へ
+        # 移すので 401 にする。
+        if request.query_params.get("view") == "user":
+            principal = await gate.authenticate_viewer(request)
+        else:
+            principal = (await gate.authenticate_session(request)).principal
         view = read_verify_view(request)
         # 要変更を 401 にするのは、ログイン画面に移して、そこから変更画面を出すため。
-        if authentication.principal.password_change_required:
+        if principal.password_change_required:
             raise errors.unauthenticated()
         if view == "admin":
-            gate.require_admin(authentication.principal)
+            gate.require_admin(principal)
         return Response(status_code=204)
 
     return router

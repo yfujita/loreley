@@ -2,6 +2,7 @@
 // 0 件の状態ブロック(UI 5.8)。
 import { computed } from 'vue'
 
+import { noSourcesAdvice } from '@/shared/lib/sourceFilter'
 import StateIllustration from '@/shared/ui/StateIllustration.vue'
 import { mdiMagnify } from '@/shared/theme/icons'
 import StateBlock from '@/shared/ui/StateBlock.vue'
@@ -11,6 +12,8 @@ const props = defineProps<{
   hasSelection: boolean
   /** 閲覧できるデータソースが 1 件もない(未登録を含む) */
   isSourceUnregistered: boolean
+  /** 未ログインで使っている */
+  isGuest: boolean
 }>()
 
 const emit = defineEmits<{ clearSources: [] }>()
@@ -20,7 +23,7 @@ const message = computed(() => {
     ? '別のキーワードで検索するか、データソースの選択を外して検索し直してください。'
     : '別のキーワードで検索し直してください。'
   return props.isSourceUnregistered
-    ? `${advice}閲覧できるデータソースがありません。必要なら管理者に依頼してください。`
+    ? `${advice}閲覧できるデータソースがありません。${noSourcesAdvice(props.isGuest)}`
     : advice
 })
 </script>

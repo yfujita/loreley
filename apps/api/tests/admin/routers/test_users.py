@@ -19,6 +19,7 @@ from loreley_api.identity.users import new_user_record
 from loreley_api.infrastructure.auth_store import UserRecord
 from tests.admin.factories import ADMIN_PREFIX, SENTINEL, errors_of
 from tests.fakes.clock import DEFAULT_NOW
+from tests.fakes.guests import GUEST, guest_record
 from tests.fakes.in_memory_auth_store import InMemoryAuthStore
 from tests.fakes.in_memory_readers import STORE_UNAVAILABLE, InMemoryReaders
 from tests.fakes.inline_runner import InlineRunner
@@ -108,6 +109,8 @@ def test_the_list_has_every_user_in_username_order_without_secrets(
         "role": "user",
         "enabled": True,
         "password_change_required": True,
+        "is_guest": False,
+        "needs_public_approval": False,
         "source_access": {"mode": "selected", "source_ids": ["a", "b"]},
         "created_at": format_instant(DEFAULT_NOW),
         "updated_at": format_instant(DEFAULT_NOW),
@@ -579,3 +582,98 @@ def test_a_failure_to_check_the_sources_is_503(
     assert response.status_code == 503
     assert error_code(response) == "unavailable"
     assert auth_store.calls == []
+
+
+# --- 組み込みの guest(認証・認可設計書 v0.2 7 章)---
+
+
+def test_the_guest_is_listed_and_shown_like_any_other_user(
+    client: TestClient, auth_store: InMemoryAuthStore
+) -> None:
+    auth_store.put_user(guest_record(source_access=granted()))
+
+    [listed] = client.get(USERS).json()["items"]
+    shown = client.get(f"{USERS}/guest").json()
+
+    assert listed == shown
+    assert (shown["is_guest"], shown["enabled"], shown["needs_public_approval"]) == (
+        True,
+        True,
+        False,
+    )
+    assert shown["source_access"] == {"mode": "selected", "source_ids": []}
+    assert "password_hash" not in shown
+
+
+def test_a_user_with_the_same_name_is_not_the_guest(
+    client: TestClient, auth_store: InMemoryAuthStore
+) -> None:
+    put_user(auth_store, "guest")
+
+    assert client.get(f"{USERS}/guest").json()["is_guest"] is False
+
+
+def test_the_enabled_state_and_the_access_of_the_guest_are_updated(
+    client: TestClient, auth_store: InMemoryAuthStore, readers: InMemoryReaders
+) -> None:
+    readers.put_source("docs", registration_id="r1")
+    auth_store.put_user(guest_record())
+
+    response = client.put(
+        f"{USERS}/guest",
+        json=update_body(client, "guest", enabled=False, source_access=access("selected", "docs")),
+    )
+
+    assert response.status_code == 200
+    assert (response.json()["enabled"], response.json()["is_guest"]) == (False, True)
+    assert response.json()["source_access"] == {"mode": "selected", "source_ids": ["docs"]}
+    saved = stored(auth_store, "guest")
+    assert saved.enabled is False
+    assert saved.is_guest
+
+
+def test_changing_the_role_of_the_guest_is_a_400(
+    client: TestClient, auth_store: InMemoryAuthStore
+) -> None:
+    existing = auth_store.put_user(guest_record())
+
+    response = client.put(f"{USERS}/guest", json=update_body(client, "guest", role="admin"))
+
+    assert response.status_code == 400
+    assert violations_of(response) == {("role", "unsupported")}
+    assert auth_store.users[GUEST] == existing
+
+
+def test_setting_a_password_of_the_guest_is_a_409(
+    client: TestClient, auth_store: InMemoryAuthStore
+) -> None:
+    existing = auth_store.put_user(guest_record())
+
+    response = client.put(f"{USERS}/guest/password", json={"password": PASSWORD})
+
+    assert response.status_code == 409
+    assert error_code(response) == "cannot_modify_guest"
+    assert auth_store.users[GUEST] == existing
+
+
+def test_the_name_of_the_guest_cannot_be_registered(
+    client: TestClient, auth_store: InMemoryAuthStore
+) -> None:
+    response = client.post(USERS, json=create_body(username="guest"))
+
+    assert violations_of(response) == {("username", "unsupported")}
+    assert auth_store.users == {}
+
+
+def test_a_broken_guest_is_left_out_of_the_list_and_is_503_by_name(
+    client: TestClient, auth_store: InMemoryAuthStore
+) -> None:
+    put_user(auth_store, "tanaka")
+    auth_store.put_user(guest_record())
+    auth_store.broken_users.add(GUEST)
+
+    listed = client.get(USERS)
+    shown = client.get(f"{USERS}/guest")
+
+    assert [user["username"] for user in listed.json()["items"]] == ["tanaka"]
+    assert (shown.status_code, error_code(shown)) == (503, "unavailable")

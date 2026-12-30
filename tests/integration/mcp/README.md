@@ -9,7 +9,7 @@ Crawler・Indexer・web は起動しない。文書は、テストが OpenSearch
 リポジトリのルートで実行する。起動・待機・pytest・後始末(`down -v`)まで行う。
 
 ```sh
-scripts/run-mcp-integration-test.sh              # 全件(21 テスト)
+scripts/run-mcp-integration-test.sh              # 全件(43 テスト)
 scripts/run-mcp-integration-test.sh -k test_10   # ファイル名の語で絞る
 scripts/run-mcp-integration-test.sh --keep       # 終了後もスタックを残す
 ```
@@ -43,7 +43,7 @@ docker compose -p loreley-it -f deploy/compose/compose.yaml \
 | ファイル | 内容 |
 | --- | --- |
 | `test_10_tools.py` | 日本語の検索、分割取得した本文の連結、101 文字の `query` のエラー、許される最大の入力(100 文字の `query` と 256 文字 × 50 件の `source_ids`)、存在しない文書、データソースの一覧に接続設定が出ないこと |
-| `test_20_exposure.py` | `mcp` の publish が `127.0.0.1:8003` だけで、`api` は publish されないこと、8003 から Admin API・Search API に届かないこと、不正な Origin(403)・Host(421)の拒否 |
+| `test_20_exposure.py` | `mcp` の publish が `127.0.0.1:8003` だけで、`api` は publish されないこと、8003 から Admin API・Search API に届かないこと、不正な Origin(403)・Host(421)の拒否、組み込みの guest が有効でも `mcp` を匿名で使えないこと |
 | `test_80_load.py` | 同時 4・10・30 件の呼び出し。合否にするのは回数制限の効き方と回復だけで、待ち時間などは `[observed]` の行に記録する |
 | `test_90_api_outage.py` | `api` の停止中は Tool がエラーを返し、`mcp` は healthy のままで、`api` が戻れば回復すること |
 

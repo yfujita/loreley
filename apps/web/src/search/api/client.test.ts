@@ -1,4 +1,5 @@
 // Search API のクライアントの設定(SFE 5.3・9.1)。生成クライアントを実際に通し、`fetch` だけを差し替える。
+import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -11,6 +12,8 @@ import {
   type DocumentSearchResponse,
   type SearchSourceListResponse,
 } from '@/search/api'
+import { checkTabUser } from '@/shared/api/tabUser'
+import { discardPage } from '@/shared/lib/pageNavigation'
 
 import { createTestQueryClient } from '../../../tests/support/shared/queryTesting'
 // setup(tests/support/setup.ts)が configureSearchApiClient() を呼んだ client そのもの。
@@ -167,7 +170,7 @@ const searchDocuments = ENDPOINTS[0]!.run
 // 先頭に置く(このファイルの他のテストは configureSearchApiClient() を呼ぶので、順序に依存して検証が曖昧になるのを避ける)。
 describe('setup(tests/support/setup.ts)が Search のクライアントを設定している', () => {
   it('このファイルが configureSearchApiClient() を呼ぶ前に、setup 済みの client が interceptor を持つ', () => {
-    expect(setupClient.interceptors.response.fns.filter((fn) => fn !== null)).toHaveLength(1)
+    expect(setupClient.interceptors.response.fns.filter((fn) => fn !== null)).toHaveLength(2)
     expect(setupClient.interceptors.error.fns.filter((fn) => fn !== null)).toHaveLength(2)
   })
 })
@@ -209,7 +212,7 @@ describe('configureSearchApiClient: baseUrl と冪等性', () => {
     expect(client.interceptors.error.fns).toHaveLength(0)
   })
 
-  it('2 回以上呼んでも interceptor が二重に登録されない(response は 1 つ、error は正規化と認証の 2 つ。request は置かない)', async () => {
+  it('2 回以上呼んでも interceptor が二重に登録されない(response は利用者の照合と本文の検査の 2 つ、error は正規化と認証の 2 つ。request は置かない)', async () => {
     const { client, configureSearchApiClient } = await loadFreshModules()
 
     configureSearchApiClient()
@@ -217,7 +220,7 @@ describe('configureSearchApiClient: baseUrl と冪等性', () => {
     configureSearchApiClient()
 
     expect(registered(client.interceptors.request.fns)).toHaveLength(0)
-    expect(registered(client.interceptors.response.fns)).toHaveLength(1)
+    expect(registered(client.interceptors.response.fns)).toHaveLength(2)
     expect(registered(client.interceptors.error.fns)).toHaveLength(2)
   })
 
@@ -225,7 +228,7 @@ describe('configureSearchApiClient: baseUrl と冪等性', () => {
     configureSearchApiClient()
     configureSearchApiClient()
 
-    expect(registered(setupClient.interceptors.response.fns)).toHaveLength(1)
+    expect(registered(setupClient.interceptors.response.fns)).toHaveLength(2)
     expect(registered(setupClient.interceptors.error.fns)).toHaveLength(2)
   })
 })
@@ -442,4 +445,28 @@ describe('利用者側の中断(AbortError)', () => {
     expect(error).not.toHaveProperty('kind')
     expect(requests).toHaveLength(0)
   })
+})
+
+// このタブの利用者はモジュールの状態で、決めると戻せないので、ファイルの最後に置く。
+describe('別の利用者への応答を使わない interceptor が配線されている', () => {
+  it.each([200, 404])(
+    'ログイン済みのタブに guest の %i が届いたら、成功にも失敗にもせず画面を捨てる',
+    async (status) => {
+      checkTabUser({ username: 'tanaka', isGuest: false })
+      respondWith(
+        () =>
+          new Response(JSON.stringify(SOURCES_RESPONSE), {
+            status,
+            headers: { 'content-type': 'application/json', 'x-loreley-guest': '1' },
+          }),
+      )
+      const settled = vi.fn()
+
+      void createTestQueryClient().fetchQuery(listSearchSourcesOptions()).then(settled, settled)
+
+      await vi.waitFor(() => expect(discardPage).toHaveBeenCalledOnce())
+      await flushPromises()
+      expect(settled).not.toHaveBeenCalled()
+    },
+  )
 })

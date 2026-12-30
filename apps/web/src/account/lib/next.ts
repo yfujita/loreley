@@ -27,6 +27,12 @@ export function resolveNext(raw: string | null, origin: string): string {
   return isAllowed ? `${url.pathname}${url.search}${url.hash}` : DEFAULT_NEXT
 }
 
+/** ログインせずに使うときの移り先。未ログインで使えるのは Search と Chat だけ。 */
+export function resolveAnonymousDestination(next: string): string {
+  const isOpenToGuest = next.startsWith('/search/') || next.startsWith('/chat/')
+  return isOpenToGuest ? next : DEFAULT_NEXT
+}
+
 /** `resolveNext` の結果が、パスワード変更の画面か。 */
 export function isPasswordPage(next: string): boolean {
   return next.split(/[?#]/)[0] === PASSWORD_PATH

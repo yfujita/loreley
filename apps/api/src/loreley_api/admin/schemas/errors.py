@@ -87,6 +87,7 @@ STATUS_OF_CODE: dict[ErrorCode, int] = {
     ErrorCode.USERNAME_TAKEN: 409,
     ErrorCode.VERSION_CONFLICT: 409,
     ErrorCode.CANNOT_MODIFY_SELF: 409,
+    ErrorCode.CANNOT_MODIFY_GUEST: 409,
     ErrorCode.CRAWLER_ERROR: 502,
     ErrorCode.UNAVAILABLE: 503,
     ErrorCode.CRAWLER_UNAVAILABLE: 503,

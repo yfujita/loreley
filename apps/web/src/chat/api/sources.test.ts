@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { leavePage } from '@/shared/lib/pageNavigation'
+import { checkTabUser } from '@/shared/api/tabUser'
+import { discardPage, leavePage } from '@/shared/lib/pageNavigation'
 
 import { sourcesBody } from '../../../tests/support/chat/events'
 import { authFailuresAt } from '../../../tests/support/shared/authFailures'
@@ -59,5 +60,26 @@ describe('fetchSources', () => {
     })
 
     await expect(fetchSources()).rejects.toEqual({ kind: 'network' })
+  })
+})
+
+// このタブの利用者はモジュールの状態で、決めると戻せないので、ファイルの最後に置く。
+describe('fetchSources と利用者の切り替え', () => {
+  it('guest のタブに利用者の一覧が届いたら、一覧を返さず画面を捨てる', async () => {
+    checkTabUser({ username: 'guest', isGuest: true })
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(JSON.stringify(sourcesBody('private')), {
+          headers: { 'x-loreley-guest': '0' },
+        }),
+    )
+    const settled = vi.fn()
+
+    void fetchSources().then(settled, settled)
+
+    await vi.waitFor(() => expect(discardPage).toHaveBeenCalledOnce())
+    await new Promise((resolve) => window.setTimeout(resolve, 0))
+    expect(settled).not.toHaveBeenCalled()
   })
 })

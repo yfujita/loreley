@@ -15,6 +15,8 @@ import type {
   SourceDetailResponse,
   SourceListResponse,
   SourceSettings,
+  UpdateUserBody,
+  User,
 } from '@/admin/api'
 
 /** web が api に中継する Admin API のパス(末尾のスラッシュが要る。呼び出しは先頭にスラッシュのない相対パスで書く)。 */
@@ -68,6 +70,10 @@ export type AdminApi = {
   listDocuments(sourceId: string, tab: DocumentTab): Promise<DocumentListResponse>
   /** EP-12(GET /opensearch/cluster) */
   fetchCluster(): Promise<ClusterResponse>
+  /** EP-18(GET /users/{username}) */
+  fetchUser(username: string): Promise<User>
+  /** EP-19(PUT /users/{username}) */
+  updateUser(username: string, body: UpdateUserBody): Promise<User>
 }
 
 /** `request.newContext` に渡す baseURL。 */
@@ -112,6 +118,7 @@ async function readJsonOrThrow<T>(response: APIResponse, label: string): Promise
 
 export function createAdminApi(request: APIRequestContext): AdminApi {
   const sourcePath = (sourceId: string) => `sources/${encodeURIComponent(sourceId)}`
+  const userPath = (username: string) => `users/${encodeURIComponent(username)}`
 
   async function fetchJob(jobId: string): Promise<JobDetailResponse> {
     return readJsonOrThrow(
@@ -167,6 +174,15 @@ export function createAdminApi(request: APIRequestContext): AdminApi {
     },
     async fetchCluster() {
       return readJsonOrThrow(await request.get('opensearch/cluster'), 'GET /opensearch/cluster')
+    },
+    async fetchUser(username) {
+      return readJsonOrThrow(await request.get(userPath(username)), `GET /${userPath(username)}`)
+    },
+    async updateUser(username, body) {
+      return readJsonOrThrow(
+        await request.put(userPath(username), { data: body }),
+        `PUT /${userPath(username)}`,
+      )
     },
   }
 }

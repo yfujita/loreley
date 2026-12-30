@@ -12,6 +12,7 @@ import { leaveOnAuthError } from '@/shared/api/authRedirect'
 import { createFetchWithTimeout } from '@/shared/api/fetchWithTimeout'
 import { normalizeFetchError } from '@/shared/api/normalizeFetchError'
 import { findShapeProblem, ResponseShapeError } from '@/shared/api/responseShape'
+import { holdBackOtherUsersResponse } from '@/shared/api/tabUser'
 import { validateResponseBody } from '@/shared/api/validateResponseBody'
 
 import { RESPONSE_SHAPES } from '@/search/api/responseShapes'
@@ -82,6 +83,8 @@ export function configureSearchApiClient(): void {
     parseAs: 'json',
     responseValidator: validateResponseBody,
   })
+  // 利用者の照合は、失敗の応答にも掛けるので、本文の検査より前に置く。
+  client.interceptors.response.use(holdBackOtherUsersResponse)
   client.interceptors.response.use(validateSuccessResponse)
   client.interceptors.error.use(toSearchApiError)
   // ApiError にした後で判定する(登録の順に呼ばれる)。

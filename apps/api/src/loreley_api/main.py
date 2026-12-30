@@ -25,7 +25,13 @@ from loreley_api.admin import (
     build_admin_dependencies,
     create_admin_app,
 )
-from loreley_api.auth import AUTH_API_PREFIX, AccessGate, create_auth_app
+from loreley_api.auth import (
+    AUTH_API_PREFIX,
+    INTERNAL_AUTH_API_PREFIX,
+    AccessGate,
+    create_auth_app,
+    create_internal_auth_app,
+)
 from loreley_api.common.clock import SystemClock
 from loreley_api.common.concurrency import BlockingRunner
 from loreley_api.common.logging_setup import configure_logging
@@ -150,6 +156,8 @@ def build_app(config: ApiConfig) -> FastAPI:
     gate = AccessGate(
         setup_state=identity.setup_state,
         authenticator=identity.authenticator,
+        guest_access=identity.guest_access,
+        guest_credentials=identity.guest_credentials,
         runner=runner,
         public_origin=config.public_origin,
     )
@@ -193,6 +201,9 @@ def build_app(config: ApiConfig) -> FastAPI:
                 create_search_app(search_dependencies, openapi_enabled=config.openapi_enabled),
                 guard=gate.guard_search_api,
             ),
+            # `chat` 向けの発行口。資格情報を求めないので guard はない。nginx が中継するのは
+            # `/api/` の下だけなので、ブラウザからは届かない。
+            SubAppMount(INTERNAL_AUTH_API_PREFIX, create_internal_auth_app(gate=gate), guard=None),
         ],
         debug_access_log_paths={HEALTH_PATH},
         lifespan=build_lifespan(closers, maintenance=identity.maintenance),

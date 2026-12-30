@@ -11,10 +11,11 @@ from datetime import datetime
 from opensearchpy import OpenSearch
 from opensearchpy.exceptions import ConflictError, NotFoundError, RequestError, TransportError
 
-from loreley_api.common.identifiers import CredentialId, Username
+from loreley_api.common.identifiers import GUEST_USERNAME, CredentialId, Username
 from loreley_api.common.timestamps import format_instant
 from loreley_api.infrastructure.auth_store.documents import (
     DocumentShapeError,
+    UserDocumentShapeError,
     as_object,
     credential_from_document,
     credential_to_document,
@@ -26,6 +27,8 @@ from loreley_api.infrastructure.auth_store.ports import (
     CredentialRecord,
     DocumentConflictError,
     DocumentVersion,
+    InvalidUserDocumentError,
+    RejectedRequestError,
     StoredCredential,
     StoredUser,
     StoreUnavailableError,
@@ -81,7 +84,7 @@ class OpenSearchAuthStore:
                 return None
             stored = _stored_user_of(response)
             if stored.record.username != username:
-                raise DocumentShapeError("username does not match the document id")
+                raise UserDocumentShapeError("username does not match the document id")
             return stored
 
         return self._guarded("users.get", get)
@@ -97,7 +100,8 @@ class OpenSearchAuthStore:
 
         def search() -> tuple[StoredUser, ...]:
             hits = self._search_all(self._users_index, body, max_total=MAX_USERS)
-            return tuple(_stored_user_of(hit) for hit in hits)
+            listed = (_listed_user_of(hit) for hit in hits)
+            return tuple(user for user in listed if user is not None)
 
         return self._guarded("users.list", search)
 
@@ -222,14 +226,31 @@ class OpenSearchAuthStore:
         try:
             return call()
         except ConflictError:
-            is_conflict = True
+            failure: Exception = DocumentConflictError("document conflict")
         except Exception as error:
-            is_conflict = False
             _log_failure(operation, error)
+            failure = _failure_type_of(error)("auth store is unavailable")
         # `except` の外で送出し、接続先や ID を含みうる元の例外を連鎖させない。
-        if is_conflict:
-            raise DocumentConflictError("document conflict")
-        raise StoreUnavailableError("auth store is unavailable")
+        raise failure
+
+
+def _failure_type_of(error: Exception) -> type[StoreUnavailableError]:
+    if isinstance(error, UserDocumentShapeError):
+        return InvalidUserDocumentError
+    if isinstance(error, RequestError):
+        return RejectedRequestError
+    return StoreUnavailableError
+
+
+def _listed_user_of(hit: Mapping[str, object]) -> StoredUser | None:
+    """一覧の 1 件。組み込みの guest の文書が壊れていても、ほかの利用者の一覧は返す。"""
+    try:
+        return _stored_user_of(hit)
+    except UserDocumentShapeError as error:
+        if hit.get("_id") != GUEST_USERNAME:
+            raise
+        _log_failure("users.list", error)
+        return None
 
 
 def _stored_user_of(document: Mapping[str, object]) -> StoredUser:

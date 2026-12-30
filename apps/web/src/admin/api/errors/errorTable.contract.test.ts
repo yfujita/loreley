@@ -49,12 +49,12 @@ describe('errorTable ↔ OpenAPI の description', () => {
   // 説明文の書式が変わったとき、収集の検査が it の失敗(名前つき)として現れるよう、it の中で収集する。
   const collect = () => collectCodesFromDescriptions()
 
-  it('OpenAPI の説明文に出る code は、Admin 固有 19 種 + invalid_request・unavailable の計 21 種', () => {
+  it('OpenAPI の説明文に出る code は、Admin 固有 20 種 + invalid_request・unavailable の計 22 種', () => {
     const codesInOpenApi = collect()
     expect([...codesInOpenApi.keys()].sort()).toEqual(
       [...ADMIN_ERROR_CODES, 'invalid_request', 'unavailable'].sort(),
     )
-    expect(codesInOpenApi.size).toBe(21)
+    expect(codesInOpenApi.size).toBe(22)
   })
 
   it('(1) OpenAPI に出る code は、すべて errorTable にある', () => {
@@ -64,7 +64,7 @@ describe('errorTable ↔ OpenAPI の description', () => {
     }
   })
 
-  it('(2) errorTable の Admin 固有 19 種は、OpenAPI のどれかの説明文に出る', () => {
+  it('(2) errorTable の Admin 固有 20 種は、OpenAPI のどれかの説明文に出る', () => {
     const codesInOpenApi = collect()
     for (const code of ADMIN_ERROR_CODES) {
       expect(codesInOpenApi.has(code), `${code} が OpenAPI の説明文にない`).toBe(true)
@@ -109,5 +109,6 @@ describe('errorTable ↔ OpenAPI の description', () => {
       'set_user_password',
       'update_user',
     ])
+    expect([...(codesInOpenApi.get('cannot_modify_guest') ?? [])]).toEqual(['set_user_password'])
   })
 })

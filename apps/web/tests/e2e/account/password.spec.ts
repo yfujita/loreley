@@ -2,13 +2,18 @@ import { authError, mockAuthApi, stubDestinations } from '../../support/account/
 import { expect, test } from '../../support/shared/e2eTest'
 import { expectNoHorizontalOverflow } from '../../support/shared/layout'
 
-const REQUIRED = { username: 'tanaka', role: 'user', password_change_required: true }
+const REQUIRED = {
+  username: 'tanaka',
+  role: 'user',
+  password_change_required: true,
+  is_guest: false,
+}
 
 test('要変更の変更: 違反は要約へ移り、直して送ると next へ移る', async ({ page }) => {
   await stubDestinations(page)
   const api = await mockAuthApi(page, {
     'GET /me': { body: REQUIRED },
-    'PUT /password': { body: { ...REQUIRED, password_change_required: false } },
+    'PUT /password': { body: { ...REQUIRED, password_change_required: false, is_guest: false } },
   })
   await page.goto('password?next=/chat/')
 
@@ -47,5 +52,21 @@ for (const width of [1280, 320]) {
 
     await expect(page.getByRole('button', { name: '変更する' })).toBeVisible()
     await expectNoHorizontalOverflow(page)
+  })
+}
+
+for (const path of ['password', 'tokens']) {
+  test(`未ログインで /account/${path} を開くと、ログイン画面へ移る`, async ({ page }) => {
+    await mockAuthApi(page, {
+      'GET /me': {
+        body: { username: 'guest', role: 'user', password_change_required: false, is_guest: true },
+      },
+    })
+
+    await page.goto(path)
+
+    await page.waitForURL(`**/account/login?next=/account/${path}`)
+    // ログイン画面は、未ログインの利用者を自動で移さない。
+    await expect(page.getByTestId('a1-use-without-login')).toBeVisible()
   })
 }

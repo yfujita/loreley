@@ -34,6 +34,7 @@ async function mountResults(overrides: Partial<Props> = {}) {
       page: 1,
       hasSelection: false,
       isSourceUnregistered: false,
+      isGuest: false,
       canChooseSources: true,
       isSourceLimitNoticeShown: false,
       pageCorrectionNotice: null,
@@ -142,29 +143,46 @@ describe('状態', () => {
   })
 
   it.each([
-    [false, false, '別のキーワードで検索し直してください。'],
-    [true, false, '別のキーワードで検索するか、データソースの選択を外して検索し直してください。'],
+    [false, false, false, '別のキーワードで検索し直してください。'],
+    [
+      true,
+      false,
+      false,
+      '別のキーワードで検索するか、データソースの選択を外して検索し直してください。',
+    ],
     [
       false,
       true,
+      false,
       '別のキーワードで検索し直してください。閲覧できるデータソースがありません。必要なら管理者に依頼してください。',
     ],
-  ])('0 件(選択=%s、未登録=%s)', async (hasSelection, isSourceUnregistered, message) => {
-    const wrapper = await mountResults({
-      result: ready(searchResults.noMatches()),
-      hasSelection,
-      isSourceUnregistered,
-    })
+    [false, false, true, '別のキーワードで検索し直してください。'],
+    [
+      false,
+      true,
+      true,
+      '別のキーワードで検索し直してください。閲覧できるデータソースがありません。ログインすると、閲覧できる場合があります。',
+    ],
+  ])(
+    '0 件(選択=%s、未登録=%s、未ログイン=%s)',
+    async (hasSelection, isSourceUnregistered, isGuest, message) => {
+      const wrapper = await mountResults({
+        result: ready(searchResults.noMatches()),
+        hasSelection,
+        isSourceUnregistered,
+        isGuest,
+      })
 
-    const empty = wrapper.get('[data-testid="q1-state-empty"]')
-    expect(empty.get('h3').text()).toBe('条件に合う文書は見つかりませんでした')
-    expect(empty.get('.state-block__message').text()).toBe(message)
-    expect(empty.get('img').attributes('src')).toContain('face-think')
-    expect(statusText(wrapper)).toBe('0 件条件に合う文書は見つかりませんでした。')
-    expect(buttonNamed(wrapper, 'データソースの選択を外す') !== undefined).toBe(hasSelection)
-    expect(has(wrapper, 'q1-pagination')).toBe(false)
-    expect(wrapper.find('.result-header__note').exists()).toBe(false)
-  })
+      const empty = wrapper.get('[data-testid="q1-state-empty"]')
+      expect(empty.get('h3').text()).toBe('条件に合う文書は見つかりませんでした')
+      expect(empty.get('.state-block__message').text()).toBe(message)
+      expect(empty.get('img').attributes('src')).toContain('face-think')
+      expect(statusText(wrapper)).toBe('0 件条件に合う文書は見つかりませんでした。')
+      expect(buttonNamed(wrapper, 'データソースの選択を外す') !== undefined).toBe(hasSelection)
+      expect(has(wrapper, 'q1-pagination')).toBe(false)
+      expect(wrapper.find('.result-header__note').exists()).toBe(false)
+    },
+  )
 
   // 行の順は UI 5.9 の表(文言は同じ表が正)。
   it.each([

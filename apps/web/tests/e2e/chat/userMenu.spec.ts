@@ -22,6 +22,7 @@ for (const width of [1440, 668, 600, 480, 479, 375, 320]) {
           username: 'abcdefghijklmnopqrstuvwxyz0123',
           role: 'admin',
           password_change_required: false,
+          is_guest: false,
         },
       }),
     )

@@ -8,7 +8,7 @@ import {
 
 import {
   USERNAME_FORMAT_MESSAGE,
-  USERNAME_RESERVED_MESSAGE,
+  usernameReservedMessage,
   type UserFormErrors,
   type UserFormMode,
 } from '@/admin/features/users/form/userForm'
@@ -43,9 +43,13 @@ function diagnosticText({ diagnostic }: ErrorDescription): string {
   return `code: ${diagnostic.code ?? '—'} / HTTP ${diagnostic.status ?? '—'}`
 }
 
-function fieldMessage({ field, reason }: FieldErrorEntry): [keyof UserFormErrors, string] | null {
+function fieldMessage(
+  { field, reason }: FieldErrorEntry,
+  username: string,
+): [keyof UserFormErrors, string] | null {
   if (field === 'username') {
-    return [field, reason === 'unsupported' ? USERNAME_RESERVED_MESSAGE : USERNAME_FORMAT_MESSAGE]
+    const isReserved = reason === 'unsupported'
+    return [field, isReserved ? usernameReservedMessage(username) : USERNAME_FORMAT_MESSAGE]
   }
   if (field !== 'password') return null
   if (reason === 'range') return [field, PASSWORD_LENGTH_MESSAGE]
@@ -56,8 +60,12 @@ function fieldMessage({ field, reason }: FieldErrorEntry): [keyof UserFormErrors
 const alertOnly = (alert: UserFormAlert): UserSaveFailure => ({ fieldErrors: {}, alert })
 
 /** 入力欄に出せない違反(閲覧範囲など)があるときは、アラートも出す。 */
-function invalidInput(description: ErrorDescription, mode: UserFormMode): UserSaveFailure {
-  const messages = description.fieldErrors.map(fieldMessage)
+function invalidInput(
+  description: ErrorDescription,
+  mode: UserFormMode,
+  username: string,
+): UserSaveFailure {
+  const messages = description.fieldErrors.map((error) => fieldMessage(error, username))
   const fieldErrors: UserFormErrors = Object.fromEntries(
     messages.filter((message) => message !== null),
   )
@@ -75,9 +83,11 @@ function invalidInput(description: ErrorDescription, mode: UserFormMode): UserSa
   }
 }
 
+/** `username` は、送ったユーザー名(予約名の文言に使う)。 */
 export function describeUserSaveFailure(
   description: ErrorDescription,
   mode: UserFormMode,
+  username: string,
 ): UserSaveFailure {
   if (description.outcomeUnknown) {
     const verb = mode === 'create' ? '登録' : '保存'
@@ -95,7 +105,7 @@ export function describeUserSaveFailure(
 
   switch (description.diagnostic.code) {
     case 'invalid_request':
-      return invalidInput(description, mode)
+      return invalidInput(description, mode, username)
     case 'username_taken':
       return { fieldErrors: { username: 'このユーザー名は使われています' }, alert: null }
     case 'version_conflict':

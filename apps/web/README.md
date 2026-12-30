@@ -11,7 +11,7 @@ Loreley の Web UI。Vue 3 + Vuetify 4 + Vite の 4 つの SPA を持つ。
 
 `web` コンテナは 4 つを配信し、`/` は `/search/` に 302 する(下の「[`web` コンテナ](#web-コンテナdocker-ビルド)」)。
 
-`/search/`・`/chat/`・`/admin/` はログインが要る。全 View の利用者メニュー(`shared/ui/UserMenu.vue`)は `GET /api/auth/v1/me` を読み、API が 401・要変更の 403 を返したら、`/account/` へページごと移る(`shared/api/authRedirect.ts`)。Auth API は OpenAPI がないので、型と呼び出しは手書き(`shared/api/authApi.ts`・`account/api/`)。別のタブで利用者が替わったら、ログイン画面以外の各画面は読み直す(`shared/api/tabUser.ts`。認証の設計 11 章)。
+`/admin/` はログインが要る。`/search/`・`/chat/` は、組み込みの利用者 `guest` が有効ならログインなしでも使える(利用者メニューは「未ログイン」とログインへの導線を出す)。全 View の利用者メニュー(`shared/ui/UserMenu.vue`)は `GET /api/auth/v1/me` を読み、API が 401・要変更の 403 を返したら、`/account/` へページごと移る(`shared/api/authRedirect.ts`)。Auth API は OpenAPI がないので、型と呼び出しは手書き(`shared/api/authApi.ts`・`account/api/`)。別のタブで利用者が替わったら、ログイン画面以外の各画面は読み直す(`shared/api/tabUser.ts`。認証の設計 11 章)。
 
 Admin View の画面は 9 つ(ダッシュボード D1、データソース一覧 S1・詳細 S2・登録 S3・編集 S4、ジョブ一覧 J1・詳細 J2、文書確認 X1、OpenSearch 状態 O1。記号は `docs/v0.x/ui-design/admin-view-v0.1.md` の画面一覧による)と、SPA 内の 404。
 
@@ -164,7 +164,7 @@ E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対
 
 ## 実バックエンドのスモークテスト
 
-`tests/real-backend/` は、compose で起動した実際のスタック(`web`(Nginx)→ `api` → `crawler` / `indexer` → OpenSearch、Chat は `web` → `chat` → `mcp` → `api`、Chat View のデータソースの一覧は `web` → `api`)に Chromium から接続して、ログインと閲覧権限、Admin View の主要な画面、Chat View が実データで動くことを確かめるスモークテスト(14 件。ログインの準備が 1 件、Admin View が 11 件、Chat View が 2 件)。Chat の LLM はスタブ(`tests/integration/llm-stub`)で、実際の LLM は呼ばない。
+`tests/real-backend/` は、compose で起動した実際のスタック(`web`(Nginx)→ `api` → `crawler` / `indexer` → OpenSearch、Chat は `web` → `chat` → `mcp` → `api`、Chat View のデータソースの一覧は `web` → `api`)に Chromium から接続して、ログインと閲覧権限、Admin View の主要な画面、Chat View が実データで動くことを確かめるスモークテスト(15 件。ログインの準備が 1 件、Admin View が 12 件、Chat View が 2 件)。Chat の LLM はスタブ(`tests/integration/llm-stub`)で、実際の LLM は呼ばない。
 
 - モック E2E(`tests/e2e/`)との違い: モック E2E は API をモックし、dev サーバー上で画面の振る舞いを網羅的に確かめる。スモークは、ビルドした `web` と実 API をつないだときに主要な流れが動くことだけを確かめる
 - API の結合テスト(`tests/integration/api/`)との違い: 結合テストは pytest で API を直接呼び、ブラウザ・Nginx・画面を通らない
@@ -182,7 +182,7 @@ E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対
 リポジトリのルートで実行する。スクリプトが、スタックの起動(`up -d --build`)、healthy になるまでの待機、Playwright、後始末(`down -v` と `tests/integration/admin-real-backend/data/` の削除)までを行う。
 
 ```sh
-scripts/run-admin-real-backend-test.sh                     # 全件(14 件)
+scripts/run-admin-real-backend-test.sh                     # 全件(15 件)
 scripts/run-admin-real-backend-test.sh documents           # spec のファイル名で絞る(apps/web からの相対パスか、その一部)
 scripts/run-admin-real-backend-test.sh dashboard sources   # 複数の spec
 scripts/run-admin-real-backend-test.sh -g "題名の一部"      # 題名で絞る
@@ -240,8 +240,9 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 - **データを注入しない**: OpenSearch に直接書き込まない。準備と期待値の取得は、Auth API(ログインの準備)・Admin API(`web` 経由の `/api/admin/v1/`)・Search API(反映の確認)と画面の操作だけで行う
 - 注入しないと作れない状態は対象外: ロックの解放、本文の上限、要約未生成の実データ(実データでは要約未生成の文書を作れないので、文書の確認の要約未生成タブは 0 件の表示だけを確かめる)
 - テストごとに一意な `source_id`(`rb-<用途>-<時刻>-<乱数>`)と、`data/<source_id>/` の文書を使う。リトライしても衝突しない
+- 組み込みの `guest` は、有効・全データソースで始まる。`guest` の状態に依存する spec は、`guest` フィクスチャで指定する(テストの後で元の設定に戻る)。未ログインでログイン画面に移ることを確かめるときは、無効にする
 - `workers: 1`(Crawler の Job Runner は直列で、テストはスタックを共有するため)。CI でだけ `retries: 2`。固定の sleep は使わず、上限つきの待ちで反映を待つ
-- テスト 4・5・8・9・11 は、準備のクロール(worker スコープの fixture `crawledSource`)の結果を共有する
+- テスト 4・5・8・9・11・12 は、準備のクロール(worker スコープの fixture `crawledSource`)の結果を共有する
 - すべてのテストで、ページの未捕捉の例外(`pageerror`)が 0 件であることを確かめる
 
 ### スキップ・抽出失敗・原本サイズ超過を作る仕組み
@@ -269,6 +270,7 @@ CI では、同じものが成果物 `admin-real-backend-logs` に入る([ルー
 | 9   | `chat.spec.ts`       | Chat View の応答に CSP が付き、データソースを選んで質問すると選んだ範囲の出典が出るまで CSP の違反が 0 件。入力欄の自動の高さが CSP の下で動く。差し込んだ外部の画像は CSP で止まる |
 | 10  | `chat.spec.ts`       | Search View の導線(「チャットで質問」)から Chat View を開ける                                                                                                                       |
 | 11  | `userAccess.spec.ts` | 管理者が画面で利用者を作り、その利用者が初回のパスワード変更の後、許可されたデータソースの文書だけを検索でき、`/admin/` は 403 になる                                               |
+| 12  | `userGuest.spec.ts`  | 未ログインで検索でき、管理者が画面で `guest` の範囲を限定すると対象外が見えなくなり、無効にするとログイン画面になる                                                                 |
 
 ## 依存ルール
 
@@ -390,7 +392,7 @@ dev サーバーで View を開くには、先にログインする。`npm run d
 
 `Dockerfile` は、Node のステージで `npm ci` → `npm run build`(型検査 → Admin・Search・Chat・account の `vite build`)を行い、`dist/` を Nginx のイメージの `/usr/share/nginx/html/admin` に、`dist-search/` を `/usr/share/nginx/html/search` に、`dist-chat/` を `/usr/share/nginx/html/chat` に、`dist-account/` を `/usr/share/nginx/html/account` に、`nginx/errors/` を `/usr/share/nginx/html/errors` にコピーする。Nginx が `/search/`(Search View)・`/chat/`(Chat View。CSP を付ける)・`/admin/`(Admin View)・`/account/`(ログインなど)を静的配信し、`/api/` を `api:8080` に(`/api/chat/` は `chat:8004` に)中継する(設定は `nginx/default.conf`)。`/` は 302 で `/search/` に向ける。
 
-View の HTML と Admin のアセットは、`auth_request` で `api`(`/api/auth/v1/verify`)に問い合わせてから配る。未ログインは `/account/login?next=…` へ 302、管理者でない利用者の `/admin/` は 403 のページ、`api` に問い合わせられないときは 503 のページになる。`/account/` と `/admin/` 以外のアセットは認証しない。ヘルスチェックは `/healthz`。ビルドには npm レジストリへの接続が必要。型生成(`gen:api`)はビルドで行わない。
+View の HTML と Admin のアセットは、`auth_request` で `api`(`/api/auth/v1/verify`)に問い合わせてから配る。未ログインは `/account/login?next=…` へ 302(`/search/`・`/chat/` は、guest が有効なら配る)、管理者でない利用者の `/admin/` は 403 のページ、`api` に問い合わせられないときは 503 のページになる。`/account/` と `/admin/` 以外のアセットは認証しない。ヘルスチェックは `/healthz`。ビルドには npm レジストリへの接続が必要。型生成(`gen:api`)はビルドで行わない。
 
 ```sh
 docker build -t loreley-web apps/web   # リポジトリのルートで実行

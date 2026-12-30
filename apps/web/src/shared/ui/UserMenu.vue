@@ -1,18 +1,26 @@
 <script setup lang="ts">
 // 利用者メニュー(認証の画面仕様 4 章)。全 View と `/account/` の通常の画面に置く。
 // 利用者(`me`)を読めない間・読めないときは、アイコンだけにし、管理画面の導線を出さない。
+// Search と Chat は未ログインの人も使うので、利用者が分からない間は状態の表示とログアウトだけにする。
 import {
   computed,
   nextTick,
   onMounted,
   ref,
   shallowRef,
+  useId,
   useTemplateRef,
+  watch,
   type ComponentPublicInstance,
 } from 'vue'
 
-import { currentPagePath, passwordUrl } from '@/shared/api/authRedirect'
-import { fetchCurrentUser, logout, type CurrentUser } from '@/shared/api/currentUser'
+import { currentPagePath, loginUrl, passwordUrl } from '@/shared/api/authRedirect'
+import {
+  fetchCurrentUser,
+  logout,
+  PAGE_AFTER_LOGOUT,
+  type CurrentUser,
+} from '@/shared/api/currentUser'
 import { leavePage } from '@/shared/lib/pageNavigation'
 import { mdiAccountCircleOutline, mdiChevronDown, mdiOpenInNew } from '@/shared/theme/icons'
 import PageAlert from '@/shared/ui/PageAlert.vue'
@@ -32,29 +40,63 @@ const props = withDefaults(
   { form: 'responsive', opensInNewTab: false },
 )
 
-const user = shallowRef<CurrentUser | null>(null)
+type Account = { status: 'loading' | 'failed' } | { status: 'ready'; user: CurrentUser }
+
+const account = shallowRef<Account>({ status: 'loading' })
 const isOpen = ref(false)
+const isRetrying = ref(false)
 const isLoggingOut = ref(false)
 const hasLogoutFailed = ref(false)
 const pagePathAtOpen = ref('')
+const card = useTemplateRef<ComponentPublicInstance>('card')
 const list = useTemplateRef<ComponentPublicInstance>('list')
 const logoutItem = useTemplateRef<ComponentPublicInstance>('logoutItem')
+const descriptionId = useId()
 
-onMounted(async () => {
+// 「再試行」で読み直す間は、失敗の表示を残す。読み込み中の表示に戻すと「再試行」が消え、フォーカスが
+// 「ログアウト」に移ってしまう。
+async function loadUser(): Promise<void> {
   try {
-    user.value = await fetchCurrentUser()
+    account.value = { status: 'ready', user: await fetchCurrentUser() }
   } catch {
-    // 読めなくても、ログアウトなどの項目は使える。
+    // 読めなくても、ログアウトは使える。
+    account.value = { status: 'failed' }
   }
-})
+}
 
+// 無効にするとフォーカスが外れるので、項目は `aria-disabled` にして、重ねて押しても送らないことはここで守る。
+async function retryLoadUser(): Promise<void> {
+  if (isRetrying.value) return
+  isRetrying.value = true
+  await loadUser()
+  isRetrying.value = false
+}
+
+onMounted(loadUser)
+
+const user = computed(() => (account.value.status === 'ready' ? account.value.user : null))
+const isGuest = computed(() => user.value?.isGuest === true)
+/** 利用者が分からないことを示す状態(Search・Chat だけ)。ほかは null */
+const unknownStatus = computed(() => {
+  const isOpenToGuest = props.app === 'search' || props.app === 'chat'
+  return isOpenToGuest && account.value.status !== 'ready' ? account.value.status : null
+})
+const hasDescription = computed(() => isGuest.value || unknownStatus.value !== null)
+
+const displayName = computed(() => {
+  if (user.value === null) return null
+  return user.value.isGuest ? '未ログイン' : user.value.username
+})
 const buttonLabel = computed(() =>
-  user.value === null ? 'アカウントメニュー' : `アカウントメニュー(${user.value.username})`,
+  displayName.value === null ? 'アカウントメニュー' : `アカウントメニュー(${displayName.value})`,
 )
 
 type MenuLink = { label: string; href: string }
 
 const links = computed<MenuLink[]>(() => {
+  if (unknownStatus.value !== null) return []
+  if (isGuest.value) return [{ label: 'ログイン', href: loginUrl(pagePathAtOpen.value) }]
+
   const isAdminLinkShown = user.value?.role === 'admin' && props.app !== 'admin'
   // パスワード変更の画面からは、`next` を入れ子にしない。
   const isPasswordPage = pagePathAtOpen.value.startsWith('/account/password')
@@ -68,6 +110,8 @@ const links = computed<MenuLink[]>(() => {
     },
   ]
 })
+// guest の「ログイン」は同じタブで開く。ログインすると元のタブの会話も破棄されるので、別のタブにしても残せない。
+const isLinkOpenedInNewTab = computed(() => props.opensInNewTab && !isGuest.value)
 
 function onToggle(open: boolean): void {
   if (!open) return
@@ -80,6 +124,18 @@ function focusFirstItem(): void {
   const element = list.value?.$el as HTMLElement | undefined
   element?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
 }
+
+function isFocusInMenu(): boolean {
+  const element = card.value?.$el as HTMLElement | undefined
+  return element?.contains(document.activeElement) === true
+}
+
+// 開いている間に結果が届くと項目が入れ替わる。フォーカスのあった項目が消えたら、最初の項目に移す。
+watch(account, async () => {
+  const hadFocus = isFocusInMenu()
+  await nextTick()
+  if (hadFocus && !isFocusInMenu()) focusFirstItem()
+})
 
 async function logOut(): Promise<void> {
   if (isLoggingOut.value) return
@@ -95,7 +151,7 @@ async function logOut(): Promise<void> {
     ;(logoutItem.value?.$el as HTMLElement | undefined)?.focus()
     return
   }
-  leavePage('/account/login')
+  leavePage(PAGE_AFTER_LOGOUT)
 }
 </script>
 
@@ -120,39 +176,77 @@ async function logOut(): Promise<void> {
         data-testid="user-menu"
       >
         <v-icon :icon="mdiAccountCircleOutline" size="20" />
-        <template v-if="user !== null && form !== 'icon'">
-          <span class="user-menu__name">{{ user.username }}</span>
+        <template v-if="displayName !== null && form !== 'icon'">
+          <span class="user-menu__name">{{ displayName }}</span>
           <v-icon class="user-menu__chevron" :icon="mdiChevronDown" size="18" />
         </template>
       </v-btn>
     </template>
-    <v-card class="user-menu" width="240" data-testid="user-menu-content">
+    <v-card ref="card" class="user-menu" width="240" data-testid="user-menu-content">
       <PageAlert v-if="hasLogoutFailed" class="user-menu__alert" type="error" role="alert">
         ログアウトできませんでした。しばらくしてから、もう一度お試しください。
       </PageAlert>
-      <p v-if="user !== null" class="user-menu__user">{{ user.username }}</p>
-      <v-list ref="list" role="menu" aria-label="アカウントメニュー">
+      <div v-if="hasDescription" :id="descriptionId" class="user-menu__description">
+        <p v-if="unknownStatus !== null" class="user-menu__note" role="status">
+          {{
+            unknownStatus === 'loading' || isRetrying
+              ? 'ログイン状態を確認しています'
+              : 'ログイン状態を確認できません'
+          }}
+        </p>
+        <template v-else>
+          <p class="user-menu__user">未ログイン</p>
+          <p class="user-menu__note">公開されている範囲の文書を検索できます。</p>
+          <p v-if="opensInNewTab" class="user-menu__note">
+            ログイン画面に移ると、この会話は消えます。
+          </p>
+        </template>
+      </div>
+      <p v-else-if="user !== null" class="user-menu__user">{{ user.username }}</p>
+      <v-list
+        ref="list"
+        role="menu"
+        aria-label="アカウントメニュー"
+        :aria-describedby="hasDescription ? descriptionId : undefined"
+      >
         <v-list-item
           v-for="link in links"
           :key="link.label"
           role="menuitem"
           :href="link.href"
-          :target="opensInNewTab ? '_blank' : undefined"
-          :rel="opensInNewTab ? 'noopener' : undefined"
+          :target="isLinkOpenedInNewTab ? '_blank' : undefined"
+          :rel="isLinkOpenedInNewTab ? 'noopener' : undefined"
+          :data-testid="isGuest ? 'user-menu-login' : undefined"
           @click="isOpen = false"
         >
           <v-list-item-title class="user-menu__item">
             {{ link.label }}
-            <template v-if="opensInNewTab">
+            <template v-if="isLinkOpenedInNewTab">
               <v-icon :icon="mdiOpenInNew" size="14" />
               <span class="sr-only">(別タブで開く)</span>
             </template>
           </v-list-item-title>
         </v-list-item>
-        <v-divider class="user-menu__divider" />
-        <v-list-item ref="logoutItem" role="menuitem" :disabled="isLoggingOut" @click="logOut">
-          <v-list-item-title>{{ isLoggingOut ? 'ログアウト中…' : 'ログアウト' }}</v-list-item-title>
+        <v-list-item
+          v-if="unknownStatus === 'failed'"
+          role="menuitem"
+          data-testid="user-menu-retry"
+          :aria-disabled="isRetrying ? 'true' : undefined"
+          @click="retryLoadUser"
+        >
+          <v-list-item-title>{{ isRetrying ? '再試行中…' : '再試行' }}</v-list-item-title>
         </v-list-item>
+        <template v-if="!isGuest">
+          <v-divider
+            v-if="links.length > 0 || unknownStatus === 'failed'"
+            class="user-menu__divider"
+          />
+          <v-list-item ref="logoutItem" role="menuitem" :disabled="isLoggingOut" @click="logOut">
+            <v-list-item-title>{{
+              isLoggingOut ? 'ログアウト中…' : 'ログアウト'
+            }}</v-list-item-title>
+          </v-list-item>
+        </template>
       </v-list>
     </v-card>
   </v-menu>
@@ -229,6 +323,15 @@ async function logOut(): Promise<void> {
   padding: 12px 16px 4px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+.user-menu__note {
+  margin: 0;
+  padding: 0 16px;
+  font-size: 0.75rem;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+.user-menu__note:first-child {
+  padding-top: 12px;
 }
 .user-menu__item {
   display: flex;

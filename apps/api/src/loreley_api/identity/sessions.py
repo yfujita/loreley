@@ -117,7 +117,9 @@ class SessionService:
             # 形の合わない名前は、OpenSearch を読まずにダミーのハッシュを照合する。
             name = Username.parse(username)
             stored = None if name is None else self._store.get_user(name)
-            is_usable = stored is not None and stored.record.enabled
+            # guest はパスワードでログインできない。固定値のハッシュは照合に渡さない
+            # (壊れたハッシュとして扱われ、ERROR が出るため)。
+            is_usable = stored is not None and stored.record.enabled and not stored.record.is_guest
             password_hash = stored.record.password_hash if is_usable else None
             if not self._hasher.verify(password_hash, password):
                 attempt.fail()

@@ -27,6 +27,12 @@ def test_no_user_is_never_verified() -> None:
     assert not fast_hasher().verify(None, "correct-horse-battery")
 
 
+@pytest.mark.parametrize("password", ["!", "", "correct-horse-battery"])
+def test_the_fixed_hash_of_the_guest_matches_no_password(password: str) -> None:
+    """旧版のコードが guest の文書を読んでも、ログインできない(認証・認可設計書 v0.2 4.1)。"""
+    assert not fast_hasher().verify("!", password)
+
+
 @pytest.mark.parametrize("stored", ["", "plain-text", "$argon2id$v=19$broken"])
 def test_an_unusable_stored_hash_is_rejected_and_logged(
     stored: str, caplog: pytest.LogCaptureFixture

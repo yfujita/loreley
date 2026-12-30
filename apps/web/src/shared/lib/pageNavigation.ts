@@ -8,12 +8,13 @@ export function leavePage(url: string): void {
 
 /**
  * この画面の内容(会話・検索結果・キャッシュ)を捨てて、同じパスを読み直す。利用者が替わったときに使う。
- * クエリ(検索語など)は前の利用者のものなので、引き継がない。
+ * クエリ(検索語など)は前の利用者のものなので、引き継がない。読み直すと開けない利用者になったときは、`url` で
+ * 移り先を指定する。
  * `replace()` は、新しい応答が届くまで今の画面を表示し続けるので、先に本文を隠す。
  */
-export function discardPage(): void {
+export function discardPage(url: string = window.location.pathname): void {
   document.body.style.display = 'none'
-  window.location.replace(window.location.pathname)
+  window.location.replace(url)
 }
 
 /**

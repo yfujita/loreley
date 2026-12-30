@@ -19,9 +19,14 @@ def test_a_username_that_could_change_the_path_cannot_be_made(text: str) -> None
     assert str(error_info.value) == "invalid username"
 
 
-def test_only_new_is_reserved() -> None:
-    assert Username("new").is_reserved
-    assert not Username("news").is_reserved
+@pytest.mark.parametrize("text", ["new", "guest"])
+def test_a_reserved_username(text: str) -> None:
+    assert Username(text).is_reserved
+
+
+@pytest.mark.parametrize("text", ["news", "guests", "guest1"])
+def test_a_similar_username_is_not_reserved(text: str) -> None:
+    assert not Username(text).is_reserved
 
 
 @pytest.mark.parametrize("value", ["", "a" * 63, "a" * 65, "A" * 64, "g" * 64, "../" + "a" * 61])

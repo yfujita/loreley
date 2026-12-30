@@ -24,6 +24,7 @@ from loreley_api.identity.users import new_user_record
 from loreley_api.infrastructure.auth_store import CredentialKind, CredentialRecord
 from tests.api_config import make_api_config
 from tests.fakes.fake_password_hasher import FakePasswordHasher
+from tests.fakes.guests import guest_record
 from tests.fakes.in_memory_auth_store import InMemoryAuthStore
 
 LOCAL_ORIGIN = "http://127.0.0.1"
@@ -33,6 +34,9 @@ LOCAL_ORIGIN = "http://127.0.0.1"
 class SignedInApp:
     store: InMemoryAuthStore
     session: str
+
+    def put_guest(self, *, enabled: bool) -> None:
+        self.store.put_user(guest_record(enabled=enabled))
 
     def build(self, config: ApiConfig | None = None) -> FastAPI:
         return main_module.build_app(config or make_api_config())

@@ -43,6 +43,7 @@ const EXPECTED: Record<KnownErrorCode, Expected> = {
   username_taken: row('admin', 409, 'unexpected', 'field', 'error', true),
   version_conflict: row('admin', 409, 'unexpected', 'alert', 'warning', true),
   cannot_modify_self: row('admin', 409, 'unexpected', 'alert', 'error', true),
+  cannot_modify_guest: row('admin', 409, 'unexpected', 'alert', 'error', false),
   // 共通の code(A 5.2・認証の設計 5.4)
   forbidden: row('common', 403, 'error', 'alert', 'error', true),
   origin_not_allowed: row('common', 403, 'error', 'alert', 'error', true),
@@ -67,16 +68,16 @@ function row(
   return { scope, httpStatus, read, writeTarget, writeVariant, writeExpected, outcomeUnknown }
 }
 
-describe('エラー変換表の網羅(Admin 固有 19 種 + 共通 9 種)', () => {
-  it('code は 19 + 9 = 28 種で、重複がない', () => {
+describe('エラー変換表の網羅(Admin 固有 20 種 + 共通 9 種)', () => {
+  it('code は 20 + 9 = 29 種で、重複がない', () => {
     const all = [...ADMIN_ERROR_CODES, ...COMMON_ERROR_CODES]
 
-    expect(ADMIN_ERROR_CODES).toHaveLength(19)
+    expect(ADMIN_ERROR_CODES).toHaveLength(20)
     expect(COMMON_ERROR_CODES).toHaveLength(9)
-    expect(new Set(all).size).toBe(28)
+    expect(new Set(all).size).toBe(29)
   })
 
-  it('表のキーは 28 種の code と過不足なく一致する(code を足すとテストが落ちる)', () => {
+  it('表のキーは 29 種の code と過不足なく一致する(code を足すとテストが落ちる)', () => {
     expect(Object.keys(ERROR_TABLE).sort()).toEqual(
       [...ADMIN_ERROR_CODES, ...COMMON_ERROR_CODES].sort(),
     )

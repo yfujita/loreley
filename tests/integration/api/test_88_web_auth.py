@@ -2,13 +2,14 @@
 
 目的:
     実 `web` → 実 `api` の `auth_request` で、View と Admin のアセットの配信可否、ログイン画面への遷移、
-    `api` の停止時の扱いを確かめる。nginx の `auth_request`・`error_page`・`try_files` の組み合わせは、
+    `api` の停止時の扱いを確かめる。未ログインの扱いは、組み込みの guest の有効・無効で変わる。nginx の `auth_request`・`error_page`・`try_files` の組み合わせは、
     実機でしか確認できない。
 
 扱うシナリオ: AIT-88
 """
 
 import re
+from collections.abc import Iterator
 
 import httpx
 import pytest
@@ -27,6 +28,7 @@ from auth_support import (
     login,
     login_after_setup,
     session_token_of,
+    web_get,
 )
 from support import (
     COMPONENT_RECOVERY_POLL_INTERVAL_SECONDS,
@@ -43,10 +45,16 @@ def user(user_admin: UserAdmin) -> UserSession:
     return user_admin.create_signed_in()
 
 
-def web_get(path: str, token: str | None = None) -> httpx.Response:
-    """`web` への GET(リダイレクトは追わない)。`token` がなければ未ログイン。"""
-    headers = None if token is None else cookie_headers(token, base_url=WEB_URL)
-    return httpx.get(f"{WEB_URL}{path}", headers=headers, timeout=HTTP_TIMEOUT_SECONDS)
+@pytest.fixture
+def guest_disabled(user_admin: UserAdmin) -> Iterator[None]:
+    with user_admin.configured_guest(enabled=False):
+        yield
+
+
+@pytest.fixture
+def guest_enabled(user_admin: UserAdmin) -> Iterator[None]:
+    with user_admin.configured_guest(enabled=True):
+        yield
 
 
 def script_path_of(page: httpx.Response, view: str) -> str:
@@ -61,6 +69,7 @@ def test_healthz_needs_no_login() -> None:
     assert (response.status_code, response.text) == (200, "ok\n")
 
 
+@pytest.mark.usefixtures("guest_disabled")
 @pytest.mark.parametrize("path", VIEW_PATHS)
 def test_a_view_sends_a_visitor_without_a_session_to_the_login_page(path: str) -> None:
     response = web_get(path)
@@ -70,12 +79,27 @@ def test_a_view_sends_a_visitor_without_a_session_to_the_login_page(path: str) -
     assert response.headers["cache-control"] == "no-store"
 
 
+@pytest.mark.usefixtures("guest_disabled")
 def test_next_keeps_the_original_query_string_as_is() -> None:
     path = "/search/?q=a%20b&source_ids=x&source_ids=y"
 
     response = web_get(path)
 
     assert response.headers["location"] == f"/account/login?next={path}"
+
+
+@pytest.mark.usefixtures("guest_enabled")
+def test_the_enabled_guest_opens_search_and_chat_but_not_admin() -> None:
+    for view in ("search", "chat"):
+        page = web_get(f"/{view}/")
+
+        assert page.status_code == 200, view
+        assert web_get(script_path_of(page, view)).status_code == 200, view
+
+    admin = web_get("/admin/")
+
+    assert admin.status_code == 302
+    assert admin.headers["location"] == "/account/login?next=/admin/"
 
 
 @pytest.mark.parametrize(
@@ -106,6 +130,7 @@ def test_the_account_page_and_the_search_and_chat_assets_need_no_login(user: Use
         assert web_get(script).status_code == 200
 
 
+@pytest.mark.usefixtures("guest_enabled")
 def test_admin_assets_are_served_only_to_an_admin(
     admin_sign_in: AdminSignIn, user: UserSession
 ) -> None:

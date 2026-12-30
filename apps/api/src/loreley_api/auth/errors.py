@@ -51,8 +51,10 @@ def unavailable() -> ApiError:
     return ApiError(503, "unavailable", "the data store is unavailable", retryable=True)
 
 
-def unauthenticated() -> ApiError:
-    return ApiError(401, "unauthenticated", "authentication is required")
+def unauthenticated(*, guest_available: bool | None = None) -> ApiError:
+    """`guest_available` は `GET /me` だけが付ける。"""
+    details = None if guest_available is None else {"guest_available": guest_available}
+    return ApiError(401, "unauthenticated", "authentication is required", details=details)
 
 
 def password_change_required() -> ApiError:

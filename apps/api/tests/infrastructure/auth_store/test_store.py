@@ -20,11 +20,15 @@ from loreley_api.infrastructure.auth_store import (
     CredentialRecord,
     DocumentConflictError,
     DocumentVersion,
+    GuestSettings,
+    InvalidUserDocumentError,
     OpenSearchAuthStore,
+    RejectedRequestError,
     StoreUnavailableError,
     UserRecord,
     create_auth_store,
 )
+from tests.fakes.guests import GUEST, guest_record
 from tests.fakes.principals import granted
 from tests.log_records import server_side_text
 
@@ -418,3 +422,138 @@ def test_closing_closes_both_clients() -> None:
     store.close()
 
     assert read_client.is_closed and write_client.is_closed
+
+
+# --- 組み込みの guest の文書 ---
+
+
+def guest_source(**changes: object) -> dict[str, object]:
+    return user_source(
+        **{
+            "username": "guest",
+            "password_hash": "!",
+            "builtin": "guest",
+            "guest_public_allowed": False,
+            **changes,
+        }
+    )
+
+
+def test_the_guest_fields_are_written_only_to_the_guest() -> None:
+    store, _, write_client = make_store(create={"_seq_no": 0, "_primary_term": 1})
+
+    store.create_user(user_record())
+    store.create_user(guest_record(public_allowed=True))
+
+    user_body, guest_body = (arguments["body"] for _, arguments in write_client.calls)
+    assert {"builtin", "guest_public_allowed"}.isdisjoint(user_body)
+    assert (guest_body["builtin"], guest_body["guest_public_allowed"]) == ("guest", True)
+    assert guest_body["password_hash"] == "!"
+
+
+def test_the_guest_document_is_read_as_the_built_in_guest() -> None:
+    store, _, _ = make_store(get=found(guest_source(guest_public_allowed=True)))
+
+    record = store.get_user(GUEST).record
+
+    assert record.is_guest
+    assert record.guest == GuestSettings(public_allowed=True)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        user_source(username="guest"),
+        user_source(username="guest", guest_public_allowed=True),
+    ],
+    ids=["no-mark", "without-the-mark-only"],
+)
+def test_a_document_without_the_mark_is_an_ordinary_user(source: dict[str, object]) -> None:
+    store, _, _ = make_store(get=found(source))
+
+    record = store.get_user(GUEST).record
+
+    assert not record.is_guest
+    assert record.password_hash == "$argon2id$x"
+
+
+BROKEN_GUEST_CHANGES = [
+    {"builtin": "admin"},
+    {"builtin": None},
+    {"guest_public_allowed": None},
+    {"guest_public_allowed": "true"},
+    {"password_hash": "$argon2id$x"},
+    {"role": "admin"},
+    {"password_change_required": True},
+    {"username": "tanaka"},
+    {"enabled": "true"},
+    {"source_grants": None},
+]
+
+
+@pytest.mark.parametrize("changes", BROKEN_GUEST_CHANGES)
+def test_a_broken_guest_document_is_told_apart_from_a_failure(
+    changes: dict[str, object], caplog: pytest.LogCaptureFixture
+) -> None:
+    store, _, _ = make_store(get=found(guest_source(**changes)))
+
+    with pytest.raises(InvalidUserDocumentError):
+        store.get_user(GUEST)
+
+    assert [record.levelname for record in caplog.records] == ["ERROR"]
+
+
+def test_the_built_in_mark_of_another_name_is_invalid() -> None:
+    store, _, _ = make_store(get=found(guest_source(username="tanaka")))
+
+    with pytest.raises(InvalidUserDocumentError):
+        store.get_user(TANAKA)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        MISSING_INDEX,
+        ConnectionError("N/A", "refused", Exception()),
+        {"found": True, "_source": guest_source()},
+    ],
+    ids=["missing-index", "unreachable", "no-version"],
+)
+def test_a_failure_to_read_the_guest_is_not_a_broken_document(reply: object) -> None:
+    store, _, _ = make_store(get=reply)
+
+    with pytest.raises(StoreUnavailableError) as error_info:
+        store.get_user(GUEST)
+
+    assert not isinstance(error_info.value, InvalidUserDocumentError)
+
+
+def test_a_rejected_write_is_told_apart_from_a_failure() -> None:
+    rejected = RequestError(400, "strict_dynamic_mapping_exception", {})
+    unreachable = ConnectionError("N/A", "refused", Exception())
+    store, _, _ = make_store(create=rejected, index=unreachable)
+
+    with pytest.raises(RejectedRequestError):
+        store.create_user(guest_record())
+    with pytest.raises(StoreUnavailableError) as error_info:
+        store.update_user(guest_record(), expected_version=DocumentVersion(1, 1))
+    assert not isinstance(error_info.value, RejectedRequestError)
+
+
+def test_the_list_leaves_out_only_a_broken_guest(caplog: pytest.LogCaptureFixture) -> None:
+    hits = [
+        found(guest_source(role="admin"), _id="guest"),
+        found(user_source(), _id="tanaka"),
+    ]
+    store, _, _ = make_store(search=search_reply(hits))
+
+    assert [user.record for user in store.list_users()] == [user_record()]
+    assert [record.levelname for record in caplog.records] == ["ERROR"]
+
+
+def test_a_broken_document_of_another_user_fails_the_list() -> None:
+    hits = [found(guest_source(), _id="guest"), found(user_source(role="x"), _id="tanaka")]
+    store, _, _ = make_store(search=search_reply(hits))
+
+    with pytest.raises(StoreUnavailableError):
+        store.list_users()

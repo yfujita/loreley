@@ -16,6 +16,7 @@ import IssuedTokenDialog from '@/account/components/IssuedTokenDialog.vue'
 import TokenIssueForm from '@/account/components/TokenIssueForm.vue'
 import { describeFailure, type Notice } from '@/account/lib/failureText'
 import { MAX_TOKENS } from '@/account/lib/tokenRules'
+import { fetchCurrentUser } from '@/shared/api/currentUser'
 import ConfirmDialog from '@/shared/ui/confirm-dialog/ConfirmDialog.vue'
 import PageAlert from '@/shared/ui/PageAlert.vue'
 import StateBlock from '@/shared/ui/StateBlock.vue'
@@ -26,6 +27,8 @@ type TokenList = { status: 'loading' | 'error' } | { status: 'ready'; items: Api
 
 const snackbar = useSnackbar()
 
+/** 利用者の確認が済んだ(それまで、フォームと一覧を出さない) */
+const isUserChecked = ref(false)
 const tokenList = shallowRef<TokenList>({ status: 'loading' })
 const issued = shallowRef<IssuedToken | null>(null)
 const isIssuing = ref(false)
@@ -63,10 +66,21 @@ async function retryLoad(): Promise<void> {
   await load()
 }
 
+/** 利用者を確かめてから、一覧を読み始める。未ログインなら、`fetchCurrentUser` がログイン画面へ移り、決着しない。 */
+async function openForLoggedInUser(): Promise<void> {
+  try {
+    await fetchCurrentUser()
+  } catch {
+    // 利用者を読めなくても画面は開く。権限は、トークンの API が自分で確かめる。
+  }
+  isUserChecked.value = true
+  await load()
+}
+
 onMounted(() => {
   document.title = 'API トークン - Loreley'
   pageHeading.value?.focus()
-  void load()
+  void openForLoggedInUser()
 })
 
 async function issue(name: string, expiresInDays: number): Promise<void> {
@@ -152,7 +166,9 @@ async function executeDelete(): Promise<void> {
         AI エージェント(MCP クライアント)から、あなたの権限で文書を検索するための鍵です。
       </p>
 
-      <v-card class="tokens-page__card">
+      <StateBlock v-if="!isUserChecked" kind="loading" :rows="3" />
+
+      <v-card v-if="isUserChecked" class="tokens-page__card">
         <h2 ref="issueHeading" class="text-section-title" tabindex="-1">トークンを発行</h2>
         <div v-if="issueFailure !== null || isIssueUnknown" ref="issueFailureElement" tabindex="-1">
           <FailureAlert v-if="issueFailure !== null" :notice="issueFailure" />
@@ -168,7 +184,7 @@ async function executeDelete(): Promise<void> {
         />
       </v-card>
 
-      <v-card class="tokens-page__card">
+      <v-card v-if="isUserChecked" class="tokens-page__card">
         <div class="tokens-page__list-header">
           <h2 ref="listHeading" class="text-section-title" tabindex="-1">発行済みのトークン</h2>
           <span v-if="tokenList.status === 'ready'" class="num text-on-surface-variant">

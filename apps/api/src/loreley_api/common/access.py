@@ -88,3 +88,5 @@ class Principal:
     role: Role
     password_change_required: bool
     source_access: GrantedSourceAccess
+    # 資格情報のない利用者(組み込みの guest)。
+    is_guest: bool = False

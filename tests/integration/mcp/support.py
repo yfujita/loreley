@@ -6,7 +6,8 @@
 この実行が作った `it-mcp-` で始まる `source_id`・利用者・資格情報だけを消す。
 
 この構成には `web` がなく、`api` も publish しないので、利用者と API トークンは、`api` が書くのと
-同じ形で 2 つの索引に直接書く(認証・認可設計書 4 章・14.2)。
+同じ形で 2 つの索引に直接書く(認証・認可設計書 4 章・14.2)。組み込みの guest は `api` が作るので、
+有効と閲覧範囲だけを書き換えて、終わりに元へ戻す(書く順で初期状態が変わるため)。
 """
 
 import hashlib
@@ -41,6 +42,7 @@ SOURCE_ID_PREFIX = "it-mcp-"
 USERS_INDEX = "loreley-users"
 SESSIONS_INDEX = "loreley-sessions"
 USERNAME_PREFIX = "it-mcp-"
+GUEST_USERNAME = "guest"
 # `api` の起動直後は、初期セットアップが終わるまで 503 になる(認証設計 8.1)。
 SETUP_TIMEOUT_SECONDS = 30.0
 OPENSEARCH_HOST = "127.0.0.1"
@@ -221,6 +223,15 @@ def service_log_lines(service: str) -> list[str]:
     return result.stdout.splitlines()
 
 
+def fetch_anonymous_status_of_search_api() -> int:
+    """`mcp` のコンテナから、資格情報なしで Search API を呼んだときのステータス。"""
+    script = (
+        "import urllib.request\n"
+        "print(urllib.request.urlopen('http://api:8080/api/search/v1/sources', timeout=10).status)"
+    )
+    return int(docker("exec", inspect_service("mcp")["Id"], "python", "-c", script))
+
+
 # ---- 合成データ ----
 
 
@@ -290,6 +301,25 @@ class SyntheticData:
         self._source_ids: list[str] = []
         self._usernames: list[str] = []
         self._credential_ids: list[str] = []
+        self._initial_guest: dict[str, Any] | None = None
+
+    def enable_guest(self) -> None:
+        """組み込みの guest を、有効・全データソースにする。"""
+        response = self._http.get(f"/{USERS_INDEX}/_doc/{GUEST_USERNAME}")
+        assert response.status_code == 200, f"api が guest を作っていません: {response.text}"
+        current = response.json()["_source"]
+        assert current.get("builtin") == GUEST_USERNAME, current
+        if self._initial_guest is None:
+            self._initial_guest = current
+        self._write_guest(
+            current | {"enabled": True, "source_access_mode": "all", "source_grants": []}
+        )
+
+    def _write_guest(self, source: dict[str, Any]) -> None:
+        response = self._http.put(
+            f"/{USERS_INDEX}/_doc/{GUEST_USERNAME}", params={"refresh": "true"}, json=source
+        )
+        assert response.status_code == 200, response.text
 
     def create_user(self, *, source_ids: Sequence[str] | None = None) -> McpUser:
         """利用者と API トークンを書く。`source_ids` が `None` なら、閲覧範囲は全部。"""
@@ -380,6 +410,8 @@ class SyntheticData:
 
     def cleanup(self) -> None:
         try:
+            if self._initial_guest is not None:
+                self._write_guest(self._initial_guest)
             for source_id in self._source_ids:
                 response = self._http.post(
                     f"/{SEARCH_INDEX}/_delete_by_query",

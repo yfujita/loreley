@@ -8,11 +8,13 @@ import httpx2
 import pytest
 
 from loreley_chat.access_log import AccessLogMiddleware
+from loreley_chat.auth import GUEST_CREDENTIAL_PATH
 from loreley_chat.logging_setup import configure_logging
 from loreley_chat.server import create_app
 from tests.support import (
     API_KEY,
     DOC_ID,
+    GUEST_TOKEN,
     SESSION_COOKIE,
     SESSION_TOKEN,
     FakeAuthApi,
@@ -24,6 +26,7 @@ from tests.support import (
     document,
     error_response,
     event,
+    guest_credential_response,
     llm_settings,
     mock_llm_opener,
     read,
@@ -61,6 +64,8 @@ def logs_of(
     *,
     body: dict[str, Any] | None = None,
     llm_enabled: bool = True,
+    auth_api: FakeAuthApi | None = None,
+    cookie: dict[str, str] = SESSION_COOKIE,
     capfd: pytest.CaptureFixture[str],
 ) -> tuple[str, str]:
     """(出力されたログの全文, 応答の本文)"""
@@ -69,7 +74,7 @@ def logs_of(
     app = create_app(
         chat_config(llm_settings() if llm_enabled else None),
         open_llm=mock_llm_opener(llm),
-        open_auth=FakeAuthApi().opener,
+        open_auth=(auth_api or FakeAuthApi()).opener,
         open_session=mcp.open_session,
     )
     with running_server(AccessLogMiddleware(app)) as port:
@@ -77,7 +82,7 @@ def logs_of(
         response = httpx2.post(
             f"{url}/api/chat/v1/answers?q={QUERY}",
             json=body or marked_body(),
-            headers={"Origin": url} | SESSION_COOKIE,
+            headers={"Origin": url} | cookie,
             trust_env=False,
         )
     captured = capfd.readouterr()
@@ -189,6 +194,35 @@ def test_abnormal_cases_log_the_cause_but_never_the_key(
         API_KEY,
     ):
         assert leaked not in response
+
+
+@pytest.mark.parametrize(
+    ("llm", "mcp"),
+    [
+        (ScriptedLlm(search(QUERY), read(), text(f"{ANSWER}[出典1]")), marked_mcp()),
+        (ScriptedLlm(search(QUERY), text(ANSWER)), FakeMcp(search=tool_error)),
+        (ScriptedLlm(text(ANSWER)), UnreachableMcp()),
+        (ScriptedLlm(http_error(500)), marked_mcp()),
+    ],
+    ids=["answered", "tool_error", "mcp_unreachable", "llm_error"],
+)
+def test_the_guest_credential_never_reaches_the_logs_the_response_or_the_llm(
+    llm: ScriptedLlm,
+    mcp: FakeMcp,
+    restore_logging: None,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    auth_api = FakeAuthApi()
+    auth_api.respond_guest_credential = lambda _: guest_credential_response()
+
+    logs, response = logs_of(llm, mcp, auth_api=auth_api, cookie={}, capfd=capfd)
+
+    assert [request.url.path for request in auth_api.requests] == [GUEST_CREDENTIAL_PATH]
+    assert "POST /api/chat/v1/answers 200" in logs
+    assert GUEST_TOKEN[:8] not in logs
+    assert GUEST_TOKEN[:8] not in response
+    for request in llm.requests:
+        assert GUEST_TOKEN[:8] not in request.content.decode() + str(request.headers)
 
 
 def test_the_noisy_loggers_are_restricted(restore_logging: None) -> None:

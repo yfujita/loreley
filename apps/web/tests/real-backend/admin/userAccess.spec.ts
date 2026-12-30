@@ -2,21 +2,16 @@
 // ログインして初回のパスワード変更を済ませると、検索では許可されたデータソースの文書だけが見え、管理画面は 403 になること。
 import type { DocumentSearchResponse } from '@/search/api'
 
-import { fileSystemSourceBody, POLL_INTERVALS_MS, READ_LAG_TIMEOUT_MS } from '../support/adminApi'
-import { createSourceDirectory } from '../support/documentsDir'
 import { uniqueSourceId } from '../support/ids'
 import { expect, test } from '../support/realBackendTest'
-import { CRAWL_TEST_DOCUMENTS } from '../support/seedDocuments'
-
-// 共有のデータソース(crawledSource)と、下で作るデータソースの両方の本文にある語。
-const KEYWORD = '実バックエンドのスモークテスト用の文書'
-const SEARCH_PATH = '/api/search/v1/documents'
+import { createSearchableSource, KEYWORD, SEARCH_PATH } from '../support/searchableSource'
 
 test('管理者が作った利用者は、初回のパスワード変更の後、許可されたデータソースだけを検索でき、管理画面は 403 になる', async ({
   page,
   browser,
   adminApi,
   crawledSource,
+  guest,
   realBackend,
 }) => {
   // 準備のクロールと、2 人分の画面操作があるので、通常のテストより延ばす。
@@ -27,28 +22,11 @@ test('管理者が作った利用者は、初回のパスワード変更の後�
   const temporaryPassword = 'smoke-temporary-password'
   const newPassword = 'smoke-changed-password'
 
-  await test.step('許可しないデータソースを用意し、管理者の検索では見えることを確かめる', async () => {
-    const directory = createSourceDirectory(
-      realBackend.documentsDir,
-      hiddenSourceId,
-      CRAWL_TEST_DOCUMENTS,
-    )
-    await adminApi.registerSource(fileSystemSourceBody(hiddenSourceId, directory.containerRoot))
-    const accepted = await adminApi.startCrawl(hiddenSourceId)
-    const job = await adminApi.waitForJobToFinish(accepted.job_id)
-    expect(job.status).toBe('succeeded')
+  // 組み込みの guest が有効だと、未ログインの人はログイン画面に移らない。
+  await guest.update({ enabled: false })
 
-    await expect
-      .poll(
-        async () => {
-          const response = await page.request.get(SEARCH_PATH, {
-            params: { q: KEYWORD, source_ids: hiddenSourceId },
-          })
-          return ((await response.json()) as DocumentSearchResponse).total
-        },
-        { timeout: READ_LAG_TIMEOUT_MS, intervals: POLL_INTERVALS_MS },
-      )
-      .toBe(CRAWL_TEST_DOCUMENTS.length)
+  await test.step('許可しないデータソースを用意し、管理者の検索では見えることを確かめる', async () => {
+    await createSearchableSource(adminApi, realBackend.documentsDir, hiddenSourceId, page.request)
   })
 
   await test.step('管理者が画面で、閲覧範囲を 1 つに絞った利用者を登録する', async () => {

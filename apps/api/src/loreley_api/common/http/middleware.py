@@ -3,7 +3,8 @@
 - アクセスログは自前で出す(uvicorn のアクセスログは無効にする)。出すのはメソッド、
   ルートのテンプレート(`/items/{item_id}`。ID を含む実際のパスではない)、ステータス、
   所要時間だけ(A 5.5)。ルートに当たらなかったリクエストはパスを出さず `-`。
-- `/api/` の応答にだけ `Cache-Control: no-store` を付ける(A 5.1。AAM-P-26)。
+- `/api/` と `/internal/`(内部向けの発行口)の応答にだけ `Cache-Control: no-store` を付ける
+  (A 5.1。AAM-P-26)。
 - 想定外の例外は 500 `internal_error` にして、再送出しない(再送出すると uvicorn が
   メッセージを含むトレースバックを出し、入力値を含みうるため)。
 
@@ -35,7 +36,7 @@ from loreley_api.common.http.errors import internal_error_response, log_unexpect
 access_logger = logging.getLogger("loreley_api.access")
 
 UNMATCHED_ROUTE = "-"
-NO_STORE_PATH_PREFIX = "/api/"
+NO_STORE_PATH_PREFIXES = ("/api/", "/internal/")
 
 
 class CommonHttpMiddleware(BaseHTTPMiddleware):
@@ -51,7 +52,7 @@ class CommonHttpMiddleware(BaseHTTPMiddleware):
         # `no-store` の判定は、`request.url.path`(プロキシの配下の `root_path` を含む)ではなく、
         # アプリから見たパスで行う。サブアプリの処理で `scope["root_path"]` が変わるため、
         # 処理の前に判定する。
-        is_api_path = get_route_path(request.scope).startswith(NO_STORE_PATH_PREFIX)
+        is_api_path = get_route_path(request.scope).startswith(NO_STORE_PATH_PREFIXES)
         response = await self._respond(request, call_next)
         if is_api_path:
             response.headers["Cache-Control"] = "no-store"

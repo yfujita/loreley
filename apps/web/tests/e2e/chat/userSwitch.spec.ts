@@ -28,7 +28,9 @@ async function startConversation(page: Page) {
 /** 以降の `me` を、別の利用者の応答にする(別のタブでの切り替えで、Cookie が替わった状態)。 */
 async function switchCookieUser(page: Page, username: string): Promise<void> {
   await page.route('**/api/auth/v1/me', (route) =>
-    route.fulfill({ json: { username, role: 'user', password_change_required: false } }),
+    route.fulfill({
+      json: { username, role: 'user', password_change_required: false, is_guest: false },
+    }),
   )
 }
 
@@ -39,9 +41,9 @@ test('別のタブでログアウトしたら、読み直して会話を消す',
   await startConversation(page)
   await mockChatApi(otherPage)
   await otherPage.route('**/api/auth/v1/logout', (route) => route.fulfill({ status: 204 }))
-  // chat の dev サーバーは、ログイン画面を配信しない。
-  await otherPage.route('**/account/login', (route) =>
-    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>ログイン</title>' }),
+  // chat の dev サーバーは、ログアウトの移り先(Search View)を配信しない。
+  await otherPage.route('**/search/', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>検索</title>' }),
   )
   await otherPage.goto('./')
 

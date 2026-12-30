@@ -732,6 +732,7 @@ def test_the_auth_api_is_mounted_and_reads_the_same_store_as_the_guards(
         "username": "admin",
         "role": "admin",
         "password_change_required": False,
+        "is_guest": False,
     }
     assert client.get(f"{AUTH_API_PREFIX}/openapi.json").status_code == 404
 
@@ -746,7 +747,11 @@ def test_the_user_admin_api_uses_the_same_store_and_reads_the_principal_of_the_g
         f"{ADMIN_API_PREFIX}/users/admin/password", json={"password": "another-passphrase"}
     )
 
-    assert [user["username"] for user in listed.json()["items"]] == ["admin"]
+    # `admin` がいる状態の初期セットアップは、guest を無効で作る。
+    assert [(user["username"], user["enabled"]) for user in listed.json()["items"]] == [
+        ("admin", True),
+        ("guest", False),
+    ]
     assert own_password.json()["error"]["code"] == "cannot_modify_self"
 
 

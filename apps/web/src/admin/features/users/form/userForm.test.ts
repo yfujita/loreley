@@ -9,12 +9,16 @@ describe('findUsernameProblem', () => {
     expect(findUsernameProblem(username)).toBeNull()
   })
 
-  it.each(['', '.tanaka', '-a', 'Tanaka', 'ta naka', 'たなか', 'a'.repeat(65), 'new'])(
+  it.each(['', '.tanaka', '-a', 'Tanaka', 'ta naka', 'たなか', 'a'.repeat(65), 'new', 'guest'])(
     '%j は使えない',
     (username) => {
       expect(findUsernameProblem(username)).not.toBeNull()
     },
   )
+
+  it.each(['new', 'guest'])('予約名 %s は、入力した名前を文言に出す', (username) => {
+    expect(findUsernameProblem(username)).toBe(`「${username}」はユーザー名に使えません`)
+  })
 })
 
 describe('toFormValues', () => {
