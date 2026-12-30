@@ -1,6 +1,7 @@
 """組み込みの guest の有効判定・代理資格情報・使えない操作・管理(認証・認可設計書 v0.2)。"""
 
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -15,10 +16,12 @@ from loreley_api.identity import (
     StoreUnavailableError,
     UserAccount,
     build_identity_services,
+    guest_credentials,
 )
 from loreley_api.identity.tokens import (
     credential_id_of,
     generate_api_token,
+    generate_guest_token,
     generate_session_token,
 )
 from loreley_api.infrastructure.auth_store import CredentialRecord, GuestSettings
@@ -169,7 +172,13 @@ def test_the_same_value_is_returned_while_half_an_hour_remains(world: World) -> 
     assert credentials.is_issued(second.token)
 
 
-def test_concurrent_requests_get_one_value(world: World) -> None:
+def test_concurrent_requests_get_one_value(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    def generate_slowly() -> str:
+        # 値がないと確かめてから覚えるまでを延ばし、ロックがなければ重ねて作られるようにする。
+        time.sleep(0.05)
+        return generate_guest_token()
+
+    monkeypatch.setattr(guest_credentials, "generate_guest_token", generate_slowly)
     credentials = world.services.guest_credentials
 
     with ThreadPoolExecutor(max_workers=8) as executor:

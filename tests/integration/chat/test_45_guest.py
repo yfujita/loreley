@@ -147,11 +147,13 @@ def test_a_disabled_guest_never_reaches_the_llm(synthetic_data: SyntheticData) -
 
 def test_the_guest_credential_does_not_leave_the_internal_network(corpus: Corpus) -> None:
     num_previous_records = len(stub_records())
+    token = fetch_guest_credential()
 
     events = VISITOR.ask("経費精算")
 
     assert done_data(events)["outcome"] == "answered"
-    token = fetch_guest_credential()
+    # 質問の前後で同じ値なら、下で探す値が、その質問の処理で使われた値になる。
+    assert fetch_guest_credential() == token
     assert len(token) == 43
     records = stub_records_since(num_previous_records)
     observed_outside = {
@@ -174,8 +176,8 @@ def outcome_of(events: list[ReceivedEvent]) -> str:
     return last.data["outcome"] if last.name == "done" else last.data["error"]["code"]
 
 
-def ask_as_two_visitors(first: str, second: str) -> None:
-    """2 人が同時に質問し、結果と `rate_limited` の数を記録する(値は検査しない)。"""
+def ask_as_two_visitors(first: str, second: str) -> dict[str, int]:
+    """2 人が同時に質問し、結果と `rate_limited` の数を記録して、質問ごとの数を返す。"""
     num_previous_records = len(stub_records())
     with ThreadPoolExecutor(max_workers=2) as pool:
         first_answer = pool.submit(VISITOR.ask, first)
@@ -187,19 +189,23 @@ def ask_as_two_visitors(first: str, second: str) -> None:
         answers = [first_answer.result(), second_answer.result()]
 
     records = stub_records_since(num_previous_records)
+    counts = {question: rate_limited_count(question, records) for question in (first, second)}
     for question, events in zip((first, second), answers, strict=True):
         assert events[-1].name in ("done", "error"), events[-1]
         print(
             f"[observed] guest question {question!r}: outcome={outcome_of(events)} "
-            f"rate_limited_tool_calls={rate_limited_count(question, records)}"
+            f"rate_limited_tool_calls={counts[question]}"
         )
+    return counts
 
 
-def test_record_how_two_visitors_share_the_rate_limit(corpus: Corpus) -> None:
+def test_two_visitors_share_the_rate_limit(corpus: Corpus) -> None:
+    """2 人目の側はタイミングで変わるので、記録だけにする。"""
     # 記録を分けるために、質問ごとに、合成文書にある別の語を足す(検索は AND)。
     ask_as_two_visitors("経費精算 申請", "経費精算 領収書")
     time.sleep(RATE_LIMIT_REFILL_SECONDS)
     # 1 人が枠を使い切った直後の、もう 1 人。
-    ask_as_two_visitors("経費精算 月末 [stub:burst]", "経費精算 添付")
+    burst = "経費精算 月末 [stub:burst]"
+    assert ask_as_two_visitors(burst, "経費精算 添付")[burst] >= 1
     # 後のテストのために、枠が戻るまで待つ。
     time.sleep(RATE_LIMIT_REFILL_SECONDS)

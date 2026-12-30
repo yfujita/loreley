@@ -51,6 +51,12 @@ def guest_disabled(user_admin: UserAdmin) -> Iterator[None]:
         yield
 
 
+@pytest.fixture
+def guest_enabled(user_admin: UserAdmin) -> Iterator[None]:
+    with user_admin.configured_guest(enabled=True):
+        yield
+
+
 def script_path_of(page: httpx.Response, view: str) -> str:
     found = re.search(rf'"(/{view}/assets/[^"]+\.js)"', page.text)
     assert found is not None, f"no script in the {view} page: {page.status_code} {page.text[:300]}"
@@ -82,6 +88,7 @@ def test_next_keeps_the_original_query_string_as_is() -> None:
     assert response.headers["location"] == f"/account/login?next={path}"
 
 
+@pytest.mark.usefixtures("guest_enabled")
 def test_the_enabled_guest_opens_search_and_chat_but_not_admin() -> None:
     for view in ("search", "chat"):
         page = web_get(f"/{view}/")

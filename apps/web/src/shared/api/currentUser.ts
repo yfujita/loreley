@@ -1,7 +1,13 @@
 // ログイン中の利用者(AU-03 `GET /me`)とログアウト(AU-02)。全 View の利用者メニューと `account/` が使う。
 import { requestAuthApi } from '@/shared/api/authApi'
 import type { ResponseShape } from '@/shared/api/responseShape'
-import { announceLogout, discardPageOnAnnouncedSwitch, checkTabUser } from '@/shared/api/tabUser'
+import {
+  announceLogout,
+  checkTabUser,
+  disallowGuestInTab,
+  discardPageOnAnnouncedSwitch,
+  leaveIfGuestIsRejected,
+} from '@/shared/api/tabUser'
 
 export type Role = 'admin' | 'user'
 
@@ -54,6 +60,8 @@ export async function requestCurrentUser(options: CurrentUserOptions = {}): Prom
 /** `staysOnUnauthenticated` は、ログイン画面だけが使う(未ログインならフォームを出す)。 */
 export async function fetchCurrentUser(options?: CurrentUserOptions): Promise<CurrentUser> {
   const user = await requestCurrentUser(options)
+  // 移る間に、呼び出し側が移動や描画を始めないように決着させない(`leaveOnAuthError` と同じ)。
+  if (leaveIfGuestIsRejected(user)) return new Promise<never>(() => {})
   checkTabUser(user)
   return user
 }
@@ -67,8 +75,12 @@ export async function confirmTabUser(): Promise<boolean> {
   return checkTabUser(user)
 }
 
-/** 利用者が替わったら画面を捨てる登録。ログイン画面以外の各アプリが、起動時に 1 回呼ぶ。 */
-export function discardPageWhenUserSwitches(): void {
+/**
+ * 利用者が替わったら画面を捨てる登録。ログイン画面以外の各アプリが、起動時に 1 回呼ぶ。
+ * `allowsGuest` が false の画面(Admin View と `/account/`)は、`me` が guest なら持ち主が未確定でも捨てる。
+ */
+export function discardPageWhenUserSwitches({ allowsGuest = true } = {}): void {
+  if (!allowsGuest) disallowGuestInTab()
   discardPageOnAnnouncedSwitch()
   // 通知が出ないまま替わることがある(ログインの応答が途中で失われたときなど)ので、表示のたびに確かめる。
   document.addEventListener('visibilitychange', () => {

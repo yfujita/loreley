@@ -16,7 +16,8 @@ describe('Search のルート', () => {
   it('利用者の切り替えと、「戻る」での復元で、画面を捨てる登録をする', () => {
     shallowMount(App, { global: { stubs: ['v-app', 'router-view'] } })
 
-    expect(discardPageWhenUserSwitches).toHaveBeenCalledOnce()
+    // Search は guest も使う。
+    expect(discardPageWhenUserSwitches).toHaveBeenCalledExactlyOnceWith()
     expect(reloadWhenRestoredFromHistory).toHaveBeenCalledOnce()
   })
 })

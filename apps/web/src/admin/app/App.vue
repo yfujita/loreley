@@ -7,7 +7,7 @@ import { discardPageWhenUserSwitches } from '@/shared/api/currentUser'
 import { reloadWhenRestoredFromHistory } from '@/shared/lib/pageNavigation'
 
 reloadWhenRestoredFromHistory()
-discardPageWhenUserSwitches()
+discardPageWhenUserSwitches({ allowsGuest: false })
 </script>
 
 <template>

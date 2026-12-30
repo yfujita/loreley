@@ -80,3 +80,25 @@ test('別のタブの「ログインせずに使う」で Cookie が消えたら
 
   await expect(page.locator('body')).not.toHaveAttribute('data-kept')
 })
+
+test('利用者を読めなかったタブは、guest と分かったらログイン画面へ移って止まる', async ({
+  page,
+}) => {
+  await mockAuthApi(page, {
+    'GET /me': authError(503, 'unavailable'),
+    'GET /tokens': { body: { items: [] } },
+  })
+  await page.goto('./tokens')
+  await expect(page.getByText('API トークンはまだありません')).toBeVisible()
+
+  await mockAuthApi(page, {
+    'GET /me': {
+      body: { username: 'guest', role: 'user', password_change_required: false, is_guest: true },
+    },
+  })
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+
+  await page.waitForURL('**/account/login?next=/account/tokens')
+  // ログイン画面は guest のままでも移らないので、ここで止まる。
+  await expect(page.getByTestId('a1-use-without-login')).toBeVisible()
+})

@@ -17,7 +17,6 @@ from loreley_api.main import ADMIN_API_PREFIX, SEARCH_API_PREFIX
 from tests.openapi_structure import iter_operations
 from tests.signed_in_app import SignedInApp
 
-GUARDED_PREFIXES = (ADMIN_API_PREFIX, SEARCH_API_PREFIX)
 # Auth API で、資格情報がなくても使える EP(ログインと、冪等なログアウト)。
 ANONYMOUS_AUTH_ROUTES = {
     ("POST", f"{AUTH_API_PREFIX}/login"),
@@ -32,12 +31,21 @@ def _routes_of(app: FastAPI, prefix: str) -> Iterator[tuple[str, str]]:
         yield method.upper(), prefix + re.sub(r"\{[^}]+\}", "x", path)
 
 
-def _guarded_routes(app: FastAPI) -> list[tuple[str, str]]:
-    routes = [route for prefix in GUARDED_PREFIXES for route in _routes_of(app, prefix)]
-    # 列挙が空振りしていないことの確認。
+# 列挙が空振りしていないことは、代表のルートがあることで確かめる。
+def _admin_routes(app: FastAPI) -> list[tuple[str, str]]:
+    routes = list(_routes_of(app, ADMIN_API_PREFIX))
     assert ("GET", f"{ADMIN_API_PREFIX}/users") in routes
+    return routes
+
+
+def _search_routes(app: FastAPI) -> list[tuple[str, str]]:
+    routes = list(_routes_of(app, SEARCH_API_PREFIX))
     assert ("GET", f"{SEARCH_API_PREFIX}/documents") in routes
     return routes
+
+
+def _guarded_routes(app: FastAPI) -> list[tuple[str, str]]:
+    return _admin_routes(app) + _search_routes(app)
 
 
 def _statuses(
@@ -67,7 +75,7 @@ def test_every_admin_route_is_401_without_credentials_while_the_guest_is_enabled
 ) -> None:
     app = signed_in_app.build()
     signed_in_app.put_guest(enabled=True)
-    routes = list(_routes_of(app, ADMIN_API_PREFIX))
+    routes = _admin_routes(app)
 
     statuses = _statuses(signed_in_app.anonymous_client(app), routes, headers={})
 
@@ -81,7 +89,7 @@ def test_every_search_route_is_the_guest_while_the_guest_is_enabled(
     signed_in_app.put_guest(enabled=True)
     client = signed_in_app.anonymous_client(app)
 
-    for method, path in _routes_of(app, SEARCH_API_PREFIX):
+    for method, path in _search_routes(app):
         response = client.request(method, path)
 
         # 保存先は接続できないホストなので、状態は問わない。guest として guard を通ったことを見る。
@@ -124,7 +132,7 @@ def test_every_admin_route_refuses_bearer_credentials_of_an_admin(
     signed_in_app: SignedInApp, credential: str
 ) -> None:
     app = signed_in_app.build()
-    routes = list(_routes_of(app, ADMIN_API_PREFIX))
+    routes = _admin_routes(app)
     token = signed_in_app.issue_token(credential)
 
     statuses = _statuses(

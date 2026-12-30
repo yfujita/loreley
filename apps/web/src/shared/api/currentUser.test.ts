@@ -294,11 +294,139 @@ describe('Search API の応答の目印(X-Loreley-Guest)', () => {
     expect(discardPage).not.toHaveBeenCalled()
   })
 
-  it('タブの利用者が未確定なら、照合しない', async () => {
+  // 読み込み直したモジュールが、読み直した直後のタブにあたる。
+  it.each(['0', '1'])(
+    '利用者が未確定のタブは、最初の目印(%s)が同じ応答では画面を捨てない',
+    async (mark) => {
+      const { holdBackOtherUsersResponse, discardPage } = await loadModules()
+
+      for (const response of [marked(mark), marked(mark, 404), marked(null), marked(mark)]) {
+        expect(holdBackOtherUsersResponse(response)).toBe(response)
+      }
+      expect(discardPage).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    ['1', '0'],
+    ['0', '1'],
+  ])(
+    '利用者が未確定のタブで、目印が %s から %s に変わったら、画面を捨てる',
+    async (first, then) => {
+      const { holdBackOtherUsersResponse, discardPage } = await loadModules()
+      const response = marked(first)
+      expect(holdBackOtherUsersResponse(response)).toBe(response)
+
+      await expect(isHeldBack(holdBackOtherUsersResponse(marked(then)))).resolves.toBe(true)
+
+      expect(discardPage).toHaveBeenCalledExactlyOnceWith()
+    },
+  )
+
+  it('目印のない応答は覚えない', async () => {
     const { holdBackOtherUsersResponse, discardPage } = await loadModules()
+    holdBackOtherUsersResponse(marked(null))
     const response = marked('1')
 
     expect(holdBackOtherUsersResponse(response)).toBe(response)
+    expect(discardPage).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['1', ME],
+    ['0', GUEST_ME],
+  ])(
+    '利用者が未確定のタブで目印(%s)の後に、違う側の `me` が読めたら、画面を捨てる',
+    async (mark, me) => {
+      stub.routes({ 'GET /me': jsonResponder(me) })
+      const { holdBackOtherUsersResponse, confirmTabUser, discardPage } = await loadModules()
+      holdBackOtherUsersResponse(marked(mark))
+
+      await expect(confirmTabUser()).resolves.toBe(false)
+
+      expect(discardPage).toHaveBeenCalledExactlyOnceWith()
+    },
+  )
+
+  it.each([
+    ['1', GUEST_ME],
+    ['0', ME],
+  ])('目印(%s)と同じ側の `me` が読めたら、画面を残して覚える', async (mark, me) => {
+    stub.routes({ 'GET /me': jsonResponder(me) })
+    const { holdBackOtherUsersResponse, confirmTabUser, discardPage } = await loadModules()
+    holdBackOtherUsersResponse(marked(mark))
+
+    await expect(confirmTabUser()).resolves.toBe(true)
+    expect(discardPage).not.toHaveBeenCalled()
+
+    stub.routes({ 'GET /me': SATO })
+    await expect(confirmTabUser()).resolves.toBe(false)
+  })
+})
+
+describe('guest が使わない画面(Admin View と `/account/`)', () => {
+  async function openWithoutGuest() {
+    window.history.replaceState(null, '', '/account/password?next=/search/')
+    const modules = await loadModules()
+    modules.discardPageWhenUserSwitches({ allowsGuest: false })
+    return modules
+  }
+
+  // 前の利用者が分かっているタブは、クエリを引き継がない。
+  it.each([
+    ['最初の `me` が失敗したタブ', authError(503, 'unavailable'), '?next=/search/'],
+    ['利用者が分かっているタブ', TANAKA, ''],
+  ])('%sで `me` が guest なら、画面を捨ててログイン画面へ移る', async (_title, before, query) => {
+    stub.routes({ 'GET /me': before })
+    const { fetchCurrentUser, confirmTabUser, discardPage } = await openWithoutGuest()
+    await fetchCurrentUser().catch(() => {})
+
+    stub.routes({ 'GET /me': jsonResponder(GUEST_ME) })
+    await expect(confirmTabUser()).resolves.toBe(false)
+
+    expect(discardPage).toHaveBeenCalledExactlyOnceWith(
+      `/account/login?next=/account/password${query}`,
+    )
+  })
+
+  // 同じパスの読み直しは、guest のままなら繰り返す。`me` が何度届いても、ログイン画面へ 1 回だけ移る。
+  it('開いた直後から guest でも、移動は 1 回で、`me` は決着しない', async () => {
+    stub.routes({ 'GET /me': jsonResponder(GUEST_ME) })
+    const { fetchCurrentUser, confirmTabUser, discardPage } = await openWithoutGuest()
+    const settled = vi.fn()
+
+    void fetchCurrentUser().then(settled, settled)
+    void fetchCurrentUser().then(settled, settled)
+    await expect(confirmTabUser()).resolves.toBe(false)
+    await flushPromises()
+
+    expect(settled).not.toHaveBeenCalled()
+    expect(discardPage).toHaveBeenCalledExactlyOnceWith(
+      '/account/login?next=/account/password?next=/search/',
+    )
+  })
+
+  it('利用者が読めて guest でなければ、画面を残す', async () => {
+    stub.routes({ 'GET /me': TANAKA })
+    const { fetchCurrentUser, discardPage } = await openWithoutGuest()
+
+    await expect(fetchCurrentUser()).resolves.toMatchObject({ username: 'tanaka' })
+
+    expect(discardPage).not.toHaveBeenCalled()
+  })
+})
+
+describe('guest も使う画面(Search・Chat)', () => {
+  it('最初の `me` が失敗した後の guest は、画面を残す', async () => {
+    stub.routes({ 'GET /me': authError(503, 'unavailable') })
+    const { fetchCurrentUser, confirmTabUser, discardPageWhenUserSwitches, discardPage } =
+      await loadModules()
+    discardPageWhenUserSwitches()
+    await fetchCurrentUser().catch(() => {})
+
+    stub.routes({ 'GET /me': jsonResponder(GUEST_ME) })
+    await expect(confirmTabUser()).resolves.toBe(true)
+
     expect(discardPage).not.toHaveBeenCalled()
   })
 })

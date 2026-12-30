@@ -91,6 +91,16 @@ describe('TokensPage', () => {
     expect(stub.requests.filter((request) => request.path === '/tokens')).toEqual([])
   })
 
+  it('利用者を読めなくても、フォームと一覧を出す', async () => {
+    stub.routes({ 'GET /me': authError(503, 'unavailable') })
+
+    const page = await openPage()
+
+    expect(page.find('form').exists()).toBe(true)
+    expect(page.get('[data-testid="a3-list"]').text()).toContain('token-0')
+    expect(leavePage).not.toHaveBeenCalled()
+  })
+
   it('一覧の取得の失敗は「再試行」で読み直せる', async () => {
     stub.routes({ 'GET /tokens': authError(503, 'unavailable') })
     const page = await openPage()

@@ -31,13 +31,13 @@ from auth_support import (
     AdminSignIn,
     AuthIndices,
     UserAdmin,
-    Visitor,
     bearer_headers,
     cookie_headers,
     credential_id_of,
     fetch,
     fetch_me,
     login,
+    web_get,
 )
 from support import (
     ADMIN_API_PREFIX,
@@ -293,11 +293,11 @@ def raw_post(base_url: str, raw_path: str) -> tuple[int, str]:
     ],
 )
 def test_the_web_server_does_not_relay_to_the_credential_endpoint(raw_path: str) -> None:
-    # `api` には届けば発行される状態で確かめる(guest は有効)。
-    expect_json(Visitor().get(SOURCES_PATH), 200)
+    # 対照: `web` は `api` に届き、`api` は発行できる状態(guest は有効)。
+    expect_json(web_get(SOURCES_PATH), 200)
 
     status, body = raw_post(WEB_URL, raw_path)
 
     observed(f"status of POST {raw_path} through web", status)
-    assert status != 200, body[:300]
+    assert status == 404, body[:300]
     assert "token" not in body

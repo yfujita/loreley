@@ -18,7 +18,7 @@ const page = PAGES.get(window.location.pathname.replace(/\/$/, '')) ?? LoginPage
 
 reloadWhenRestoredFromHistory()
 // ログイン画面は前の利用者の内容を持たないので、読み直さない(入力中の値を消さない)。
-if (page !== LoginPage) discardPageWhenUserSwitches()
+if (page !== LoginPage) discardPageWhenUserSwitches({ allowsGuest: false })
 </script>
 
 <template>
