@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
 # agent_tasks 配下にタスクディレクトリと要件定義・STATUS.md の雛形を作成する。
-# 使い方: scripts/new-task.sh  (タスク名は対話的に入力する)
+# 使い方: scripts/new-task.sh [タスク名]  (省略時は対話的に入力する)
 # ディレクトリ名は {YYYYMMDD}_{タスク名} になる。
 set -euo pipefail
 
-read -r -p "タスク名 (例: create_login_api): " input_name
+if [ "$#" -gt 1 ]; then
+  echo "Usage: $0 [task-name]" >&2
+  exit 2
+fi
+if [ "$#" -eq 1 ]; then
+  input_name="$1"
+else
+  read -r -p "タスク名 (例: create_login_api): " input_name
+fi
 if [ -z "$input_name" ]; then
   echo "Error: task name is empty" >&2
   exit 1
@@ -23,7 +31,8 @@ if [ -e "$task_dir" ]; then
   exit 1
 fi
 
-mkdir -p "$task_dir"
+mkdir -p "${root_dir}/agent_tasks"
+mkdir "$task_dir"
 cat > "${task_dir}/0000-requirements-definition.md" <<TEMPLATE
 # ${task_name}
 

@@ -197,7 +197,9 @@ RULES: tuple[Rule, ...] = (
     ),
     # 優先 4: テストに影響しないと明示したパスだけ、何も実行しない。
     _rule(
-        r"docs/.*|agent_tasks/.*|\.claude/.*|[^/]+\.md|scripts/new-task\.sh|scripts/archive_task\.sh",
+        r"docs/.*|agent_tasks/.*|\.claude/.*|[^/]+\.md"
+        r"|scripts/new-task\.sh|scripts/archive_task\.sh"
+        r"|\.agent-dev-workflow\.lock\.json",
         RUN_NOTHING,
     ),
 )

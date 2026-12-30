@@ -165,6 +165,36 @@ Loreley は次の 7 つのサービスで構成されています。
 
 `crawler` と `indexer` は、メッセージブローカーを使わず、HTTP で直接通信します。設計書は [docs/v0.x/](docs/v0.x/) にあります。
 
+## 開発ワークフロー(agent-dev-workflow)
+
+このリポジトリの開発には、Claude Code 向けのタスクワークフロー [agent-dev-workflow](https://github.com/yfujita/agent-dev-workflow) を使います。サブエージェント、タスクの進め方、監査ログの Hook、タスク管理スクリプトなどは、そこから導入したものです。
+
+導入したファイルはこのリポジトリにコミットしてあるので、clone すればそのまま使えます。インストールの操作は要りません。前提は macOS か Linux、Bash、Python 3.10 以上、Claude Code です。タスクは `scripts/new-task.sh <タスク名>` で作ります。
+
+### ファイルの分担
+
+- agent-dev-workflow が管理するファイルの一覧は `.agent-dev-workflow.lock.json` にあります。これらはこのリポジトリで直接編集しないでください(編集すると更新が競合で止まります)。共通の改善は agent-dev-workflow 側で行います。
+- Loreley 固有の情報は `CLAUDE_PROJECT.md` と、固有のルール(`.claude/rules/e2e-testing.md`)に書きます。
+- `.claude/settings.json` の `env` で、監査ログにプロンプト本文を保存する設定(`AGENT_DEV_WORKFLOW_LOG_PROMPTS=1`)を有効にしています。監査ログは Git の管理対象外です。
+
+### インストールと更新
+
+agent-dev-workflow を clone し、このリポジトリのルートで実行します。更新する前に、作業ツリーに未コミットの変更がないことを確かめてください。
+
+```sh
+git clone https://github.com/yfujita/agent-dev-workflow.git /path/to/agent-dev-workflow
+
+# 更新(導入済みのこのリポジトリはこちら)
+/path/to/agent-dev-workflow/update.sh --dry-run
+/path/to/agent-dev-workflow/update.sh
+
+# 新規インストール(未導入のプロジェクト向け)
+/path/to/agent-dev-workflow/install.sh --dry-run
+/path/to/agent-dev-workflow/install.sh
+```
+
+clone 済みの場合は、先に `git -C /path/to/agent-dev-workflow pull` で最新にします。更新後は差分を確認して PR を出し、Claude Code を起動し直します。詳しくは agent-dev-workflow の README を参照してください。
+
 ## CI
 
 CI は GitHub Actions で動きます。ワークフローは `.github/workflows/ci.yml` にあり、テストと品質検査を自動で実行します。どの変更でどのテストを実行するかの判定と、結果の集約は、`.github/scripts/` にある Python スクリプトが行います。これらのスクリプトは標準ライブラリだけを使っています。
@@ -215,7 +245,7 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | 3 | `scripts/run-admin-real-backend-test.sh` | `admin-real-backend` |
 | 3 | `scripts/lib/**` | `it` の 5 種すべて、`admin-real-backend`(スモークのスクリプトも `scripts/lib/it-common.sh` を使うため) |
 | 3 | `infra/opensearch/**` | `python (api)`(単体テストがスキーマを読むため)、`it` の 5 種すべて、`admin-real-backend` |
-| 4 | `docs/**`、`agent_tasks/**`、`.claude/**`、リポジトリ直下の `*.md`、`scripts/new-task.sh`、`scripts/archive_task.sh` | テストは実行しない。動くのは `changes` と `ci-result` だけで、`ci-result` は成功する |
+| 4 | `docs/**`、`agent_tasks/**`、`.claude/**`、リポジトリ直下の `*.md`、`scripts/new-task.sh`、`scripts/archive_task.sh`、`.agent-dev-workflow.lock.json` | テストは実行しない。動くのは `changes` と `ci-result` だけで、`ci-result` は成功する |
 | 5 | 上のどれにも当てはまらないファイル(例: リポジトリ直下の `.gitignore` や `LICENSE` など `*.md` 以外のファイル、新しく作ったディレクトリ) | 全件。影響範囲を限定できないためです |
 
 - `<x>` は `indexer`・`crawler`・`api`・`mcp`・`chat` のいずれかを表します。

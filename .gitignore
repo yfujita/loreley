@@ -1,8 +1,5 @@
 .DS_Store
 
-# 監査ログ(.claude/hooks/audit.py が出力する)
-audit/
-
 # compose のローカル設定(deploy/compose/.env.example からコピーして作る)
 deploy/compose/.env
 
@@ -27,3 +24,8 @@ tests/integration/*/data/
 human-readable/
 # エディタのスワップファイル(.env の内容が入るため)
 deploy/compose/.env.sw?
+
+# agent-dev-workflow(監査ログは .claude/hooks/audit.py が出力する)
+.claude/audit/
+agent_tasks/**/audit/
+.claude/settings.local.json

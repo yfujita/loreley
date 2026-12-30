@@ -215,6 +215,7 @@ class ClassifyPathTest(unittest.TestCase):
             "CLAUDE.md",
             "scripts/new-task.sh",
             "scripts/archive_task.sh",
+            ".agent-dev-workflow.lock.json",
         ]
         for path in paths:
             with self.subTest(path=path):
@@ -233,6 +234,9 @@ class ClassifyPathTest(unittest.TestCase):
             "apps/newapp/x.py",
             "scripts/other.sh",
             "pyproject.toml",
+            "skills-lock.json",
+            "other.lock.json",
+            "tools/.agent-dev-workflow.lock.json",
         ]:
             with self.subTest(path=path):
                 self.assertEqual(select(path), RUN_ALL)
@@ -249,6 +253,7 @@ class ClassifyPathTest(unittest.TestCase):
             "README.md/x",
             "scripts/new-task.sh.bak",
             "scripts/archive_task.sh.bak",
+            ".agent-dev-workflow.lock.json.bak",
             "scripts/run-api-integration-test.sh.orig",
             "scripts/run-admin-real-backend-test.sh.orig",
         ]:
@@ -262,6 +267,9 @@ class ClassifyPathTest(unittest.TestCase):
             "READMExmd",
             "scripts/new-taskxsh",
             "scripts/archive_taskxsh",
+            "xagent-dev-workflow.lock.json",
+            ".agent-dev-workflowxlock.json",
+            ".agent-dev-workflow.lockxjson",
             "scripts/run-api-integration-testxsh",
             "scripts/run-admin-real-backend-testxsh",
         ]:

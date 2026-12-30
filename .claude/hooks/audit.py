@@ -13,7 +13,7 @@
   - Read / Bash で agent_tasks/{タスク名}/ に触れた場合は、タスク未特定のときだけ採用する
   - 特定前のイベントは .claude/audit/events.jsonl に残り、後から移し替えない
 
-プロンプト本文は UserPromptSubmit イベントの "prompt" として保存する(audit/ は gitignore 対象)。
+プロンプト本文は既定では保存しない。AGENT_DEV_WORKFLOW_LOG_PROMPTS=1 の場合のみ保存する(audit/ は gitignore 対象)。
 Bash コマンド・ツール応答は機密情報を含み得るため、ログには保存しない
 (タスク特定のための照合にのみ使う)。
 フックの失敗でセッションを妨げないよう、例外は握りつぶして .claude/audit/hook-errors.log に残す。
@@ -40,7 +40,7 @@ def list_task_names(root: Path) -> list[str]:
     tasks_dir = root / TASKS_DIR_NAME
     if not tasks_dir.is_dir():
         return []
-    return sorted(p.name for p in tasks_dir.iterdir() if p.is_dir())
+    return sorted(p.name for p in tasks_dir.iterdir() if p.is_dir() and not p.is_symlink() and not p.name.startswith("_"))
 
 
 def find_task_in_text(text: str, task_names: list[str]) -> str | None:
@@ -156,7 +156,7 @@ def build_record(event: dict, root: Path, task: str | None) -> dict:
         if match:
             record["exit_code"] = int(match.group(1))
 
-    if name == "UserPromptSubmit":
+    if name == "UserPromptSubmit" and os.environ.get("AGENT_DEV_WORKFLOW_LOG_PROMPTS") == "1":
         record["prompt"] = event.get("prompt")
 
     if name == "SessionStart":
