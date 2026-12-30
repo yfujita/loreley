@@ -1,6 +1,6 @@
 # Loreley API
 
-`api` コンポーネント。**Auth API**(ログインと API トークン。ベースパス `/api/auth/v1`)・**Admin API**(管理画面向け。ベースパス `/api/admin/v1`)・**Search API**(検索・取得向け。ベースパス `/api/search/v1`)を提供する。MCP Server は `api` には含まれず、別のコンテナ([apps/mcp](../mcp/README.md))で動き、Search API を HTTP で呼ぶ。設計は `docs/v0.x/system-design/api/` を正とする(`api-base-design-v0.10.md` が共通の設計、`admin/` が Admin API、`search/` が Search API の仕様書・アーキテクチャ・モジュール構成)。認証・認可は `docs/v0.x/system-design/auth/auth-design-v0.1.md` が正本で、上の文書と食い違うところはこちらを正とする。本書は起動・設定・安全上の注意・テストの要点をまとめる。
+`api` コンポーネント。**Auth API**(ログインと API トークン。ベースパス `/api/auth/v1`)・**Admin API**(管理画面向け。ベースパス `/api/admin/v1`)・**Search API**(検索・取得向け。ベースパス `/api/search/v1`)を提供する。MCP Server は `api` には含まれず、別のコンテナ([apps/mcp](../mcp/README.md))で動き、Search API を HTTP で呼ぶ。設計は `docs/v0.x/system-design/api/` を正とする(`api-base-design-v0.10.md` が共通の設計、`admin/` が Admin API、`search/` が Search API の仕様書・アーキテクチャ・モジュール構成)。認証・認可の正本は `docs/v0.x/system-design/auth/` の `auth-design-v0.1.md` と追補の `auth-design-v0.2.md` で、組で読み、食い違うところは v0.2 を正とする。上の文書と食い違うところは、この 2 つを正とする。本書は起動・設定・安全上の注意・テストの要点をまとめる。
 
 実装と設計書(特に `admin/admin-api-module-structure-v0.1.md`)に細部の差がある場合は、差分と設計書の追従改訂の申し送りが `agent_tasks/20261123_implement_admin_api/` の作業記録にある。追従改訂が済むまでは実装を正とする。
 
@@ -29,7 +29,7 @@
 - **組み込みの guest**: 資格情報の「なし」(いまの構成の名前の Cookie も Bearer もない)だけを guest にする。空・不正・期限切れの資格情報は 401 のまま。guest はロールが `user` で、検索・本文・データソース一覧・`me` だけに使える。認可を通った Search API の応答には `X-Loreley-Guest`(`1`=guest、`0`=ログイン中)を付ける
 - `/internal/` は `chat` 向けの内部の口で、認証も Origin の検査もない。`web` は中継しない。`api` を直接 publish するときは、この口も届く
 - **既定は localhost のみ**。待ち受けの既定は `127.0.0.1`。compose では `api` をホストに公開せず、入口は `web`(`/api/`)だけ。**認証があるだけでは外部に公開しない**(TLS を持たない。条件は上のリンク先)
-- `api` を直接 publish して使うときも、初期パスワードのままにしない
+- `api` を直接 publish して使うときも、初期パスワードのままにしない。guest が有効なら、到達できる人は誰でも guest の閲覧範囲の文書を読める(ローカル構成の新規セットアップでは全部の文書)。`LORELEY_API_PUBLIC_ORIGIN` を設定する(公開構成で有効にして保存するまで guest は使えない)か、guest を無効にする
 - `admin` ロールの利用者は、データソースの削除や `force_delete=true` でのクロール起動などの破壊的な操作ができる。`connector_config.root` には Crawler のコンテナから見える任意のパスを指定できるので、`admin` は信頼できる人に限る
 - OpenSearch には認証がないので、ホストに公開しない。利用者・セッションの索引を書き換えられると、認証を迂回される
 - OpenAPI の実行時の公開は既定で無効。有効にしても、各 API の認証の下になる(Auth API の OpenAPI はない)

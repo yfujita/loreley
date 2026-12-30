@@ -22,7 +22,7 @@
 | 環境変数 | 既定 | 説明 |
 | --- | --- | --- |
 | `LORELEY_CHAT_MCP_URL` | なし(**必須**) | `mcp` の接続先。`http://ホスト[:ポート]/パス`。ホストがループバックでなければ、要求の `Host` になる値を `mcp` の `LORELEY_MCP_ALLOWED_HOSTS` に入れる(`ホスト:ポート` か `ホスト:*`。80 番は `ホスト` だけ) |
-| `LORELEY_CHAT_AUTH_API_URL` | なし(**必須**) | セッションを確かめる `api` の接続先。`http://ホスト[:ポート]` だけ。compose では `http://api:8080` |
+| `LORELEY_CHAT_AUTH_API_URL` | なし(**必須**) | セッションを確かめる `api` の接続先。ログインしていない人の質問では、guest の代理資格情報もここから受け取る。`http://ホスト[:ポート]` だけ。compose では `http://api:8080` |
 | `LORELEY_CHAT_PUBLIC_ORIGIN` | 空(ローカル構成) | 利用者がブラウザで開く Origin(`https://ホスト[:ポート]`)。`api` の `LORELEY_API_PUBLIC_ORIGIN` と同じ値にする(違うと Cookie の名前が合わない)。compose では `LORELEY_PUBLIC_ORIGIN`。設定すると Host の検査をやめ、回答の要求の Origin をこの値と比べる |
 | `LORELEY_CHAT_ENABLED` | `false` | Chat の有効化 |
 | `LORELEY_CHAT_LLM_BASE_URL` | 空 | Responses API に対応した接続先(`/v1` まで)。有効なら必須 |

@@ -129,29 +129,33 @@ cp .env.example .env
 > **注意**: ローカル構成の新規セットアップでは、**ログインなしで全部の文書を検索できる**。外に公開する前に、`LORELEY_PUBLIC_ORIGIN` を必ず設定する。設定しないまま公開すると、到達できる全員が guest の閲覧範囲を読める(「[外部に公開するときの条件](#外部に公開するときの条件)」)。
 
 - **変更**: Admin View の「ユーザー」の `guest` で、有効・無効と閲覧範囲を変える。次の要求から反映する(再索引は要らない)。無効にすると、`/search/`・`/chat/` はログイン画面に移る。環境変数での設定はない
-- **公開構成で使うには、管理画面で改めて有効にする**。ローカル構成で有効にしていても、公開構成では無効として扱う(保存した内容は変えない)。公開構成で有効にした後に、ローカル構成で guest を保存すると(閲覧範囲だけの変更でも)、公開の許可は取り消され、公開構成に戻したときに改めて有効にする必要がある
+- **公開構成で使うには、管理画面で改めて有効にする**。ローカル構成で有効にしただけでは、公開構成では無効として扱う(保存した内容は変えない)。公開構成で有効にした後に、ローカル構成で guest を保存すると(閲覧範囲だけの変更でも)、公開の許可は取り消され、公開構成に戻したときに改めて有効にする必要がある。公開構成で有効にした後、ローカル構成で guest を保存していなければ、公開構成に戻した直後から有効になる
 - **Chat の料金**: guest と Chat の両方を有効にすると、**画面を開ける人は誰でも LLM の料金を発生させられる**。guest だけの上限はないので、LLM の提供者側で利用上限を設定する。LLM の接続先のホスト名とモデル名も guest に見える。Chat は既定で無効
 - **Chat の検索の回数制限**: guest の Chat が使う `mcp` の回数の制限(毎秒 2 回・連続 10 回)は、guest 全員で 1 つの枠を共有する。混み合うと、ほかの guest の検索が一時的に失敗する
 - **利用者の索引(`loreley-users`)を作り直した後は、guest の設定を確かめる**。ローカル構成では、有効・すべてのデータソースに戻る
 
-#### 管理画面のユーザー一覧に guest が出ないとき
+#### 組み込みの guest が出ない・使えないとき
 
-`docker compose logs api` を確認する。guest が使えない間も、ログインした利用者は影響を受けない。
+管理画面のユーザー一覧に `guest` が出ない、または `guest` の編集画面に「組み込みのゲストではありません」と出るときは、`docker compose logs api` を確認する。どの原因でも、起動ごとに 1 回、WARNING `the built-in guest cannot be set up` が出るので、**その直前の ERROR** で見分ける。guest が使えない間も、ログインした利用者は影響を受けない。
 
-- **マッピングが古い**(版を上げた後に `opensearch-init` が動いていない): `docker compose up -d` の後に `docker compose restart api`
-- **guest の文書が壊れている**: 下の手順の 2〜5
-- **同じ名前の一般の利用者がいる**(`the built-in guest cannot be set up` の WARNING が起動ごとに 1 回出る): その利用者は変更も流用もしない。ログインなしの利用を使いたいときは、次の手順で置き換える。元の利用者のセッションと API トークンは使えなくなる
+| 直前の ERROR | 原因 | 対処 |
+| --- | --- | --- |
+| `auth store request was rejected: …` | マッピングが古い(版を上げた後に `opensearch-init` が動いていないなど) | `docker compose up -d` の後に `docker compose restart api` |
+| `auth store data is invalid: …` | guest の文書が壊れている | 下の手順の 2〜5 |
+| どちらも出ない | 同じ名前の一般の利用者がいる(画面に「組み込みのゲストではありません」と出る) | ログインなしの利用を使いたいときは、下の手順の 1〜5 で置き換える |
 
-  1. 本人用の別名の利用者を、管理画面で作る。ロールと閲覧範囲を写す。API トークンは本人が発行し直す
-  2. `docker compose stop api`
-  3. `guest` の文書を消す(索引名 `LORELEY_USERS_INDEX_NAME` を変えているときは、その名前にする)
+同じ名前の一般の利用者を、`api` は変更も流用もしない。置き換えると、元の利用者のセッションと API トークンは使えなくなる。この手順は、通しでは**未確認**。
 
-     ```sh
-     docker compose exec opensearch curl -X DELETE http://localhost:9200/loreley-users/_doc/guest
-     ```
+1. 本人用の別名の利用者を、管理画面で作る。ロールと閲覧範囲を写す。API トークンは本人が発行し直す
+2. `docker compose stop api`
+3. `guest` の文書を消す(索引名 `LORELEY_USERS_INDEX_NAME` を変えているときは、その名前にする)
 
-  4. `docker compose up -d api`(無効の guest ができる)
-  5. 管理画面で閲覧範囲を選び、有効にする
+   ```sh
+   docker compose exec opensearch curl -X DELETE http://localhost:9200/loreley-users/_doc/guest
+   ```
+
+4. `docker compose up -d api`(無効の guest ができる)
+5. 管理画面で閲覧範囲を選び、有効にする
 
 ### MCP の API トークン
 
@@ -184,9 +188,10 @@ cp .env.example .env
   - DNS rebinding を使う悪意あるウェブページ(利用者のブラウザから `web` を呼び、結果を読む)
   - `Host` を偽る、ブラウザ以外のクライアント
 - ローカル構成をループバック以外の URL で開くと、guest の検索は使えるが、ログイン・ログアウト・管理の書き込みは 403(`origin_not_allowed`)、Chat は 421(`host_not_allowed`)になる
-- 公開構成に切り替えると、guest は管理画面で改めて有効にするまで使えない(「[ログインなしの利用(guest)](#ログインなしの利用guest)」)
+- 公開構成では、公開構成で有効にして保存するまで guest は使えない。ただし、以前に公開構成で有効にし、その後ローカル構成で guest を保存していなければ、**切り替えた直後から有効になる**(「[ログインなしの利用(guest)](#ログインなしの利用guest)」)
 - 設定すると、Cookie は `Secure` 付きの `__Host-loreley_session` になり、書き込み(ログインを含む)はその Origin からだけ受け付ける。`http://127.0.0.1:8090` を直接開いてもログインできない
-- 公開構成で、`admin` がなく初期パスワードが空か `admin` のとき、または `admin` が初期パスワード `admin` のまま(ローカルで作ってから公開構成に切り替えた)のときは、`api` は起動するが全機能が 503 になる。理由は `docker compose logs api` の ERROR に出る。前者は `LORELEY_INITIAL_ADMIN_PASSWORD` を設定して `docker compose up -d`。後者は `LORELEY_PUBLIC_ORIGIN` を外してパスワードを変更するか、下の手順で `admin` を作り直す
+- 公開構成で、`admin` がなく初期パスワードが空か `admin` のとき、または `admin` が初期パスワード `admin` のまま(ローカルで作ってから公開構成に切り替えた)のときは、`api` は起動するが全機能が 503 になる。理由は `docker compose logs api` の ERROR に出る。前者は `LORELEY_INITIAL_ADMIN_PASSWORD` を設定して `docker compose up -d`。後者は下の手順で `admin` を作り直すか、`LORELEY_PUBLIC_ORIGIN` を外してパスワードを変更する
+  - **外すとローカル構成になり、guest が有効になって、ログインなしで文書を読まれうる**。外す前に TLS 終端プロキシを止め、パスワードを変更して `LORELEY_PUBLIC_ORIGIN` を戻してから(`.env` を外すときと戻すときは、どちらも `docker compose up -d` で反映)、プロキシを再開する
 
 ### 管理者がログインできなくなったとき
 
@@ -208,7 +213,8 @@ cp .env.example .env
 
 専用の仕組みはない。利用者・閲覧範囲・API トークンも、検索インデックスと同じ `opensearch-data` ボリュームにある。
 
-- `docker compose down -v` は利用者もすべて消し、次の起動で `admin` を作り直す
+- `docker compose down -v` は利用者もすべて消し、次の起動で `admin` と guest を作り直す。ローカル構成では、guest は有効・すべてのデータソースになる
+- `down -v` の後と、ボリュームをバックアップから戻した後は、管理画面で guest の有効・無効と閲覧範囲を確かめる(バックアップから戻すと、guest の設定もその時点に戻る)
 - ボリュームをバックアップから戻したときは、その時点のセッションと API トークンが期限まで有効になりうる(後で削除したものを含む)。次で全部消し、ログインと発行をやり直してもらう
 
   ```sh
