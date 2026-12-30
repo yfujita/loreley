@@ -6,11 +6,15 @@
 from loreley_api.infrastructure.auth_store.config import AuthStoreConfig
 from loreley_api.infrastructure.auth_store.connection import create_auth_store
 from loreley_api.infrastructure.auth_store.ports import (
+    GUEST_PASSWORD_HASH,
     AuthStore,
     CredentialKind,
     CredentialRecord,
     DocumentConflictError,
     DocumentVersion,
+    GuestSettings,
+    InvalidUserDocumentError,
+    RejectedRequestError,
     StoredCredential,
     StoredUser,
     StoreUnavailableError,
@@ -19,13 +23,17 @@ from loreley_api.infrastructure.auth_store.ports import (
 from loreley_api.infrastructure.auth_store.store import OpenSearchAuthStore
 
 __all__ = [
+    "GUEST_PASSWORD_HASH",
     "AuthStore",
     "AuthStoreConfig",
     "CredentialKind",
     "CredentialRecord",
     "DocumentConflictError",
     "DocumentVersion",
+    "GuestSettings",
+    "InvalidUserDocumentError",
     "OpenSearchAuthStore",
+    "RejectedRequestError",
     "StoreUnavailableError",
     "StoredCredential",
     "StoredUser",

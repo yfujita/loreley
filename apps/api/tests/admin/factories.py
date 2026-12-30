@@ -107,5 +107,6 @@ def make_admin_dependencies(
             store=auth_store if auth_store is not None else InMemoryAuthStore(),
             hasher=FakePasswordHasher(),
             clock=clock,
+            is_public=False,
         ),
     )

@@ -60,8 +60,13 @@ class UserSourceAccess(ResponseModel):
 class User(ResponseModel):
     username: str
     role: Role
+    # 組み込みの guest は、保存された値ではなく、今の構成で匿名利用に使えるか。
     enabled: bool
     password_change_required: bool
+    # 組み込みの guest か(同じ名前の一般の利用者は `false`)。
+    is_guest: bool
+    # guest が保存上は有効だが、公開構成での利用が許可されていない(`guest` 以外は `false`)。
+    needs_public_approval: bool
     source_access: UserSourceAccess
     created_at: str
     updated_at: str

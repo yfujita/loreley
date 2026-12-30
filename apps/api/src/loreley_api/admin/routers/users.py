@@ -86,7 +86,10 @@ def create_users_router(user_management: UserManagementService) -> APIRouter:
         "/users/{username}/password",
         tags=[ApiTag.USERS],
         responses=error_responses(
-            ErrorCode.USER_NOT_FOUND, ErrorCode.CANNOT_MODIFY_SELF, ErrorCode.UNAVAILABLE
+            ErrorCode.USER_NOT_FOUND,
+            ErrorCode.CANNOT_MODIFY_SELF,
+            ErrorCode.CANNOT_MODIFY_GUEST,
+            ErrorCode.UNAVAILABLE,
         ),
         openapi_extra=json_request_body(SetUserPasswordBody, required=True),
     )

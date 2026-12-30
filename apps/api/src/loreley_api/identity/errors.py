@@ -54,3 +54,11 @@ class VersionConflictError(IdentityError):
 
 class CannotModifySelfError(IdentityError):
     pass
+
+
+class CannotModifyGuestError(IdentityError):
+    """組み込みの guest にはできない操作。"""
+
+
+class GuestRoleNotAllowedError(IdentityError):
+    """組み込みの guest のロールは変えられない。"""

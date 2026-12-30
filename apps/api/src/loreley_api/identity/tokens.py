@@ -15,6 +15,11 @@ def generate_session_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def generate_guest_token() -> str:
+    """guest の代理資格情報。`mcp` の形の検査を通る、セッションと同じ形。"""
+    return secrets.token_urlsafe(32)
+
+
 def generate_api_token() -> str:
     return API_TOKEN_PREFIX + secrets.token_urlsafe(32)
 

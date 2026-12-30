@@ -9,9 +9,12 @@ from dataclasses import dataclass, field
 from typing import Self
 
 USERNAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
-# 画面のパス `/admin/users/new`(登録画面)と重なるので、登録できない。
-RESERVED_USERNAMES: frozenset[str] = frozenset({"new"})
 INITIAL_ADMIN_USERNAME = "admin"
+# 組み込みの匿名の利用者。同じ名前の一般ユーザーがいる環境もあるので、名前だけでは判定しない。
+GUEST_USERNAME = "guest"
+# `new` は画面のパス `/admin/users/new`(登録画面)と重なるので、`guest` は組み込みの利用者なので、
+# 登録できない。
+RESERVED_USERNAMES: frozenset[str] = frozenset({"new", GUEST_USERNAME})
 
 # 生のトークンの SHA-256(16 進)。
 CREDENTIAL_ID_PATTERN = re.compile(r"[0-9a-f]{64}")

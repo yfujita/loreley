@@ -45,6 +45,7 @@ def test_the_codes_are_the_ones_in_the_specification() -> None:
         "username_taken",
         "version_conflict",
         "cannot_modify_self",
+        "cannot_modify_guest",
         "crawler_error",
         "crawler_unavailable",
         "crawler_unreachable",

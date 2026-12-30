@@ -12,7 +12,13 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from loreley_api.auth import AUTH_API_PREFIX, AccessGate, create_auth_app
+from loreley_api.auth import (
+    AUTH_API_PREFIX,
+    INTERNAL_AUTH_API_PREFIX,
+    AccessGate,
+    create_auth_app,
+    create_internal_auth_app,
+)
 from loreley_api.common.access import AllSources, Role
 from loreley_api.common.concurrency import BlockingRunner
 from loreley_api.common.identifiers import Username
@@ -27,6 +33,7 @@ from loreley_api.infrastructure.auth_store import CredentialRecord, UserRecord
 from loreley_api.server import SubAppMount, create_app
 from tests.fakes.clock import FixedClock
 from tests.fakes.fake_password_hasher import FakePasswordHasher
+from tests.fakes.guests import guest_record
 from tests.fakes.in_memory_auth_store import InMemoryAuthStore
 
 LOCAL_ORIGIN = "http://127.0.0.1:8090"
@@ -43,6 +50,10 @@ def _create_probe_app() -> FastAPI:
     async def probe(request: Request) -> dict[str, str]:
         principal = request.state.principal
         return {"username": principal.username, "role": principal.role}
+
+    @app.get("/broken")
+    async def broken() -> None:
+        raise RuntimeError("unexpected")
 
     return app
 
@@ -76,6 +87,11 @@ class AuthWorld:
         )
         changed = replace(record, **{"password_change_required": False, **changes})
         return self.store.put_user(changed).record
+
+    def add_guest(self, **changes: object) -> UserRecord:
+        """組み込みの guest。既定は有効(公開構成では、許可もある)。"""
+        fields = {"public_allowed": self.public_origin is not None, **changes}
+        return self.store.put_user(guest_record(**fields)).record
 
     def user(self, username: str) -> UserRecord:
         return self.store.users[Username(username)].record
@@ -130,6 +146,8 @@ def build_world(
     gate = AccessGate(
         setup_state=identity.setup_state,
         authenticator=identity.authenticator,
+        guest_access=identity.guest_access,
+        guest_credentials=identity.guest_credentials,
         runner=runner,
         public_origin=public_origin,
     )
@@ -138,6 +156,7 @@ def build_world(
     )
     app = create_app(
         mounts=[
+            SubAppMount(INTERNAL_AUTH_API_PREFIX, create_internal_auth_app(gate=gate), guard=None),
             SubAppMount(AUTH_API_PREFIX, auth_app, guard=gate.guard_auth_api),
             SubAppMount("/api/admin/v1", _create_probe_app(), guard=gate.guard_admin_api),
             SubAppMount("/api/search/v1", _create_probe_app(), guard=gate.guard_search_api),

@@ -14,23 +14,35 @@ from loreley_api.common.access import (
     Role,
     SourceGrant,
 )
-from loreley_api.common.identifiers import Username
+from loreley_api.common.identifiers import GUEST_USERNAME, Username
 from loreley_api.common.timestamps import format_instant, parse_instant
-from loreley_api.infrastructure.auth_store.ports import CredentialKind, CredentialRecord, UserRecord
+from loreley_api.infrastructure.auth_store.ports import (
+    GUEST_PASSWORD_HASH,
+    CredentialKind,
+    CredentialRecord,
+    GuestSettings,
+    UserRecord,
+)
 
 SOURCE_ACCESS_ALL = "all"
 SOURCE_ACCESS_SELECTED = "selected"
+# `builtin`(組み込みの印)の値。
+BUILTIN_GUEST = "guest"
 
 
 class DocumentShapeError(Exception):
     """保存された文書(または応答)が、期待の形でない。メッセージに値を含めない。"""
 
 
+class UserDocumentShapeError(DocumentShapeError):
+    """利用者の文書の形の異常。応答の形の異常とは区別する(guest だけを無効にするため)。"""
+
+
 def user_to_document(record: UserRecord) -> dict[str, object]:
     access = record.source_access
     is_selected = isinstance(access, GrantedSources)
     grants = sorted(access.grants, key=lambda grant: grant.source_id) if is_selected else []
-    return {
+    document: dict[str, object] = {
         "username": record.username.value,
         "password_hash": record.password_hash,
         "role": record.role.value,
@@ -45,25 +57,57 @@ def user_to_document(record: UserRecord) -> dict[str, object]:
         "created_at": format_instant(record.created_at),
         "updated_at": format_instant(record.updated_at),
     }
+    if record.guest is not None:
+        document["builtin"] = BUILTIN_GUEST
+        document["guest_public_allowed"] = record.guest.public_allowed
+    return document
 
 
 def user_from_document(source: object) -> UserRecord:
-    document = as_object(source)
+    """形の異常は `UserDocumentShapeError`。"""
     try:
-        return UserRecord(
-            username=Username(_string(document, "username")),
-            password_hash=_string(document, "password_hash"),
-            role=Role(_string(document, "role")),
-            enabled=_boolean(document, "enabled"),
-            password_change_required=_boolean(document, "password_change_required"),
-            source_access=_source_access(document),
-            auth_version=_string(document, "auth_version"),
-            created_at=_instant(document, "created_at"),
-            updated_at=_instant(document, "updated_at"),
-        )
+        return _user_record(as_object(source))
+    except DocumentShapeError as error:
+        raise UserDocumentShapeError(str(error)) from None
     except ValueError:
         # 列挙・名前・日時の値の異常。元の例外は値を含むので、連鎖させない。
-        raise DocumentShapeError("invalid user document") from None
+        raise UserDocumentShapeError("invalid user document") from None
+
+
+def _user_record(document: Mapping[str, object]) -> UserRecord:
+    record = UserRecord(
+        username=Username(_string(document, "username")),
+        password_hash=_string(document, "password_hash"),
+        role=Role(_string(document, "role")),
+        enabled=_boolean(document, "enabled"),
+        password_change_required=_boolean(document, "password_change_required"),
+        source_access=_source_access(document),
+        auth_version=_string(document, "auth_version"),
+        created_at=_instant(document, "created_at"),
+        updated_at=_instant(document, "updated_at"),
+        guest=_guest_settings(document),
+    )
+    if record.is_guest and not _has_fixed_guest_values(record):
+        raise DocumentShapeError("a fixed value of the built-in guest is changed")
+    return record
+
+
+def _guest_settings(document: Mapping[str, object]) -> GuestSettings | None:
+    # 印のない文書は、名前が `guest` でも一般の利用者(残っている公開の許可は読まない)。
+    if "builtin" not in document:
+        return None
+    if document["builtin"] != BUILTIN_GUEST:
+        raise DocumentShapeError("unknown builtin")
+    return GuestSettings(public_allowed=_boolean(document, "guest_public_allowed"))
+
+
+def _has_fixed_guest_values(record: UserRecord) -> bool:
+    return (
+        record.username.value == GUEST_USERNAME
+        and record.password_hash == GUEST_PASSWORD_HASH
+        and record.role is Role.USER
+        and not record.password_change_required
+    )
 
 
 def credential_to_document(record: CredentialRecord) -> dict[str, object]:

@@ -19,12 +19,14 @@ from pathlib import Path
 import pytest
 
 from loreley_api.common.access import AllSources
+from loreley_api.infrastructure.auth_store.documents import user_to_document
 from loreley_api.infrastructure.opensearch import JobListQuery, PageRequest, queries
 from loreley_api.infrastructure.opensearch.ports import CountTarget
 from loreley_api.search.base.models import HighlightMarks, SearchCriteria
 from loreley_api.search.query.builder import build_search_body
 from loreley_api.search.query.fields import SEARCH_FIELDS
 from loreley_api.search.query.highlight import HIGHLIGHT_FIELD
+from tests.fakes.guests import guest_record
 
 SCHEMA_DIR = Path(__file__).resolve().parents[4] / "infra" / "opensearch" / "schema"
 
@@ -562,3 +564,11 @@ def test_the_bodies_cover_every_query_builder() -> None:
         "count_body",
         "existing_ids_body",
     }
+
+
+def test_every_field_written_to_a_user_document_is_mapped_in_the_strict_index() -> None:
+    """guest の文書は、利用者の項目をすべて持つ。"""
+    mappings = load_mappings("users")
+
+    assert mappings["dynamic"] == "strict"
+    assert set(user_to_document(guest_record())) <= set(mappings["properties"])

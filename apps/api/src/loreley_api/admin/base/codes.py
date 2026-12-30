@@ -23,6 +23,7 @@ class ErrorCode(StrEnum):
     USERNAME_TAKEN = "username_taken"
     VERSION_CONFLICT = "version_conflict"
     CANNOT_MODIFY_SELF = "cannot_modify_self"
+    CANNOT_MODIFY_GUEST = "cannot_modify_guest"
     CRAWLER_ERROR = "crawler_error"
     CRAWLER_UNAVAILABLE = "crawler_unavailable"
     CRAWLER_UNREACHABLE = "crawler_unreachable"

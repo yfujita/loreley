@@ -1492,6 +1492,14 @@ export type User = {
      */
     enabled: boolean;
     /**
+     * Is Guest
+     */
+    is_guest: boolean;
+    /**
+     * Needs Public Approval
+     */
+    needs_public_approval: boolean;
+    /**
      * Password Change Required
      */
     password_change_required: boolean;
@@ -2316,7 +2324,7 @@ export type SetUserPasswordErrors = {
      */
     404: ErrorResponse;
     /**
-     * Conflict. error.code: cannot_modify_self
+     * Conflict. error.code: cannot_modify_self, cannot_modify_guest
      */
     409: ErrorResponse;
     /**

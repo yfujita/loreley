@@ -177,6 +177,8 @@ create_index_if_absent "$SOURCES_INDEX_NAME" sources.json
 extend_mapping "$SOURCES_INDEX_NAME" sources.json
 # 認証・認可の索引。書くのは api だけで、api は索引がそろうまで何も書かない。
 create_index_if_absent "$USERS_INDEX_NAME" users.json
+# loreley-users は、組み込みの guest の項目を足した。拡張前に作った索引にも項目を足す。
+extend_mapping "$USERS_INDEX_NAME" users.json
 create_index_if_absent "$SESSIONS_INDEX_NAME" sessions.json
 
 echo "done: OpenSearch indices are ready"

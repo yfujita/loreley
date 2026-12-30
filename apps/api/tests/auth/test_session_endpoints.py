@@ -69,6 +69,7 @@ def test_logging_in_returns_me_and_a_cookie_that_authenticates(tanaka: AuthWorld
         "username": "tanaka",
         "role": "user",
         "password_change_required": False,
+        "is_guest": False,
     }
     assert response.headers["cache-control"] == "no-store"
     pair, attributes = cookie_attributes(response)
@@ -322,6 +323,7 @@ def test_me_is_available_while_the_password_must_be_changed(world: AuthWorld) ->
         "username": "admin",
         "role": "admin",
         "password_change_required": True,
+        "is_guest": False,
     }
 
 

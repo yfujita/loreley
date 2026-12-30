@@ -1,6 +1,8 @@
-"""組み立てたアプリの全ルートが、資格情報なしでは使えないこと(guard の付け忘れの検出)。
+"""組み立てたアプリの全ルートの、資格情報がない・使えないときの扱い(guard の付け忘れの検出)。
 
-ルートは各サブアプリの OpenAPI から列挙するので、ルートを足すと自動で対象になる。
+資格情報なしで使えるのは、guest が有効なときの Search API と `me` だけ(認証・認可設計書 v0.2 5.4。
+`verify?view=user` は `tests/auth/test_guest_access.py`)。ルートは各サブアプリの OpenAPI から
+列挙するので、ルートを足すと自動で対象になる。
 """
 
 import re
@@ -10,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from loreley_api.auth import AUTH_API_PREFIX
+from loreley_api.auth import AUTH_API_PREFIX, INTERNAL_AUTH_API_PREFIX
 from loreley_api.main import ADMIN_API_PREFIX, SEARCH_API_PREFIX
 from tests.openapi_structure import iter_operations
 from tests.signed_in_app import SignedInApp
@@ -21,6 +23,7 @@ ANONYMOUS_AUTH_ROUTES = {
     ("POST", f"{AUTH_API_PREFIX}/login"),
     ("POST", f"{AUTH_API_PREFIX}/logout"),
 }
+GUEST_AUTH_ROUTES = {("GET", f"{AUTH_API_PREFIX}/me")}
 
 
 def _routes_of(app: FastAPI, prefix: str) -> Iterator[tuple[str, str]]:
@@ -46,10 +49,11 @@ def _statuses(
     }
 
 
-def test_every_admin_and_search_route_is_401_without_credentials(
+def test_every_admin_and_search_route_is_401_without_credentials_while_the_guest_is_disabled(
     signed_in_app: SignedInApp,
 ) -> None:
     app = signed_in_app.build()
+    signed_in_app.put_guest(enabled=False)
     routes = _guarded_routes(app)
     client = signed_in_app.anonymous_client(app)
 
@@ -58,19 +62,61 @@ def test_every_admin_and_search_route_is_401_without_credentials(
     assert {route: status for route, status in statuses.items() if status != 401} == {}
 
 
-def test_every_auth_route_but_login_and_logout_is_401_without_credentials(
+def test_every_admin_route_is_401_without_credentials_while_the_guest_is_enabled(
     signed_in_app: SignedInApp,
 ) -> None:
     app = signed_in_app.build()
+    signed_in_app.put_guest(enabled=True)
+    routes = list(_routes_of(app, ADMIN_API_PREFIX))
+
+    statuses = _statuses(signed_in_app.anonymous_client(app), routes, headers={})
+
+    assert {route: status for route, status in statuses.items() if status != 401} == {}
+
+
+def test_every_search_route_is_the_guest_while_the_guest_is_enabled(
+    signed_in_app: SignedInApp, unresolvable_invalid_hosts: None
+) -> None:
+    app = signed_in_app.build()
+    signed_in_app.put_guest(enabled=True)
+    client = signed_in_app.anonymous_client(app)
+
+    for method, path in _routes_of(app, SEARCH_API_PREFIX):
+        response = client.request(method, path)
+
+        # 保存先は接続できないホストなので、状態は問わない。guest として guard を通ったことを見る。
+        assert response.status_code != 401, path
+        assert response.headers.get("x-loreley-guest") == "1", path
+
+
+@pytest.mark.parametrize("is_guest_enabled", [False, True])
+def test_every_auth_route_but_login_and_logout_refuses_no_credentials(
+    signed_in_app: SignedInApp, is_guest_enabled: bool
+) -> None:
+    app = signed_in_app.build()
+    signed_in_app.put_guest(enabled=is_guest_enabled)
     routes = set(_routes_of(app, AUTH_API_PREFIX))
     # 列挙が空振りしておらず、除くパスが実在することの確認。
-    assert ("GET", f"{AUTH_API_PREFIX}/me") in routes
-    assert routes >= ANONYMOUS_AUTH_ROUTES
-    guarded = sorted(routes - ANONYMOUS_AUTH_ROUTES)
+    assert routes >= ANONYMOUS_AUTH_ROUTES | GUEST_AUTH_ROUTES
+    anonymous = ANONYMOUS_AUTH_ROUTES | (GUEST_AUTH_ROUTES if is_guest_enabled else set())
+    guarded = sorted(routes - anonymous)
 
     statuses = _statuses(signed_in_app.anonymous_client(app), guarded, headers={})
 
     assert {route: status for route, status in statuses.items() if status != 401} == {}
+
+
+def test_the_only_route_without_a_guard_is_the_guest_credential(
+    signed_in_app: SignedInApp,
+) -> None:
+    app = signed_in_app.build()
+    signed_in_app.put_guest(enabled=True)
+    routes = list(_routes_of(app, INTERNAL_AUTH_API_PREFIX))
+
+    assert routes == [("POST", f"{INTERNAL_AUTH_API_PREFIX}/guest-credential")]
+    [(method, path)] = routes
+    response = signed_in_app.anonymous_client(app).request(method, path)
+    assert (response.status_code, response.headers["cache-control"]) == (200, "no-store")
 
 
 @pytest.mark.parametrize("credential", ["session", "api_token"])

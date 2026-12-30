@@ -21,6 +21,8 @@
         }
       },
       "auth_version":             { "type": "keyword" },
+      "builtin":                  { "type": "keyword" },
+      "guest_public_allowed":     { "type": "boolean" },
       "created_at":               { "type": "date" },
       "updated_at":               { "type": "date" }
     }
