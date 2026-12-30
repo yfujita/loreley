@@ -3,18 +3,18 @@
 ## 基本情報
 
 - 状態: in_progress
-- 現在工程: F1 認証設計の改訂
+- 現在工程: F4 api の実装
 - 最終更新: 2026-12-30
-- 最新作業記録: 0003-plan-approval.md
+- 最新作業記録: 0008-design-fixed.md
 
 ## 現在の状況
 
-プラン(0002)承認済み(0003)。ブランチ `feature/guest-user`。`system-designer` が `auth-design-v0.2.md` を起草中。
+プラン(0002)承認済み(0003)。ブランチ `feature/guest-user`。F3 完了(0008)。設計は確定。`code-implementer` が F4(api)を実装中。
 
 ## 次のアクション
 
-1. F2 画面設計(`web-ui-designer`)
-2. F3 `document-reviewer` のレビューとユーザー承認(承認まで実装しない)
+1. F4 の完了、F5・F6
+2. F7 以降(0002)
 
 ## 未解決事項
 
