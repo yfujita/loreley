@@ -7,6 +7,7 @@ import {
   ResponseShapeError,
   type ResponseShape,
 } from '@/shared/api/responseShape'
+import { holdBackOtherUsersResponse } from '@/shared/api/tabUser'
 
 /** 画面が使う項目だけ。 */
 export type SourceItem = {
@@ -39,6 +40,7 @@ export async function fetchSources(): Promise<SourceItem[]> {
   let response: Response | undefined
   try {
     response = await fetchWithSourcesTimeout(new URL(SOURCES_PATH, window.location.origin))
+    await holdBackOtherUsersResponse(response)
     const body: unknown = await response.json()
     // エラーの本文は、そのまま分類に渡す。
     if (!response.ok) throw body

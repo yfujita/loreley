@@ -6,6 +6,7 @@ import { leavePage } from '@/shared/lib/pageNavigation'
 
 import {
   authError,
+  GUEST_ME,
   jsonResponder,
   ME,
   noContent,
@@ -180,7 +181,24 @@ describe('PasswordPage', () => {
     expect(document.activeElement?.getAttribute('tabindex')).toBe('-1')
   })
 
-  it('要変更のログアウトは、ログイン画面へ移る', async () => {
+  it('未ログインなら、フォームを出さずに読み込み中のままログイン画面へ移る', async () => {
+    window.history.replaceState(null, '', '/account/password?next=/chat/')
+    stub.routes({ 'GET /me': jsonResponder(GUEST_ME) })
+
+    const page = mount(PasswordPage, {
+      attachTo: document.body,
+      global: { plugins: [setupVuetify()] },
+    })
+    await settle()
+
+    expect(leavePage).toHaveBeenCalledExactlyOnceWith(
+      '/account/login?next=/account/password?next=/chat/',
+    )
+    expect(page.find('form').exists()).toBe(false)
+    expect(page.find('[aria-busy="true"]').exists()).toBe(true)
+  })
+
+  it('要変更のログアウトは、検索画面へ移る', async () => {
     const page = await openPage({ required: true })
     stub.routes({ 'POST /logout': noContent })
 
@@ -190,6 +208,6 @@ describe('PasswordPage', () => {
       .trigger('click')
     await settle()
 
-    expect(leavePage).toHaveBeenCalledExactlyOnceWith('/account/login')
+    expect(leavePage).toHaveBeenCalledExactlyOnceWith('/search/')
   })
 })

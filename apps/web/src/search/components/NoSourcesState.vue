@@ -1,9 +1,12 @@
 <script setup lang="ts">
 // 閲覧できるデータソースがないときの状態ブロック(UI 5.8)。未入力の案内の代わりに出す。Admin への導線は出さない。
 // データソースが未登録の場合と、区別しない(認証の設計 11 章)。
+import { noSourcesAdvice } from '@/shared/lib/sourceFilter'
 import StateIllustration from '@/shared/ui/StateIllustration.vue'
 import { mdiDatabaseOutline } from '@/shared/theme/icons'
 import StateBlock from '@/shared/ui/StateBlock.vue'
+
+defineProps<{ isGuest: boolean }>()
 </script>
 
 <template>
@@ -11,7 +14,7 @@ import StateBlock from '@/shared/ui/StateBlock.vue'
     kind="empty"
     class="no-sources"
     title="閲覧できるデータソースがありません"
-    message="必要なら管理者に依頼してください。"
+    :message="noSourcesAdvice(isGuest)"
     data-testid="q1-state-no-sources"
   >
     <template #illustration>

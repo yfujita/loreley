@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isPasswordPage, readNext, resolveNext } from './next'
+import { isPasswordPage, readNext, resolveAnonymousDestination, resolveNext } from './next'
 
 const ORIGIN = 'https://loreley.example.com'
 
@@ -63,4 +63,17 @@ describe('isPasswordPage', () => {
   ])('%s → %s', (next, expected) => {
     expect(isPasswordPage(next)).toBe(expected)
   })
+})
+
+describe('resolveAnonymousDestination(ログインせずに使うときの移り先)', () => {
+  it.each(['/search/?q=a', '/chat/'])('%s はそのまま使う', (next) => {
+    expect(resolveAnonymousDestination(next)).toBe(next)
+  })
+
+  it.each(['/admin/', '/account/tokens', '/account/password?next=/chat/'])(
+    '%s は検索画面にする',
+    (next) => {
+      expect(resolveAnonymousDestination(next)).toBe('/search/')
+    },
+  )
 })

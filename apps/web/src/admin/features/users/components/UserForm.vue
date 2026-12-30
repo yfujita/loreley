@@ -16,6 +16,7 @@ import PageAlert from '@/shared/ui/PageAlert.vue'
 import RadioFieldset from '@/admin/features/users/components/RadioFieldset.vue'
 import SourceAccessFields from '@/admin/features/users/components/SourceAccessFields.vue'
 import { USER_FIELD_IDS, useUserForm } from '@/admin/features/users/composables/useUserForm'
+import { GUEST_USERNAME } from '@/admin/features/users/form/userForm'
 
 const props = defineProps<{
   /** U3 の取得結果。null は登録(U2)。マウント時に 1 度だけ使う */
@@ -32,6 +33,15 @@ const { values, errors } = form
 const testidPrefix = mode === 'create' ? 'u2' : 'u3'
 const saveLabel = mode === 'create' ? '登録' : '保存'
 const SELF_REASON = '自分のロールと有効・無効は変更できません。'
+const isGuest = props.initial?.is_guest === true
+/** 組み込みの guest ではない、同じ名前の一般ユーザー */
+const isGuestNameTaken = props.initial?.username === GUEST_USERNAME && !isGuest
+const submitReason = computed(() => {
+  if (form.isOutdated.value) return '最新の内容を読み込むまで保存できません。'
+  if (form.isScopeUnconfirmed.value)
+    return '閲覧の範囲を確かめられるまで、有効にして保存できません。'
+  return null
+})
 
 const ROLE_OPTIONS = [
   { value: 'user', label: '一般 — 検索とチャットを使えます' },
@@ -87,6 +97,29 @@ defineExpose({ applyPasswordChange: form.applyPasswordChange })
       </PageAlert>
     </div>
 
+    <PageAlert
+      v-if="initial?.needs_public_approval"
+      type="warning"
+      title="ログインなしの利用は、今は無効です"
+      data-testid="u3-guest-approval"
+    >
+      <p>
+        公開構成(LORELEY_PUBLIC_ORIGIN
+        の設定あり)では、改めて有効にするまで使えません。使う場合は、閲覧の範囲を確かめてからスイッチをオンにして保存してください。オフのまま保存すると、無効に決まり、この案内は消えます。
+      </p>
+    </PageAlert>
+    <PageAlert
+      v-if="isGuestNameTaken"
+      type="info"
+      title="組み込みのゲストではありません"
+      data-testid="u3-guest-name-taken"
+    >
+      <p>
+        同じ名前のユーザーがいるため、ログインなしの利用は使えません。使えるようにする手順は、README
+        を参照してください。
+      </p>
+    </PageAlert>
+
     <DetailCard title="基本" testid="user-form-card-basic">
       <div class="user-form__fields">
         <template v-if="mode === 'create'">
@@ -123,26 +156,41 @@ defineExpose({ applyPasswordChange: form.applyPasswordChange })
             @update:model-value="form.revalidate('password')"
           />
         </template>
-        <RadioFieldset
-          v-model="values.role"
-          legend="ロール"
-          :options="ROLE_OPTIONS"
-          :disabled="isSelf"
-          :reason="isSelf ? SELF_REASON : undefined"
-          testid="user-form-role"
-        />
-        <SettingSwitch
-          v-if="mode === 'edit'"
-          v-model="values.enabled"
-          label="このユーザーを有効にする"
-          help="オフにすると、ログインできなくなります。"
-          warning="保存すると、ログイン中の画面と API トークンが次の操作から使えなくなります。有効に戻しても、元のトークンは使えません。"
-          :warning-value="false"
-          :default-value="true"
-          :disabled="isSelf"
-          :reason="isSelf ? SELF_REASON : undefined"
-          testid="user-form-enabled"
-        />
+        <template v-if="isGuest">
+          <p class="user-form__guest-note">
+            ログインしていない人に使われる、組み込みのユーザーです。使えるのは検索とチャットだけです。ロールは変更できず、パスワードもありません。
+          </p>
+          <!-- 初期値が構成で変わるので、状態の文字に「(既定)」を付けない。 -->
+          <SettingSwitch
+            v-model="values.enabled"
+            label="ログインなしの利用を有効にする"
+            help="オフにすると、検索とチャットにもログインが必要になります。"
+            warning="オンの間は、この画面を開ける人なら誰でも、ログインせずに下の範囲の文書を検索できます。チャットを使える環境では、LLM の利用料金もかかります。"
+            testid="user-form-enabled"
+          />
+        </template>
+        <template v-else>
+          <RadioFieldset
+            v-model="values.role"
+            legend="ロール"
+            :options="ROLE_OPTIONS"
+            :disabled="isSelf"
+            :reason="isSelf ? SELF_REASON : undefined"
+            testid="user-form-role"
+          />
+          <SettingSwitch
+            v-if="mode === 'edit'"
+            v-model="values.enabled"
+            label="このユーザーを有効にする"
+            help="オフにすると、ログインできなくなります。"
+            warning="保存すると、ログイン中の画面と API トークンが次の操作から使えなくなります。有効に戻しても、元のトークンは使えません。"
+            :warning-value="false"
+            :default-value="true"
+            :disabled="isSelf"
+            :reason="isSelf ? SELF_REASON : undefined"
+            testid="user-form-enabled"
+          />
+        </template>
       </div>
     </DetailCard>
 
@@ -154,6 +202,11 @@ defineExpose({ applyPasswordChange: form.applyPasswordChange })
         :status="sourcesStatus"
         :saved-ids="form.savedSourceAccess?.source_ids ?? []"
         :is-mode-locked="mode === 'edit' && sourcesStatus !== 'listed'"
+        :description="
+          isGuest
+            ? 'ログインしていない人が、検索とチャットで見つけられる文書の範囲です。'
+            : undefined
+        "
         @retry="form.reloadSources"
       />
     </DetailCard>
@@ -162,18 +215,21 @@ defineExpose({ applyPasswordChange: form.applyPasswordChange })
       <v-btn variant="text" :to="{ name: ROUTE_NAMES.users }">キャンセル</v-btn>
       <v-btn
         type="submit"
-        :disabled="form.isSubmitting.value || form.isOutdated.value"
-        :aria-describedby="form.isOutdated.value ? 'user-form-submit-reason' : undefined"
+        :disabled="
+          form.isSubmitting.value || form.isOutdated.value || form.isScopeUnconfirmed.value
+        "
+        :aria-describedby="submitReason !== null ? 'user-form-submit-reason' : undefined"
         data-testid="user-form-submit"
       >
         {{ form.isSubmitting.value ? `${saveLabel}中…` : saveLabel }}
       </v-btn>
       <span
-        v-if="form.isOutdated.value"
+        v-if="submitReason !== null"
         id="user-form-submit-reason"
         class="text-caption-sm text-on-surface-variant"
+        :class="{ 'user-form__reason--below': form.isScopeUnconfirmed.value }"
       >
-        最新の内容を読み込むまで保存できません。
+        {{ submitReason }}
       </span>
     </div>
   </form>
@@ -188,6 +244,13 @@ defineExpose({ applyPasswordChange: form.applyPasswordChange })
   display: grid;
   gap: 20px;
   padding: 16px;
+}
+.user-form__guest-note {
+  margin: 0;
+}
+.user-form__reason--below {
+  flex-basis: 100%;
+  text-align: right;
 }
 .user-form__mono :deep(input) {
   font-family: var(--font-mono);

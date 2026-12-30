@@ -19,8 +19,8 @@ const props = withDefaults(
     warningValue?: boolean
     /** 状態の文字を `aria-describedby` に含める(sources v0.4 2.7) */
     describesState?: boolean
-    /** 既定の値(状態の文字に「(既定)」を付けるか) */
-    defaultValue: boolean
+    /** 既定の値(状態の文字に「(既定)」を付けるか)。決まった既定がなければ渡さない */
+    defaultValue?: boolean
     testid?: string
     disabled?: boolean
     /** 変えられない理由(出すときだけ渡す) */
@@ -30,6 +30,8 @@ const props = withDefaults(
     warning: undefined,
     warningValue: true,
     describesState: false,
+    // 書かないと、渡さない boolean の prop は false になる。
+    defaultValue: undefined,
     testid: undefined,
     disabled: false,
     reason: undefined,

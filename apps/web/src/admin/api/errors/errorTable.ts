@@ -27,6 +27,7 @@ export const ADMIN_ERROR_CODES = [
   'username_taken',
   'version_conflict',
   'cannot_modify_self',
+  'cannot_modify_guest',
 ] as const
 
 /** 共通の code(A 5.2)。 */
@@ -173,6 +174,13 @@ export const ERROR_TABLE: Readonly<Record<KnownErrorCode, ErrorTableEntry>> = {
     httpStatus: 409,
     read: 'unexpected',
     write: EXPECTED_ALERT,
+  },
+  // 画面は guest に対象の操作を出さないため、通常は出ない(想定外の扱い)。
+  cannot_modify_guest: {
+    scope: 'admin',
+    httpStatus: 409,
+    read: 'unexpected',
+    write: UNEXPECTED_WRITE,
   },
 
   // ── 共通

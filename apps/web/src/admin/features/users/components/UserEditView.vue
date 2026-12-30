@@ -34,7 +34,8 @@ const actions = computed<readonly ActionSpec[]>(() => [
   {
     id: PASSWORD_ACTION_ID,
     label: '仮パスワードを設定',
-    visible: editableUser.value !== null,
+    // guest にはパスワードがない。
+    visible: editableUser.value !== null && !editableUser.value.is_guest,
     disabledReason: isSelf.value ? '自分のものはアカウントメニューから変更できます' : null,
     level: 'normal',
   },

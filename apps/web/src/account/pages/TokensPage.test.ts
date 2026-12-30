@@ -2,9 +2,11 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-uti
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { setupVuetify } from '@/account/app/setupVuetify'
+import { leavePage } from '@/shared/lib/pageNavigation'
 
 import {
   authError,
+  GUEST_ME,
   jsonResponder,
   ME,
   networkFailure,
@@ -75,6 +77,18 @@ describe('TokensPage', () => {
     stub.routes({ 'GET /tokens': list(0) })
     const empty = await openPage()
     expect(empty.text()).toContain('API トークンはまだありません')
+  })
+
+  it('未ログインなら、フォームと一覧を出さずにログイン画面へ移る', async () => {
+    window.history.replaceState(null, '', '/account/tokens')
+    stub.routes({ 'GET /me': jsonResponder(GUEST_ME) })
+
+    const page = await openPage()
+
+    expect(leavePage).toHaveBeenCalledExactlyOnceWith('/account/login?next=/account/tokens')
+    expect(page.find('form').exists()).toBe(false)
+    expect(page.text()).not.toContain('発行済みのトークン')
+    expect(stub.requests.filter((request) => request.path === '/tokens')).toEqual([])
   })
 
   it('一覧の取得の失敗は「再試行」で読み直せる', async () => {

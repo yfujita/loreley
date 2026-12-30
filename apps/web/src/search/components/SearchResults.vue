@@ -22,6 +22,7 @@ const props = defineProps<{
   page: number
   hasSelection: boolean
   isSourceUnregistered: boolean
+  isGuest: boolean
   canChooseSources: boolean
   /** URL のデータソースが多すぎて、先頭だけで検索している */
   isSourceLimitNoticeShown: boolean
@@ -96,6 +97,7 @@ defineExpose({ focusCountRow, focusCountRowInPlace })
           v-if="response.total === 0"
           :has-selection="hasSelection"
           :is-source-unregistered="isSourceUnregistered"
+          :is-guest="isGuest"
           @clear-sources="emit('clearSources')"
         />
         <ResultList

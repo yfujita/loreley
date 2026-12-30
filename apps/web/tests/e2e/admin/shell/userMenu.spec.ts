@@ -38,22 +38,23 @@ for (const width of [1280, 839, 320]) {
   })
 }
 
-test('ログアウトすると、ログイン画面へ移る', async ({ page }) => {
+test('ログアウトすると、検索画面へ移る', async ({ page }) => {
   await page.route(
     (url) => url.pathname === '/api/auth/v1/logout',
     (route) => route.fulfill({ status: 204 }),
   )
+  // Search View は別のアプリ(この dev サーバーは配信しない)。
   await page.route(
-    (url) => url.pathname === '/account/login',
+    (url) => url.pathname === '/search/',
     (route) =>
-      route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>ログイン</title>' }),
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>検索</title>' }),
   )
   await page.goto('./')
 
   await menuButton(page).click()
   await page.getByRole('menuitem', { name: 'ログアウト' }).click()
 
-  await page.waitForURL('**/account/login')
+  await page.waitForURL('**/search/')
 })
 
 test('「戻る」で画面がメモリごと復元されたら、読み直す', async ({ page }) => {

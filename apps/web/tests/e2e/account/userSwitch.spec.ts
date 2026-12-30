@@ -8,7 +8,7 @@ const tokenPageTitle = (page: Page) =>
   page.getByRole('heading', { name: 'API トークン', exact: true })
 
 const me = (username: string) => ({
-  body: { username, role: 'user', password_change_required: false },
+  body: { username, role: 'user', password_change_required: false, is_guest: false },
 })
 
 /** `page` で `tanaka` のトークン画面を開き、`otherPage` のログイン画面から `username` でログインする。 */
@@ -48,4 +48,35 @@ test('同じ利用者の再ログインでは、読み直さない', async ({ pa
 
   await expect(page.locator('body')).toHaveAttribute('data-received', 'true')
   await expect(page.locator('body')).toHaveAttribute('data-kept', 'true')
+})
+
+test('別のタブの「ログインせずに使う」で Cookie が消えたら、読み直す', async ({
+  page,
+  otherPage,
+}) => {
+  await mockAuthApi(page, { 'GET /me': me('tanaka'), 'GET /tokens': { body: { items: [] } } })
+  await page.goto('./tokens')
+  await expect(page.getByTestId('user-menu')).toHaveAccessibleName('アカウントメニュー(tanaka)')
+  await page.evaluate(() => (document.body.dataset.kept = 'true'))
+
+  await mockAuthApi(otherPage, {
+    'GET /me': {
+      status: 401,
+      body: {
+        error: {
+          code: 'unauthenticated',
+          message: 'm',
+          retryable: false,
+          details: { guest_available: true },
+        },
+      },
+    },
+    'POST /logout': { status: 204 },
+  })
+  await stubDestinations(otherPage)
+  await otherPage.goto('./login')
+  await otherPage.getByTestId('a1-use-without-login').click()
+  await otherPage.waitForURL('**/search/')
+
+  await expect(page.locator('body')).not.toHaveAttribute('data-kept')
 })

@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { apiErrorResponse, jsonResponse } from '../../../support/admin/apiErrors'
 import { meta } from '../../../support/admin/fixtures/meta'
 import { sourceList } from '../../../support/admin/fixtures/sources'
-import { userList, userOf } from '../../../support/admin/fixtures/users'
+import { guestOf, userList, userOf } from '../../../support/admin/fixtures/users'
 import { mockApi, type MockApiTable } from '../../../support/admin/mockApi'
 import { expect, test } from '../../../support/shared/e2eTest'
 import { expectNoHorizontalOverflow } from '../../../support/shared/layout'
@@ -141,6 +141,72 @@ for (const width of [1280, 839, 320]) {
 
     await page.getByRole('link', { name: longName }).click()
     await expect(page.getByTestId('u3-form')).toBeVisible()
+    await expectNoHorizontalOverflow(page)
+  })
+}
+
+test('有効化待ちの guest を一覧から開き、有効にして保存する', async ({ page }) => {
+  const waiting = guestOf({ enabled: false, needs_public_approval: true })
+  const api = await setUp(page, {
+    'GET /users': jsonResponse({ items: [waiting, userOf()] }),
+    'GET /users/guest': jsonResponse(waiting),
+    'PUT /users/guest': jsonResponse(guestOf()),
+  })
+  await page.goto('users')
+  await expect(page.getByTestId('u1-row-guest')).toContainText('有効化待ち')
+  await expect(page.getByTestId('u1-row-guest')).toContainText('(未ログインの利用者)')
+
+  await page.getByRole('link', { name: 'guest', exact: true }).click()
+  await expect(page.getByTestId('u3-guest-approval')).toContainText('改めて有効にするまで')
+  await expect(page.getByRole('button', { name: '仮パスワードを設定' })).toHaveCount(0)
+  await expect(page.getByRole('radio', { name: /^一般/ })).toHaveCount(0)
+  const enabled = page.getByRole('switch', { name: 'ログインなしの利用を有効にする' })
+  await expect(enabled).not.toBeChecked()
+
+  await enabled.check()
+  await expect(page.getByText('オンの間は、この画面を開ける人なら誰でも')).toBeVisible()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+
+  await expect(snackbar(page, 'ユーザー「guest」を保存しました')).toBeVisible()
+  expect(api.requests.find((request) => request.method === 'PUT')?.bodyJson).toMatchObject({
+    role: 'user',
+    enabled: true,
+  })
+})
+
+test('データソースの一覧を読めない間は、guest を有効にして保存できない', async ({ page }) => {
+  await setUp(page, {
+    'GET /sources': apiErrorResponse(503, 'unavailable'),
+    'GET /users/guest': jsonResponse(guestOf({ enabled: false })),
+  })
+  await page.goto('users/guest')
+  const save = page.getByRole('button', { name: '保存', exact: true })
+
+  await page.getByRole('switch', { name: 'ログインなしの利用を有効にする' }).check()
+
+  await expect(save).toBeDisabled()
+  await expect(save).toHaveAccessibleDescription(
+    '閲覧の範囲を確かめられるまで、有効にして保存できません。',
+  )
+  await page.getByRole('switch', { name: 'ログインなしの利用を有効にする' }).uncheck()
+  await expect(save).toBeEnabled()
+})
+
+for (const width of [1280, 320]) {
+  test(`幅 ${width}px: guest の案内があっても、横スクロールしない`, async ({ page }) => {
+    const waiting = guestOf({ enabled: false, needs_public_approval: true })
+    await setUp(page, {
+      'GET /users': jsonResponse({ items: [waiting] }),
+      'GET /users/guest': jsonResponse(waiting),
+    })
+    await page.setViewportSize({ width, height: 720 })
+
+    await page.goto('users')
+    await expect(page.getByTestId('u1-row-guest')).toBeVisible()
+    await expectNoHorizontalOverflow(page)
+
+    await page.getByRole('link', { name: 'guest', exact: true }).click()
+    await page.getByRole('switch', { name: 'ログインなしの利用を有効にする' }).check()
     await expectNoHorizontalOverflow(page)
   })
 }

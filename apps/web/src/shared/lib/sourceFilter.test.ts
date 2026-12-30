@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { hasNoSources, hasSourceRow, listedSources, type SourceListState } from './sourceFilter'
+import {
+  hasNoSources,
+  hasSourceRow,
+  listedSources,
+  noSourcesAdvice,
+  type SourceListState,
+} from './sourceFilter'
 
 const SOURCE = { source_id: 'a', status: 'active', description: null, document_count: 1 }
 const READY: SourceListState = { status: 'ready', sources: [SOURCE] }
@@ -34,5 +40,12 @@ describe('hasSourceRow', () => {
     expect(hasSourceRow(UNREGISTERED, ['gone'])).toBe(true)
     expect(hasSourceRow(LOADING, [])).toBe(true)
     expect(hasSourceRow(FAILED, [])).toBe(true)
+  })
+})
+
+describe('noSourcesAdvice', () => {
+  it('ログイン済みには管理者への依頼を、未ログインにはログインを勧める', () => {
+    expect(noSourcesAdvice(false)).toBe('必要なら管理者に依頼してください。')
+    expect(noSourcesAdvice(true)).toBe('ログインすると、閲覧できる場合があります。')
   })
 })

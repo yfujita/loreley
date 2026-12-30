@@ -32,6 +32,13 @@ export function hasNoSources(state: SourceListState): boolean {
   return state.status === 'ready' && state.sources.length === 0
 }
 
+/** 閲覧できるデータソースがないときの次の一手。未ログインの人には、管理者への依頼ではなくログインを勧める。 */
+export function noSourcesAdvice(isGuest: boolean): string {
+  return isGuest
+    ? 'ログインすると、閲覧できる場合があります。'
+    : '必要なら管理者に依頼してください。'
+}
+
 /** 絞り込みの行を出すか。データソースが未登録で選択もなければ、出さない。 */
 export function hasSourceRow(state: SourceListState, selectedIds: readonly string[]): boolean {
   return selectedIds.length > 0 || !hasNoSources(state)

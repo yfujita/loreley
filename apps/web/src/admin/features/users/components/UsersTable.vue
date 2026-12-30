@@ -65,6 +65,9 @@ function rowTestid(row: UserRow): string {
           >{{ item.username }}</router-link
         >
         <span v-if="item.isSelf" class="text-caption-sm text-on-surface-variant">(自分)</span>
+        <span v-if="item.isGuest" class="text-caption-sm text-on-surface-variant"
+          >(未ログインの利用者)</span
+        >
       </span>
     </template>
     <template #[`item.status`]="{ item }">

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   authError,
+  GUEST_ME,
   jsonResponder,
   ME,
   noContent,
@@ -37,8 +38,9 @@ const SATO = jsonResponder({ ...ME, username: 'sato' })
 async function loadModules() {
   vi.resetModules()
   const currentUser = await import('./currentUser')
+  const tabUser = await import('./tabUser')
   const { discardPage } = await import('@/shared/lib/pageNavigation')
-  return { ...currentUser, discardPage: vi.mocked(discardPage) }
+  return { ...currentUser, ...tabUser, discardPage: vi.mocked(discardPage) }
 }
 
 /** `document` への登録はテストの後も残るので、外せるように記録する。 */
@@ -183,5 +185,120 @@ describe('表示し直したときの確認', () => {
 
     expect(stub.requests).toHaveLength(1)
     visibility.mockRestore()
+  })
+})
+
+describe('guest と利用者の切り替え', () => {
+  async function watchAs(me: unknown) {
+    stub.routes({ 'GET /me': jsonResponder(me) })
+    const modules = await loadModules()
+    await modules.fetchCurrentUser()
+    modules.discardPageWhenUserSwitches()
+    return { ...modules, channel: FakeChannel.opened[0]! }
+  }
+
+  it.each([
+    ['ログイン', { type: 'login', username: 'tanaka' }],
+    ['ログアウト', { type: 'logout' }],
+  ])('guest のタブは、別のタブの%sで画面を捨てる', async (_title, message) => {
+    const { channel, discardPage } = await watchAs(GUEST_ME)
+
+    channel.receive(message)
+
+    expect(discardPage).toHaveBeenCalledOnce()
+  })
+
+  it('同じ名前の一般ユーザーのログインでも、guest のタブの画面は捨てる', async () => {
+    const { channel, discardPage } = await watchAs(GUEST_ME)
+
+    channel.receive({ type: 'login', username: 'guest' })
+
+    expect(discardPage).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['ログイン済みから guest', ME, GUEST_ME],
+    ['guest からログイン済み', GUEST_ME, ME],
+    ['guest から同じ名前の一般ユーザー', GUEST_ME, { ...ME, username: 'guest' }],
+  ])('%sに替わっていたら、画面を捨てる', async (_title, before, after) => {
+    const { confirmTabUser, discardPage } = await watchAs(before)
+    stub.routes({ 'GET /me': jsonResponder(after) })
+
+    await expect(confirmTabUser()).resolves.toBe(false)
+
+    expect(discardPage).toHaveBeenCalledOnce()
+  })
+
+  it('guest のままなら、画面を残す', async () => {
+    const { confirmTabUser, discardPage } = await watchAs(GUEST_ME)
+
+    await expect(confirmTabUser()).resolves.toBe(true)
+
+    expect(discardPage).not.toHaveBeenCalled()
+  })
+
+  it('照合せずに読むと、違う利用者でも画面を捨てない(ログイン画面)', async () => {
+    const { requestCurrentUser, discardPage } = await watchAs(GUEST_ME)
+    stub.routes({ 'GET /me': TANAKA })
+
+    await expect(requestCurrentUser()).resolves.toMatchObject({ username: 'tanaka' })
+
+    expect(discardPage).not.toHaveBeenCalled()
+  })
+})
+
+describe('Search API の応答の目印(X-Loreley-Guest)', () => {
+  const marked = (mark: string | null, status = 200) =>
+    new Response(null, { status, headers: mark === null ? {} : { 'X-Loreley-Guest': mark } })
+
+  async function ownedBy(me: unknown) {
+    stub.routes({ 'GET /me': jsonResponder(me) })
+    const modules = await loadModules()
+    await modules.fetchCurrentUser()
+    return modules
+  }
+
+  /** 画面を捨てる応答は、呼び出し側に渡らない(決着しない)。 */
+  async function isHeldBack(result: Response | Promise<never>): Promise<boolean> {
+    const held = Symbol('held')
+    const first = await Promise.race([
+      Promise.resolve(result),
+      new Promise((resolve) => window.setTimeout(() => resolve(held), 0)),
+    ])
+    return first === held
+  }
+
+  it.each([
+    ['ログイン済みのタブに guest の結果', ME, '1', 200],
+    ['ログイン済みのタブに guest の 404', ME, '1', 404],
+    ['guest のタブに利用者の結果', GUEST_ME, '0', 200],
+  ])('%sが届いたら、応答を渡さず画面を捨てる', async (_title, me, mark, status) => {
+    const { holdBackOtherUsersResponse, discardPage } = await ownedBy(me)
+
+    await expect(isHeldBack(holdBackOtherUsersResponse(marked(mark, status)))).resolves.toBe(true)
+
+    expect(discardPage).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['ログイン済みの目印', ME, '0'],
+    ['guest の目印', GUEST_ME, '1'],
+    ['目印がない(ログイン済みのタブ)', ME, null],
+    ['目印がない(guest のタブ)', GUEST_ME, null],
+    ['読めない値', ME, '1, 1'],
+  ])('%sなら、応答をそのまま渡す', async (_title, me, mark) => {
+    const { holdBackOtherUsersResponse, discardPage } = await ownedBy(me)
+    const response = marked(mark)
+
+    expect(holdBackOtherUsersResponse(response)).toBe(response)
+    expect(discardPage).not.toHaveBeenCalled()
+  })
+
+  it('タブの利用者が未確定なら、照合しない', async () => {
+    const { holdBackOtherUsersResponse, discardPage } = await loadModules()
+    const response = marked('1')
+
+    expect(holdBackOtherUsersResponse(response)).toBe(response)
+    expect(discardPage).not.toHaveBeenCalled()
   })
 })

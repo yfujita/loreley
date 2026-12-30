@@ -9,31 +9,44 @@ export type CurrentUser = {
   username: string
   role: Role
   isPasswordChangeRequired: boolean
+  /** 未ログインの利用者(組み込みの guest) */
+  isGuest: boolean
 }
 
 /** AU-01・03・04 の応答(`Me`)の形。 */
 export const ME_SHAPE: ResponseShape = {
-  fields: { username: 'string', role: 'string', password_change_required: 'boolean' },
+  fields: {
+    username: 'string',
+    role: 'string',
+    password_change_required: 'boolean',
+    is_guest: 'boolean',
+  },
 }
+
+/** ログアウトの後の移動先。guest が無効なら、nginx がログイン画面へ移す(画面は guest の状態を調べない)。 */
+export const PAGE_AFTER_LOGOUT = '/search/'
 
 /** 形を検査した `Me` の本文を変換する。 */
 export function toCurrentUser(body: unknown): CurrentUser {
-  const { username, role, password_change_required } = body as {
+  const { username, role, password_change_required, is_guest } = body as {
     username: string
     role: string
     password_change_required: boolean
+    is_guest: boolean
   }
   return {
     username,
     // 知らない値は、権限の小さい方にする(管理画面の導線を出さない)。
     role: role === 'admin' ? 'admin' : 'user',
     isPasswordChangeRequired: password_change_required,
+    isGuest: is_guest,
   }
 }
 
 type CurrentUserOptions = { staysOnUnauthenticated?: boolean }
 
-async function requestCurrentUser(options: CurrentUserOptions = {}): Promise<CurrentUser> {
+/** タブの利用者と照合せずに読む。通常は、照合する `fetchCurrentUser` を使う。 */
+export async function requestCurrentUser(options: CurrentUserOptions = {}): Promise<CurrentUser> {
   const body = await requestAuthApi({ method: 'GET', path: '/me', shape: ME_SHAPE, ...options })
   return toCurrentUser(body)
 }
@@ -41,7 +54,7 @@ async function requestCurrentUser(options: CurrentUserOptions = {}): Promise<Cur
 /** `staysOnUnauthenticated` は、ログイン画面だけが使う(未ログインならフォームを出す)。 */
 export async function fetchCurrentUser(options?: CurrentUserOptions): Promise<CurrentUser> {
   const user = await requestCurrentUser(options)
-  checkTabUser(user.username)
+  checkTabUser(user)
   return user
 }
 
@@ -51,7 +64,7 @@ export async function fetchCurrentUser(options?: CurrentUserOptions): Promise<Cu
  */
 export async function confirmTabUser(): Promise<boolean> {
   const user = await requestCurrentUser()
-  return checkTabUser(user.username)
+  return checkTabUser(user)
 }
 
 /** 利用者が替わったら画面を捨てる登録。ログイン画面以外の各アプリが、起動時に 1 回呼ぶ。 */

@@ -15,7 +15,12 @@ import {
 } from '../../../../../tests/support/admin/apiErrors'
 import { useFetchStub } from '../../../../../tests/support/admin/fetchStub'
 import { sourceList } from '../../../../../tests/support/admin/fixtures/sources'
-import { userList, userOf } from '../../../../../tests/support/admin/fixtures/users'
+import {
+  guestOf,
+  userList,
+  userListOf,
+  userOf,
+} from '../../../../../tests/support/admin/fixtures/users'
 import { mountInLayout } from '../../../../../tests/support/admin/mount'
 
 const stub = useFetchStub()
@@ -290,5 +295,132 @@ describe('U3 ユーザー編集', () => {
       expect(writes()).toEqual([])
       expect(document.body.textContent).toContain(PASSWORD_LENGTH_MESSAGE)
     })
+  })
+})
+
+describe('組み込みの guest', () => {
+  const APPROVAL = '[data-testid="u3-guest-approval"]'
+  const NAME_TAKEN = '[data-testid="u3-guest-name-taken"]'
+  const openGuest = (user = guestOf(), extra: Parameters<typeof stub.routes>[0] = {}) =>
+    open('/users/guest', { ...SOURCES, 'GET /users/guest': jsonResponse(user), ...extra })
+  const enabledSwitch = (mounted: Mounted) =>
+    byTestId(mounted, 'user-form-enabled').get<HTMLInputElement>('input')
+
+  it('一覧は、ゲストと分かる表示にする', async () => {
+    const mounted = await open('/users', {
+      'GET /users': jsonResponse(
+        userListOf([guestOf({ source_access: { mode: 'selected', source_ids: [] } }), userOf()]),
+      ),
+    })
+
+    const row = byTestId(mounted, 'u1-row-guest').text()
+    expect(row).toContain('(未ログインの利用者)')
+    expect(row).toContain('ゲスト')
+    expect(row).toContain('有効')
+    expect(row).toContain('なし')
+    expect(byTestId(mounted, 'u1-row-tanaka').text()).not.toContain('未ログインの利用者')
+    expect(mounted.wrapper.text()).toContain('2 人')
+  })
+
+  it.each([
+    [{ enabled: false, needs_public_approval: true }, '有効化待ち'],
+    [{ enabled: false, needs_public_approval: false }, '無効'],
+  ])('状態は %j なら「%s」', async (override, label) => {
+    const mounted = await open('/users', {
+      'GET /users': jsonResponse(userListOf([guestOf(override)])),
+    })
+
+    expect(byTestId(mounted, 'u1-row-guest').text()).toContain(label)
+  })
+
+  it('編集は、有効と閲覧範囲だけを変えられ、仮パスワードの操作を出さない', async () => {
+    const mounted = await openGuest()
+
+    expect(mounted.wrapper.find('[data-testid="user-form-role"]').exists()).toBe(false)
+    expect(mounted.wrapper.text()).not.toContain('仮パスワードを設定')
+    expect(mounted.wrapper.text()).toContain('ロールは変更できず、パスワードもありません。')
+    expect(mounted.wrapper.text()).toContain('ログインなしの利用を有効にする')
+    expect(mounted.wrapper.text()).toContain('ログインしていない人が、検索とチャットで見つけられる')
+    expect(mounted.wrapper.text()).toContain('オンの間は、この画面を開ける人なら誰でも')
+    expect(mounted.wrapper.text()).not.toContain('(既定)')
+    expect(mounted.wrapper.find(APPROVAL).exists()).toBe(false)
+    expect(mounted.wrapper.find(NAME_TAKEN).exists()).toBe(false)
+  })
+
+  it('有効化待ちは案内を出し、スイッチをオンにして保存すると有効を送る', async () => {
+    const waiting = guestOf({ enabled: false, needs_public_approval: true })
+    const mounted = await openGuest(waiting, {
+      'PUT /users/guest': jsonResponse(guestOf()),
+      'GET /users': jsonResponse(userList.normal()),
+    })
+    const approval = mounted.wrapper.get(APPROVAL)
+    expect(approval.text()).toContain('ログインなしの利用は、今は無効です')
+    expect(approval.attributes('role')).toBeUndefined()
+    expect(enabledSwitch(mounted).element.checked).toBe(false)
+    expect(mounted.wrapper.text()).not.toContain('オンの間は')
+
+    await enabledSwitch(mounted).setValue(true)
+    await submit(mounted)
+
+    expect(writes()[0]?.bodyJson).toEqual({
+      role: 'user',
+      enabled: true,
+      source_access: { mode: 'all', source_ids: [] },
+      version: 'v1',
+    })
+  })
+
+  it('データソースの一覧を読めない間は有効にして保存できず、オフに戻せば保存できる', async () => {
+    const disabled = guestOf({ enabled: false })
+    const mounted = await openGuest(disabled, {
+      'GET /sources': apiErrorResponse(503, 'unavailable'),
+      'PUT /users/guest': jsonResponse(disabled),
+      'GET /users': jsonResponse(userList.normal()),
+    })
+    const button = () => byTestId(mounted, 'user-form-submit')
+
+    await enabledSwitch(mounted).setValue(true)
+
+    expect(button().attributes('disabled')).toBeDefined()
+    expect(mounted.wrapper.get(`[id="${button().attributes('aria-describedby')}"]`).text()).toBe(
+      '閲覧の範囲を確かめられるまで、有効にして保存できません。',
+    )
+    await submit(mounted)
+    expect(writes()).toEqual([])
+
+    await enabledSwitch(mounted).setValue(false)
+
+    expect(button().attributes('disabled')).toBeUndefined()
+    await submit(mounted)
+    expect(writes()[0]?.bodyJson).toMatchObject({ enabled: false })
+  })
+
+  it('もともと有効なら、一覧を読めなくても保存できる', async () => {
+    const mounted = await openGuest(guestOf(), {
+      'GET /sources': apiErrorResponse(503, 'unavailable'),
+    })
+
+    expect(byTestId(mounted, 'user-form-submit').attributes('disabled')).toBeUndefined()
+  })
+
+  it('同じ名前の一般ユーザーは、普通に編集でき、組み込みでないことを案内する', async () => {
+    const mounted = await openGuest(userOf({ username: 'guest' }))
+
+    expect(mounted.wrapper.get(NAME_TAKEN).text()).toContain('組み込みのゲストではありません')
+    expect(mounted.wrapper.find('[data-testid="user-form-role"]').exists()).toBe(true)
+    expect(mounted.wrapper.text()).toContain('仮パスワードを設定')
+  })
+
+  it('登録で API が予約名として断ったら、入力した名前の文言を出す', async () => {
+    const mounted = await open('/users/new', {
+      ...SOURCES,
+      'POST /users': fieldErrorsResponse([{ field: 'username', reason: 'unsupported' }]),
+    })
+    await mounted.wrapper.get('#user-form-username').setValue('reserved')
+    await mounted.wrapper.get('#user-form-password').setValue('temporary-pass-1')
+
+    await submit(mounted)
+
+    expect(mounted.wrapper.text()).toContain('「reserved」はユーザー名に使えません')
   })
 })

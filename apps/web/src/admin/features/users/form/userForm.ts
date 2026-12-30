@@ -16,17 +16,21 @@ export type UserFormValues = {
 export type UserFormErrors = Partial<Record<'username' | 'password', string>>
 
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/
-/** 登録画面のパス(`/users/new`)と重なるので、登録できない */
-const RESERVED_USERNAME = 'new'
+/** 組み込みの未ログインの利用者のユーザー名。組み込みかどうかは、名前ではなく `is_guest` で見分ける */
+export const GUEST_USERNAME = 'guest'
+/** `new` は登録画面のパス(`/users/new`)と重なり、`guest` は組み込みの利用者の名前なので、登録できない */
+const RESERVED_USERNAMES: ReadonlySet<string> = new Set(['new', GUEST_USERNAME])
 
 export const USERNAME_FORMAT_MESSAGE =
   '半角の英小文字か数字で始め、英小文字・数字と . _ - で 64 文字までで入力してください'
-export const USERNAME_RESERVED_MESSAGE = '「new」はユーザー名に使えません'
+export function usernameReservedMessage(username: string): string {
+  return `「${username}」はユーザー名に使えません`
+}
 
 export function findUsernameProblem(username: string): string | null {
   if (username === '') return 'ユーザー名を入力してください'
   if (!USERNAME_PATTERN.test(username)) return USERNAME_FORMAT_MESSAGE
-  return username === RESERVED_USERNAME ? USERNAME_RESERVED_MESSAGE : null
+  return RESERVED_USERNAMES.has(username) ? usernameReservedMessage(username) : null
 }
 
 /** 登録は「選んだものだけ」で始める(権限なしを全件許可にしない)。 */

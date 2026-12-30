@@ -91,8 +91,12 @@ const documentIndexStatus = {
   extract_failed: { tone: 'warning', icon: mdiAlertOutline, label: '本文を抽出できませんでした' },
 } as const satisfies Record<string, StatusEntry>
 
-/** ユーザーの状態(U1。認証の画面仕様 5.1)。上から先に当てる(無効 → 初回変更待ち → 有効)。 */
+/**
+ * ユーザーの状態(U1。認証の画面仕様 5.1)。上から先に当てる(有効化待ち → 無効 → 初回変更待ち → 有効)。
+ * 「有効化待ち」は、公開構成で管理者の改めての有効化が要る guest。
+ */
 const user = {
+  needs_public_approval: { tone: 'warning', icon: mdiAlertOutline, label: '有効化待ち' },
   disabled: { tone: 'secondary', outlined: true, icon: mdiCancel, label: '無効' },
   password_change_required: { tone: 'secondary', icon: mdiClockOutline, label: '初回変更待ち' },
   enabled: { tone: 'success', icon: CIRCLE_CHECK, label: '有効' },

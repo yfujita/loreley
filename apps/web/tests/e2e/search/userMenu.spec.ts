@@ -30,7 +30,12 @@ for (const width of [1440, 1145, 1144, 668, 600, 599, 480, 479, 375, 320]) {
       await mockSearch(page)
       await page.route('**/api/auth/v1/me', (route) =>
         route.fulfill({
-          json: { username: LONG_NAME, role: 'admin', password_change_required: false },
+          json: {
+            username: LONG_NAME,
+            role: 'admin',
+            password_change_required: false,
+            is_guest: false,
+          },
         }),
       )
       await page.goto(url)

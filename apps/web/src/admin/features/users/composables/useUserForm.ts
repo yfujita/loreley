@@ -55,6 +55,11 @@ export function useUserForm(options: { mode: UserFormMode; initial: User | null 
       : sourceOptions.value.map((option) => option.sourceId),
   )
   const isSourcesFailed = computed(() => sourcesQuery.isLoadingError.value)
+  /** 閲覧の範囲を見ないまま、guest を有効にしようとしている(公開する内容を確かめてから保存させる) */
+  const isScopeUnconfirmed = computed(
+    () =>
+      initial?.is_guest === true && !initial.enabled && values.enabled && listedIds.value === null,
+  )
 
   async function reloadSources(): Promise<void> {
     await sourcesQuery.refetch({ cancelRefetch: false })
@@ -143,7 +148,7 @@ export function useUserForm(options: { mode: UserFormMode; initial: User | null 
   }
 
   async function submit(): Promise<void> {
-    if (isSubmitting.value || isOutdated.value) return
+    if (isSubmitting.value || isOutdated.value || isScopeUnconfirmed.value) return
     showAlert(null)
     if (mode === 'create') {
       for (const field of Object.keys(USER_FIELD_IDS) as Field[]) {
@@ -163,7 +168,8 @@ export function useUserForm(options: { mode: UserFormMode; initial: User | null 
       await goToList()
     } catch (thrown) {
       const operation = mode === 'create' ? 'createUser' : 'updateUser'
-      const failure = describeUserSaveFailure(describeError(thrown, { operation }), mode)
+      const description = describeError(thrown, { operation })
+      const failure = describeUserSaveFailure(description, mode, values.username)
       Object.assign(errors, failure.fieldErrors)
       if (failure.alert?.action === 'reload') isOutdated.value = true
       showAlert(failure.alert)
@@ -197,6 +203,7 @@ export function useUserForm(options: { mode: UserFormMode; initial: User | null 
     summaryVersion,
     isSubmitting,
     isOutdated,
+    isScopeUnconfirmed,
     sourceOptions,
     listedIds,
     isSourcesFailed,

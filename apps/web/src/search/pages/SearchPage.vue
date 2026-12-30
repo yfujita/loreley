@@ -21,6 +21,7 @@ import { useIsChatEnabled } from '@/search/queries/chatStatus'
 import { useDocumentPreview } from '@/search/queries/document'
 import { useSearchDocuments } from '@/search/queries/documents'
 import { useSearchSources } from '@/search/queries/sources'
+import { useIsGuestTab } from '@/shared/api/tabUser'
 import { hasNoSources } from '@/shared/lib/sourceFilter'
 import SourceFilter from '@/shared/ui/SourceFilter.vue'
 import UserMenu from '@/shared/ui/UserMenu.vue'
@@ -30,6 +31,7 @@ const { conditions, isSourceLimitNoticeShown, submit, setSources, setPage, repla
 const search = useSearchDocuments(conditions)
 const sources = useSearchSources()
 const isChatEnabled = useIsChatEnabled()
+const isGuest = useIsGuestTab()
 const { pageCorrectionNotice } = useOutOfRangeRedirect({
   conditions,
   settledTotal: search.settledTotal,
@@ -157,6 +159,7 @@ watch(
       :page="conditions.page"
       :has-selection="conditions.sourceIds.length > 0"
       :is-source-unregistered="isSourceUnregistered"
+      :is-guest="isGuest"
       :can-choose-sources="canChooseSources"
       :is-source-limit-notice-shown="isSourceLimitNoticeShown"
       :page-correction-notice="pageCorrectionNotice"
@@ -178,7 +181,7 @@ watch(
     />
 
     <template v-if="view === 'idle'">
-      <NoSourcesState v-if="isSourceUnregistered" />
+      <NoSourcesState v-if="isSourceUnregistered" :is-guest="isGuest" />
       <div v-else class="guide" data-testid="q1-state-idle">
         <p>キーワードを入力して「検索」を押すと、文書の関連箇所・要約・出典を一覧します。</p>
         <p>データソースだけを選ぶと、そのデータソースの文書を更新日の新しい順に一覧します。</p>

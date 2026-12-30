@@ -4,11 +4,14 @@ import { formatCount } from '@/shared/lib/number'
 
 export const ROLE_LABELS: Readonly<Record<Role, string>> = { admin: '管理者', user: '一般' }
 
-export type UserStatus = 'disabled' | 'password_change_required' | 'enabled'
+export type UserStatus =
+  'needs_public_approval' | 'disabled' | 'password_change_required' | 'enabled'
 
 export type UserRow = {
   username: string
   isSelf: boolean
+  /** 組み込みの guest(未ログインの利用者) */
+  isGuest: boolean
   roleLabel: string
   status: UserStatus
   sourceScopeLabel: string
@@ -16,6 +19,7 @@ export type UserRow = {
 }
 
 function statusOf(user: User): UserStatus {
+  if (user.needs_public_approval) return 'needs_public_approval'
   if (!user.enabled) return 'disabled'
   return user.password_change_required ? 'password_change_required' : 'enabled'
 }
@@ -29,7 +33,8 @@ export function toUserRow(user: User, selfUsername: string | null): UserRow {
   return {
     username: user.username,
     isSelf: user.username === selfUsername,
-    roleLabel: ROLE_LABELS[user.role],
+    isGuest: user.is_guest,
+    roleLabel: user.is_guest ? 'ゲスト' : ROLE_LABELS[user.role],
     status: statusOf(user),
     sourceScopeLabel: sourceScopeLabel(user.source_access),
     updatedAt: user.updated_at,
