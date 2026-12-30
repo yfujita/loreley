@@ -4,7 +4,7 @@
 
 Loreley は、社内ドキュメントを巡回して索引を作り、Web UI や AI エージェントから検索できるようにするサービスです。
 
-現在動くのは、ドキュメントの取り込み、管理画面(Admin View)での運用、検索画面(Search View)での検索、AI エージェントからの検索(MCP Server)、質問に回答する画面(Chat View。既定は無効)です。画面と API はログイン(MCP は利用者ごとの API トークン)が必要で、検索できるデータソースは利用者ごとに決めます。
+現在動くのは、ドキュメントの取り込み、管理画面(Admin View)での運用、検索画面(Search View)での検索、AI エージェントからの検索(MCP Server)、質問に回答する画面(Chat View。既定は無効)です。検索画面と Chat は、ログインしなくても使えます(組み込みの利用者 `guest`。[ログインなしで使う](#ログインなしで使うguest))。管理画面はログインが、MCP は利用者ごとの API トークンが必要です。検索できるデータソースは利用者(`guest` を含む)ごとに決めます。
 
 ## Quick Start
 
@@ -63,6 +63,19 @@ docker compose ps
 
 失効の条件、管理者がログインできなくなったときの復旧、バックアップは [deploy/compose/README.md の「認証とユーザー」](deploy/compose/README.md#認証とユーザー) を参照してください。
 
+### ログインなしで使う(guest)
+
+ログインしていない人は、組み込みの利用者 `guest` として、検索と Chat(有効なとき)を使えます。見えるのは `guest` の閲覧範囲の文書だけです。管理画面の「ユーザー」の `guest` で、有効・無効と閲覧範囲を変えます。
+
+> **注意**: 手元(ローカル構成)の新規セットアップでは、`guest` は**有効・すべてのデータソース**です。ログインなしで全部の文書を検索できます。外に公開する前に `LORELEY_PUBLIC_ORIGIN` を必ず設定してください。設定しないまま公開すると、到達できる全員が `guest` の閲覧範囲を読めます。
+
+- 公開構成(`LORELEY_PUBLIC_ORIGIN` を設定)では、管理画面で改めて有効にするまで使えません。その後にローカル構成で `guest` を保存すると、公開の許可は取り消されます。
+- 認証を導入済みの環境を更新したときは、`guest` は無効で作られます。
+- `guest` と Chat の両方を有効にすると、画面を開ける人は誰でも LLM の料金を発生させられます。LLM の提供者側で利用上限を設定してください。
+- 利用者の索引を作り直した後は、`guest` の設定を確かめてください。
+
+詳しい条件と、管理画面に `guest` が出ないときの対処は [deploy/compose/README.md の「ログインなしの利用(guest)」](deploy/compose/README.md#ログインなしの利用guest) を参照してください。
+
 ### Web サイトを取り込む
 
 認証なしでアクセスできる社内の Web サイトも取り込めます(JavaScript の描画は未対応です)。Admin View の「データソースを登録」で種別「Web サイト」を選んで登録します(Admin API でも登録できます)。手順・設定・制約は [apps/crawler/README.md の 11 章](apps/crawler/README.md#11-web-connector) を参照してください。
@@ -71,7 +84,7 @@ docker compose ps
 
 ### 検索画面(Search View)を使う
 
-上の手順で文書を取り込んだあと、ブラウザで <http://127.0.0.1:8090/search/> を開きます(ログインが必要です。検索できるのは、自分の閲覧できるデータソースの文書だけです)。<http://127.0.0.1:8090/> を開いても、検索画面に移ります。
+上の手順で文書を取り込んだあと、ブラウザで <http://127.0.0.1:8090/search/> を開きます(`guest` が無効なら、ログインが必要です。検索できるのは、自分(ログインしていなければ `guest`)の閲覧できるデータソースの文書だけです)。<http://127.0.0.1:8090/> を開いても、検索画面に移ります。
 
 - **検索**: キーワード(100 文字まで)を入力して「検索」を押します。結果は 1 ページに 10 件ずつ表示します。
 - **絞り込み**: 「データソースを選ぶ」で対象を選びます(50 件まで)。キーワードを空にして、データソースだけを指定することもできます。
@@ -101,9 +114,9 @@ Chat は、外部の LLM と MCP Server の Tool を使って、社内文書に�
 **既定では無効です**。有効にするには、`deploy/compose/.env` に接続先(OpenAI の Responses API に対応したもの。動作を保証するのは OpenAI だけ)、API キー、モデル名を設定します。手順は [deploy/compose/README.md の「Chat」](deploy/compose/README.md#chat) を参照してください。有効にする前に、次を確認してください。
 
 - **機密情報が外部に送られます**。質問、会話、LLM が読んだ文書の内容が接続先に送られます。どの文書が送られるかは LLM の選択で決まります(データソースを絞り込んだ質問では、選んだ範囲の中の文書だけです)。
-- **料金がかかります**。制限するのは 1 質問あたりの LLM の呼び出し回数だけで、同時の質問数や総額は制限しません。提供者側の利用上限を設定してください。
+- **料金がかかります**。制限するのは 1 質問あたりの LLM の呼び出し回数だけで、同時の質問数や総額は制限しません。`guest` が有効なら、ログインしていない人の質問でも料金がかかります。提供者側の利用上限を設定してください。
 - **API キーは、`docker inspect` や `docker compose config` の出力にそのまま出ます**。
-- 使うにはログインが必要です。回答に使うのは、質問した利用者が閲覧できる文書だけです。
+- ログインするか、`guest` が有効なら使えます。回答に使うのは、質問した利用者(ログインしていなければ `guest`)が閲覧できる文書だけです。`guest` にも、接続先のホスト名とモデル名が見えます。
 
 画面の使い方と制約は次のとおりです。
 
@@ -147,7 +160,9 @@ docker compose up -d --build    # 起動し直す(CRAWLER_DOCUMENTS_DIR は起�
 
 ホストに公開するのは `web`(`127.0.0.1:8090`)と `mcp`(`127.0.0.1:8003`)だけです。認証のない OpenSearch(9200)と Indexer(8000)は、ホストの 9203・8000 を含めて公開しません。
 
-> **注意**: 認証があるだけでは、ホストの外に公開してよいことにはなりません。公開するには、同じホストの TLS 終端プロキシ、`LORELEY_PUBLIC_ORIGIN` と `LORELEY_INITIAL_ADMIN_PASSWORD` の設定などの条件をすべて満たす必要があります([deploy/compose/README.md の「外部に公開するときの条件」](deploy/compose/README.md#外部に公開するときの条件))。
+> **注意**: `LORELEY_PUBLIC_ORIGIN` を設定せずにホストの外に公開すると、`guest` が有効な間は、到達できる全員がログインなしで `guest` の閲覧範囲を読めます。
+>
+> 認証があるだけでは、ホストの外に公開してよいことにはなりません。公開するには、同じホストの TLS 終端プロキシ、`LORELEY_PUBLIC_ORIGIN` と `LORELEY_INITIAL_ADMIN_PASSWORD` の設定などの条件をすべて満たす必要があります([deploy/compose/README.md の「外部に公開するときの条件」](deploy/compose/README.md#外部に公開するときの条件))。
 
 ## サービス構成
 
@@ -269,7 +284,7 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | `e2e (shard <i>)` | 表の `e2e` | Playwright を `--shard=<i>/4` で実行する。結果の blob を `blob-report-shard-<i>` として保存する(キャンセルされた場合を除き、成否にかかわらず保存する) | 30 |
 | `e2e-report` | `e2e` が必要なとき(`e2e` の成否によらない) | 全シャードの blob を結合して HTML と JSON を作り、件数(成功・失敗・flaky・skipped)と、欠けているシャードを集計する | 10 |
 | `it (<x>)` | 表の `it (<x>)` | `sudo sysctl -w vm.max_map_count=262144` を実行してから、`scripts/run-<x>-integration-test.sh` を実行する | 45 |
-| `admin-real-backend` | 表の `admin-real-backend` | 実バックエンドに接続した Admin View・Chat View のスモークテスト(14 件)。`sysctl`、`apps/web` の `npm ci`、Playwright(Chromium)の準備(`e2e` と同じ手順)をしてから、`scripts/run-admin-real-backend-test.sh` を実行する。成果物 `admin-real-backend-logs` を成否にかかわらず保存する | 45 |
+| `admin-real-backend` | 表の `admin-real-backend` | 実バックエンドに接続した Admin View・Chat View のスモークテスト(15 件)。`sysctl`、`apps/web` の `npm ci`、Playwright(Chromium)の準備(`e2e` と同じ手順)をしてから、`scripts/run-admin-real-backend-test.sh` を実行する。成果物 `admin-real-backend-logs` を成否にかかわらず保存する | 45 |
 | `ci-result` | 常に(`always()`) | 上のすべてのジョブの結果を集約して、合否を判定する(品質ゲート。次の節で説明します) | 5 |
 
 - Python のジョブと IT のジョブは、コンポーネントごとに並列に実行します。E2E は、ファイル単位ではなく、テスト数を基準に全件を 4 つのシャードに分けて、並列に実行します。

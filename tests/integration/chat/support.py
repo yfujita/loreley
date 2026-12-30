@@ -6,7 +6,8 @@ OpenSearch への合成データの書き込み。
 `source_id`・利用者・資格情報だけを消す。
 
 利用者とセッションは、`api` が書くのと同じ形で 2 つの索引に直接書き、そのセッションの Cookie で呼ぶ
-(認証・認可設計書 4 章・14.2)。
+(認証・認可設計書 4 章・14.2)。組み込みの guest は `api` が作るので、設定だけを書き換えて、
+終わりに元へ戻す(書く順で初期状態が変わるため、guest を使うテストは毎回指定する)。
 """
 
 import hashlib
@@ -47,6 +48,7 @@ SOURCE_ID_PREFIX = "it-chat-"
 USERS_INDEX = "loreley-users"
 SESSIONS_INDEX = "loreley-sessions"
 USERNAME_PREFIX = "it-chat-"
+GUEST_USERNAME = "guest"
 # ローカル構成の Cookie の名前。
 SESSION_COOKIE_NAME = "loreley_session"
 # llm-stub/server.py の `LINGER_SECONDS` と揃える。
@@ -87,12 +89,14 @@ def session_headers(token: str) -> dict[str, str]:
 
 @dataclass(frozen=True)
 class ChatUser:
-    """ログイン中の利用者 1 人(セッションの Cookie を持つブラウザ)。"""
+    """ブラウザ 1 つ。`token` はセッションの Cookie の値で、`None` はログインしていない。"""
 
-    token: str
+    token: str | None
 
     @property
     def headers(self) -> dict[str, str]:
+        if self.token is None:
+            return {"Origin": WEB_URL}
         return session_headers(self.token)
 
     @contextmanager
@@ -162,6 +166,20 @@ def error_code(events: Sequence[ReceivedEvent]) -> str:
 def done_data(events: Sequence[ReceivedEvent]) -> dict[str, Any]:
     assert events[-1].name == "done", [(event.name, event.data) for event in events]
     return events[-1].data
+
+
+VISITOR = ChatUser(token=None)
+
+
+def fetch_guest_credential() -> str:
+    """`chat` のコンテナから、いま有効な代理資格情報を受け取る(30 分の間は `chat` と同じ値)。"""
+    script = (
+        "import json, urllib.request\n"
+        "request = urllib.request.Request("
+        "'http://api:8080/internal/auth/v1/guest-credential', method='POST')\n"
+        "print(json.load(urllib.request.urlopen(request, timeout=10))['token'])"
+    )
+    return docker("exec", container_id("chat"), "python", "-c", script)
 
 
 # ---- LLM のスタブの記録 ----
@@ -359,6 +377,33 @@ class SyntheticData:
         self._source_ids: list[str] = []
         self._usernames: list[str] = []
         self._credential_ids: list[str] = []
+        self._initial_guest: dict[str, Any] | None = None
+
+    def set_guest(self, *, enabled: bool, source_ids: Sequence[str] | None = None) -> None:
+        """組み込みの guest の有効と閲覧範囲を書く。`source_ids` が `None` なら、閲覧範囲は全部。"""
+        response = self._http.get(f"/{USERS_INDEX}/_doc/{GUEST_USERNAME}")
+        assert response.status_code == 200, f"api が guest を作っていません: {response.text}"
+        current = response.json()["_source"]
+        assert current.get("builtin") == GUEST_USERNAME, current
+        if self._initial_guest is None:
+            self._initial_guest = current
+        self._write_guest(
+            current
+            | {
+                "enabled": enabled,
+                "source_access_mode": "all" if source_ids is None else "selected",
+                "source_grants": [
+                    {"source_id": source_id, "registration_id": ""}
+                    for source_id in source_ids or []
+                ],
+            }
+        )
+
+    def _write_guest(self, source: dict[str, Any]) -> None:
+        response = self._http.put(
+            f"/{USERS_INDEX}/_doc/{GUEST_USERNAME}", params={"refresh": "true"}, json=source
+        )
+        assert response.status_code == 200, response.text
 
     def create_user(
         self, *, source_ids: Sequence[str] | None = None, password_change_required: bool = False
@@ -409,6 +454,7 @@ class SyntheticData:
 
     def delete_session(self, user: ChatUser) -> None:
         """ログアウトと同じく、セッションの文書を消す。"""
+        assert user.token is not None
         credential_id = credential_id_of(user.token)
         response = self._http.delete(
             f"/{SESSIONS_INDEX}/_doc/{credential_id}", params={"refresh": "true"}
@@ -458,6 +504,8 @@ class SyntheticData:
 
     def cleanup(self) -> None:
         try:
+            if self._initial_guest is not None:
+                self._write_guest(self._initial_guest)
             for source_id in self._source_ids:
                 response = self._http.post(
                     f"/{SEARCH_INDEX}/_delete_by_query",

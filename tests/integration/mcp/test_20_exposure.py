@@ -1,5 +1,6 @@
 """公開範囲と入口の認証: publish は `mcp` の 127.0.0.1 だけで(OpenSearch はテストの上書きが足したもの)、
 そこから Admin API・Search API に届かない。`/healthz` 以外は Bearer が要り、不正な Origin・Host は拒否する。
+組み込みの guest が有効でも、`mcp` は匿名で使えない。
 """
 
 import httpx2
@@ -9,8 +10,10 @@ from support import (
     MCP_ENDPOINT,
     MCP_URL,
     McpUser,
+    SyntheticData,
     bearer_headers,
     error_text,
+    fetch_anonymous_status_of_search_api,
     generate_api_token,
     published_ports,
 )
@@ -79,6 +82,19 @@ def test_every_path_but_healthz_requires_a_bearer_token(path: str, headers: dict
     response = httpx2.post(
         f"{MCP_URL}{path}", json=LIST_TOOLS_REQUEST, headers=ACCEPT | headers, trust_env=False
     )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_an_enabled_guest_does_not_open_mcp_to_anonymous_clients(
+    synthetic_data: SyntheticData, user: McpUser
+) -> None:
+    synthetic_data.enable_guest()
+    # `api` の側では、資格情報なしの検索が通る状態になっている。
+    assert fetch_anonymous_status_of_search_api() == 200
+
+    response = httpx2.post(MCP_ENDPOINT, json=LIST_TOOLS_REQUEST, headers=ACCEPT, trust_env=False)
 
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"

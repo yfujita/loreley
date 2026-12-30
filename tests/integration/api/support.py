@@ -1492,7 +1492,40 @@ class ComposeControl:
     触れない。
     テストは、止める区間を `stopped`(with 文)で囲む。区間を抜けるとき(テストの失敗を含む)に、
     必ず `start` して、healthy に戻るのを上限つきで確認する。
+    ほかに行うのは、`api` の作り直し(`recreated_api`)と `opensearch-init` の再実行だけ。
     """
+
+    @contextmanager
+    def recreated_api(self, env: dict[str, str]) -> Iterator[None]:
+        """compose の変数を `env` にして `api` を作り直した状態の区間。抜けるときに元へ戻す。"""
+        try:
+            self._recreate_api(env)
+            yield
+        finally:
+            self._recreate_api({})
+
+    def run_opensearch_init(self) -> None:
+        """索引の初期化をもう一度実行する(版を上げて `up -d` したときと同じ)。"""
+        self._run_compose(["run", "--rm", "--no-deps", "-T", "opensearch-init"], {})
+
+    def _recreate_api(self, env: dict[str, str]) -> None:
+        self._run_compose(["up", "-d", "--no-deps", "--force-recreate", "api"], env)
+        self.wait_all_healthy(("api",))
+
+    def _run_compose(self, arguments: list[str], env: dict[str, str]) -> None:
+        result = subprocess.run(
+            [*_compose_base_command(), *arguments],
+            cwd=REPOSITORY_ROOT,
+            env=self._environment() | env,
+            capture_output=True,
+            text=True,
+            timeout=COMPOSE_COMMAND_TIMEOUT_SECONDS,
+            check=False,
+        )
+        assert result.returncode == 0, (
+            f"docker compose {' '.join(arguments)} failed ({result.returncode}): "
+            f"{result.stderr[-500:]}"
+        )
 
     @contextmanager
     def stopped(self, service: str) -> Iterator[None]:

@@ -42,7 +42,7 @@ Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`d
 リポジトリのルートで、スクリプトを実行する。スタックの起動、起動の待機、pytest、後始末(`down -v` と `data/` の削除)までを行う。
 
 ```sh
-scripts/run-api-integration-test.sh                  # 全件(187 テスト。Admin 41 + Search 61 + 基盤の確認 85。5 MiB 級・実測の 19 テストは既定で skip)
+scripts/run-api-integration-test.sh                  # 全件(296 テスト。うち 5 MiB 級・実測の 19 テストは既定で skip)
 scripts/run-api-integration-test.sh --keep           # 終了後もスタックと data/ を残す(デバッグ用)
 scripts/run-api-integration-test.sh -k test_30       # 1 ファイルだけ(ファイル名の語で絞る)
 scripts/run-api-integration-test.sh -k "test_30 or test_40"   # 複数ファイル
@@ -204,6 +204,19 @@ SEP-01 は `GET /api/search/v1/documents`、SEP-02 は `GET /api/search/v1/docum
 | SIT-94 | SEP-01 | 最大長(NFC 後 100 コードポイント)の `q`(異なる漢字 100 字・`㍿` 100 個・結合文字つきの漢字 50 組・空白区切りの 1 文字の語 50 個・絵文字 100 個)が 200 で、それを本文に含む文書が当たる。既知の制限の `ﷺ` 100 個は、含む文書があるとき 503 `unavailable`。101 コードポイントは 400(`q`・`range`)。所要時間を `[observed]` |
 | SIT-95 | SEP-01 | SAA-U-8: api に直接送った長い URL(`source_ids` 50 件 × 256 文字、未知のパラメータ名を 8・20・60 KiB)の挙動を `[observed]`(assertion は HTTP の応答があり 500 でない) |
 
+### 認証と guest のシナリオ(AIT。ファイル名の番号と同じ)
+
+| ID | ファイル | 確かめること |
+| --- | --- | --- |
+| AIT-02 | `test_02_initial_admin.py` | 初期管理者と、初回のパスワード変更 |
+| AIT-03 | `test_03_guest_setup.py` | ローカル構成の新規セットアップで guest が有効になること、再起動で設定を上書きしないこと、前の版の索引にマッピングが足されて無効の guest ができること |
+| AIT-75 | `test_75_auth.py` | ログイン・セッション・API トークン |
+| AIT-76 | `test_76_search_authorization.py` | 利用者と guest の閲覧範囲が検索に効くこと |
+| AIT-77 | `test_77_guest.py` | 資格情報の「なし」と「不正」、guest ができないこと、代理資格情報と、その発行口に `web` から届かないこと |
+| AIT-88 | `test_88_web_auth.py` | `web` の View の認証(guest の有効・無効) |
+| AIT-89 | `test_89_public_config.py` | 公開構成への切り替えと、guest の公開の許可 |
+| AIT-95 | `test_95_auth_indices.py` | 認証の索引がないときの扱い |
+
 ### 日本語の全文検索のシナリオ(SIT-120〜128。`test_81_search_japanese.py`)
 
 確認ケースの正本は `search-api-architecture-v0.3.md` 13.3。文書は `test_80_search.py` と同じく合成文書を書く。
@@ -310,10 +323,10 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 
 障害系は、実コンテナを止めるため、次の制限をかけている(`support.py` の `ComposeControl`)。Search の 3 エンドポイントの確認は、この停止区間に足しただけで、停止・起動の周回は増やしていない。
 
-- 操作できるのは、プロジェクト `loreley-it` と compose ファイル 2 つ(定数で固定)に対する **`stop`・`start` だけ**。引数リストで `docker compose` を実行し、shell は使わない。`subprocess` にはタイムアウトを付ける
-- 止めてよいサービスは**許可リスト `crawler`・`indexer`・`opensearch`・`web` だけ**。`api`・`opensearch-init` や他のプロジェクトのコンテナは、docker を呼ぶ前に `ValueError` になる
+- 操作できるのは、プロジェクト `loreley-it` と compose ファイル 2 つ(定数で固定)に対する **`stop`・`start`** と、guest の確認(AIT-03・89)で使う **`api` の作り直し(`recreated_api`。抜けるときに元の環境変数で作り直す)・`opensearch-init` の再実行**だけ。引数リストで `docker compose` を実行し、shell は使わない。`subprocess` にはタイムアウトを付ける
+- 止めてよいサービスは**許可リスト `api`・`crawler`・`indexer`・`opensearch`・`web` だけ**。`opensearch-init` や他のプロジェクトのコンテナは、docker を呼ぶ前に `ValueError` になる
 - 止める区間は `compose_control.stopped(...)`。テストが途中で失敗しても、区間を抜けるときに `finally` で必ず `start` し、healthy になるまで待つ(上限 300 秒。OpenSearch の停止後は opensearch・indexer・crawler・api の 4 つ。`web` の停止後は web)。復旧に失敗したときは例外にする
-- `LORELEY_IT_ALLOW_COMPOSE_CONTROL=1` がないと、4 テストとも skip する(pytest を直接実行したときに、意図せずコンテナを止めないため)。スクリプトが渡す
+- `LORELEY_IT_ALLOW_COMPOSE_CONTROL=1` がないと、コンテナを操作するテストは skip する(pytest を直接実行したときに、意図せずコンテナを止めないため)。スクリプトが渡す
 
 ## `data/` と後始末
 

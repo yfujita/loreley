@@ -8,7 +8,7 @@ Loreley。以下は、共通ワークフロー(agent-dev-workflow)を補う、�
 
 ## アーキテクチャ
 
-MVPは単一ホスト・単一Crawler・単一Indexer・直列実行を前提とする(将来キュー化・複数化を見据えた疎結合構成)。全 View・全 API はログインが必須(ブラウザは Cookie のセッション、MCP クライアントは利用者ごとの API トークン)。
+MVPは単一ホスト・単一Crawler・単一Indexer・直列実行を前提とする(将来キュー化・複数化を見据えた疎結合構成)。認証は、ブラウザが Cookie のセッション、MCP クライアントが利用者ごとの API トークン。Admin View・Admin API はログインが必須。Search View・Chat View と検索・Chat の API は、組み込みの利用者 `guest` が有効ならログインなしでも使える(閲覧範囲は `guest` の設定)。
 
 - **Crawler**(`crawler`): 社内ドキュメントソースを巡回して原本を取得する。ジョブ・ロック・リースの管理、Indexerへの開始・終了通知を行う
 - **Indexer**(`indexer`): 抽出・正規化・要約生成を行い、検索インデックスとStore層に登録する。削除の判断・実行(Deletion Manager)も担当する唯一のコンポーネント

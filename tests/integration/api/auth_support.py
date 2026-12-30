@@ -13,7 +13,8 @@ import hashlib
 import json
 import os
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,11 @@ USERS_INDEX = os.environ.get("LORELEY_USERS_INDEX_NAME", "loreley-users")
 SESSIONS_INDEX = os.environ.get("LORELEY_SESSIONS_INDEX_NAME", "loreley-sessions")
 # ローカル構成の Cookie の名前(公開構成は `__Host-` がつく)。
 SESSION_COOKIE_NAME = "loreley_session"
+PUBLIC_SESSION_COOKIE_NAME = f"__Host-{SESSION_COOKIE_NAME}"
+# 組み込みの guest。テストの環境はローカル構成の新規セットアップなので、
+# 有効・全データソースで始まる。
+GUEST_USERNAME = "guest"
+GUEST_MARK_HEADER = "X-Loreley-Guest"
 
 ADMIN_USERNAME = "admin"
 INITIAL_ADMIN_PASSWORD = "admin"
@@ -109,6 +115,27 @@ def fetch(path: str, headers: dict[str, str] | None = None) -> httpx.Response:
 
 def fetch_me(headers: dict[str, str]) -> httpx.Response:
     return fetch(f"{AUTH_API_PREFIX}/me", headers)
+
+
+def web_get(path: str, token: str | None = None) -> httpx.Response:
+    """`web` への GET(リダイレクトは追わない)。`token` がなければ未ログイン。"""
+    headers = None if token is None else cookie_headers(token, base_url=WEB_URL)
+    return httpx.get(f"{WEB_URL}{path}", headers=headers, timeout=HTTP_TIMEOUT_SECONDS)
+
+
+@dataclass(frozen=True)
+class Visitor:
+    """ログインしていない利用者(資格情報を送らない)。"""
+
+    def get(self, path: str) -> httpx.Response:
+        return fetch(path)
+
+    def search(self, params: Sequence[tuple[str, str]] = ()) -> httpx.Response:
+        return httpx.get(
+            f"{ADMIN_API_URL}{SEARCH_API_PREFIX}/documents",
+            params=list(params),
+            timeout=HTTP_TIMEOUT_SECONDS,
+        )
 
 
 @dataclass(frozen=True)
@@ -220,6 +247,20 @@ class UserAdmin:
         )
         return dict(expect_json(response, 200))
 
+    @contextmanager
+    def configured_guest(self, **changes: Any) -> Iterator[None]:
+        """組み込みの guest の設定を区間の間だけ `changes` にする。抜けるときに元へ戻す。"""
+        before = self.get(GUEST_USERNAME)
+        self.update(GUEST_USERNAME, **changes)
+        try:
+            yield
+        finally:
+            self.update(
+                GUEST_USERNAME,
+                enabled=before["enabled"],
+                source_access=before["source_access"],
+            )
+
     def reset_password(self, username: str) -> None:
         response = httpx.put(
             f"{ADMIN_API_URL}{ADMIN_API_PREFIX}/users/{username}/password",
@@ -329,6 +370,30 @@ class AuthIndices:
         )
         assert response.status_code == 200, response.text[:300]
 
+    def seq_no(self, index: str, record_id: str) -> int:
+        response = self._http.get(f"/{index}/_doc/{record_id}")
+        response.raise_for_status()
+        return int(response.json()["_seq_no"])
+
+    def mapping_properties(self, index: str) -> dict[str, Any]:
+        response = self._http.get(f"/{index}/_mapping")
+        response.raise_for_status()
+        return dict(response.json()[index]["mappings"]["properties"])
+
+    def put(self, index: str, record_id: str, source: dict[str, Any]) -> None:
+        self._http.put(
+            f"/{index}/_doc/{record_id}", params={"refresh": "true"}, json=source
+        ).raise_for_status()
+
+    def delete(self, index: str, record_id: str) -> None:
+        self._http.delete(
+            f"/{index}/_doc/{record_id}", params={"refresh": "true"}
+        ).raise_for_status()
+
+    def create_index(self, index: str, definition: dict[str, Any]) -> None:
+        response = self._http.put(f"/{index}", json=definition)
+        assert response.status_code == 200, response.text[:300]
+
     def try_write(self, index: str, record_id: str) -> httpx.Response:
         """索引の自動作成が禁止されていることの確認用(索引がない状態で呼ぶ)。"""
         return self._http.put(f"/{index}/_doc/{record_id}", json={"username": record_id})
@@ -339,16 +404,6 @@ class AuthIndices:
     def restore(self, index: str, schema_file: str, documents: dict[str, dict[str, Any]]) -> None:
         """消した索引を、`opensearch-init` と同じスキーマで作り直し、文書を戻す。"""
         if not self.exists(index):
-            response = self._http.put(
-                f"/{index}",
-                content=schema_of(schema_file).read_bytes(),
-                headers={"Content-Type": "application/json"},
-            )
-            assert response.status_code == 200, response.text[:300]
+            self.create_index(index, json.loads(schema_of(schema_file).read_text()))
         for record_id, source in documents.items():
-            self._http.put(
-                f"/{index}/_doc/{record_id}",
-                params={"refresh": "true"},
-                content=json.dumps(source),
-                headers={"Content-Type": "application/json"},
-            ).raise_for_status()
+            self.put(index, record_id, source)

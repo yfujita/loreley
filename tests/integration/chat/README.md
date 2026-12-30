@@ -45,6 +45,8 @@ docker compose -p loreley-it -f deploy/compose/compose.yaml \
 | `test_15_source_scope.py` | `source_ids` で選んだデータソースだけが検索・出典の対象になること、未登録の ID で全件に広がらないこと、範囲の外の文書を読もうとしても本文と題名が LLM に届かないこと、不正な `source_ids` の 400 |
 | `test_20_failures.py` | `mcp`・`api`・LLM の停止、`mcp` の回数の制限、LLM の無応答の切断・途中切断・途中のエラー、API キーが応答・状態・ログに出ないこと |
 | `test_30_cancel.py` | LLM の応答待ち・Tool の実行中・回答の配信中の中止と、直後の質問の成功 |
+| `test_40_auth.py` | 利用者の閲覧範囲が回答に効くこと、使えないセッション(と guest が無効なときの未ログイン)の要求が LLM に届かないこと、回答中の失効 |
+| `test_45_guest.py` | ログインしていない人(組み込みの guest)の回答と出典、guest の閲覧範囲の外が出ないこと、回答中の guest の無効化、代理資格情報が応答・ログ・LLM に出ないこと、`mcp` の回数の枠を共有するときの出方(`[observed]` の行に記録) |
 | `test_80_availability.py` | 2 MiB を超える要求の 413、モデルを変えた後の 409、無効時と `chat` 停止時に検索が動くこと |
 
 LLM が黙ったままになる場合の期限(300 秒)は、時間がかかるので単体テストで確かめる。
@@ -54,5 +56,6 @@ LLM が黙ったままになる場合の期限(300 秒)は、時間がかかる�
 - **LLM の応答の筋書きは、質問の目印 `[stub:名前]` で選ぶ**。一覧はスタブの冒頭にある。
 - **スタブの記録は、テストの前の件数より後ろを読む**(`stub_records_since`)。テストは直列に実行する前提。
 - **`mcp` の回数の制限(毎秒 2 回・連続 10 回)はプロセス全体で効く**。テストの間は自動で待つが、1 つのテストで続けて何度も質問するときは間隔を考える。
+- **guest の状態に依存するテストは、`SyntheticData.set_guest` で毎回指定する**。このスタックの guest の初期状態は有効・全データソース。`cleanup` が元の設定に戻す。
 - **合成データは `SyntheticData` で書く**。自分が作った `it-chat-` で始まるデータソースの分だけを消す。
 - CI はこのディレクトリの lint を実行しない。変えたら `tests/integration/chat` で `uv run ruff check` と `uv run ruff format --check` を実行する。`llm-stub` は `uv run ruff check ../llm-stub` と `uv run ruff format --check ../llm-stub` で確かめる。

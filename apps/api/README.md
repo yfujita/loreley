@@ -22,10 +22,12 @@
 | --- | --- |
 | Auth API | エンドポイントごと(ログインは認証なし) |
 | Admin API | セッション(Cookie)の `admin` ロール。API トークン(Bearer)は受けない |
-| Search API | セッションか API トークン。結果は利用者の閲覧範囲に絞る(`selected` の利用者には `score` を返さない) |
+| Search API | セッションか API トークン。資格情報がない要求は、guest が有効なら guest として扱う。結果は利用者の閲覧範囲に絞る(`selected` の利用者には `score` を返さない) |
 
 - 初回の変更が済んでいない利用者は、パスワードの変更とログアウトしかできない。初期管理者の作成が済むまで、3 つの API は 503(`setup_incomplete`)
 - 書き込み(`POST`・`PUT`・`PATCH`・`DELETE`)を Cookie で行うときは、`Origin` が必須。ローカル構成(`PUBLIC_ORIGIN` が空)は `http://{Host}` でホストがループバックのとき、公開構成は `PUBLIC_ORIGIN` と一致するときだけ通る(違えば 403 `origin_not_allowed`)
+- **組み込みの guest**: 資格情報の「なし」(いまの構成の名前の Cookie も Bearer もない)だけを guest にする。空・不正・期限切れの資格情報は 401 のまま。guest はロールが `user` で、検索・本文・データソース一覧・`me` だけに使える。認可を通った Search API の応答には `X-Loreley-Guest`(`1`=guest、`0`=ログイン中)を付ける
+- `/internal/` は `chat` 向けの内部の口で、認証も Origin の検査もない。`web` は中継しない。`api` を直接 publish するときは、この口も届く
 - **既定は localhost のみ**。待ち受けの既定は `127.0.0.1`。compose では `api` をホストに公開せず、入口は `web`(`/api/`)だけ。**認証があるだけでは外部に公開しない**(TLS を持たない。条件は上のリンク先)
 - `api` を直接 publish して使うときも、初期パスワードのままにしない
 - `admin` ロールの利用者は、データソースの削除や `force_delete=true` でのクロール起動などの破壊的な操作ができる。`connector_config.root` には Crawler のコンテナから見える任意のパスを指定できるので、`admin` は信頼できる人に限る
@@ -43,10 +45,16 @@
 | メソッドとパス | 用途 |
 | --- | --- |
 | `POST /login`・`POST /logout` | ログイン(Cookie を発行)・ログアウト |
-| `GET /me` | ログイン中の利用者 |
+| `GET /me` | ログイン中の利用者(資格情報がなく guest が有効なら guest。`is_guest` で区別する) |
 | `PUT /password` | 本人のパスワード変更(ほかのセッションと全 API トークンは無効になる) |
 | `GET /tokens`・`POST /tokens`・`DELETE /tokens/{token_id}` | API トークンの一覧・発行・削除 |
 | `GET /verify?view=user\|admin` | `web`(Nginx)の View の判定用(204・401・403) |
+
+### 内部の口
+
+| メソッドとパス | 用途 |
+| --- | --- |
+| `POST /internal/auth/v1/guest-credential` | `chat` 向け。guest の代理資格情報(`token`・`expires_at`。検索の Bearer にだけ使える。60 分。メモリにだけ持つ)を返す。guest が無効なら 401 |
 
 ### Admin API
 

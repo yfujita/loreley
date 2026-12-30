@@ -35,7 +35,12 @@ def test_the_initial_admin_can_do_nothing_until_the_password_is_changed(
     if state is None:
         pytest.skip("パスワードを変更済みのスタック(--keep の再実行)では観測できない")
 
-    assert state.me == {"username": "admin", "role": "admin", "password_change_required": True}
+    assert state.me == {
+        "username": "admin",
+        "role": "admin",
+        "password_change_required": True,
+        "is_guest": False,
+    }
     expect_error(state.admin_api, 403, "password_change_required")
     expect_error(state.search_api, 403, "password_change_required")
     for path, response in state.views.items():

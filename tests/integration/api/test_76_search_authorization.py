@@ -4,6 +4,7 @@
     実 OpenSearch の検索で、閲覧範囲と要求の `source_ids` の積集合だけが返ること、範囲外の文書が本文の
     取得・データソースの一覧にも出ないこと、権限の変更が再索引なしで効くことを確かめる。
     クエリのフィルターが実際の索引に効くことは、単体テストでは確認できない。
+    ログインしていない利用者には、組み込みの guest の閲覧範囲が同じように効くことも確かめる。
 
 扱うシナリオ: AIT-76
 """
@@ -11,10 +12,17 @@
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 
-from auth_support import UserAdmin, UserSession, selected_sources
+from auth_support import (
+    ALL_SOURCES,
+    UserAdmin,
+    UserSession,
+    Visitor,
+    selected_sources,
+)
 from support import (
     SEARCH_API_PREFIX,
     AdminApi,
@@ -77,13 +85,17 @@ def users(user_admin: UserAdmin, corpus: Corpus) -> dict[str, UserSession]:
     }
 
 
-def search(user: UserSession, source_ids: list[str] | None = None) -> dict:
+def search(user: UserSession | Visitor, source_ids: list[str] | None = None) -> dict:
     params = [("q", MARKER)] + [("source_ids", source_id) for source_id in source_ids or []]
     return dict(expect_json(user.search(params), 200))
 
 
 def found_sources(body: dict) -> set[str]:
     return {item["source_id"] for item in body["items"]}
+
+
+def guest_access_of(corpus: Corpus, labels: tuple[str, ...] | None) -> dict[str, Any]:
+    return ALL_SOURCES if labels is None else selected_sources(corpus.source_ids(labels))
 
 
 @pytest.mark.parametrize(
@@ -175,3 +187,64 @@ def test_a_permission_change_applies_without_reindexing(
     user_admin.update(user.username, source_access=selected_sources([corpus.south_id]))
 
     assert found_sources(search(user)) == {corpus.south_id}
+
+
+# ---- 組み込みの guest(ログインしていない利用者) ----
+
+
+@pytest.mark.parametrize(
+    ("granted", "expected"),
+    [(None, ("north", "south")), (("north",), ("north",)), ((), ())],
+    ids=["all", "selected", "empty"],
+)
+def test_a_visitor_reads_only_the_sources_permitted_to_the_guest(
+    corpus: Corpus,
+    user_admin: UserAdmin,
+    granted: tuple[str, ...] | None,
+    expected: tuple[str, ...],
+) -> None:
+    """検索・件数・一覧・ID 指定の取得のすべてに、guest の閲覧範囲が効く。"""
+    visitor = Visitor()
+    documents = {"north": corpus.north_document_id, "south": corpus.south_document_id}
+    corpus_sources = {corpus.north_id, corpus.south_id}
+
+    with user_admin.configured_guest(source_access=guest_access_of(corpus, granted)):
+        body = search(visitor)
+        listed = expect_json(visitor.get(f"{SEARCH_API_PREFIX}/sources"), 200)["items"]
+        fetched = {
+            label: visitor.get(f"{SEARCH_API_PREFIX}/documents/{document_id}").status_code
+            for label, document_id in documents.items()
+        }
+
+    assert found_sources(body) == set(corpus.source_ids(expected))
+    assert body["total"] == len(expected)
+    listed_ids = {item["source_id"] for item in listed}
+    assert listed_ids & corpus_sources == set(corpus.source_ids(expected))
+    if granted is not None:
+        assert listed_ids == set(corpus.source_ids(expected))
+    assert fetched == {label: 200 if label in expected else 404 for label in documents}
+
+
+def test_narrowing_and_disabling_the_guest_apply_from_the_next_request(
+    corpus: Corpus, user_admin: UserAdmin
+) -> None:
+    visitor = Visitor()
+    with user_admin.configured_guest(source_access=selected_sources([corpus.north_id])):
+        assert found_sources(search(visitor)) == {corpus.north_id}
+
+        user_admin.update("guest", source_access=selected_sources([corpus.south_id]))
+
+        assert found_sources(search(visitor)) == {corpus.south_id}
+
+        user_admin.update("guest", enabled=False)
+
+        expect_error(visitor.search([("q", MARKER)]), 401, "unauthenticated")
+
+
+@pytest.mark.parametrize(("user", "expected"), [("north", ("north",)), ("none", ())])
+def test_a_logged_in_user_does_not_get_the_sources_of_the_guest(
+    corpus: Corpus, users: dict[str, UserSession], user: str, expected: tuple[str, ...]
+) -> None:
+    assert found_sources(search(Visitor())) == {corpus.north_id, corpus.south_id}
+
+    assert found_sources(search(users[user])) == set(corpus.source_ids(expected))

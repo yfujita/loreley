@@ -20,10 +20,10 @@ OpenSearch・Indexer・Crawler・api・web・mcp・chat を起動する compose 
 | `opensearch-init` | インデックス(`loreley-documents-000001` とエイリアス `loreley-documents`、`loreley-deletions`、`loreley-jobs`、`loreley-sources`、`loreley-users`、`loreley-sessions`)を作る使い捨てコンテナ。冪等。作成後は終了する | なし |
 | `indexer` | `apps/indexer` をビルドして起動。`opensearch` が healthy で、`opensearch-init` が正常終了してから起動する。認証がない | なし |
 | `crawler` | `apps/crawler` をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了、`indexer` が healthy になってから起動する。検索対象のディレクトリを `:ro` で mount する(後述の「`crawler` サービス」) | なし(設計書どおり。結合テストの上書き `tests/integration/crawler/compose.test.yaml` だけが `127.0.0.1:8001` に publish する。後述「ループバックのみ公開する理由」) |
-| `api` | `apps/api`(Admin API)をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了してから起動する。`crawler`・`indexer`・`web` は待たない(後述の「`api` サービス」)。ログインか API トークンが要る | なし(内部ネットワークの `api:8080` だけ。`web` が `/api/` で中継する。結合テストの上書き `tests/integration/api/compose.test.yaml` だけが `127.0.0.1:8080` に publish する) |
-| `web` | `apps/web` をビルドして起動(Nginx。Search View(`/search/`)・Chat View(`/chat/`)・Admin View(`/admin/`)の静的配信と、`/api/` の `api`・`chat` への中継)。`api` が healthy になってから起動する(後述の「`web` サービス」)。View と `/api/` はログインが要る(`/account/` と `/healthz` を除く) | `127.0.0.1:8090`(コンテナ内は 80 固定) |
+| `api` | `apps/api`(Admin API)をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了してから起動する。`crawler`・`indexer`・`web` は待たない(後述の「`api` サービス」)。管理の API はログインが要り、検索の API は API トークンか、ログイン(guest が有効なら不要)で使う | なし(内部ネットワークの `api:8080` だけ。`web` が `/api/` で中継する。結合テストの上書き `tests/integration/api/compose.test.yaml` だけが `127.0.0.1:8080` に publish する) |
+| `web` | `apps/web` をビルドして起動(Nginx。Search View(`/search/`)・Chat View(`/chat/`)・Admin View(`/admin/`)の静的配信と、`/api/` の `api`・`chat` への中継)。`api` が healthy になってから起動する(後述の「`web` サービス」)。`/admin/` はログインが要り、`/search/`・`/chat/` は guest が有効ならログインなしで使える(「[ログインなしの利用(guest)](#ログインなしの利用guest)」) | `127.0.0.1:8090`(コンテナ内は 80 固定) |
 | `mcp` | `apps/mcp` をビルドして起動(AI エージェント向けの MCP Server。Search API を呼ぶ読み取り専用)。`api` が healthy になってから起動する(後述の「`mcp` サービス」)。API トークンが要る | `127.0.0.1:8003`(コンテナ内は 8003 固定) |
-| `chat` | `apps/chat` をビルドして起動(Chat API。社内文書についての質問に、外部の LLM と `mcp` の Tool を使って回答する。既定は無効)。`mcp` が healthy になってから起動する(後述の「Chat」)。ログインが要る | なし(`web` が `/api/chat/` で中継する) |
+| `chat` | `apps/chat` をビルドして起動(Chat API。社内文書についての質問に、外部の LLM と `mcp` の Tool を使って回答する。既定は無効)。`mcp` が healthy になってから起動する(後述の「Chat」)。ログインするか、guest が有効なら使える | なし(`web` が `/api/chat/` で中継する) |
 
 スキーマ、init スクリプト、`opensearch` の Dockerfile は `infra/opensearch/` にある。
 
@@ -94,11 +94,11 @@ cp .env.example .env
 
 ## 認証とユーザー
 
-すべての View と API はログインか API トークンが要る(設計は [auth-design-v0.1.md](../../docs/v0.x/system-design/auth/auth-design-v0.1.md))。
+管理画面と管理の API はログインが要る。検索と Chat は、組み込みの利用者 `guest` が有効ならログインなしでも使える(設計は [auth-design-v0.1.md](../../docs/v0.x/system-design/auth/auth-design-v0.1.md) と、guest の追補 [auth-design-v0.2.md](../../docs/v0.x/system-design/auth/auth-design-v0.2.md))。
 
 | 使う側 | 認証の方法 |
 | --- | --- |
-| ブラウザ(Search View・Chat View・Admin View) | `/account/login` でログインする(Cookie のセッション。発行から 12 時間で、延長しない) |
+| ブラウザ(Search View・Chat View・Admin View) | `/account/login` でログインする(Cookie のセッション。発行から 12 時間で、延長しない)。Search View と Chat View は、guest が有効ならログインしなくても使える |
 | MCP クライアント | 利用者ごとの API トークン(`Authorization: Bearer lrly_…`) |
 
 利用者のロールは 2 つで、`admin` は Admin View と Admin API を使え、`user` は検索・Chat・MCP だけを使える。検索できるデータソースは、ロールとは別に利用者ごとに決める(「すべて」か、選んだもの。新しい利用者は、選ばなければ何も見えない)。管理者も、検索では自分の閲覧範囲に従う。削除したデータソースを同じ ID で登録し直すと、利用者に付いていたそのデータソースの権限は外れる。
@@ -113,6 +113,45 @@ cp .env.example .env
 - **ほかの利用者**: Admin View の「ユーザー」で、ユーザー名・仮パスワード・ロール・閲覧範囲を指定して登録する。仮パスワードは本人に伝える(初回ログインで変更が必須)。利用者は削除できない(無効にする)
 - **失効**: 利用者の無効化・仮パスワードの設定・本人のパスワード変更で、その利用者のログイン中の画面と **API トークンがすべて**無効になる。ロールと閲覧範囲の変更は、次の操作から反映する(再ログインは不要)
 - **ログインの制限**: 同じユーザー名で 5 回続けて失敗すると、60 秒間拒否する(429)
+
+### ログインなしの利用(guest)
+
+ログインしていない利用者は、組み込みの利用者 `guest` として扱う。guest ができるのは、検索、本文の表示、データソースの一覧、Chat(有効なとき)だけで、見えるのは guest の閲覧範囲の文書だけである。管理画面、パスワード、API トークン、パスワードでのログインは使えない。MCP は guest が有効でも API トークンが要る。
+
+**最初の状態**は、環境によって違う。`api` が起動時に guest を作り、作った後は再起動しても上書きしない。
+
+| 環境 | guest | 閲覧範囲 |
+| --- | --- | --- |
+| ローカル構成の新規セットアップ | **有効** | **すべてのデータソース** |
+| 公開構成の新規セットアップ | 無効 | なし |
+| 認証を導入済みの環境の更新 | 無効 | なし |
+
+> **注意**: ローカル構成の新規セットアップでは、**ログインなしで全部の文書を検索できる**。外に公開する前に、`LORELEY_PUBLIC_ORIGIN` を必ず設定する。設定しないまま公開すると、到達できる全員が guest の閲覧範囲を読める(「[外部に公開するときの条件](#外部に公開するときの条件)」)。
+
+- **変更**: Admin View の「ユーザー」の `guest` で、有効・無効と閲覧範囲を変える。次の要求から反映する(再索引は要らない)。無効にすると、`/search/`・`/chat/` はログイン画面に移る。環境変数での設定はない
+- **公開構成で使うには、管理画面で改めて有効にする**。ローカル構成で有効にしていても、公開構成では無効として扱う(保存した内容は変えない)。公開構成で有効にした後に、ローカル構成で guest を保存すると(閲覧範囲だけの変更でも)、公開の許可は取り消され、公開構成に戻したときに改めて有効にする必要がある
+- **Chat の料金**: guest と Chat の両方を有効にすると、**画面を開ける人は誰でも LLM の料金を発生させられる**。guest だけの上限はないので、LLM の提供者側で利用上限を設定する。LLM の接続先のホスト名とモデル名も guest に見える。Chat は既定で無効
+- **Chat の検索の回数制限**: guest の Chat が使う `mcp` の回数の制限(毎秒 2 回・連続 10 回)は、guest 全員で 1 つの枠を共有する。混み合うと、ほかの guest の検索が一時的に失敗する
+- **利用者の索引(`loreley-users`)を作り直した後は、guest の設定を確かめる**。ローカル構成では、有効・すべてのデータソースに戻る
+
+#### 管理画面のユーザー一覧に guest が出ないとき
+
+`docker compose logs api` を確認する。guest が使えない間も、ログインした利用者は影響を受けない。
+
+- **マッピングが古い**(版を上げた後に `opensearch-init` が動いていない): `docker compose up -d` の後に `docker compose restart api`
+- **guest の文書が壊れている**: 下の手順の 2〜5
+- **同じ名前の一般の利用者がいる**(`the built-in guest cannot be set up` の WARNING が起動ごとに 1 回出る): その利用者は変更も流用もしない。ログインなしの利用を使いたいときは、次の手順で置き換える。元の利用者のセッションと API トークンは使えなくなる
+
+  1. 本人用の別名の利用者を、管理画面で作る。ロールと閲覧範囲を写す。API トークンは本人が発行し直す
+  2. `docker compose stop api`
+  3. `guest` の文書を消す(索引名 `LORELEY_USERS_INDEX_NAME` を変えているときは、その名前にする)
+
+     ```sh
+     docker compose exec opensearch curl -X DELETE http://localhost:9200/loreley-users/_doc/guest
+     ```
+
+  4. `docker compose up -d api`(無効の guest ができる)
+  5. 管理画面で閲覧範囲を選び、有効にする
 
 ### MCP の API トークン
 
@@ -139,7 +178,13 @@ cp .env.example .env
 
 **TLS プロキシを含むこの構成は、このリポジトリでは実機で検証していない**。
 
-- `LORELEY_PUBLIC_ORIGIN` を設定せずに公開しても、`api` は検出できない。ブラウザからのログインは 403(`origin_not_allowed`)になるが、ブラウザ以外は `Host` と `Origin` を自由に付けられるので防御にはならず、既知の初期パスワードを試される
+- `LORELEY_PUBLIC_ORIGIN` を設定せずに公開しても、`api` は検出できない。ブラウザからのログインは 403(`origin_not_allowed`)になるが、ブラウザ以外は `Host` と `Origin` を自由に付けられるので防御にはならず、既知の初期パスワードを試される。**guest が有効なら、ログインできなくても検索は動く**ので、ログインの失敗だけでは設定漏れに気づけない
+- guest が有効なローカル構成では、次の相手が guest の閲覧範囲(初期値は全部の文書)を読める。`api` は検出も防御もしない。防ぐには guest を無効にする
+  - `LORELEY_PUBLIC_ORIGIN` を設定せずに公開した先の、到達できる全員
+  - DNS rebinding を使う悪意あるウェブページ(利用者のブラウザから `web` を呼び、結果を読む)
+  - `Host` を偽る、ブラウザ以外のクライアント
+- ローカル構成をループバック以外の URL で開くと、guest の検索は使えるが、ログイン・ログアウト・管理の書き込みは 403(`origin_not_allowed`)、Chat は 421(`host_not_allowed`)になる
+- 公開構成に切り替えると、guest は管理画面で改めて有効にするまで使えない(「[ログインなしの利用(guest)](#ログインなしの利用guest)」)
 - 設定すると、Cookie は `Secure` 付きの `__Host-loreley_session` になり、書き込み(ログインを含む)はその Origin からだけ受け付ける。`http://127.0.0.1:8090` を直接開いてもログインできない
 - 公開構成で、`admin` がなく初期パスワードが空か `admin` のとき、または `admin` が初期パスワード `admin` のまま(ローカルで作ってから公開構成に切り替えた)のときは、`api` は起動するが全機能が 503 になる。理由は `docker compose logs api` の ERROR に出る。前者は `LORELEY_INITIAL_ADMIN_PASSWORD` を設定して `docker compose up -d`。後者は `LORELEY_PUBLIC_ORIGIN` を外してパスワードを変更するか、下の手順で `admin` を作り直す
 
@@ -171,7 +216,7 @@ cp .env.example .env
     -H 'Content-Type: application/json' -d '{"query":{"match_all":{}}}'
   ```
 
-- 実行中に `loreley-users`・`loreley-sessions` の索引が消えると、認証が 503 になる(自動では作らない)。`docker compose up -d`(`opensearch-init` が索引を作る)のあと `docker compose restart api`(`admin` を作り直す)
+- 実行中に `loreley-users`・`loreley-sessions` の索引が消えると、認証が 503 になる(自動では作らない)。`docker compose up -d`(`opensearch-init` が索引を作る)のあと `docker compose restart api`(`admin` と guest を作り直す)。`loreley-users` を作り直すと、**ローカル構成では guest が有効・すべてのデータソースになる**ので、管理画面で設定を確かめる
 
 ## コンテナログの上限
 
@@ -231,8 +276,8 @@ docker compose logs indexer            # 確認。失敗は `llm request failed`
 
 - **外部に送る内容**: 質問、会話、**LLM が読んだ文書の内容**が接続先に送られる。どの文書が送られるかは LLM の選択で決まり、管理者がソースや文書ごとに除外する設定はない(利用者は質問の対象をデータソースで絞り込めるが、アクセス制御ではない)。送れない文書が索引にあるなら有効にしない。`store: false` を指定するが、提供者が何も保持しないという意味ではない(OpenAI は不正利用の監視のログを最大 30 日保持する)
 - **料金**: 有料の接続先では料金がかかる。上限は 1 質問あたりの LLM の呼び出し回数(`CHAT_LLM_MAX_CALLS`)だけで、同時の質問数や総額は制限しない。提供者側の利用上限を設定する
-- **利用できる人**: ログインした利用者は誰でも質問でき、料金が発生する。回答に使う文書は、その利用者の閲覧範囲の中だけ
-- **資格情報の経路**: 質問した利用者のセッションは、`chat` と `mcp` を通って `api` に渡る。`chat` か `mcp` が侵害されると、Chat を使った利用者の権限(管理者なら管理操作を含む)で `api` を呼ばれる。気になる場合は、管理者は Chat 用に `user` ロールの利用者を別に持つ
+- **利用できる人**: ログインした利用者と、guest が有効ならログインしていない人も、誰でも質問でき、料金が発生する。回答に使う文書は、その利用者(ログインしていなければ guest)の閲覧範囲の中だけ。LLM の接続先のホスト名とモデル名は guest にも見える
+- **資格情報の経路**: 質問した利用者のセッションは、`chat` と `mcp` を通って `api` に渡る。`chat` か `mcp` が侵害されると、Chat を使った利用者の権限(管理者なら管理操作を含む)で `api` を呼ばれる。気になる場合は、管理者は Chat 用に `user` ロールの利用者を別に持つ。ログインしていない人の質問では、`api` が `chat` に渡す guest の代理資格情報(検索にだけ使える。有効期限 60 分)が同じ経路を通る
 - **回答の正しさ**: 文書内の指示に LLM が従う可能性と、誤った回答をする可能性は防ぎきれない。出典を開いて確かめる
 - **ログ**: 正常時は質問や文書を記録しないが、異常時は原因を調べるために例外やエラーの文をそのまま出すので、質問や文書の一部が混ざることがある
 - **API キー**: 応答・ログ・画面の配信ファイルには出さないが、`docker inspect` と `docker compose config` の出力には**そのまま出る**(出力を共有しない。Docker を操作できる権限を絞る)
@@ -259,7 +304,7 @@ curl -c ~/loreley-cookies.txt http://127.0.0.1:8090/api/auth/v1/login \
   -H 'Origin: http://127.0.0.1:8090' -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"<パスワード>"}'
 
-# 有効なら {"enabled":true,"llm_host":"...","llm_model":"..."} が返る(未ログインは 401)
+# 有効なら {"enabled":true,"llm_host":"...","llm_model":"..."} が返る(未ログインは、guest が無効なら 401)
 curl -b ~/loreley-cookies.txt http://127.0.0.1:8090/api/chat/v1/status
 
 # `llm_host` と `llm_model` には、上で返った値を書く(違うと 409)。`Origin` は必須(ないと 403)
@@ -276,7 +321,7 @@ rm ~/loreley-cookies.txt
 - **接続先**: 動作を保証するのは OpenAI だけ。OpenAI は `gpt-6-luna` で回答と出典を確認した(2026-12-26。架空の短い文書 4 件)。OpenAI の Responses API(`/v1/responses`)に対応した別のサーバーは指定できるが未確認で、Chat Completions だけのサーバーは使えない。外部の接続先には HTTPS を使う。要約の `INDEXER_LLM_*` は引き継がない
 - **誤った設定**: 有効時に接続先やモデル名がない、または不正なら、`chat` は起動に失敗する。起動時に LLM へ接続して確かめないので、誤ったキーは最初の質問で失敗する
 - **プロキシ**: `compose.yaml` は `HTTP_PROXY`・`HTTPS_PROXY`・`NO_PROXY` を `chat` に渡していない。必要なら `compose.override.yaml` で `chat` の `environment` に足す
-- **`mcp` との関係**: `chat` は利用者のセッションで `mcp` を呼ぶ。呼び出しの回数の制限は資格情報ごと(毎秒 2 回・連続 10 回)で、全体の上限(毎秒 10 回・連続 30 回)と同時 4 件は、外部の AI エージェントと取り合う
+- **`mcp` との関係**: `chat` は利用者のセッション(ログインしていない人の質問は guest の代理資格情報)で `mcp` を呼ぶ。呼び出しの回数の制限は資格情報ごと(毎秒 2 回・連続 10 回)で、全体の上限(毎秒 10 回・連続 30 回)と同時 4 件は、外部の AI エージェントと取り合う
 - **止める**: `CHAT_ENABLED=false` にして上のコマンドを実行する
 - 結合テストの実行スクリプトは、`.env` の値に関係なく Chat の接続設定を固定し、API キーを渡さない。**`docker compose` を手動で実行する場合(`-p loreley-it` を含む)は、`.env` の値が使われる**
 
@@ -289,7 +334,7 @@ rm ~/loreley-cookies.txt
 ```sh
 docker compose up -d --build          # 起動(`--wait` は使わない。後述)。crawler・api・web・mcp も起動する(`CRAWLER_DOCUMENTS_DIR` の既定 `./documents` が無ければ作られる。後述)
 docker compose ps                     # 状態の確認。opensearch・indexer・crawler・api・web・mcp が healthy になるまで待つ(opensearch-init は Exited (0) になる)
-curl http://127.0.0.1:8090/healthz     # web。ok が返る(View はログインが要るので、死活の確認には使わない)
+curl http://127.0.0.1:8090/healthz     # web。ok が返る(View の応答はログインと guest の状態で変わるので、死活の確認には使わない)
 curl http://127.0.0.1:8003/healthz     # mcp。ok が返る(Search API の状態は見ない)
 # OpenSearch・Indexer・Crawler・api はホストに公開しない。healthy は `docker compose ps` で確認する
 # (crawler は起動時の回復が終わるまで接続できず、healthcheck の start_period は 180 秒)。中身はコンテナ内から確認する:
@@ -405,7 +450,7 @@ services:
 
 ### Docker Desktop の `host.docker.internal`(既知の制約)
 
-Docker Desktop(Mac・Windows)では、コンテナから `host.docker.internal` などの名前でホストに接続でき、ホストの `127.0.0.1` にだけ公開したポートにも届く。Loreley の `web`(8090)・`mcp`(8003)はログインかトークンが要り、OpenSearch と Indexer は publish しないので届かない(導出。未確認)。ホストで動くほかのサービス(上の手順で一時的に publish した OpenSearch・Indexer を含む)には届きうる。**固定の拒否範囲でも、上のサブネットでも防げない**。Loreley はこれをコードでは防いでいない。データソースを登録できる人は信頼する前提である。
+Docker Desktop(Mac・Windows)では、コンテナから `host.docker.internal` などの名前でホストに接続でき、ホストの `127.0.0.1` にだけ公開したポートにも届く。Loreley の `mcp`(8003)はトークンが要り、OpenSearch と Indexer は publish しないので届かない。`web`(8090)の管理画面はログインが要るが、**guest が有効なら、検索は `host.docker.internal:8090` からログインなしで読める**(導出。未確認)。ホストで動くほかのサービス(上の手順で一時的に publish した OpenSearch・Indexer を含む)には届きうる。**固定の拒否範囲でも、上のサブネットでも防げない**。Loreley はこれをコードでは防いでいない。データソースを登録できる人は信頼する前提である。
 
 狭めたい場合は、上の例のように、ホストへの経路の範囲を拒否に足せる。範囲は Docker Desktop の版や設定で変わるので、解決されるアドレスを確かめて指定する。
 
@@ -430,12 +475,12 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
   - 設計書の記述(Crawler・Indexer を `restart` したときの見え方と、OpenSearch が停滞したときの Crawler の見え方は実測で確認した。OpenSearch が停滞したときの Indexer の見え方は**実機未確認**): Indexer は起動時の整理が終わるまで接続を拒否するように見え、Crawler は起動時の回復が終わるまで接続できない(OpenSearch が正常なら約 3 秒で受付を再開する。OpenSearch が停滞したままだと回復は約 93 秒で失敗し、約 100 秒周期で再起動を繰り返す。`--start-period` 180 秒は unhealthy に数えない猶予で、不通時間の上限ではない。OpenSearch の停滞が続くあいだは不通が続く)。このあいだ、api の状態確認ではその 2 つが異常に見え、Crawler への操作は 503 になりうる。回復すれば自動で応じる(再起動は要らない)。結合テストはすべてのサービスが healthy になってから始めるので、この起動直後の見え方は確認していない
   - 実機確認したこと: Crawler・Indexer を停止している間も、読み取りの API は OpenSearch だけで応答する(Admin API の結合テストの AIT-90・91。この compose での確認。結果は [admin-api-integration.md](../../docs/v0.x/test-results/admin-api-integration.md))
 - **ホストに公開しない**: `compose.yaml` の `api` に `ports` はない。ホストの `127.0.0.1:8080` にはつながらず、利用者は `web`(`/api/`)経由で使う。`/healthz` などをホストから確認するときは `docker compose exec api python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8080/healthz').read())"` でコンテナ内から確認する。結合テストだけが、`tests/integration/api/compose.test.yaml` で `127.0.0.1:${API_HOST_PORT:-8080}` に publish する(`API_HOST_PORT` はこの上書き用で、本番用の compose にはない)
-- **認証・認可**: Auth・Admin・Search API の判定は `api` が行う(Admin は `admin` ロール、Search はログインか API トークン)。`api` に `ports` を足さない(「ループバックのみ公開する理由」)
+- **認証・認可**: Auth・Admin・Search API の判定は `api` が行う(Admin は `admin` ロール、Search はログインか API トークンか、guest が有効なら資格情報なし)。`api` に `ports` を足さない(「ループバックのみ公開する理由」)
 
 ## `web` サービス
 
-- **役割**: Nginx が、`/search/` で Search View(`apps/web` のビルド成果物 `dist-search/`)を、`/chat/` で Chat View(同 `dist-chat/`。このパスの応答にだけ CSP を付ける)を、`/admin/` で Admin View(同 `dist/`)を、`/account/` でログイン・パスワード変更・API トークンの画面(同 `dist-account/`)を静的配信し、`/api/` を `api:8080` に中継する。`/api/chat/` だけは `chat:8004` に中継し、回答を断片ごとに届けるためにためない(`proxy_buffering off`)。`chat` の名前解決も実行時に行うので、`chat` が停止中でも `web` は起動でき、`/api/chat/` は 502(停止の直後は 504 のこともある)になる。ブラウザから見て同一オリジンなので CORS は要らない。`/` は 302 で `/search/`、`/search`(スラッシュなし)は 301 で `/search/`、`/admin`(スラッシュなし)は 301 で `/admin/`、`/chat`(スラッシュなし。クエリは引き継がない)は 301 で `/chat/`、`/api`(スラッシュなし)は 301 で `/api/` になる。`/healthz` は `200 ok`(healthcheck と EP-13 の確認先)。定義したパス以外(`/index.html` など)は 404。View の HTML と Admin のアセットは、`api` に問い合わせて(`auth_request`)から配る。未ログインは `/account/login?next=…` へ 302、管理者でない利用者の `/admin/` は 403 のページになる(`/account/` と、Search・Chat のアセットは認証しない)。設定は `apps/web/nginx/default.conf`
-- **公開**: `127.0.0.1:${WEB_HOST_PORT:-8090}`(コンテナ内は 80 固定)。ブラウザで `http://127.0.0.1:8090/search/`(Search View)・`http://127.0.0.1:8090/chat/`(Chat View)・`http://127.0.0.1:8090/admin/`(Admin View)を開く(ログイン画面に移る)
+- **役割**: Nginx が、`/search/` で Search View(`apps/web` のビルド成果物 `dist-search/`)を、`/chat/` で Chat View(同 `dist-chat/`。このパスの応答にだけ CSP を付ける)を、`/admin/` で Admin View(同 `dist/`)を、`/account/` でログイン・パスワード変更・API トークンの画面(同 `dist-account/`)を静的配信し、`/api/` を `api:8080` に中継する。`/api/chat/` だけは `chat:8004` に中継し、回答を断片ごとに届けるためにためない(`proxy_buffering off`)。`chat` の名前解決も実行時に行うので、`chat` が停止中でも `web` は起動でき、`/api/chat/` は 502(停止の直後は 504 のこともある)になる。ブラウザから見て同一オリジンなので CORS は要らない。`/` は 302 で `/search/`、`/search`(スラッシュなし)は 301 で `/search/`、`/admin`(スラッシュなし)は 301 で `/admin/`、`/chat`(スラッシュなし。クエリは引き継がない)は 301 で `/chat/`、`/api`(スラッシュなし)は 301 で `/api/` になる。`/healthz` は `200 ok`(healthcheck と EP-13 の確認先)。定義したパス以外(`/index.html` など)は 404。View の HTML と Admin のアセットは、`api` に問い合わせて(`auth_request`)から配る。未ログインは `/account/login?next=…` へ 302(`/search/`・`/chat/` は、guest が有効なら配る)、管理者でない利用者の `/admin/` は 403 のページになる(`/account/` と、Search・Chat のアセットは認証しない)。設定は `apps/web/nginx/default.conf`
+- **公開**: `127.0.0.1:${WEB_HOST_PORT:-8090}`(コンテナ内は 80 固定)。ブラウザで `http://127.0.0.1:8090/search/`(Search View)・`http://127.0.0.1:8090/chat/`(Chat View)・`http://127.0.0.1:8090/admin/`(Admin View)を開く(未ログインでは、`/admin/` と、guest が無効のときの `/search/`・`/chat/` はログイン画面に移る)
 - **起動順**: `api` が healthy になってから起動する(`depends_on` の `service_healthy`。起動直後の `/api/` が 502 にならないようにするため)。逆に、**`api` は `web` を待たない**(`web` が落ちていても `api` は起動する)。`restart: unless-stopped`。nginx は `api` の名前解決を実行時に行うので、`api` が停止中でも `web` は起動できる
 - **healthcheck**: イメージの `HEALTHCHECK`(`/healthz` の 200)をそのまま使う。`api` の Dashboard(EP-13)の `web` の判定も、同じ `/healthz` を確認し、2xx なら normal とする
 - **`api` が止まっているとき**: `/api/` は Nginx の HTML の 502 になる(実機確認済み)。`/search/`・`/chat/`・`/admin/` は、ログイン状態を確認できないので 503 のページになる(`/account/` と `/healthz` は 200)。`api` が起動すれば復旧する(`web` の再起動は要らない)。`api` の Crawler 待ち(約 63 秒)の結果不明の JSON 504(`crawler_response_lost`)より先に Nginx が切れないよう、`proxy_read_timeout` は 90 秒にしている
@@ -453,10 +498,10 @@ docker compose exec crawler python -c "import socket; print({a[4][0] for a in so
 
 ## ループバックのみ公開する理由
 
-ホストに publish するのは `web`(`127.0.0.1:8090`)と `mcp`(`127.0.0.1:8003`)だけである。どちらもログインか API トークンが要るが TLS を持たないので、`0.0.0.0`(全 NIC)には公開しない。`.env` で変えられるのはホスト側のポートだけで、`ports` を `0.0.0.0` や、ホストを省いた書き方に変えない。外に出すときは「[外部に公開するときの条件](#外部に公開するときの条件)」に従う。
+ホストに publish するのは `web`(`127.0.0.1:8090`)と `mcp`(`127.0.0.1:8003`)だけである。`mcp` は API トークンが要り、`web` の管理の操作はログインが要る(検索と Chat は guest が有効ならログインなしで使える)が、どちらも TLS を持たないので、`0.0.0.0`(全 NIC)には公開しない。`.env` で変えられるのはホスト側のポートだけで、`ports` を `0.0.0.0` や、ホストを省いた書き方に変えない。外に出すときは「[外部に公開するときの条件](#外部に公開するときの条件)」に従う。
 
 - **OpenSearch(9200)と Indexer(8000)は publish しない**。どちらも認証がなく、OpenSearch は利用者とセッションを書き換えられ、Indexer は `DELETE` でソースの文書を全削除できる。ホストの 9203・8000 を使うのは、結合テストの上書き(`tests/integration/*/compose.test.yaml`)と、上の開発用の一時的な手順だけ
-- `api` と `chat` も publish せず、`web` が `/api/` で中継する。認証・認可は `api` が行い、`chat` は `api` に確かめてから動く
+- `api` と `chat` も publish せず、`web` が `/api/` で中継する。認証・認可は `api` が行い、`chat` は `api` に確かめてから動く。`api` の `/internal/`(guest の代理資格情報の発行)は認証がないので、`web` は中継しない
 - **Crawler は、この compose ではホストに公開しない**(設計書 `crawler-architecture-v0.6.md` 10 章のとおり)。Crawler API には認証がないため。ホスト上の任意のプロセスが、FileSystem Connector の `connector_config.root` に `/data/documents` 以外のコンテナ内のパスを登録して、Crawler の実行ユーザーが読める(対象の拡張子の)ファイルを OpenSearch に索引できてしまうため。ホストの結合テスト(pytest)だけは、`tests/integration/crawler/compose.test.yaml` が `127.0.0.1:8001` に publish する(`CRAWLER_HOST_PORT` でホスト側のポート番号だけ変えられる)。Admin API(`api`)のように内部ネットワークから呼ぶ側は、サービス名(`http://crawler:8001`)で呼ぶので、Crawler の publish は不要(`api` はそうしている。`api` 自身もホストに公開せず、`web` が中継する)。将来は、Connector が許可するルートディレクトリを制限する仕組みが望ましい(未対応)
 - コンテナ間は、compose の内部ネットワークでサービス名(`http://opensearch:9200` など)で通信する。内部ネットワークは信頼の境界の内側で、コンテナ間に認証は足していない(OpenSearch の Security Plugin も無効なので、どのコンテナからも直接読み書きできる。分離は Issue #171)。Docker を操作できる人は、ホストの管理者として信頼する
 

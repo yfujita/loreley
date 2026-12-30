@@ -61,6 +61,8 @@ USER_KEYS = {
     "created_at",
     "updated_at",
     "version",
+    "is_guest",
+    "needs_public_approval",
 }
 MAX_API_TOKENS = 20
 
