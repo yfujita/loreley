@@ -1,4 +1,4 @@
-"""セッションの Cookie(認証・認可設計書 5.2)。`chat` も同じ規則で名前を求める。"""
+"""セッションの Cookie(認証・認可設計書 5.2)。"""
 
 from starlette.requests import HTTPConnection
 from starlette.responses import Response

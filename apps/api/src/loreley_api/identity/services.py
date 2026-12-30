@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from loreley_api.common.clock import Clock
 from loreley_api.identity.api_tokens import ApiTokenService
 from loreley_api.identity.authentication import Authenticator
+from loreley_api.identity.delegated_credentials import DelegatedCredentials
 from loreley_api.identity.guest import GuestAccess
-from loreley_api.identity.guest_credentials import GuestCredentials
 from loreley_api.identity.maintenance import IdentityMaintenance, SetupState
 from loreley_api.identity.passwords import Argon2PasswordHasher, PasswordHasher
 from loreley_api.identity.sessions import SessionService
@@ -24,7 +24,7 @@ class IdentityServices:
     users: UserAdminService
     maintenance: IdentityMaintenance
     guest_access: GuestAccess
-    guest_credentials: GuestCredentials
+    delegated_credentials: DelegatedCredentials
 
 
 def build_identity_services(
@@ -60,5 +60,5 @@ def build_identity_services(
             is_public=is_public,
         ),
         guest_access=GuestAccess(store=store, is_public=is_public),
-        guest_credentials=GuestCredentials(clock),
+        delegated_credentials=DelegatedCredentials(clock),
     )

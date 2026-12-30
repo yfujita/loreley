@@ -25,7 +25,7 @@ Web のテストは外部のサイトに接続しない。
 | uv | 必要(確認した版: uv 0.13.8)。`tests/integration/crawler/uv.lock` で依存を固定している。依存を変えたら、`tests/integration/crawler` で `uv lock` を実行して更新する |
 | メモリ | Docker に**約 4GB 以上**を推奨。OpenSearch + Indexer + Crawler を約 3.84GiB の VM で同時に起動して、全件成功した(使用量は測定していない)。ほかの重いコンテナを同時に動かさない |
 | ポート | ホストの `9203`(OpenSearch)・`8000`(Indexer)・`8001`(Crawler)・`8002`(Web のテスト用の HTTP サーバ)が空いていること。すべて `127.0.0.1` だけに publish する。**スクリプトは 4 つのポートと、テストの接続先 URL(`LORELEY_IT_OPENSEARCH_URL`・`LORELEY_IT_INDEXER_URL`・`LORELEY_IT_CRAWLER_URL`・`LORELEY_IT_WEB_SITE_URL`)をこの 4 つのポート(`127.0.0.1`)に固定**し、`deploy/compose/.env` やシェルに残った環境変数の値では変えられない(別の環境に書き込まないため)。pytest を直接実行して別のポートにしたときだけ、この 4 つの環境変数でテストの接続先を合わせる |
-| サブネット | 既定のネットワークのサブネットは、スクリプトが `10.231.48.0/24` に固定する(`scripts/lib/it-common.sh`。開発用のスタックの既定 `10.231.47.0/24` と分けて、`down` していない開発用のネットワークと重ならないようにするため)。この範囲がほかの Docker ネットワークと重なると起動に失敗する |
+| サブネット | compose の 2 つのネットワークのサブネットは、スクリプトが `10.231.48.0/24`(`backend`)と `10.231.50.0/24`(`frontend`)に固定する(`scripts/lib/it-common.sh`。開発用のスタックの既定 `10.231.47.0/24`・`10.231.49.0/24` と分けて、`down` していない開発用のネットワークと重ならないようにするため)。この範囲がほかの Docker ネットワークと重なると起動に失敗する |
 | 索引名 | スクリプトは `LORELEY_JOBS_INDEX_NAME`・`LORELEY_SOURCES_INDEX_NAME` を既定値(`loreley-jobs`・`loreley-sources`)に固定する。手動で起動して索引名を変えたときは、**同じ環境変数を pytest にも渡す**(テストは同じ変数を読む。未指定は既定値) |
 | ネットワーク | 初回は、ベースイメージ・OpenSearch のイメージ・Python の依存を取得する |
 
@@ -69,7 +69,7 @@ scripts/run-crawler-integration-test.sh -k oversize      # 名前に oversize �
 | --- | --- | --- |
 | `LORELEY_IT_WAIT_TIMEOUT_SECS` | `300` | 起動後の待機の上限(秒)。1 以上の整数 |
 
-`OPENSEARCH_VERSION`・`OPENSEARCH_HEAP_SIZE`・`CRAWLER_LOG_LEVEL` などの compose の変数は、そのまま compose に渡る(`deploy/compose/.env.example`)。ただしホスト側ポート・テストの接続先 URL(`LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,WEB_SITE}_URL`)・`CRAWLER_DOCUMENTS_DIR`・`LORELEY_COMPOSE_SUBNET` はスクリプトが固定する。あわせて、Crawler と api に同じ変数から渡る `LORELEY_CRON_TIMEZONE=UTC`・`LORELEY_ADMITTING_LOCK_GRACE_SECONDS=60`(compose の既定値)も固定し、シェルや `deploy/compose/.env` の値に左右されないようにしている(この Crawler の IT に、この 2 変数を使うテストはない)。要約(LLM)の `INDEXER_SUMMARY_ENABLED`・`INDEXER_LLM_*` もスクリプトが固定する(常に無効。API キーは渡さない)。`docker compose` を手動で実行する場合は `deploy/compose/.env` の値が使われるので、要約を有効にした `.env` があると文書が外部に送られる。
+`OPENSEARCH_VERSION`・`OPENSEARCH_HEAP_SIZE`・`CRAWLER_LOG_LEVEL` などの compose の変数は、そのまま compose に渡る(`deploy/compose/.env.example`)。ただしホスト側ポート・テストの接続先 URL(`LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,WEB_SITE}_URL`)・`CRAWLER_DOCUMENTS_DIR`・`LORELEY_COMPOSE_SUBNET`・`LORELEY_COMPOSE_FRONTEND_SUBNET` はスクリプトが固定する。あわせて、Crawler と api に同じ変数から渡る `LORELEY_CRON_TIMEZONE=UTC`・`LORELEY_ADMITTING_LOCK_GRACE_SECONDS=60`(compose の既定値)も固定し、シェルや `deploy/compose/.env` の値に左右されないようにしている(この Crawler の IT に、この 2 変数を使うテストはない)。要約(LLM)の `INDEXER_SUMMARY_ENABLED`・`INDEXER_LLM_*` もスクリプトが固定する(常に無効。API キーは渡さない)。`docker compose` を手動で実行する場合は `deploy/compose/.env` の値が使われるので、要約を有効にした `.env` があると文書が外部に送られる。
 
 ### 手動で実行する(スタックを起動して pytest を直接実行する)
 
@@ -81,7 +81,8 @@ mkdir -p tests/integration/crawler/data && chmod 755 tests/integration/crawler/d
 
 # 2. 起動(`--wait` は使わない。CRAWLER_DOCUMENTS_DIR は絶対パスで渡す。サブネットは、開発用のスタックの
 #    ネットワークが残っていても重ならない値にする)
-CRAWLER_DOCUMENTS_DIR="$PWD/tests/integration/crawler/data" LORELEY_COMPOSE_SUBNET=10.231.48.0/24 \
+CRAWLER_DOCUMENTS_DIR="$PWD/tests/integration/crawler/data" \
+LORELEY_COMPOSE_SUBNET=10.231.48.0/24 LORELEY_COMPOSE_FRONTEND_SUBNET=10.231.50.0/24 \
   docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration/crawler/compose.test.yaml \
   up -d --build opensearch opensearch-init indexer crawler web-site
 
@@ -197,7 +198,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 ### ネットワーク
 
-`web-site` は OpenSearch・Indexer と別のネットワーク(`web-site`)に置き、Crawler だけを両方につなぐ。既定のネットワークのサブネットは、`deploy/compose/compose.yaml` が Crawler の `LORELEY_CRAWLER_WEB_DENIED_NETWORKS` にも渡すので、Web のソースから OpenSearch・Indexer には接続できない。`compose.yaml` は `LORELEY_CRAWLER_WEB_REQUIRE_SELF_IN_DENIED_NETWORKS=true` も渡すので、テストのスタックは、Crawler のアドレスが拒否の範囲にないと起動しない(2 つのネットワークにつないだ Crawler で、起動できることを確かめている)。
+`web-site` は OpenSearch・Indexer のいる `backend` と別のネットワーク(`web-site`)に置き、Crawler だけを両方につなぐ。`backend` と `frontend` のサブネットは、`deploy/compose/compose.yaml` が Crawler の `LORELEY_CRAWLER_WEB_DENIED_NETWORKS` にも渡すので、Web のソースから OpenSearch・Indexer には接続できない。`compose.yaml` は `LORELEY_CRAWLER_WEB_REQUIRE_SELF_IN_DENIED_NETWORKS=true` も渡すので、テストのスタックは、Crawler のアドレスが拒否の範囲にないと起動しない(2 つのネットワークにつないだ Crawler で、起動できることを確かめている)。
 
 ## 未実施(スコープ外)
 

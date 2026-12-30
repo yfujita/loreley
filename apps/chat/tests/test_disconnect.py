@@ -20,7 +20,7 @@ from loreley_chat.contract import AnswerRequest, ChatEvent
 from loreley_chat.llm import create_llm_client
 from loreley_chat.server import create_app
 from tests.support import (
-    SESSION_COOKIE,
+    AUTHORIZATION,
     FakeAuthApi,
     FakeMcp,
     answer_body,
@@ -102,7 +102,7 @@ def start_question(port: int) -> socket.socket:
         (
             f"POST /api/chat/v1/answers HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
             f"Origin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\n"
-            f"Cookie: {SESSION_COOKIE['Cookie']}\r\n"
+            f"Authorization: {AUTHORIZATION['Authorization']}\r\n"
             f"Content-Length: {len(body)}\r\n\r\n"
         ).encode()
         + body

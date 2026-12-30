@@ -1,9 +1,10 @@
-"""AIT-77: 組み込みの guest の制約と、資格情報の扱い(認証・認可設計書 v0.2 3・5.3・5.4・7・13.1)。
+"""AIT-77: 組み込みの guest の制約と、資格情報の扱い(認証・認可設計書 v0.2 3・5.3・5.4・7、
+v0.3 5.4・6.5・13.1)。
 
 目的:
     実 `api` と実 `web` の上で、(1) 資格情報の「なし」だけが guest になること、(2) guest が管理機能・
-    アカウント管理・パスワードのログインを使えないこと、(3) 代理資格情報が検索だけに使え、発行口に
-    `web` から届かないことを確かめる。Nginx の URI の正規化を通る経路は、実機でしか確認できない。
+    アカウント管理・パスワードのログインを使えないこと、(3) 代理トークンが検索だけに使えて元と一緒に
+    失効し、発行口に `web` から届かないことを確かめる。Nginx の URI の正規化を通る経路は、実機でしか確認できない。
 
 扱うシナリオ: AIT-77
 """
@@ -37,6 +38,7 @@ from auth_support import (
     fetch,
     fetch_me,
     login,
+    session_token_of,
     web_get,
 )
 from support import (
@@ -53,16 +55,14 @@ SOURCES_PATH = f"{SEARCH_API_PREFIX}/sources"
 ME_PATH = f"{AUTH_API_PREFIX}/me"
 TOKENS_PATH = f"{AUTH_API_PREFIX}/tokens"
 ADMIN_SOURCES_PATH = f"{ADMIN_API_PREFIX}/sources"
-GUEST_CREDENTIAL_PATH = "/internal/auth/v1/guest-credential"
+CHAT_CREDENTIAL_PATH = "/internal/auth/v1/chat-credential"
+DELEGATED_CREDENTIAL_PATH = "/internal/auth/v1/delegated-credential"
+CHAT_AUTHORIZATION_HEADER = "X-Loreley-Chat-Authorization"
 UNKNOWN_TOKEN = "A" * 43
 
 
 def cookie(value: str, *, name: str = SESSION_COOKIE_NAME) -> dict[str, str]:
     return {"Cookie": f"{name}={value}"}
-
-
-def issue_guest_credential() -> httpx.Response:
-    return httpx.post(f"{ADMIN_API_URL}{GUEST_CREDENTIAL_PATH}", timeout=HTTP_TIMEOUT_SECONDS)
 
 
 # ---- 「なし」と「不正」(5.3) ----
@@ -235,18 +235,38 @@ def test_a_credential_document_of_the_guest_cannot_be_used(
         auth_indices.delete(SESSIONS_INDEX, credential_id_of(token))
 
 
-# ---- 代理資格情報(13.1) ----
+# ---- 代理トークン(v0.3 5.4・6.5・13.1) ----
 
 
-def test_the_guest_credential_works_only_for_the_search_api(user_admin: UserAdmin) -> None:
-    response = issue_guest_credential()
-    token = expect_json(response, 200)["token"]
+def issue_chat_credential(headers: dict[str, str] | None = None) -> httpx.Response:
+    """AU-10。`web` の `auth_request` が呼ぶ EP。"""
+    return fetch(CHAT_CREDENTIAL_PATH, headers)
 
-    assert response.headers["cache-control"] == "no-store"
-    assert expect_json(issue_guest_credential(), 200)["token"] == token
+
+def delegated_token_of(response: httpx.Response) -> str:
+    assert response.status_code == 204, f"{response.status_code} {response.text[:300]}"
+    scheme, _, token = response.headers[CHAT_AUTHORIZATION_HEADER].partition(" ")
+    assert scheme == "Bearer" and len(token) == 43
+    return token
+
+
+def assert_no_token_is_issued(headers: dict[str, str]) -> None:
+    response = issue_chat_credential(headers)
+
+    assert response.status_code == 204, response.text[:300]
+    assert CHAT_AUTHORIZATION_HEADER not in response.headers
+
+
+def check_delegated_credential(token: str) -> httpx.Response:
+    """AU-11。`chat` が呼ぶ EP。"""
+    return fetch(DELEGATED_CREDENTIAL_PATH, bearer_headers(token))
+
+
+def assert_delegated_token_is_search_only(token: str, *, guest_mark: str) -> None:
+    assert check_delegated_credential(token).status_code == 204
     search = fetch(SOURCES_PATH, bearer_headers(token))
     expect_json(search, 200)
-    assert search.headers[GUEST_MARK_HEADER] == "1"
+    assert search.headers[GUEST_MARK_HEADER] == guest_mark
     for path, headers in (
         (ADMIN_SOURCES_PATH, bearer_headers(token)),
         (ME_PATH, bearer_headers(token)),
@@ -256,21 +276,77 @@ def test_the_guest_credential_works_only_for_the_search_api(user_admin: UserAdmi
         (SOURCES_PATH, cookie_headers(token)),
     ):
         expect_error(fetch(path, headers), 401, "unauthenticated")
+    # 代理トークンを Cookie にしても、新しい代理トークンは作れない。
+    assert_no_token_is_issued(cookie_headers(token))
+
+
+def assert_delegated_token_is_refused(token: str) -> None:
+    expect_error(check_delegated_credential(token), 401, "unauthenticated")
+    expect_error(fetch(SOURCES_PATH, bearer_headers(token)), 401, "unauthenticated")
+
+
+def test_the_delegated_token_of_the_guest_works_only_for_the_search_api(
+    user_admin: UserAdmin,
+) -> None:
+    response = issue_chat_credential()
+    token = delegated_token_of(response)
+
+    assert response.headers["cache-control"] == "no-store"
+    assert delegated_token_of(issue_chat_credential()) == token
+    assert_delegated_token_is_search_only(token, guest_mark="1")
 
     with user_admin.configured_guest(enabled=False):
-        expect_error(issue_guest_credential(), 401, "unauthenticated")
-        expect_error(fetch(SOURCES_PATH, bearer_headers(token)), 401, "unauthenticated")
+        assert_no_token_is_issued({})
+        assert_delegated_token_is_refused(token)
 
 
-def raw_post(base_url: str, raw_path: str) -> tuple[int, str]:
+def test_the_delegated_token_of_a_session_ends_with_the_session(user_admin: UserAdmin) -> None:
+    admin = user_admin.create_signed_in(role="admin")
+    token = delegated_token_of(issue_chat_credential(admin.headers))
+
+    assert delegated_token_of(issue_chat_credential(admin.headers)) == token
+    # 対照: 同じ利用者のセッションなら、管理機能を使える。
+    expect_json(admin.get(ADMIN_SOURCES_PATH), 200)
+    assert_delegated_token_is_search_only(token, guest_mark="0")
+
+    assert admin.post(f"{AUTH_API_PREFIX}/logout").status_code == 204
+
+    assert_delegated_token_is_refused(token)
+
+
+def test_only_a_delegated_token_passes_the_delegated_credential_check(
+    user_admin: UserAdmin,
+) -> None:
+    user = user_admin.create_signed_in()
+    api_token = user.issue_api_token()
+
+    for token in (user.token, api_token.token, UNKNOWN_TOKEN):
+        expect_error(check_delegated_credential(token), 401, "unauthenticated")
+    expect_error(fetch(DELEGATED_CREDENTIAL_PATH), 401, "unauthenticated")
+    assert_no_token_is_issued(bearer_headers(api_token.token))
+
+
+def test_a_user_who_must_change_the_password_gets_a_token_that_is_refused(
+    user_admin: UserAdmin,
+) -> None:
+    username = user_admin.create()["username"]
+    session = session_token_of(login(username, TEMPORARY_PASSWORD))
+
+    token = delegated_token_of(issue_chat_credential(cookie_headers(session)))
+
+    expect_error(check_delegated_credential(token), 403, "password_change_required")
+    expect_error(fetch(SOURCES_PATH, bearer_headers(token)), 403, "password_change_required")
+
+
+def raw_get(base_url: str, raw_path: str) -> tuple[int, http.client.HTTPMessage, str]:
     """パスを正規化せずに送る(HTTP クライアントは `..` を畳むため)。"""
     url = urlsplit(base_url)
     assert url.hostname is not None
     connection = http.client.HTTPConnection(url.hostname, url.port, timeout=HTTP_TIMEOUT_SECONDS)
     try:
-        connection.request("POST", raw_path, body=b"", headers={"Content-Length": "0"})
+        connection.request("GET", raw_path)
         response = connection.getresponse()
-        return response.status, response.read().decode(errors="replace")
+        return response.status, response.headers, response.read().decode(errors="replace")
     finally:
         connection.close()
 
@@ -278,26 +354,30 @@ def raw_post(base_url: str, raw_path: str) -> tuple[int, str]:
 @pytest.mark.parametrize(
     "raw_path",
     [
-        "/internal/auth/v1/guest-credential",
-        "/api/../internal/auth/v1/guest-credential",
-        "/api/%2e%2e/internal/auth/v1/guest-credential",
-        "/api/%2E%2E%2Finternal/auth/v1/guest-credential",
-        "/api/..%2finternal/auth/v1/guest-credential",
-        "/api/chat/../../internal/auth/v1/guest-credential",
-        "/api//../internal/auth/v1/guest-credential",
-        "/internal%2fauth%2fv1%2fguest-credential",
-        "//internal/auth/v1/guest-credential",
-        "/internal/auth/v1/guest-credential#/../../../../api/",
-        "/internal/auth/v1/guest-credential%3f/../../../../api/",
-        "/internal/auth/v1/guest-credential/../../../../api/",
+        # `web` がサブリクエストに使う location(`internal`)。
+        "/internal/auth/chat",
+        "/internal/auth/v1/chat-credential",
+        "/internal/auth/v1/delegated-credential",
+        "/api/../internal/auth/v1/chat-credential",
+        "/api/%2e%2e/internal/auth/v1/chat-credential",
+        "/api/%2E%2E%2Finternal/auth/v1/chat-credential",
+        "/api/..%2finternal/auth/v1/chat-credential",
+        "/api/chat/../../internal/auth/v1/chat-credential",
+        "/api/chat/../../internal/auth/chat",
+        "/api//../internal/auth/v1/chat-credential",
+        "/internal%2fauth%2fv1%2fchat-credential",
+        "//internal/auth/v1/chat-credential",
+        "/internal/auth/v1/chat-credential#/../../../../api/",
+        "/internal/auth/v1/chat-credential%3f/../../../../api/",
+        "/internal/auth/v1/chat-credential/../../../../api/",
     ],
 )
-def test_the_web_server_does_not_relay_to_the_credential_endpoint(raw_path: str) -> None:
+def test_the_web_server_does_not_relay_to_the_credential_endpoints(raw_path: str) -> None:
     # 対照: `web` は `api` に届き、`api` は発行できる状態(guest は有効)。
     expect_json(web_get(SOURCES_PATH), 200)
 
-    status, body = raw_post(WEB_URL, raw_path)
+    status, headers, body = raw_get(WEB_URL, raw_path)
 
-    observed(f"status of POST {raw_path} through web", status)
+    observed(f"status of GET {raw_path} through web", status)
     assert status == 404, body[:300]
-    assert "token" not in body
+    assert CHAT_AUTHORIZATION_HEADER not in headers

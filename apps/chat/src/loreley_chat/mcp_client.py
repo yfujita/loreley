@@ -73,7 +73,7 @@ async def open_mcp_session(
 ) -> AsyncIterator[McpSession]:
     """質問ごとに開いて閉じる。`in_memory_server` はテストの差し替え用。
 
-    `access_token` は質問した利用者のもの(guest なら代理資格情報)で、この接続にだけ付ける
+    `access_token` は質問した利用者(または guest)の代理トークンで、この接続にだけ付ける
     (認証・認可設計書 13.3)。
 
     SDK の内部のタスクグループは、本体の例外も `ExceptionGroup` に包むので、本体の例外は

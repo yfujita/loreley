@@ -105,6 +105,8 @@ claude mcp add --transport http loreley http://127.0.0.1:8003/mcp \
 
 検索できる範囲は、トークンを発行した利用者の閲覧範囲です。本人がパスワードを変えると、トークンは無効になります。
 
+> **注意**: MCP の URL(`http://127.0.0.1:8003/…`・`http://localhost:8003/…` など)は、ブラウザで開かないでください。Cookie はポートを区別しないので、画面のログインの Cookie が `mcp` に送られます。
+
 登録すると、エージェントが文書の検索、本文の取得、データソースの一覧の取得をできるようになります。文書の中身は信頼できないデータなので、エージェントへの指示を装った文が含まれている可能性があります。使い方と注意は [apps/mcp/README.md](apps/mcp/README.md) を参照してください。
 
 ### 社内文書についての質問に回答する(Chat)
@@ -154,11 +156,13 @@ docker compose up -d --build    # 起動し直す(CRAWLER_DOCUMENTS_DIR は起�
 
 `down -v` は、検索インデックスだけでなく、**データソースの設定・ジョブの履歴・削除の結果・利用者もすべて削除します**。起動後に、`admin` でログインし直して、データソースを登録し直してクロールしてください。コードを以前の版に戻す場合も、同じ手順で作り直してください。開発環境向けの手順です。
 
-上記に当てはまらない場合でも、**以前の版から更新するときは、先に `docker compose down` を実行してから起動してください**(データは残ります)。compose の内部ネットワークの範囲が固定になったためです。`up` だけで更新すると、古いネットワークが使われ続け、Crawler が起動に失敗します。詳しくは [deploy/compose/README.md](deploy/compose/README.md#内部ネットワークと-web-connector) を参照してください。
+上記に当てはまらない場合でも、**以前の版から更新するときは、新しい版を取り込む前に `docker compose down` を実行してください**(`-v` を付けなければ、データは残ります)。compose のネットワークを 2 つに分けたためです。`up` だけで更新すると、古いネットワークと範囲が重なり、起動に失敗します。そのときは、`docker compose down` のあとに起動し直してください。詳しくは [deploy/compose/README.md](deploy/compose/README.md#内部ネットワークと-web-connector) を参照してください。
 
 ### 公開範囲
 
 ホストに公開するのは `web`(`127.0.0.1:8090`)と `mcp`(`127.0.0.1:8003`)だけです。認証のない OpenSearch(9200)と Indexer(8000)は、ホストの 9203・8000 を含めて公開しません。
+
+コンテナの間も 2 つのネットワークに分けてあり、`web`・`chat`・`mcp` からは、OpenSearch・Indexer・Crawler に接続できません。分け方と残るリスクは [deploy/compose/README.md の「内部ネットワークと Web Connector」](deploy/compose/README.md#内部ネットワークと-web-connector) を参照してください。
 
 > **注意**: `LORELEY_PUBLIC_ORIGIN` を設定せずにホストの外に公開すると、`guest` が有効な間は、到達できる全員がログインなしで `guest` の閲覧範囲を読めます。
 >

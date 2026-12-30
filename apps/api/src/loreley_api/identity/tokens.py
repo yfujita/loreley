@@ -15,8 +15,8 @@ def generate_session_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def generate_guest_token() -> str:
-    """guest の代理資格情報。`mcp` の形の検査を通る、セッションと同じ形。"""
+def generate_delegated_token() -> str:
+    """代理トークン。`chat`・`mcp` の形の検査を通る、セッションと同じ形。"""
     return secrets.token_urlsafe(32)
 
 

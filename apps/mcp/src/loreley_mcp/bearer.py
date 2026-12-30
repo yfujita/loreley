@@ -10,7 +10,7 @@ from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-# セッション(`chat` が渡す)と、API トークン(外部の MCP クライアント)の形。
+# 代理トークン(`chat` が渡す)と、API トークン(外部の MCP クライアント)の形。
 TOKEN_PATTERN = re.compile(r"(lrly_)?[A-Za-z0-9_-]{43}")
 
 

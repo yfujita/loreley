@@ -20,6 +20,8 @@ MVPは単一ホスト・単一Crawler・単一Indexer・直列実行を前提と
 
 CrawlerとIndexerは別コンテナで、メッセージブローカーを介さずHTTPで直接通信する。バックエンドはPython。
 
+compose のネットワークは `backend`(OpenSearch・Indexer・Crawler・`api`)と `frontend`(`web`・`api`・`chat`・`mcp`)に分け、信頼するのは `backend` の中だけとする。`chat`・`mcp` にはセッションを渡さず、検索にだけ使える代理トークンを渡す(`auth-design-v0.3` 9・13 章)。
+
 ## 参照先
 
 - プロダクト設計: `docs/v0.x/product-design/`(版番号が最大のファイルが最新。改訂履歴は各文書の冒頭を参照)

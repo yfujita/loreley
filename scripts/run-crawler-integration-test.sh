@@ -26,7 +26,7 @@
 #   公開 Origin と初期パスワード(どちらも空)・利用者とセッションの索引名(既定値)は、scripts/lib/it-common.sh が固定する。
 #   ホスト側ポート 9203・8000・8001・8002、テストの接続先 URL(LORELEY_IT_{OPENSEARCH,INDEXER,CRAWLER,WEB_SITE}_URL
 #   を上のポートの 127.0.0.1 に)、索引名 4 つ(既定値)、LORELEY_CRON_TIMEZONE=UTC、
-#   LORELEY_ADMITTING_LOCK_GRACE_SECONDS=60、内部ネットワークのサブネット(scripts/lib/it-common.sh)。
+#   LORELEY_ADMITTING_LOCK_GRACE_SECONDS=60、compose の 2 つのネットワークのサブネット(scripts/lib/it-common.sh)。
 #
 # 設計上の注意:
 #   - `docker compose up --wait` は使わない。ホストの compose v2.3.3 では、使い捨てコンテナ

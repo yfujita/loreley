@@ -5,12 +5,17 @@ Auth API は EP ごとに条件が違うため、層では Origin と初期セ�
 ハンドラが `AccessGate` に確かめさせる。
 
 資格情報が「なし」の要求は組み込みの guest になりうる(v0.2 5.3)。guest を認めるのは、明示した
-経路(Search API・`me`・`verify?view=user`・代理資格情報の発行)だけ。「不正」な資格情報は guest に
+経路(Search API・`me`・`verify?view=user`・代理トークンの発行)だけ。「不正」な資格情報は guest に
 落とさず 401 にする。
+
+`chat`・`mcp` にはセッションを渡さず、代理トークンを渡す(v0.3 13.1)。Search API が Bearer で
+受けるのは、API トークンと代理トークンだけ。
 """
 
 import logging
 from collections.abc import Awaitable, Callable, Collection
+from functools import partial
+from http import HTTPStatus
 
 from starlette.datastructures import MutableHeaders
 from starlette.requests import HTTPConnection
@@ -31,9 +36,10 @@ from loreley_api.identity import (
     Authentication,
     Authenticator,
     CredentialKind,
+    DelegatedCredential,
+    DelegatedCredentials,
+    Delegation,
     GuestAccess,
-    GuestCredential,
-    GuestCredentials,
     SetupState,
     StoreUnavailableError,
 )
@@ -41,8 +47,7 @@ from loreley_api.identity import (
 logger = logging.getLogger(__name__)
 
 SESSION_ONLY: frozenset[CredentialKind] = frozenset({CredentialKind.SESSION})
-# `chat` はセッションのトークンを、外部の MCP クライアントは API トークンを Bearer で送る。
-BEARER_KINDS: frozenset[CredentialKind] = frozenset(CredentialKind)
+API_TOKEN_ONLY: frozenset[CredentialKind] = frozenset({CredentialKind.API_TOKEN})
 # 画面が、持ち主と違う利用者の結果を捨てるための目印。権限の判定には使わない。
 GUEST_MARK_HEADER = "X-Loreley-Guest"
 
@@ -125,14 +130,14 @@ class AccessGate:
         setup_state: SetupState,
         authenticator: Authenticator,
         guest_access: GuestAccess,
-        guest_credentials: GuestCredentials,
+        delegated_credentials: DelegatedCredentials,
         runner: BlockingRunner,
         public_origin: str | None,
     ) -> None:
         self._setup_state = setup_state
         self._authenticator = authenticator
         self._guest_access = guest_access
-        self._guest_credentials = guest_credentials
+        self._delegated_credentials = delegated_credentials
         self._runner = runner
         self._public_origin = public_origin
         self.cookie = SessionCookie(is_public=public_origin is not None)
@@ -166,9 +171,36 @@ class AccessGate:
         except StoreUnavailableError:
             return False
 
-    async def issue_guest_credential(self) -> GuestCredential:
-        await self._require_guest()
-        return self._guest_credentials.issue()
+    async def issue_chat_credential(self, connection: HTTPConnection) -> DelegatedCredential | None:
+        """`chat` に渡す代理トークン。Cookie のセッションか、資格情報が「なし」なら guest の代理。
+
+        要変更は調べない(`chat` が 403 を返せるように発行し、使うときに断る)。認証できなければ
+        `None`: 401 はここで返さず `chat` に返させ、`chat` の検査の順と JSON のエラーを保つ。
+        """
+        try:
+            if self._is_anonymous(connection):
+                await self._require_guest()
+                session_id = None
+            else:
+                session_id = (await self.authenticate_session(connection)).credential_id
+        except ApiError as error:
+            if error.status_code != HTTPStatus.UNAUTHORIZED:
+                raise
+            return None
+        return self._delegated_credentials.issue(session_id)
+
+    async def authenticate_delegated(self, connection: HTTPConnection) -> Principal:
+        """Bearer の代理トークンが使えることを確かめる。ほかの資格情報は 401。"""
+        self._require_setup_complete()
+        bearer_token = _bearer_token_of(connection)
+        delegation = (
+            None if bearer_token is None else self._delegated_credentials.find(bearer_token)
+        )
+        if delegation is None:
+            raise errors.unauthenticated()
+        principal = await self._authenticate_delegation(delegation)
+        self.require_password_changed(principal)
+        return principal
 
     def require_password_changed(self, principal: Principal) -> None:
         if principal.password_change_required:
@@ -196,13 +228,31 @@ class AccessGate:
             # ブラウザが自動で送る Cookie だけが、CSRF の対象になる。
             self._require_allowed_origin(connection)
             principal = await self.authenticate_viewer(connection)
-        elif self._guest_credentials.is_issued(bearer_token):
-            principal = await self._require_guest()
         else:
             # Bearer があるときは、失敗しても Cookie にも guest にも落とさない。
-            principal = (await self._authenticate(bearer_token, BEARER_KINDS)).principal
+            principal = await self._authenticate_bearer(bearer_token)
         self.require_password_changed(principal)
         _set_principal(connection, principal)
+
+    async def _authenticate_bearer(self, bearer_token: str) -> Principal:
+        delegation = self._delegated_credentials.find(bearer_token)
+        if delegation is not None:
+            return await self._authenticate_delegation(delegation)
+        return (await self._authenticate(bearer_token, API_TOKEN_ONLY)).principal
+
+    async def _authenticate_delegation(self, delegation: Delegation) -> Principal:
+        """代理トークンの元を読み直す。失効と権限の変更が、次の要求から効く。"""
+        if delegation.session_id is None:
+            return await self._require_guest()
+        self._require_setup_complete()
+        authentication = await self._verify(
+            partial(
+                self._authenticator.authenticate_by_id,
+                delegation.session_id,
+                accepted_kinds=SESSION_ONLY,
+            )
+        )
+        return authentication.principal
 
     def _require_allowed_origin(self, connection: HTTPConnection) -> None:
         if connection.scope["method"] not in WRITE_METHODS:
@@ -238,11 +288,13 @@ class AccessGate:
         self._require_setup_complete()
         if token is None:
             raise errors.unauthenticated()
+        return await self._verify(
+            partial(self._authenticator.authenticate, token, accepted_kinds=accepted_kinds)
+        )
+
+    async def _verify(self, authenticate: Callable[[], Authentication | None]) -> Authentication:
         try:
-            authentication = await self._runner.run(
-                CATEGORY_AUTH,
-                lambda: self._authenticator.authenticate(token, accepted_kinds=accepted_kinds),
-            )
+            authentication = await self._runner.run(CATEGORY_AUTH, authenticate)
         except StoreUnavailableError:
             raise errors.unavailable() from None
         if authentication is None:

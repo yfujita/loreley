@@ -1,8 +1,4 @@
-"""組み込みの guest の有効判定・代理資格情報・使えない操作・管理(認証・認可設計書 v0.2)。"""
-
-import re
-import time
-from concurrent.futures import ThreadPoolExecutor
+"""組み込みの guest の有効判定・使えない操作・管理(認証・認可設計書 v0.2)。"""
 
 import pytest
 
@@ -16,12 +12,10 @@ from loreley_api.identity import (
     StoreUnavailableError,
     UserAccount,
     build_identity_services,
-    guest_credentials,
 )
 from loreley_api.identity.tokens import (
     credential_id_of,
     generate_api_token,
-    generate_guest_token,
     generate_session_token,
 )
 from loreley_api.infrastructure.auth_store import CredentialRecord, GuestSettings
@@ -31,7 +25,6 @@ from tests.fakes.guests import GUEST, guest_record
 from tests.fakes.in_memory_auth_store import InMemoryAuthStore
 from tests.fakes.principals import granted
 from tests.identity.conftest import World
-from tests.log_records import server_side_text
 
 
 def services_of(store: InMemoryAuthStore, *, is_public: bool) -> IdentityServices:
@@ -137,74 +130,6 @@ def test_a_stored_credential_of_the_guest_is_refused(world: World, kind: Credent
     )
 
     assert world.authenticate(token) is None
-
-
-# --- 代理資格情報(13.1) ---
-
-
-def test_a_guest_credential_lasts_for_an_hour(world: World) -> None:
-    credentials = world.services.guest_credentials
-    issued = credentials.issue()
-
-    assert re.fullmatch(r"[A-Za-z0-9_-]{43}", issued.token)
-    assert (issued.expires_at - world.clock.now()).total_seconds() == 3600
-    world.clock.advance(seconds=3599)
-    assert credentials.is_issued(issued.token)
-    world.clock.advance(seconds=1)
-    assert not credentials.is_issued(issued.token)
-
-
-def test_the_same_value_is_returned_while_half_an_hour_remains(world: World) -> None:
-    credentials = world.services.guest_credentials
-    first = credentials.issue()
-
-    world.clock.advance(seconds=1800)
-    assert credentials.issue() == first
-
-    world.clock.advance(seconds=1)
-    second = credentials.issue()
-    assert second.token != first.token
-    # 切り替えた後も、前の値は期限まで使える。
-    assert credentials.is_issued(first.token)
-    assert credentials.is_issued(second.token)
-    world.clock.advance(seconds=1799)
-    assert not credentials.is_issued(first.token)
-    assert credentials.is_issued(second.token)
-
-
-def test_concurrent_requests_get_one_value(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    def generate_slowly() -> str:
-        # 値がないと確かめてから覚えるまでを延ばし、ロックがなければ重ねて作られるようにする。
-        time.sleep(0.05)
-        return generate_guest_token()
-
-    monkeypatch.setattr(guest_credentials, "generate_guest_token", generate_slowly)
-    credentials = world.services.guest_credentials
-
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        issued = list(executor.map(lambda _: credentials.issue(), range(64)))
-
-    assert len({credential.token for credential in issued}) == 1
-
-
-@pytest.mark.parametrize("token", ["", "short", "A" * 43, "lrly_" + "A" * 43])
-def test_a_value_that_was_not_issued_is_not_a_guest_credential(world: World, token: str) -> None:
-    world.services.guest_credentials.issue()
-
-    assert not world.services.guest_credentials.is_issued(token)
-
-
-def test_the_value_of_a_guest_credential_is_not_logged_or_stored(
-    world: World, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level("DEBUG")
-
-    issued = world.services.guest_credentials.issue()
-
-    assert "guest credential issued" in server_side_text(caplog.records)
-    assert issued.token not in server_side_text(caplog.records)
-    assert issued.token not in repr(issued)
-    assert world.store.calls == []
 
 
 # --- 管理(7 章) ---

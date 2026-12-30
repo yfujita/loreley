@@ -398,7 +398,7 @@ dev サーバーは `/api` を `http://127.0.0.1:8090`(compose の `web` コン�
 LORELEY_DEV_API_TARGET=http://127.0.0.1:8091 npm run dev
 ```
 
-`/api/chat` の転送先は別で、環境変数 `LORELEY_DEV_CHAT_API_TARGET`(既定 `http://127.0.0.1:8090`)で指定する。LLM の費用が発生するので、`LORELEY_DEV_API_TARGET` には追従しない。Chat View のデータソースの一覧(`/api/search/v1/sources`)は `LORELEY_DEV_API_TARGET` の側から読むので、2 つを別のスタックに向けると、一覧と回答の対象が食い違う。
+`/api/chat` の転送先は別で、環境変数 `LORELEY_DEV_CHAT_API_TARGET`(既定 `http://127.0.0.1:8090`)で指定する。LLM の費用が発生するので、`LORELEY_DEV_API_TARGET` には追従しない。指定できるのは `web`(Nginx)だけで、`chat` に直接向けると、代理トークンが付かないので 401 になる。Chat View のデータソースの一覧(`/api/search/v1/sources`)は `LORELEY_DEV_API_TARGET` の側から読むので、2 つを別のスタックに向けると、一覧と回答の対象が食い違う。
 
 dev サーバーで View を開くには、先にログインする。`npm run dev:account` を起動して `http://localhost:5176/account/login` でログインすると、Cookie はポートを区別しないので、`localhost` の 5173〜5175 の View でも有効になる。View の dev サーバーは `/account/` を配信しないので、未ログインで移った先は 404 になる。ログインの後の移動先も、5176 では配信されないので 404 になるが、ログインは済んでいる。
 
@@ -406,7 +406,11 @@ dev サーバーで View を開くには、先にログインする。`npm run d
 
 `Dockerfile` は、Node のステージで `npm ci` → `npm run build`(型検査 → Admin・Search・Chat・account の `vite build`)を行い、`dist/` を Nginx のイメージの `/usr/share/nginx/html/admin` に、`dist-search/` を `/usr/share/nginx/html/search` に、`dist-chat/` を `/usr/share/nginx/html/chat` に、`dist-account/` を `/usr/share/nginx/html/account` に、`nginx/errors/` を `/usr/share/nginx/html/errors` にコピーする。Nginx が `/search/`(Search View)・`/chat/`(Chat View。CSP を付ける)・`/admin/`(Admin View)・`/account/`(ログインなど)を静的配信し、`/api/` を `api:8080` に(`/api/chat/` は `chat:8004` に)中継する(設定は `nginx/default.conf`)。`/` は 302 で `/search/` に向ける。
 
-View の HTML と Admin のアセットは、`auth_request` で `api`(`/api/auth/v1/verify`)に問い合わせてから配る。未ログインは `/account/login?next=…` へ 302(`/search/`・`/chat/` は、guest が有効なら配る)、管理者でない利用者の `/admin/` は 403 のページ、`api` に問い合わせられないときは 503 のページになる。`/account/` と `/admin/` 以外のアセットは認証しない。ヘルスチェックは `/healthz`。ビルドには npm レジストリへの接続が必要。型生成(`gen:api`)はビルドで行わない。
+View の HTML と Admin のアセットは、`auth_request` で `api`(`/api/auth/v1/verify`)に問い合わせてから配る。未ログインは `/account/login?next=…` へ 302(`/search/`・`/chat/` は、guest が有効なら配る)、管理者でない利用者の `/admin/` は 403 のページ、`api` に問い合わせられないときは 503 のページになる。`/account/` と `/admin/` 以外のアセットは認証しない。
+
+`/api/chat/` では、`chat` にブラウザの Cookie と `Authorization` を渡さず、`auth_request` で `api` から受け取った代理トークン(検索にだけ使える)に差し替える。`chat` は外部の LLM の応答を扱うので、侵害されてもブラウザを操れないように、応答の `Set-Cookie`・`Location` などを落とし、CSP の `sandbox` を付ける。`api` から受け取れないときは、`chat` と同じ形の JSON の 503 を返す。
+
+ヘルスチェックは `/healthz`。ビルドには npm レジストリへの接続が必要。型生成(`gen:api`)はビルドで行わない。
 
 ```sh
 docker build -t loreley-web apps/web   # リポジトリのルートで実行

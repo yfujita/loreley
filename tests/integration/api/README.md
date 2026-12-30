@@ -212,7 +212,8 @@ SEP-01 は `GET /api/search/v1/documents`、SEP-02 は `GET /api/search/v1/docum
 | AIT-03 | `test_03_guest_setup.py` | ローカル構成の新規セットアップで guest が有効になること、再起動で設定を上書きしないこと、前の版の索引にマッピングが足されて無効の guest ができること |
 | AIT-75 | `test_75_auth.py` | ログイン・セッション・API トークン |
 | AIT-76 | `test_76_search_authorization.py` | 利用者と guest の閲覧範囲が検索に効くこと |
-| AIT-77 | `test_77_guest.py` | 資格情報の「なし」と「不正」、guest ができないこと、代理資格情報と、その発行口に `web` から届かないこと |
+| AIT-77 | `test_77_guest.py` | 資格情報の「なし」と「不正」、guest ができないこと、代理トークンが検索にだけ使えて元のセッションの失効に従うこと、その発行口に `web` から届かないこと |
+| AIT-78 | `test_78_network_isolation.py` | `web` から `indexer`・`crawler` に届かないこと(対照として、`api` からは届くこと) |
 | AIT-88 | `test_88_web_auth.py` | `web` の View の認証(guest の有効・無効) |
 | AIT-89 | `test_89_public_config.py` | 公開構成への切り替えと、guest の公開の許可 |
 | AIT-95 | `test_95_auth_indices.py` | 認証の索引がないときの扱い |

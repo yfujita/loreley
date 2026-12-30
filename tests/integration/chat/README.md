@@ -22,13 +22,14 @@ scripts/run-chat-integration-test.sh --keep       # 終了後もスタックを�
 `--keep` で残したスタックには、pytest を直接実行できる。スクリプトを再び使う前に、スタックを消す。
 
 ```sh
-LORELEY_IT_ALLOW_COMPOSE_CONTROL=1 LORELEY_COMPOSE_SUBNET=10.231.48.0/24 \
+LORELEY_IT_ALLOW_COMPOSE_CONTROL=1 \
+LORELEY_COMPOSE_SUBNET=10.231.48.0/24 LORELEY_COMPOSE_FRONTEND_SUBNET=10.231.50.0/24 \
   uv run --project tests/integration/chat pytest tests/integration/chat -v -rP
 docker compose -p loreley-it -f deploy/compose/compose.yaml \
   -f tests/integration/chat/compose.test.yaml down -v --remove-orphans
 ```
 
-`LORELEY_IT_ALLOW_COMPOSE_CONTROL=1` を付けないと、コンテナを止めたり作り直したりするテストは skip される。`LORELEY_COMPOSE_SUBNET` は、スクリプトが作ったネットワークと同じ値にする(違うと、`chat` の作り直しが失敗する)。
+`LORELEY_IT_ALLOW_COMPOSE_CONTROL=1` を付けないと、コンテナを止めたり作り直したりするテストは skip される。2 つのサブネットは、スクリプトが作ったネットワークと同じ値にする(違うと、`chat` の作り直しが失敗する)。
 
 ## 前提
 
@@ -45,8 +46,10 @@ docker compose -p loreley-it -f deploy/compose/compose.yaml \
 | `test_15_source_scope.py` | `source_ids` で選んだデータソースだけが検索・出典の対象になること、未登録の ID で全件に広がらないこと、範囲の外の文書を読もうとしても本文と題名が LLM に届かないこと、不正な `source_ids` の 400 |
 | `test_20_failures.py` | `mcp`・`api`・LLM の停止、`mcp` の回数の制限、LLM の無応答の切断・途中切断・途中のエラー、API キーが応答・状態・ログに出ないこと |
 | `test_30_cancel.py` | LLM の応答待ち・Tool の実行中・回答の配信中の中止と、直後の質問の成功 |
-| `test_40_auth.py` | 利用者の閲覧範囲が回答に効くこと、使えないセッション(と guest が無効なときの未ログイン)の要求が LLM に届かないこと、回答中の失効 |
-| `test_45_guest.py` | ログインしていない人(組み込みの guest)の回答と出典、guest の閲覧範囲の外が出ないこと、回答中の guest の無効化、代理資格情報が応答・ログ・LLM に出ないこと、`mcp` の回数の枠を共有するときの出方(`[observed]` の行に記録) |
+| `test_40_auth.py` | 利用者の閲覧範囲が回答に効くこと、使えないセッション(と guest が無効なときの未ログイン)の要求が LLM に届かないこと、回答中のログアウト・無効化・閲覧範囲の変更が次の Tool の呼び出しから効くこと |
+| `test_45_guest.py` | ログインしていない人(組み込みの guest)の回答と出典、guest の閲覧範囲の外が出ないこと、回答中の guest の無効化、代理トークンが応答・ログ・LLM に出ないこと、`mcp` の回数の枠を共有するときの出方(`[observed]` の行に記録) |
+| `test_50_isolation.py` | `chat`・`mcp`・`web` から OpenSearch に、名前でも IP でも接続できないこと(対照として、`api` からは接続できること) |
+| `test_55_untrusted_chat.py` | `chat` を偽物(`untrusted_chat.py`)に差し替え、ブラウザの Cookie と `Authorization` が届かないこと、応答のヘッダーでブラウザを操れないこと、届いた代理トークンで Admin API を使えないこと |
 | `test_80_availability.py` | 2 MiB を超える要求の 413、モデルを変えた後の 409、無効時と `chat` 停止時に検索が動くこと |
 
 LLM が黙ったままになる場合の期限(300 秒)は、時間がかかるので単体テストで確かめる。

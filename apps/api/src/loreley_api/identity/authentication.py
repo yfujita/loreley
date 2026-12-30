@@ -48,6 +48,15 @@ class Authenticator:
         credential_id = credential_id_of(token)
         if credential_id is None:
             return None
+        return self.authenticate_by_id(credential_id, accepted_kinds=accepted_kinds)
+
+    def authenticate_by_id(
+        self, credential_id: CredentialId, *, accepted_kinds: Collection[CredentialKind]
+    ) -> Authentication | None:
+        """`authenticate` の、トークンの代わりに文書 ID を受け取る形。
+
+        代理トークンの元(生のトークンは持っていない)を読み直すためにある。
+        """
         credential = self._store.get_credential(credential_id)
         # 期限切れは、掃除を待たずに拒否する。
         if (
