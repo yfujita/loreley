@@ -2,22 +2,24 @@
 
 ## 基本情報
 
-- 状態: in_progress
-- 現在工程: PR と CI の確認
+- 状態: done
+- 現在工程: 完了(PR のマージはユーザー)
 - 最終更新: 2026-12-30
-- 最新作業記録: 0002-implement-and-review.md
+- 最新作業記録: 0003-pr-and-ci.md
 
 ## 現在の状況
 
-実装とレビューは完了。agent-dev-workflow は PR #4。Loreley の PR を作成して CI を確認する。
+agent-dev-workflow#4 と Loreley #176 を作成し、#176 の CI は成功。
 
 ## 次のアクション
 
-1. Loreley の PR の CI(`ci-result`)を確認する
+1. ユーザーが agent-dev-workflow#4、#176 の順にマージする
+2. agent-dev-workflow に `v0.2.0` のタグを付ける(ユーザー)
 
 ## 未解決事項
 
-- 効果の計測は未実施
+- 効果の計測は未実施(次の実タスクで確認する)
+- 新しいセッションでのエージェント定義の認識は未確認
 
 ## ユーザー判断待ち
 
