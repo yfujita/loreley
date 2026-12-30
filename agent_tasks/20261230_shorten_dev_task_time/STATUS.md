@@ -5,11 +5,11 @@
 - 状態: done
 - 現在工程: 完了(PR のマージはユーザー)
 - 最終更新: 2026-12-30
-- 最新作業記録: 0003-pr-and-ci.md
+- 最新作業記録: 0004-address-pr-review.md
 
 ## 現在の状況
 
-agent-dev-workflow#4 と Loreley #176 を作成し、#176 の CI は成功。
+agent-dev-workflow#4 と Loreley #176 を作成し、#176 のレビューコメント2件に対応した。CI の結果は各 PR を参照。
 
 ## 次のアクション
 

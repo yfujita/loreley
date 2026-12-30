@@ -16,7 +16,7 @@
     ".claude/agents/web-ui-designer.md": "e734feaca3242093e5149d4d9f26c658240a587606adc13484ce8f4974260d00",
     ".claude/agents/web-ui-reviewer.md": "f4ee5343013676d695cecd97643244b5afeb1be5051e3d5e842dafa23600d905",
     ".claude/hooks/audit.py": "7da1efed38bf0040d6312626572781004686d0c5c3ea1bae2caf1bd888058d7b",
-    ".claude/rules/task-workflow.md": "08a4964e845a7bf68575917c3a85812b97c7e298fb819fa6b0a3dc717e79747f",
+    ".claude/rules/task-workflow.md": "5523601cab639c16675a5236c4be8e9c656ca8c7d7c11e5a2f63217a308f8825",
     ".claude/skills/human-readable-writing/SKILL.md": "e69f202739a040e3cf0deb13f71e2a21ab67b13fc968cfa32f070747e221adb0",
     ".claude/skills/human-readable-writing/examples.md": "e3c915c28324393de74717e3949ef98f8245e9848047182c9461bb2d549015a2",
     "scripts/archive_task.sh": "683b3e28f4f05b43fb34c4ebfc6ec8e90ff737be13d57000c30600e732d84fc9",

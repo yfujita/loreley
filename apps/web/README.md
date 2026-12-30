@@ -120,7 +120,7 @@ npx playwright test tests/e2e/infrastructure/ --list             # 実行せず�
 
 E2E は全件で約 18 分かかる。通常の作業では、変更箇所に対応する範囲だけを実行する。全件の実行は CI(GitHub Actions)が担う。Web を変更した PR(`apps/web/**`。`.md` と `tests/real-backend/` だけの変更を除く。`.github/**` など、影響範囲を限定できない変更も全件になる)、定期実行(毎日 2:15 JST)、手動実行で、全件を 4 シャードに分けて実行する。詳細は[ルート README の「CI」](../../README.md#ci)。
 
-ローカルでは全件を実行しない(`.claude/rules/e2e-testing.md` の方針)。共通基盤の変更は、影響する経路の代表的な spec に絞り、広い回帰は PR の CI に任せる。`apps/web/**` の `.md` と `tests/real-backend/` 以外を変えた PR では、CI が E2E の全件を選ぶ。PR では `e2e` ジョブが実行されたことと `ci-result` の成功を確かめる。CI が失敗したら、失敗した spec をローカルで実行して直す。
+ローカルでは全件を実行しない(`.claude/rules/e2e-testing.md` の方針)。共通基盤の変更は、影響する経路の代表的な spec に絞り、広い回帰は PR の CI に任せる。`apps/web/**` の `.md` と `tests/real-backend/` 以外を変えた PR では、CI が E2E の全件を選ぶ。PR では `ci-result` の成功を確かめる。E2E の対象の PR では `e2e` ジョブが実行されたことも確かめ、対象外の PR(`.md` や `tests/real-backend/` だけの変更など)では `e2e` の skip が正常。CI が失敗したら、失敗した spec をローカルで実行して直す。
 
 表の「代表」は次の spec を指す。
 
