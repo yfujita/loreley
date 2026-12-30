@@ -12,6 +12,11 @@ from loreley_api.identity.api_tokens import (
     IssuedApiToken,
 )
 from loreley_api.identity.authentication import Authentication, Authenticator
+from loreley_api.identity.delegated_credentials import (
+    DelegatedCredential,
+    DelegatedCredentials,
+    Delegation,
+)
 from loreley_api.identity.errors import (
     CannotModifyGuestError,
     CannotModifySelfError,
@@ -29,7 +34,6 @@ from loreley_api.identity.errors import (
     VersionConflictError,
 )
 from loreley_api.identity.guest import GuestAccess
-from loreley_api.identity.guest_credentials import GuestCredential, GuestCredentials
 from loreley_api.identity.maintenance import IdentityMaintenance, SetupState
 from loreley_api.identity.passwords import Argon2PasswordHasher, PasswordHasher
 from loreley_api.identity.services import IdentityServices, build_identity_services
@@ -55,10 +59,11 @@ __all__ = [
     "CredentialKind",
     "CredentialRevokedError",
     "CurrentPasswordIncorrectError",
+    "DelegatedCredential",
+    "DelegatedCredentials",
+    "Delegation",
     "DocumentVersion",
     "GuestAccess",
-    "GuestCredential",
-    "GuestCredentials",
     "GuestRoleNotAllowedError",
     "IdentityError",
     "IdentityMaintenance",

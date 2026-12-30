@@ -156,8 +156,10 @@ def test_the_admin_api_does_not_accept_bearer_tokens(admin_sign_in: AdminSignIn)
             response = fetch(ADMIN_SOURCES_PATH, bearer_headers(token))
 
             expect_error(response, 401, "unauthenticated")
-            # Search API は、どちらの Bearer も受ける。
-            assert_api_token_usable(token)
+        # Search API が Bearer で受けるのは API トークンと代理トークンだけ(v0.3 5.3)。
+        assert_api_token_usable(api_token.token)
+        search = fetch(SEARCH_SOURCES_PATH, bearer_headers(admin.token))
+        expect_error(search, 401, "unauthenticated")
         # API トークンは、Cookie に載せても使えない。
         for path in (ADMIN_SOURCES_PATH, f"{AUTH_API_PREFIX}/me", SEARCH_SOURCES_PATH):
             response = fetch(path, cookie_headers(api_token.token))

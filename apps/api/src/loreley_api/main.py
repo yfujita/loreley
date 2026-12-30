@@ -157,7 +157,7 @@ def build_app(config: ApiConfig) -> FastAPI:
         setup_state=identity.setup_state,
         authenticator=identity.authenticator,
         guest_access=identity.guest_access,
-        guest_credentials=identity.guest_credentials,
+        delegated_credentials=identity.delegated_credentials,
         runner=runner,
         public_origin=config.public_origin,
     )
@@ -201,8 +201,8 @@ def build_app(config: ApiConfig) -> FastAPI:
                 create_search_app(search_dependencies, openapi_enabled=config.openapi_enabled),
                 guard=gate.guard_search_api,
             ),
-            # `chat` 向けの発行口。資格情報を求めないので guard はない。nginx が中継するのは
-            # `/api/` の下だけなので、ブラウザからは届かない。
+            # `web`(AU-10)と `chat`(AU-11)向け。guard がない理由は `internal.py`。
+            # nginx がブラウザの要求を中継するのは `/api/` の下だけなので、ブラウザからは届かない。
             SubAppMount(INTERNAL_AUTH_API_PREFIX, create_internal_auth_app(gate=gate), guard=None),
         ],
         debug_access_log_paths={HEALTH_PATH},

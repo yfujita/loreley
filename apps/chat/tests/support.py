@@ -17,7 +17,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from loreley_chat.answer import answer_question
-from loreley_chat.auth import GUEST_CREDENTIAL_PATH, open_auth_api
+from loreley_chat.auth import open_auth_api
 from loreley_chat.config import ChatConfig, LlmSettings
 from loreley_chat.contract import AnswerRequest, ChatEvent
 from loreley_chat.llm import LlmConnection, create_llm_client
@@ -28,11 +28,10 @@ OTHER_DOC_ID = "b" * 64
 API_KEY = "test-api-key-0123456789"
 LLM_HOST = "llm.invalid"
 LLM_MODEL = "test-model"
-# 形だけが正しいセッショントークン。
-SESSION_TOKEN = "S" * 43
-SESSION_COOKIE = {"Cookie": f"loreley_session={SESSION_TOKEN}"}
-# 形だけが正しい guest の代理資格情報。
-GUEST_TOKEN = "G" * 43
+# 形だけが正しい代理トークン。
+DELEGATED_TOKEN = "D" * 43
+# `web`(nginx)が `chat` への要求に付けるヘッダー。
+AUTHORIZATION = {"Authorization": f"Bearer {DELEGATED_TOKEN}"}
 
 
 def llm_settings(**overrides: Any) -> LlmSettings:
@@ -157,16 +156,13 @@ class ScriptedLlm:
 
 
 class FakeAuthApi:
-    """`api` の `me` と、guest の代理資格情報の発行の代役。届いた要求を記録する。
+    """`api` の代理トークンの確認(AU-11)の代役。届いた要求を記録する。
 
-    `respond` と `respond_guest_credential` を差し替える。既定では guest は無効。
+    `respond` を差し替える。既定では使えるトークンと答える。
     """
 
     def __init__(self) -> None:
-        self.respond: Callable[[httpx2.Request], httpx2.Response] = lambda _: me_response()
-        self.respond_guest_credential: Callable[[httpx2.Request], httpx2.Response] = lambda _: (
-            httpx2.Response(401)
-        )
+        self.respond: Callable[[httpx2.Request], httpx2.Response] = lambda _: httpx2.Response(204)
         self.requests: list[httpx2.Request] = []
 
     @property
@@ -175,19 +171,7 @@ class FakeAuthApi:
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        if request.url.path == GUEST_CREDENTIAL_PATH:
-            return self.respond_guest_credential(request)
         return self.respond(request)
-
-
-def guest_credential_response(**overrides: Any) -> httpx2.Response:
-    credential = {"token": GUEST_TOKEN, "expires_at": "2026-12-30T10:00:00Z"}
-    return httpx2.Response(200, json=credential | overrides)
-
-
-def me_response(**overrides: Any) -> httpx2.Response:
-    me = {"username": "tanaka", "role": "user", "password_change_required": False}
-    return httpx2.Response(200, json=me | overrides)
 
 
 # --- MCP Server の差し替え ---
@@ -266,7 +250,7 @@ class FakeMcp:
             server.add_tool(available[name], description=f"{name} description")
         return server
 
-    def open_session(self, access_token: str = SESSION_TOKEN):
+    def open_session(self, access_token: str = DELEGATED_TOKEN):
         self.num_sessions += 1
         self.access_tokens.append(access_token)
         return open_mcp_session(
@@ -277,7 +261,7 @@ class FakeMcp:
 class UnreachableMcp(FakeMcp):
     """接続を受け付けない MCP Server。"""
 
-    def open_session(self, access_token: str = SESSION_TOKEN):
+    def open_session(self, access_token: str = DELEGATED_TOKEN):
         return open_mcp_session("http://127.0.0.1:1/mcp", access_token=access_token)
 
 

@@ -1,5 +1,6 @@
-"""資格情報の「なし」と「不正」・経路ごとの guest の可否・代理資格情報の発行と検証
-(認証・認可設計書 v0.2 5.3・5.4・13.1)。
+"""資格情報の「なし」と「不正」・経路ごとの guest の可否(認証・認可設計書 v0.2 5.3・5.4)。
+
+代理トークンは `test_delegated_access.py`。
 """
 
 from collections.abc import Callable
@@ -7,15 +8,13 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 
-from loreley_api.auth import AUTH_API_PREFIX, INTERNAL_AUTH_API_PREFIX
+from loreley_api.auth import AUTH_API_PREFIX
 from loreley_api.common.identifiers import Username
 from tests.auth.conftest import ADMIN_PROBE, PUBLIC_ORIGIN, SEARCH_PROBE, AuthWorld
-from tests.log_records import server_side_text
 
 ME = f"{AUTH_API_PREFIX}/me"
 VERIFY_USER = f"{AUTH_API_PREFIX}/verify?view=user"
 VERIFY_ADMIN = f"{AUTH_API_PREFIX}/verify?view=admin"
-CREDENTIAL = f"{INTERNAL_AUTH_API_PREFIX}/guest-credential"
 MARK = "x-loreley-guest"
 # 形は正しいが、登録されていないトークン。
 UNKNOWN_TOKEN = "A" * 43
@@ -299,114 +298,3 @@ def test_only_the_search_api_is_marked(guest_world: AuthWorld, path: str) -> Non
     cookie = guest_world.cookie(guest_world.session_of("tanaka"))
 
     assert MARK not in get(guest_world, path, cookie).headers
-
-
-# --- 代理資格情報(AU-09 と Search API での検証) ---
-
-
-def issue(world: AuthWorld):
-    return TestClient(world.app).post(CREDENTIAL)
-
-
-def as_bearer(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
-
-
-def test_a_credential_is_issued_without_authentication(
-    guest_world: AuthWorld, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level("DEBUG")
-
-    response = issue(guest_world)
-
-    assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-store"
-    assert set(response.json()) == {"token", "expires_at"}
-    token = response.json()["token"]
-    assert issue(guest_world).json()["token"] == token
-    assert token not in server_side_text(caplog.records)
-
-
-def test_the_credential_is_the_guest_for_the_search_api(guest_world: AuthWorld) -> None:
-    token = issue(guest_world).json()["token"]
-
-    response = TestClient(guest_world.app).get(SEARCH_PROBE, headers=as_bearer(token))
-
-    assert (response.status_code, response.json()["username"]) == (200, "guest")
-    assert response.headers[MARK] == "1"
-
-
-@pytest.mark.parametrize("path", [ADMIN_PROBE, ME, VERIFY_USER, f"{AUTH_API_PREFIX}/tokens"])
-def test_the_credential_is_only_for_the_search_api(guest_world: AuthWorld, path: str) -> None:
-    token = issue(guest_world).json()["token"]
-
-    as_header = get(guest_world, path, as_bearer(token))
-    as_cookie = get(guest_world, path, guest_world.cookie(token))
-
-    assert (as_header.status_code, as_cookie.status_code) == (401, 401)
-
-
-def test_the_credential_in_the_cookie_is_401_for_the_search_api(guest_world: AuthWorld) -> None:
-    token = issue(guest_world).json()["token"]
-
-    assert get(guest_world, SEARCH_PROBE, guest_world.cookie(token)).status_code == 401
-
-
-def test_disabling_the_guest_stops_an_issued_credential(guest_world: AuthWorld) -> None:
-    token = issue(guest_world).json()["token"]
-
-    guest_world.add_guest(enabled=False)
-
-    assert get(guest_world, SEARCH_PROBE, as_bearer(token)).status_code == 401
-
-
-def test_an_expired_credential_is_401(guest_world: AuthWorld) -> None:
-    token = issue(guest_world).json()["token"]
-
-    guest_world.clock.advance(seconds=3600)
-
-    assert get(guest_world, SEARCH_PROBE, as_bearer(token)).status_code == 401
-
-
-@pytest.mark.parametrize(
-    ("break_guest", "status"),
-    [
-        (lambda world: world.add_guest(enabled=False), 401),
-        (lambda world: world.store.users.clear(), 401),
-        (lambda world: world.store.broken_users.add(Username("guest")), 401),
-        (lambda world: world.store.failing.add("get_user"), 503),
-    ],
-    ids=["disabled", "missing", "broken", "unreadable"],
-)
-def test_no_usable_credential_without_a_usable_guest(
-    guest_world: AuthWorld, break_guest, status: int
-) -> None:
-    token = issue(guest_world).json()["token"]
-
-    break_guest(guest_world)
-
-    assert issue(guest_world).status_code == status
-    assert get(guest_world, SEARCH_PROBE, as_bearer(token)).status_code == status
-
-
-def test_no_credential_is_issued_before_the_setup(make_world: WorldFactory) -> None:
-    world = make_world(is_setup_complete=False)
-    world.add_guest()
-
-    response = issue(world)
-
-    assert (response.status_code, code_of(response)) == (503, "setup_incomplete")
-
-
-@pytest.mark.parametrize(
-    ("method", "path", "status"),
-    [
-        ("get", CREDENTIAL, 405),
-        ("post", f"{CREDENTIAL}?x=1", 400),
-        ("get", f"{INTERNAL_AUTH_API_PREFIX}/openapi.json", 404),
-    ],
-)
-def test_the_internal_app_has_nothing_else(
-    guest_world: AuthWorld, method: str, path: str, status: int
-) -> None:
-    assert TestClient(guest_world.app).request(method, path).status_code == status

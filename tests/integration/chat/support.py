@@ -6,8 +6,9 @@ OpenSearch への合成データの書き込み。
 `source_id`・利用者・資格情報だけを消す。
 
 利用者とセッションは、`api` が書くのと同じ形で 2 つの索引に直接書き、そのセッションの Cookie で呼ぶ
-(認証・認可設計書 4 章・14.2)。組み込みの guest は `api` が作るので、設定だけを書き換えて、
-終わりに元へ戻す(書く順で初期状態が変わるため、guest を使うテストは毎回指定する)。
+(認証・認可設計書 4 章・14.2)。`web` は Cookie を代理トークンに差し替えて `chat` に渡す(v0.3 10.3)。
+組み込みの guest は `api` が作るので、設定だけを書き換えて、終わりに元へ戻す
+(書く順で初期状態が変わるため、guest を使うテストは毎回指定する)。
 """
 
 import hashlib
@@ -92,6 +93,7 @@ class ChatUser:
     """ブラウザ 1 つ。`token` はセッションの Cookie の値で、`None` はログインしていない。"""
 
     token: str | None
+    username: str | None = None
 
     @property
     def headers(self) -> dict[str, str]:
@@ -171,15 +173,35 @@ def done_data(events: Sequence[ReceivedEvent]) -> dict[str, Any]:
 VISITOR = ChatUser(token=None)
 
 
-def fetch_guest_credential() -> str:
-    """`chat` のコンテナから、いま有効な代理資格情報を受け取る(30 分の間は `chat` と同じ値)。"""
-    script = (
-        "import json, urllib.request\n"
-        "request = urllib.request.Request("
-        "'http://api:8080/internal/auth/v1/guest-credential', method='POST')\n"
-        "print(json.load(urllib.request.urlopen(request, timeout=10))['token'])"
+# 引数は、あれば Cookie ヘッダーの値。
+_FETCH_CHAT_CREDENTIAL_SCRIPT = """
+import sys, urllib.request
+request = urllib.request.Request(
+    "http://api:8080/internal/auth/v1/chat-credential",
+    headers={"Cookie": sys.argv[1]} if sys.argv[1:] else {},
+)
+with urllib.request.urlopen(request, timeout=10) as response:
+    print(response.headers.get("X-Loreley-Chat-Authorization", ""))
+"""
+
+
+def fetch_delegated_token(user: ChatUser) -> str:
+    """`web` が受け取るのと同じ代理トークンを、`frontend` の中から受け取る(30 分の間は同じ値)。
+
+    `chat` を止めるテストでも使えるように、`mcp` のコンテナから呼ぶ。
+    """
+    cookie = user.headers.get("Cookie")
+    output = docker(
+        "exec",
+        container_id("mcp"),
+        "python",
+        "-c",
+        _FETCH_CHAT_CREDENTIAL_SCRIPT,
+        *([] if cookie is None else [cookie]),
     )
-    return docker("exec", container_id("chat"), "python", "-c", script)
+    scheme, _, token = output.partition(" ")
+    assert scheme == "Bearer" and len(token) == 43, "代理トークンを受け取れません"
+    return token
 
 
 # ---- LLM のスタブの記録 ----
@@ -204,6 +226,11 @@ def tool_outputs(record: dict[str, Any]) -> list[str]:
 
 
 # ---- コンテナ ----
+
+
+def compose(*arguments: str, env: dict[str, str] | None = None) -> str:
+    files = [argument for path in COMPOSE_FILES for argument in ("-f", path)]
+    return docker("compose", "-p", COMPOSE_PROJECT_NAME, *files, *arguments, env=env)
 
 
 def docker(*arguments: str, env: dict[str, str] | None = None) -> str:
@@ -271,19 +298,7 @@ def paused_service(service: str) -> Iterator[None]:
 
 def recreate_chat(env: dict[str, str]) -> None:
     """compose.test.yaml の `LORELEY_IT_CHAT_*` を変えて `chat` を作り直す。`{}` で元に戻る。"""
-    files = [argument for path in COMPOSE_FILES for argument in ("-f", path)]
-    docker(
-        "compose",
-        "-p",
-        COMPOSE_PROJECT_NAME,
-        *files,
-        "up",
-        "-d",
-        "--no-deps",
-        "--force-recreate",
-        "chat",
-        env=env,
-    )
+    compose("up", "-d", "--no-deps", "--force-recreate", "chat", env=env)
     wait_healthy("chat")
 
 
@@ -387,7 +402,8 @@ class SyntheticData:
         assert current.get("builtin") == GUEST_USERNAME, current
         if self._initial_guest is None:
             self._initial_guest = current
-        self._write_guest(
+        self._write_user(
+            GUEST_USERNAME,
             current
             | {
                 "enabled": enabled,
@@ -396,17 +412,28 @@ class SyntheticData:
                     {"source_id": source_id, "registration_id": ""}
                     for source_id in source_ids or []
                 ],
-            }
+            },
         )
 
-    def _write_guest(self, source: dict[str, Any]) -> None:
+    def update_user(self, user: ChatUser, fields: dict[str, Any]) -> None:
+        """この実行が作った利用者の文書を、直接書き換える。"""
+        assert user.username in self._usernames
+        response = self._http.get(f"/{USERS_INDEX}/_doc/{user.username}")
+        assert response.status_code == 200, response.text
+        self._write_user(user.username, response.json()["_source"] | fields)
+
+    def _write_user(self, username: str, source: dict[str, Any]) -> None:
         response = self._http.put(
-            f"/{USERS_INDEX}/_doc/{GUEST_USERNAME}", params={"refresh": "true"}, json=source
+            f"/{USERS_INDEX}/_doc/{username}", params={"refresh": "true"}, json=source
         )
         assert response.status_code == 200, response.text
 
     def create_user(
-        self, *, source_ids: Sequence[str] | None = None, password_change_required: bool = False
+        self,
+        *,
+        role: str = "user",
+        source_ids: Sequence[str] | None = None,
+        password_change_required: bool = False,
     ) -> ChatUser:
         """利用者とセッションを書く。`source_ids` が `None` なら、閲覧範囲は全部。"""
         username = f"{USERNAME_PREFIX}{uuid.uuid4().hex[:12]}"
@@ -420,7 +447,7 @@ class SyntheticData:
                 "username": username,
                 # このテストはログインしないので、照合できない値でよい。
                 "password_hash": "not-a-password-hash",
-                "role": "user",
+                "role": role,
                 "enabled": True,
                 "password_change_required": password_change_required,
                 "source_access_mode": "all" if source_ids is None else "selected",
@@ -450,7 +477,7 @@ class SyntheticData:
             },
         )
         self._credential_ids.append(credential_id)
-        return ChatUser(token)
+        return ChatUser(token, username)
 
     def delete_session(self, user: ChatUser) -> None:
         """ログアウトと同じく、セッションの文書を消す。"""
@@ -505,7 +532,7 @@ class SyntheticData:
     def cleanup(self) -> None:
         try:
             if self._initial_guest is not None:
-                self._write_guest(self._initial_guest)
+                self._write_user(GUEST_USERNAME, self._initial_guest)
             for source_id in self._source_ids:
                 response = self._http.post(
                     f"/{SEARCH_INDEX}/_delete_by_query",

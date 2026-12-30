@@ -1,6 +1,6 @@
 # Loreley API
 
-`api` コンポーネント。**Auth API**(ログインと API トークン。ベースパス `/api/auth/v1`)・**Admin API**(管理画面向け。ベースパス `/api/admin/v1`)・**Search API**(検索・取得向け。ベースパス `/api/search/v1`)を提供する。MCP Server は `api` には含まれず、別のコンテナ([apps/mcp](../mcp/README.md))で動き、Search API を HTTP で呼ぶ。設計は `docs/v0.x/system-design/api/` を正とする(`api-base-design-v0.10.md` が共通の設計、`admin/` が Admin API、`search/` が Search API の仕様書・アーキテクチャ・モジュール構成)。認証・認可の正本は `docs/v0.x/system-design/auth/` の `auth-design-v0.1.md` と追補の `auth-design-v0.2.md` で、組で読み、食い違うところは v0.2 を正とする。上の文書と食い違うところは、この 2 つを正とする。本書は起動・設定・安全上の注意・テストの要点をまとめる。
+`api` コンポーネント。**Auth API**(ログインと API トークン。ベースパス `/api/auth/v1`)・**Admin API**(管理画面向け。ベースパス `/api/admin/v1`)・**Search API**(検索・取得向け。ベースパス `/api/search/v1`)を提供する。MCP Server は `api` には含まれず、別のコンテナ([apps/mcp](../mcp/README.md))で動き、Search API を HTTP で呼ぶ。設計は `docs/v0.x/system-design/api/` を正とする(`api-base-design-v0.10.md` が共通の設計、`admin/` が Admin API、`search/` が Search API の仕様書・アーキテクチャ・モジュール構成)。認証・認可の正本は `docs/v0.x/system-design/auth/` の `auth-design-v0.1.md` と追補の `auth-design-v0.2.md`・`auth-design-v0.3.md` で、組で読み、食い違うところは新しい版を正とする。上の文書と食い違うところは、この 3 つを正とする。本書は起動・設定・安全上の注意・テストの要点をまとめる。
 
 実装と設計書(特に `admin/admin-api-module-structure-v0.1.md`)に細部の差がある場合は、差分と設計書の追従改訂の申し送りが `agent_tasks/20261123_implement_admin_api/` の作業記録にある。追従改訂が済むまでは実装を正とする。
 
@@ -22,12 +22,13 @@
 | --- | --- |
 | Auth API | エンドポイントごと(ログインは認証なし) |
 | Admin API | セッション(Cookie)の `admin` ロール。API トークン(Bearer)は受けない |
-| Search API | セッションか API トークン。資格情報がない要求は、guest が有効なら guest として扱う。結果は利用者の閲覧範囲に絞る(`selected` の利用者には `score` を返さない) |
+| Search API | セッション(Cookie)か、API トークン・代理トークン(Bearer)。セッションのトークンを Bearer で送ると 401。資格情報がない要求は、guest が有効なら guest として扱う。結果は利用者の閲覧範囲に絞る(`selected` の利用者には `score` を返さない) |
 
 - 初回の変更が済んでいない利用者は、パスワードの変更とログアウトしかできない。初期管理者の作成が済むまで、3 つの API は 503(`setup_incomplete`)
 - 書き込み(`POST`・`PUT`・`PATCH`・`DELETE`)を Cookie で行うときは、`Origin` が必須。ローカル構成(`PUBLIC_ORIGIN` が空)は `http://{Host}` でホストがループバックのとき、公開構成は `PUBLIC_ORIGIN` と一致するときだけ通る(違えば 403 `origin_not_allowed`)
 - **組み込みの guest**: 資格情報の「なし」(いまの構成の名前の Cookie も Bearer もない)だけを guest にする。空・不正・期限切れの資格情報は 401 のまま。guest はロールが `user` で、検索・本文・データソース一覧・`me` だけに使える。認可を通った Search API の応答には `X-Loreley-Guest`(`1`=guest、`0`=ログイン中)を付ける
-- `/internal/` は `chat` 向けの内部の口で、認証も Origin の検査もない。`web` は中継しない。`api` を直接 publish するときは、この口も届く
+- **代理トークン**: `chat` と `mcp` にセッションを渡さないための、検索にだけ使えるトークン(3 章の「内部の口」)。権限は持たず、使うたびに元のセッションか guest を読み直すので、失効と閲覧範囲の変更は次の要求から効く。メモリにだけ持つので、`api` を再起動すると消える
+- `/internal/` は `web`(Nginx)と `chat` が使う内部の口で、呼び出し元の確認も Origin の検査もない。得られるのは、送った資格情報(なければ guest)で検索できる範囲まで。`web` はブラウザの要求を中継しない。`api` を直接 publish するときは、この口も届く
 - **既定は localhost のみ**。待ち受けの既定は `127.0.0.1`。compose では `api` をホストに公開せず、入口は `web`(`/api/`)だけ。**認証があるだけでは外部に公開しない**(TLS を持たない。条件は上のリンク先)
 - `api` を直接 publish して使うときも、初期パスワードのままにしない。guest が有効なら、到達できる人は誰でも guest の閲覧範囲の文書を読める(ローカル構成の新規セットアップでは全部の文書)。`LORELEY_API_PUBLIC_ORIGIN` を設定する(公開構成で有効にして保存するまで guest は使えない)か、guest を無効にする
 - `admin` ロールの利用者は、データソースの削除や `force_delete=true` でのクロール起動などの破壊的な操作ができる。`connector_config.root` には Crawler のコンテナから見える任意のパスを指定できるので、`admin` は信頼できる人に限る
@@ -54,7 +55,8 @@
 
 | メソッドとパス | 用途 |
 | --- | --- |
-| `POST /internal/auth/v1/guest-credential` | `chat` 向け。guest の代理資格情報(`token`・`expires_at`。検索の Bearer にだけ使える。60 分。メモリにだけ持つ)を返す。guest が無効なら 401 |
+| `GET /internal/auth/v1/chat-credential` | `web`(Nginx の `auth_request`)向け。セッションの Cookie か guest に代わる代理トークン(60 分。残りが 30 分以上なら同じ値)を、応答ヘッダー `X-Loreley-Chat-Authorization` で返す。認証できないときも 204 で、ヘッダーを付けない(401 は `chat` が返す) |
+| `GET /internal/auth/v1/delegated-credential` | `chat` 向け。Bearer の代理トークンが使えるかを、204・401・403(パスワードの変更が必要)で返す |
 
 ### Admin API
 

@@ -147,7 +147,7 @@ def build_world(
         setup_state=identity.setup_state,
         authenticator=identity.authenticator,
         guest_access=identity.guest_access,
-        guest_credentials=identity.guest_credentials,
+        delegated_credentials=identity.delegated_credentials,
         runner=runner,
         public_origin=public_origin,
     )

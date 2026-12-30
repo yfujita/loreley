@@ -1,4 +1,4 @@
-"""Auth API の EP(AU-01〜08。認証・認可設計書 6 章)。AU-09 は `internal.py`。
+"""Auth API の EP(AU-01〜08。認証・認可設計書 6 章)。AU-10・AU-11 は `internal.py`。
 
 各 EP は、資格情報の確認 → 入力の検査 → `identity` の呼び出しの順に処理する。Origin と初期
 セットアップは、サブアプリを包む guard が先に調べている。

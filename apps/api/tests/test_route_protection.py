@@ -114,17 +114,48 @@ def test_every_auth_route_but_login_and_logout_refuses_no_credentials(
     assert {route: status for route, status in statuses.items() if status != 401} == {}
 
 
-def test_the_only_route_without_a_guard_is_the_guest_credential(
+def test_the_only_routes_without_a_guard_are_the_two_credential_ones(
     signed_in_app: SignedInApp,
 ) -> None:
     app = signed_in_app.build()
-    signed_in_app.put_guest(enabled=True)
-    routes = list(_routes_of(app, INTERNAL_AUTH_API_PREFIX))
 
-    assert routes == [("POST", f"{INTERNAL_AUTH_API_PREFIX}/guest-credential")]
-    [(method, path)] = routes
-    response = signed_in_app.anonymous_client(app).request(method, path)
-    assert (response.status_code, response.headers["cache-control"]) == (200, "no-store")
+    assert sorted(_routes_of(app, INTERNAL_AUTH_API_PREFIX)) == [
+        ("GET", f"{INTERNAL_AUTH_API_PREFIX}/chat-credential"),
+        ("GET", f"{INTERNAL_AUTH_API_PREFIX}/delegated-credential"),
+    ]
+
+
+@pytest.mark.parametrize("carrier", ["bearer", "cookie"])
+def test_every_admin_and_auth_route_refuses_the_delegated_credential_of_an_admin(
+    signed_in_app: SignedInApp, carrier: str
+) -> None:
+    app = signed_in_app.build()
+    signed_in_app.put_guest(enabled=True)
+    issued = signed_in_app.client(app).get(f"{INTERNAL_AUTH_API_PREFIX}/chat-credential")
+    authorization = issued.headers["x-loreley-chat-authorization"]
+    token = authorization.removeprefix("Bearer ")
+    headers = {
+        "bearer": {"Authorization": authorization},
+        "cookie": {"Cookie": f"loreley_session={token}"},
+    }[carrier]
+    routes = _admin_routes(app) + sorted(
+        set(_routes_of(app, AUTH_API_PREFIX)) - ANONYMOUS_AUTH_ROUTES
+    )
+
+    statuses = _statuses(signed_in_app.anonymous_client(app), routes, headers)
+
+    assert {route: status for route, status in statuses.items() if status != 401} == {}
+    # 発行できていない値で調べていないことの確認。
+    check = signed_in_app.anonymous_client(app).get(
+        f"{INTERNAL_AUTH_API_PREFIX}/delegated-credential",
+        headers={"Authorization": authorization},
+    )
+    assert check.status_code == 204
+    # guest ではなく、管理者の値であることの確認。
+    searched = signed_in_app.anonymous_client(app).get(
+        f"{SEARCH_API_PREFIX}/sources", headers={"Authorization": authorization}
+    )
+    assert searched.headers["x-loreley-guest"] == "0"
 
 
 @pytest.mark.parametrize("credential", ["session", "api_token"])

@@ -152,7 +152,7 @@ def test_internal_services_of_the_compose_network_are_refused(
 
     【期待する結果とその根拠】
     サービス名はプライベート IP に解決されるので、固定の拒否範囲では防げない。compose.yaml が
-    内部ネットワークのサブネットを `LORELEY_CRAWLER_WEB_DENIED_NETWORKS` に渡して拒否する
+    ネットワークのサブネットを `LORELEY_CRAWLER_WEB_DENIED_NETWORKS` に渡して拒否する
     (4.3。確定 CW-K-17)。登録は名前解決をしないので通る。
     """
     register_web_source(crawler_api, source_id, [start_url])

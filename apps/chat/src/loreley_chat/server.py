@@ -15,7 +15,7 @@ from starlette.exceptions import HTTPException
 
 from loreley_chat import request_guard
 from loreley_chat.answer import answer_question
-from loreley_chat.auth import AuthApiClient, open_auth_api, session_cookie_name
+from loreley_chat.auth import AuthApiClient, open_auth_api
 from loreley_chat.config import ChatConfig, LlmSettings
 from loreley_chat.contract import (
     AnswerRequest,
@@ -37,7 +37,7 @@ NO_STORE = {"Cache-Control": "no-store"}
 
 AuthApiOpener = Callable[..., AbstractAsyncContextManager[AuthApiClient]]
 LlmOpener = Callable[[LlmConnection], AbstractAsyncContextManager[LlmClient]]
-# 引数は、質問した利用者のトークン(guest なら代理資格情報)。
+# 引数は、質問した利用者(または guest)の代理トークン。
 UserMcpSessionOpener = Callable[[str], AbstractAsyncContextManager[McpSession]]
 
 
@@ -57,7 +57,7 @@ async def _accept_answer_request(
     """
     request_guard.require_allowed_host(request.headers, config.public_origin)
     request_guard.require_same_origin(request.headers, config.public_origin)
-    access_token = await auth_api.authenticate_asker(request.cookies, request.headers)
+    access_token = await auth_api.authenticate(request.headers)
     llm = config.llm
     if llm is None:
         raise RequestRefusedError(RequestRefusal.CHAT_DISABLED)
@@ -111,8 +111,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         nonlocal auth_api
-        cookie_name = session_cookie_name(config.public_origin)
-        async with open_auth(config.auth_api_url, cookie_name=cookie_name) as client:
+        async with open_auth(config.auth_api_url) as client:
             auth_api = client
             async with llm_lifespan():
                 yield
@@ -175,7 +174,7 @@ def create_app(
     async def status(request: Request) -> JSONResponse:
         request_guard.require_allowed_host(request.headers, config.public_origin)
         # LLM の接続先を返すので、ログインした利用者と、有効な guest にだけ答える。
-        await auth_api.authenticate_viewer(request.cookies, request.headers)
+        await auth_api.authenticate(request.headers)
         return JSONResponse(describe_status(config.llm).model_dump(), headers=NO_STORE)
 
     @app.get(HEALTH_PATH)

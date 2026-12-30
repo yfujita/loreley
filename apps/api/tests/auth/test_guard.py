@@ -56,11 +56,8 @@ def test_a_user_can_search_but_cannot_use_the_admin_api(
     assert "access denied: code=forbidden username=tanaka" in caplog.messages
 
 
-@pytest.mark.parametrize("issue", [AuthWorld.session_of, AuthWorld.api_token_of])
-def test_the_search_api_accepts_a_session_and_an_api_token_as_bearer(
-    signed_in: AuthWorld, issue: Callable[[AuthWorld, str], str]
-) -> None:
-    token = issue(signed_in, "tanaka")
+def test_the_search_api_accepts_an_api_token_as_bearer(signed_in: AuthWorld) -> None:
+    token = signed_in.api_token_of("tanaka")
 
     response = signed_in.client().get(SEARCH_PROBE, headers=bearer(token))
 

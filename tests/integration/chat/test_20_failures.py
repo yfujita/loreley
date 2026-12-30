@@ -43,14 +43,27 @@ def wait_until_authenticated(user: ChatUser) -> None:
 def test_a_question_is_refused_without_calling_the_llm_while_api_is_down(
     user: ChatUser,
 ) -> None:
-    """`chat` は利用者を `api` で確かめるので、確かめられないときは何も始めない。"""
+    """`web` は代理トークンを `api` から受け取るので、受け取れないときは何も始めない。
+
+    この 503 は `chat` でなく `web` が返す(v0.3 10.3)。画面が同じに扱えるよう、形は `chat` と同じ。
+    """
     num_previous_records = len(stub_records())
 
     with stopped_service("api"):
         response = user.post_answer(QUESTION)
+        status = user.fetch_status()
 
-    assert response.status_code == 503, response.text
-    assert response.json()["error"]["code"] == "unavailable"
+    for refused in (response, status):
+        assert refused.status_code == 503, refused.text
+        assert refused.headers["content-type"] == "application/json"
+        assert refused.headers["cache-control"] == "no-store"
+        assert refused.json() == {
+            "error": {
+                "code": "unavailable",
+                "message": "the service is temporarily unavailable",
+                "retryable": True,
+            }
+        }
     assert stub_records_since(num_previous_records) == []
     wait_until_authenticated(user)
 

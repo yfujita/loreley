@@ -25,9 +25,11 @@ readonly MIN_MAX_MAP_COUNT=262144
 readonly EXIT_USAGE_OR_PREREQUISITE=1
 readonly EXIT_STARTUP_FAILED=10
 readonly EXIT_CLEANUP_FAILED=11
-# compose.yaml は内部ネットワークに固定のサブネットを与える。開発用のスタックと同じ値だと、停止しただけの
-# (`down` していない)開発用のネットワークと重なってテストのネットワークを作れないので、別の値にする。
+# compose.yaml は 2 つのネットワーク(backend・frontend)に固定のサブネットを与える。開発用のスタックと同じ値
+# だと、停止しただけの(`down` していない)開発用のネットワークと重なってテストのネットワークを作れないので、
+# 別の値にする。
 readonly IT_COMPOSE_SUBNET="10.231.48.0/24"
+readonly IT_COMPOSE_FRONTEND_SUBNET="10.231.50.0/24"
 
 # macOS の TMPDIR は "/" で終わるため、末尾の "/" を除いてから連結する。
 _it_tmp_base="${TMPDIR:-/tmp}"
@@ -510,6 +512,7 @@ wait_for_stack() {
 run_integration_test() {
   # シェルや deploy/compose/.env の値(開発用のスタックの範囲)は使わない。
   export LORELEY_COMPOSE_SUBNET="$IT_COMPOSE_SUBNET"
+  export LORELEY_COMPOSE_FRONTEND_SUBNET="$IT_COMPOSE_FRONTEND_SUBNET"
   # テストの文書を外部の LLM に送らず(課金もさせず)、実キーをコンテナに渡さないために固定する。
   export INDEXER_SUMMARY_ENABLED=false
   export INDEXER_LLM_BASE_URL=""

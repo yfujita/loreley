@@ -1,4 +1,5 @@
-"""認証と閲覧範囲。`chat` は利用者を `api` で確かめ、その資格情報で `mcp` → Search API を呼ぶ。
+"""認証と閲覧範囲。`web` が Cookie を代理トークンに差し替え、`chat` はそれを `api` で確かめて、同じ値で
+`mcp` → Search API を呼ぶ。失効と権限の変更は、回答の途中でも次の Tool の呼び出しから効く。
 
 ログインしていない要求(組み込みの guest)の扱いは `test_45_guest.py`。
 """
@@ -104,6 +105,49 @@ def test_documents_outside_the_permitted_sources_stay_out_of_the_answer(
     )
 
 
+def wait_until_the_first_search_is_done(num_previous_records: int) -> None:
+    """2 回目の LLM の呼び出し(検索の結果を受けた後)まで待つ。`linger` のスタブは、ここで数秒待つ。"""
+    wait_until(lambda: len(stub_records()) == num_previous_records + 2, "検索が終わった状態", 30.0)
+
+
+def test_disabling_the_user_stops_the_search_in_the_middle_of_an_answer(
+    corpus: Corpus, synthetic_data: SyntheticData
+) -> None:
+    user = synthetic_data.create_user()
+    num_previous_records = len(stub_records())
+
+    with user.answer_stream("経費精算 [stub:linger]") as events:
+        next(events)
+        wait_until_the_first_search_is_done(num_previous_records)
+        synthetic_data.update_user(user, {"enabled": False})
+        received = list(events)
+
+    assert error_code(received) == "search_failed"
+    last_output = tool_outputs(stub_records_since(num_previous_records)[-1])[-1]
+    assert "The credential is missing, expired, or revoked." in last_output
+    assert user.post_answer("経費精算").status_code == 401
+
+
+def test_removing_a_source_applies_to_the_next_tool_call_of_the_answer(
+    corpus: Corpus, synthetic_data: SyntheticData
+) -> None:
+    user = synthetic_data.create_user(source_ids=[corpus.source_id])
+    num_previous_records = len(stub_records())
+
+    with user.answer_stream("経費精算 [stub:linger]") as events:
+        next(events)
+        wait_until_the_first_search_is_done(num_previous_records)
+        synthetic_data.update_user(user, {"source_grants": []})
+        received = list(events)
+
+    # 検索で見つけた文書を読めず、出典がないので、`chat` は検索の失敗にする。
+    assert error_code(received) == "search_failed"
+    outputs = tool_outputs(stub_records_since(num_previous_records)[-1])
+    # 1 件目は権限を外す前の検索の結果。2 件目が、外した後の文書の取得(認証は通り、権限がない)。
+    assert corpus.expense_id in outputs[0]
+    assert "The document was not found." in outputs[1]
+
+
 def test_revoking_the_session_stops_the_search_in_the_middle_of_an_answer(
     corpus: Corpus, synthetic_data: SyntheticData
 ) -> None:
@@ -112,10 +156,7 @@ def test_revoking_the_session_stops_the_search_in_the_middle_of_an_answer(
 
     with user.answer_stream("経費精算 [stub:linger]") as events:
         next(events)
-        # 2 回目の LLM の呼び出し(検索の結果を受けた後)で、スタブが待っている間に消す。
-        wait_until(
-            lambda: len(stub_records()) == num_previous_records + 2, "検索が終わった状態", 30.0
-        )
+        wait_until_the_first_search_is_done(num_previous_records)
         synthetic_data.delete_session(user)
         received = list(events)
 

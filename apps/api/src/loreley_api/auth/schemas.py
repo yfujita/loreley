@@ -34,13 +34,6 @@ class MeResponse(BaseModel):
     is_guest: bool
 
 
-class GuestCredentialResponse(BaseModel):
-    """代理資格情報の発行(AU-09)の応答。"""
-
-    token: str = Field(repr=False)
-    expires_at: str
-
-
 class ApiTokenItem(BaseModel):
     token_id: str
     name: str

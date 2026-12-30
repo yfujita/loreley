@@ -1,7 +1,7 @@
 """ログインしていない利用者(組み込みの guest)の質問(認証・認可設計書 v0.2 13 章)。
 
-`chat` は `api` の代理資格情報で `mcp` → Search API を呼ぶ。guest の閲覧範囲が回答に効くこと、
-代理資格情報が外に出ないこと、`mcp` の回数の枠を guest 全員で共有することを確かめる。
+`chat` は `web` から受け取る guest の代理トークンで `mcp` → Search API を呼ぶ。guest の閲覧範囲が
+回答に効くこと、代理トークンが外に出ないこと、`mcp` の回数の枠を guest 全員で共有することを確かめる。
 """
 
 import json
@@ -20,7 +20,7 @@ from support import (
     SyntheticDocument,
     done_data,
     error_code,
-    fetch_guest_credential,
+    fetch_delegated_token,
     log_text,
     stub_records,
     stub_records_since,
@@ -145,20 +145,21 @@ def test_a_disabled_guest_never_reaches_the_llm(synthetic_data: SyntheticData) -
     assert len(stub_records()) == num_previous_records
 
 
-def test_the_guest_credential_does_not_leave_the_internal_network(corpus: Corpus) -> None:
+def test_the_delegated_token_does_not_leave_the_internal_network(corpus: Corpus) -> None:
     num_previous_records = len(stub_records())
-    token = fetch_guest_credential()
+    token = fetch_delegated_token(VISITOR)
 
     events = VISITOR.ask("経費精算")
+    status = VISITOR.fetch_status()
 
     assert done_data(events)["outcome"] == "answered"
     # 質問の前後で同じ値なら、下で探す値が、その質問の処理で使われた値になる。
-    assert fetch_guest_credential() == token
-    assert len(token) == 43
+    assert fetch_delegated_token(VISITOR) == token
     records = stub_records_since(num_previous_records)
     observed_outside = {
         "answer": json.dumps([event.data for event in events], ensure_ascii=False),
         "llm": json.dumps(records, ensure_ascii=False),
+        "status headers": str(status.headers.multi_items()),
     } | {f"{service} log": log_text(service) for service in ("chat", "mcp", "api", "web")}
     for place, text in observed_outside.items():
         assert token not in text, place

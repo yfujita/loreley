@@ -14,7 +14,11 @@ from loreley_api.common.access import AllSources, GrantedSourceAccess
 from loreley_api.common.identifiers import Username
 from loreley_api.common.results import Failed
 from loreley_api.identity import IdentityServices, build_identity_services
-from loreley_api.identity.tokens import credential_id_of, generate_api_token
+from loreley_api.identity.tokens import (
+    credential_id_of,
+    generate_api_token,
+    generate_session_token,
+)
 from loreley_api.identity.users import new_user_record
 from loreley_api.infrastructure.auth_store import CredentialKind, CredentialRecord
 from loreley_api.search import create_search_app
@@ -75,7 +79,7 @@ def client(
         setup_state=services.setup_state,
         authenticator=services.authenticator,
         guest_access=services.guest_access,
-        guest_credentials=services.guest_credentials,
+        delegated_credentials=services.delegated_credentials,
         runner=inline_runner,  # type: ignore[arg-type]
         public_origin=None,
     )
@@ -219,3 +223,52 @@ def test_the_access_of_the_guest_is_not_added_to_a_signed_in_user(
 
     assert [item["source_id"] for item in sources.json()["items"]] == ["docs"]
     assert (document.status_code, document.headers["x-loreley-guest"]) == (404, "0")
+
+
+def test_the_access_behind_a_delegated_credential_applies_to_the_next_request(
+    client: TestClient, store: InMemoryAuthStore, services: IdentityServices
+) -> None:
+    def put_user(access: GrantedSourceAccess) -> str:
+        record = new_user_record(
+            Username("tanaka"),
+            password_hash="hashed:password",
+            role="user",
+            source_access=access,
+            now=DEFAULT_NOW,
+        )
+        store.put_user(
+            dataclasses.replace(record, password_change_required=False, auth_version="v")
+        )
+        return record.username
+
+    username = put_user(AllSources())
+    session_id = credential_id_of(generate_session_token())
+    store.credentials[session_id] = CredentialRecord(
+        kind=CredentialKind.SESSION,
+        username=username,
+        auth_version="v",
+        created_at=DEFAULT_NOW,
+        expires_at=DEFAULT_NOW.replace(year=2100),
+    )
+    token = services.delegated_credentials.issue(session_id).token
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get(DOCUMENT, headers=headers).status_code == 200
+
+    put_user(granted("docs"))
+
+    assert client.get(DOCUMENT, headers=headers).status_code == 404
+    sources = client.get(SOURCES, headers=headers)
+    assert [item["source_id"] for item in sources.json()["items"]] == ["docs"]
+
+
+def test_the_access_of_the_guest_applies_to_a_credential_already_in_use(
+    client: TestClient, store: InMemoryAuthStore, services: IdentityServices
+) -> None:
+    set_guest(store, AllSources())
+    token = services.delegated_credentials.issue(None).token
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get(DOCUMENT, headers=headers).status_code == 200
+
+    set_guest(store, granted("docs"))
+
+    assert client.get(DOCUMENT, headers=headers).status_code == 404
