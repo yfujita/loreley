@@ -14,10 +14,12 @@ from starlette.testclient import TestClient
 
 from loreley_chat import server
 from loreley_chat.access_log import AccessLogMiddleware
+from loreley_chat.auth import GUEST_CREDENTIAL_PATH, ME_PATH
 from loreley_chat.main import build_app
 from loreley_chat.server import create_app
 from tests.support import (
     DOC_ID,
+    GUEST_TOKEN,
     LLM_HOST,
     LLM_MODEL,
     OTHER_DOC_ID,
@@ -29,6 +31,7 @@ from tests.support import (
     answer_body,
     chat_config,
     error_response,
+    guest_credential_response,
     llm_settings,
     me_response,
     mock_llm_opener,
@@ -412,20 +415,14 @@ def test_each_question_opens_mcp_with_the_token_of_its_asker(
 
 @pytest.mark.parametrize(
     "cookie",
-    [
-        "",
-        "loreley_session=",
-        "loreley_session=short",
-        f"loreley_session={SESSION_TOKEN}A",
-        # 公開構成の名前は、ローカル構成では読まない。
-        f"__Host-loreley_session={SESSION_TOKEN}",
-    ],
+    ["loreley_session=", "loreley_session=short", f"loreley_session={SESSION_TOKEN}A"],
 )
-def test_without_a_well_formed_cookie_nothing_is_called(
+def test_a_malformed_cookie_is_not_treated_as_a_guest(
     client: TestClient, stubs: Stubs, cookie: str
 ) -> None:
+    stubs.auth.respond_guest_credential = lambda _: guest_credential_response()
     client.cookies.clear()
-    headers = {"Cookie": cookie} if cookie else {}
+    headers = {"Cookie": cookie}
 
     assert_refused(post(client, **headers), 401, "unauthenticated")
     assert_refused(client.get(STATUS, headers=headers), 401, "unauthenticated")
@@ -491,6 +488,176 @@ def test_a_failed_check_logs_its_cause_without_the_token(
     assert SESSION_TOKEN not in caplog.text
 
 
+# --- guest ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def guest_client(stubs: Stubs) -> Iterator[TestClient]:
+    """未ログインのブラウザ。guest は有効。"""
+    stubs.auth.respond_guest_credential = lambda _: guest_credential_response()
+    stubs.auth.respond = lambda _: me_response(username="guest", is_guest=True)
+    with chat_client(stubs) as test_client:
+        test_client.cookies.clear()
+        yield test_client
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        # 前段のプロキシの認証は、資格情報に数えない。
+        {"Authorization": "Basic dXNlcjpwYXNz"},
+        {"Cookie": "other=value"},
+        # もう一方の構成の名前の Cookie は読まない。
+        {"Cookie": f"__Host-loreley_session={SESSION_TOKEN}"},
+    ],
+)
+def test_a_question_without_credentials_uses_the_guest_credential(
+    guest_client: TestClient, stubs: Stubs, headers: dict[str, str]
+) -> None:
+    assert post(guest_client, **headers).status_code == 200
+
+    [request] = stubs.auth.requests
+    assert (request.method, str(request.url)) == (
+        "POST",
+        f"http://api.invalid:8080{GUEST_CREDENTIAL_PATH}",
+    )
+    assert "cookie" not in request.headers
+    assert "authorization" not in request.headers
+    assert request.content == b""
+    assert stubs.mcp.access_tokens == [GUEST_TOKEN]
+
+
+def test_the_public_configuration_serves_a_guest(stubs: Stubs) -> None:
+    stubs.auth.respond_guest_credential = lambda _: guest_credential_response()
+
+    with chat_client(stubs, public_origin=PUBLIC_ORIGIN) as client:
+        client.cookies.clear()
+        assert post(client, Origin=PUBLIC_ORIGIN).status_code == 200
+
+    assert stubs.mcp.access_tokens == [GUEST_TOKEN]
+
+
+def test_each_guest_question_asks_for_the_credential_again(
+    guest_client: TestClient, stubs: Stubs
+) -> None:
+    post(guest_client)
+    post(guest_client)
+    stubs.auth.respond_guest_credential = lambda _: httpx2.Response(401)
+
+    # `mcp` の回数制限はトークンごとなので、受け取った値をそのまま使う。
+    assert stubs.mcp.access_tokens == [GUEST_TOKEN, GUEST_TOKEN]
+    assert_refused(post(guest_client), 401, "unauthenticated")
+    assert len(stubs.auth.requests) == 3
+    assert stubs.mcp.num_sessions == 2
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_a_disabled_guest_is_refused_before_the_llm_and_mcp(stubs: Stubs, enabled: bool) -> None:
+    with chat_client(stubs, enabled=enabled) as client:
+        client.cookies.clear()
+        response = post(client)
+
+    assert_refused(response, 401, "unauthenticated")
+    assert stubs.is_untouched
+
+
+GUEST_CREDENTIAL_FAILURES = [
+    lambda _: httpx2.Response(503),
+    lambda _: httpx2.Response(403),
+    lambda _: httpx2.Response(404),
+    lambda _: httpx2.Response(500),
+    lambda _: httpx2.Response(307, headers={"location": "/x"}),
+    lambda _: httpx2.Response(201, json={"token": GUEST_TOKEN}),
+    lambda _: httpx2.Response(200, content=b"<html></html>"),
+    lambda _: httpx2.Response(200, content=f'{{"token":"{GUEST_TOKEN}'.encode()),
+    lambda _: httpx2.Response(200, json={}),
+    lambda _: guest_credential_response(token=None),
+    lambda _: guest_credential_response(token=[GUEST_TOKEN]),
+    lambda _: guest_credential_response(token=GUEST_TOKEN[:-1]),
+    lambda _: guest_credential_response(token=f"{GUEST_TOKEN}\n"),
+    raise_connect_error,
+]
+
+
+@pytest.mark.parametrize("respond", GUEST_CREDENTIAL_FAILURES)
+def test_a_failed_guest_credential_refuses_without_logging_its_value(
+    guest_client: TestClient,
+    stubs: Stubs,
+    respond: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    stubs.auth.respond_guest_credential = respond
+
+    response = post(guest_client)
+
+    assert_refused(response, 503, "unavailable", retryable=True)
+    assert stubs.is_untouched
+    [record] = [r for r in caplog.records if r.name == "loreley_chat.auth"]
+    assert record.levelno == logging.ERROR
+    # 一部でも出さない。
+    assert GUEST_TOKEN[:8] not in caplog.text
+    assert GUEST_TOKEN[:8] not in response.text
+
+
+@pytest.mark.parametrize(
+    "authorization",
+    [f"Bearer {SESSION_TOKEN}", f"bearer {GUEST_TOKEN}", "Bearer short", "Bearer"],
+)
+def test_a_bearer_without_a_cookie_is_not_treated_as_a_guest(
+    guest_client: TestClient, stubs: Stubs, authorization: str
+) -> None:
+    headers = {"Authorization": authorization}
+
+    assert_refused(post(guest_client, **headers), 401, "unauthenticated")
+    assert_refused(guest_client.get(STATUS, headers=headers), 401, "unauthenticated")
+    assert stubs.auth.requests == []
+    assert stubs.is_untouched
+
+
+def test_a_session_is_used_even_with_a_bearer(client: TestClient, stubs: Stubs) -> None:
+    assert post(client, Authorization=f"Bearer {GUEST_TOKEN}").status_code == 200
+
+    [request] = stubs.auth.requests
+    assert request.url.path == ME_PATH
+    assert stubs.mcp.access_tokens == [SESSION_TOKEN]
+
+
+def test_the_status_of_a_guest_is_checked_with_me_without_a_cookie(
+    guest_client: TestClient, stubs: Stubs
+) -> None:
+    response = guest_client.get(STATUS, headers={"Authorization": "Basic dXNlcjpwYXNz"})
+
+    assert response.json() == {"enabled": True, "llm_host": LLM_HOST, "llm_model": LLM_MODEL}
+    [request] = stubs.auth.requests
+    assert (request.method, request.url.path) == ("GET", ME_PATH)
+    assert "cookie" not in request.headers
+    assert "authorization" not in request.headers
+
+
+def test_the_status_is_not_shown_when_the_guest_is_disabled(
+    guest_client: TestClient, stubs: Stubs
+) -> None:
+    stubs.auth.respond = lambda _: httpx2.Response(401)
+
+    assert_refused(guest_client.get(STATUS), 401, "unauthenticated")
+
+
+@pytest.mark.parametrize(
+    ("headers", "status", "code"),
+    [
+        ({"Origin": "http://evil.example.test"}, 403, "origin_not_allowed"),
+        ({"Host": "evil.example.test"}, 421, "host_not_allowed"),
+    ],
+)
+def test_a_guest_is_checked_for_the_origin_and_the_host_first(
+    guest_client: TestClient, stubs: Stubs, headers: dict[str, str], status: int, code: str
+) -> None:
+    assert_refused(post(guest_client, **headers), status, code)
+    assert stubs.auth.requests == []
+    assert stubs.is_untouched
+
+
 # --- 公開構成 ----------------------------------------------------------------------
 
 
@@ -538,4 +705,9 @@ def test_the_local_cookie_is_not_read_in_the_public_configuration(
 
     response = post(public_client, Origin=PUBLIC_ORIGIN, Cookie=f"loreley_session={SESSION_TOKEN}")
 
+    # 資格情報なしの扱いになり、guest が無効なので断る。
     assert_refused(response, 401, "unauthenticated")
+    [request] = stubs.auth.requests
+    assert request.url.path == GUEST_CREDENTIAL_PATH
+    assert "cookie" not in request.headers
+    assert stubs.is_untouched

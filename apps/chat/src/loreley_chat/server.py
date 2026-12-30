@@ -37,7 +37,7 @@ NO_STORE = {"Cache-Control": "no-store"}
 
 AuthApiOpener = Callable[..., AbstractAsyncContextManager[AuthApiClient]]
 LlmOpener = Callable[[LlmConnection], AbstractAsyncContextManager[LlmClient]]
-# 引数は、質問した利用者のトークン。
+# 引数は、質問した利用者のトークン(guest なら代理資格情報)。
 UserMcpSessionOpener = Callable[[str], AbstractAsyncContextManager[McpSession]]
 
 
@@ -53,11 +53,11 @@ async def _accept_answer_request(
 ) -> tuple[AnswerRequest, str]:
     """順に、Host・Origin、認証、有効か、要求の形、送り先を調べる(CA 3.1)。
 
-    要求と、認証した利用者のトークンを返す。
+    要求と、`mcp` に渡すトークンを返す。
     """
     request_guard.require_allowed_host(request.headers, config.public_origin)
     request_guard.require_same_origin(request.headers, config.public_origin)
-    access_token = await auth_api.authenticate(request.cookies)
+    access_token = await auth_api.authenticate_asker(request.cookies, request.headers)
     llm = config.llm
     if llm is None:
         raise RequestRefusedError(RequestRefusal.CHAT_DISABLED)
@@ -174,8 +174,8 @@ def create_app(
     @app.get(STATUS_PATH)
     async def status(request: Request) -> JSONResponse:
         request_guard.require_allowed_host(request.headers, config.public_origin)
-        # LLM の接続先を返すので、ログインした利用者にだけ答える。
-        await auth_api.authenticate(request.cookies)
+        # LLM の接続先を返すので、ログインした利用者と、有効な guest にだけ答える。
+        await auth_api.authenticate_viewer(request.cookies, request.headers)
         return JSONResponse(describe_status(config.llm).model_dump(), headers=NO_STORE)
 
     @app.get(HEALTH_PATH)

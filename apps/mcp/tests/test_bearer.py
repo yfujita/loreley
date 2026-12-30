@@ -19,6 +19,7 @@ from starlette.testclient import TestClient
 
 from loreley_mcp.bearer import bearer_token
 from loreley_mcp.config import McpConfig
+from loreley_mcp.limits import BURST_CALLS, CallLimits
 from loreley_mcp.search_api import create_search_api_client
 from loreley_mcp.server import create_app
 from tests.support import API_TOKEN, SESSION_TOKEN
@@ -97,6 +98,27 @@ def test_the_token_is_checked_before_the_host(client: TestClient) -> None:
     )
 
     assert response.status_code == 401
+
+
+def test_separate_requests_with_the_same_token_share_one_call_limit(config: McpConfig) -> None:
+    """guest は全員が同じ代理資格情報を使うので、質問や接続を増やしても枠は増えない。"""
+    search_api = httpx2.MockTransport(lambda _: httpx2.Response(200, json={"items": []}))
+    app = create_app(
+        config,
+        open_search_api=partial(create_search_api_client, transport=search_api),
+        create_limits=partial(CallLimits, clock=lambda: 0.0),
+    )
+
+    with TestClient(app, base_url=BASE_URL) as client:
+
+        def is_accepted(token: str) -> bool:
+            headers = MCP_HEADERS | {"Authorization": f"Bearer {token}"}
+            result = client.post("/mcp", json=CALL_REQUEST, headers=headers).json()["result"]
+            return not result.get("isError", False)
+
+        assert all(is_accepted(SESSION_TOKEN) for _ in range(BURST_CALLS))
+        assert not is_accepted(SESSION_TOKEN)
+        assert is_accepted(API_TOKEN)
 
 
 @dataclass
