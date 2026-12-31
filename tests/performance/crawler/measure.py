@@ -57,6 +57,7 @@ class Scenario:
 SCENARIOS = {
     "web-small": Scenario("web", 10_000, 1_000),
     "web-large": Scenario("web", 100_000, 1_000),
+    "web-xlarge": Scenario("web", 300_000, 1_000),
     "fs-small": Scenario("file_system", 10_000, 1_000),
     "fs-large": Scenario("file_system", 100_000, 10_000),
 }
