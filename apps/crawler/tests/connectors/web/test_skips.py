@@ -632,6 +632,18 @@ def test_a_skip_of_a_retried_url_is_marked_and_does_not_count() -> None:
         assert skip_of("/c", is_retry=True) == (1, True)
 
 
+def test_the_source_check_retries_after_the_enumeration_budget_is_used_up() -> None:
+    with site({"/": html("/a"), "/a": UNAVAILABLE}) as web:
+        connector = create_connector(web, settings={"enumeration_retry_budget": 1})
+        session = connector.open_enumeration(find_visited=lambda _key: None, resumed=False)
+        list(session.explore(web.url("/a"), is_retry=False))
+        web.pages["/"] = in_turn(UNAVAILABLE, html())
+
+        session.ensure_source_available()
+
+    assert web.requested_paths == ["/a", "/a", "/", "/"]
+
+
 def test_the_source_check_requests_only_the_start_urls() -> None:
     with site({"/": html("/a"), "/a": html()}) as web:
         session = open_session(web)

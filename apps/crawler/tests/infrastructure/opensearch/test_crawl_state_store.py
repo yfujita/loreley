@@ -37,6 +37,7 @@ from loreley_crawler.infrastructure.opensearch.crawl_state_records import (
 from tests.crawl_state.support import (
     REF,
     SURROGATE_TEXT,
+    document_ids_of,
     invalid_document,
     new_document,
     new_documents,
@@ -488,3 +489,43 @@ def test_the_index_definition_accepts_every_written_field_and_can_search_the_que
     not_searchable = {name for name, spec in properties.items() if spec.get("index") is False}
     assert queried <= set(properties)
     assert not queried & not_searchable
+
+
+# --- 文書の ID の走査の PIT 期限切れ(crawl-state の 3.4) ---
+
+DOCUMENT_IDS = [f"doc-{number:02d}" for number in range(2 * BATCH_SIZE + 2)]
+
+
+def save_registered_documents(store: OpenSearchCrawlStateStore) -> None:
+    store.add_documents(REF, new_documents(DOCUMENT_IDS))
+    store.settle_documents(REF, [registered(document_id) for document_id in DOCUMENT_IDS])
+
+
+def test_an_expired_point_in_time_continues_after_the_ids_already_returned(
+    harness: Harness,
+) -> None:
+    save_registered_documents(harness.store)
+    returned: list[str] = []
+
+    # 呼び出し側がどのページの処理にも、PIT の有効期間より長くかかる。
+    for page in harness.store.iterate_document_ids(REF, DocumentStatus.REGISTERED):
+        returned.extend(page)
+        harness.transport.expire_pits()
+
+    assert returned == DOCUMENT_IDS
+    assert harness.transport.open_pit_ids == []
+
+
+def test_a_point_in_time_that_expires_before_any_page_is_an_error(harness: Harness) -> None:
+    save_registered_documents(harness.store)
+    body = {"error": {"root_cause": [{"type": "search_context_missing_exception"}]}}
+    harness.transport.fail_on(
+        fake_opensearch.SEARCH,
+        NotFoundError(404, "search_phase_execution_exception", body),
+        times=None,
+    )
+
+    with pytest.raises(StoreUnavailableError) as raised:
+        document_ids_of(harness.store, REF, DocumentStatus.REGISTERED)
+
+    assert raised.value.reason == "pit_expired"

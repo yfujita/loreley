@@ -21,6 +21,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 
 from loreley_crawler.common.log_context import ContextLogger
 from loreley_crawler.connectors.interface import (
@@ -148,16 +149,17 @@ class WebEnumerationSession(EnumerationSession):
         self._robots = robots
         self._cache = cache
         self._retrier = retrier
+        self._follow_policy = partial(
+            create_redirect_check,
+            scope=config.scope,
+            login_url_prefixes=config.login_url_prefixes,
+            robots=robots,
+        )
         self._max_body_bytes = max_body_bytes
         self._interrupt = interrupt
         self._ensure_connector_open = ensure_connector_open
         self._find_visited = find_visited
-        self._follow = create_redirect_check(
-            scope=self._scope,
-            login_url_prefixes=config.login_url_prefixes,
-            robots=robots,
-            retrier=retrier,
-        )
+        self._follow = self._follow_policy(retrier=retrier)
 
         self._start_urls = tuple(config.start_urls)
         self._start_indexes = {url: index for index, url in enumerate(config.start_urls)}
@@ -208,23 +210,24 @@ class WebEnumerationSession(EnumerationSession):
         """起点を要求する。通常の列挙と同じく、起点の失敗は `ConnectorError`。
 
         確定済みの起点は調べ直さないので、サイト全体の停止は、ここでしか分からない。本文は読まず、
-        リンクもたどらない。
+        リンクもたどらない。列挙の再試行で総数を使い切った後でも、一時的な失敗 1 回でクロールを
+        失敗させないように、再試行の総数は呼び出しごとに数え直す。
         """
         self._ensure_usable()
+        retrier = self._retrier.with_unused_budget()
         for url, start_index in self._start_indexes.items():
             raise_if_interrupted(self._interrupt)
-            self._check_start_url(url, start_index)
+            self._check_start_url(url, start_index, retrier)
 
-    def _check_start_url(self, url: str, start_index: int) -> None:
+    def _check_start_url(self, url: str, start_index: int, retrier: EnumerationRetrier) -> None:
+        follow = self._follow_policy(retrier=retrier)
         failure: RequestFailure
         try:
-            if not self._robots.is_allowed(url, retrier=self._retrier):
+            if not self._robots.is_allowed(url, retrier=retrier):
                 raise RequestRefused(Refusal.ROBOTS_DENIED)
             target = to_request_target(url)
-            response = self._retrier.run(
-                lambda: self._transport.request(
-                    target, follow=self._follow, body_policy=_read_no_body
-                ),
+            response = retrier.run(
+                lambda: self._transport.request(target, follow=follow, body_policy=_read_no_body),
                 display_url=to_display_url(url),
             )
         except (TransportError, RequestRefused, RobotsUnavailable) as error:

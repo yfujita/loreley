@@ -64,6 +64,7 @@ class ExplorationEnv:
     exploration: Exploration
     store: MemoryCrawlStateStore
     ref: RunRef
+    clock: FixedClock
 
 
 def new_exploration(
@@ -94,7 +95,7 @@ def new_exploration(
         documents_settings=documents_settings or DocumentsSettings(),
         clock=clock,
     )
-    return ExplorationEnv(exploration, store, ref)
+    return ExplorationEnv(exploration, store, ref, clock)
 
 
 def settle(env: ExplorationEnv, chunk: list[EnumeratedDocument]) -> None:

@@ -5,13 +5,16 @@
 同じ規則を使う。
 
 状態の結果は、件数と時間のどちらかでまとめて書き、チャンクの終わりに `flush` する。失敗で終える
-ときは書かない(未処理のまま残り、再開時に処理し直す)。スキップ記録・原本サイズ超過記録は、状態
-より先に書く。
+ときは書かない(未処理のまま残り、再開時に処理し直す)。ただし、連続スキップの上限で失敗する
+ときは、書いてから失敗する(crawl-state の 6.3)。スキップ記録・原本サイズ超過記録は、状態より先に
+書く。
 """
 
+import logging
 from datetime import datetime, timedelta
 
 from loreley_crawler.common.clock import Clock
+from loreley_crawler.common.log_context import ContextLogger
 from loreley_crawler.crawl.constants import LOCAL_CHECKS
 from loreley_crawler.crawl.failure import CrawlFailure
 from loreley_crawler.crawl.run_record import RunRecord, call_store
@@ -32,6 +35,8 @@ from loreley_crawler.jobs import (
     OversizeDetector,
     SkipStage,
 )
+
+logger = ContextLogger(logging.getLogger(__name__))
 
 # 最初の結果待ちから、この時間がたったら書き出す。
 _MAX_SETTLE_DELAY = timedelta(seconds=5)
@@ -104,16 +109,20 @@ class DocumentOutcomeRecorder:
             retrier=self._context.retrier(LOCAL_CHECKS),
         )
         self._tally.record_skipped()
-        self._settle(DocumentOutcome(document.document_id, DocumentStatus.SKIPPED))
+        outcome = DocumentOutcome(document.document_id, DocumentStatus.SKIPPED)
         if document.is_retry:
+            self._settle(outcome)
             self._skip_counter.record_retry_skip()
             return
-        if self._skip_counter.record_skip(stage):
-            raise CrawlFailure(
-                FailureReason.SKIP_LIMIT_EXCEEDED,
-                f"{stage.value} 段階で連続 {self._skip_counter.limit} 件スキップした"
-                f"(直近の失敗: {failure_name})",
-            )
+        if not self._skip_counter.record_skip(stage):
+            self._settle(outcome)
+            return
+        self._save_before_failing(outcome)
+        raise CrawlFailure(
+            FailureReason.SKIP_LIMIT_EXCEEDED,
+            f"{stage.value} 段階で連続 {self._skip_counter.limit} 件スキップした"
+            f"(直近の失敗: {failure_name})",
+        )
 
     def record_oversize(
         self, document: EnumeratedDocument, *, detected_by: OversizeDetector, size: int | None
@@ -143,6 +152,20 @@ class DocumentOutcomeRecorder:
         self._pending.clear()
         self._first_pending_at = None
         self._run_record.update_if_stale()
+
+    def _save_before_failing(self, outcome: DocumentOutcome) -> None:
+        """連続スキップの上限で失敗する前に、結果待ちを書く。失敗しても、元の失敗を上書きしない。
+
+        書かないと、スキップした文書が再試行の印のない未処理のまま残り、再開が同じ件数を数え直して、
+        同じ場所で失敗し続ける。
+        """
+        self._pending.append(outcome)
+        try:
+            self.flush()
+        except Exception as error:
+            logger.warning(
+                "could not save the outcomes before failing: error=%s", type(error).__name__
+            )
 
     def _settle(self, outcome: DocumentOutcome) -> None:
         if self._first_pending_at is None:

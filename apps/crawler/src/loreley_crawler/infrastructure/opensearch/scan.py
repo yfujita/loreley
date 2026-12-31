@@ -79,11 +79,14 @@ def scan_records(
     record_filter: RecordFilter,
     sort: Sequence[SortKey],
     settings: RepositorySettings,
+    *,
+    search_after: Sequence[Any] | None = None,
 ) -> Iterator[RecordPages]:
+    """`search_after`(`sort` の値)を渡すと、その後ろから読む。"""
     refresh_index(client, index_name)
     session = _open_pit(client, index_name, settings)
     try:
-        yield _read_pages(client, session, record_filter, sort, settings)
+        yield _read_pages(client, session, record_filter, sort, settings, search_after)
     finally:
         session.close()
 
@@ -112,6 +115,7 @@ def _read_pages(
     record_filter: RecordFilter,
     sort: Sequence[SortKey],
     settings: RepositorySettings,
+    search_after: Sequence[Any] | None,
 ) -> RecordPages:
     base_body: dict[str, Any] = {
         "query": build_record_query(record_filter),
@@ -124,7 +128,6 @@ def _read_pages(
         "request_timeout": settings.scan_request_timeout_seconds,
     }
     sort_width = len(sort)
-    search_after: list[Any] | None = None
     try:
         while True:
             body = {

@@ -310,11 +310,22 @@ class OpenSearchCrawlStateStore(CrawlStateStore):
     def iterate_document_ids(self, ref: RunRef, status: DocumentStatus) -> Iterator[list[str]]:
         if status is DocumentStatus.INVALID:
             raise ValueError("invalid documents have no document_id")
-        for page in self._scan_pages(
-            _run_items_filter(ref, records.DOCUMENT_RECORD, status=status),
-            [SortKey("seq"), SortKey("document_id")],
-        ):
-            yield [record.source["document_id"] for record in page]
+        record_filter = _run_items_filter(ref, records.DOCUMENT_RECORD, status=status)
+        sort = [SortKey("seq"), SortKey("document_id")]
+        last_position: list[Any] | None = None
+        while True:
+            has_progressed = False
+            try:
+                for page in self._scan_pages(record_filter, sort, search_after=last_position):
+                    yield [record.source["document_id"] for record in page]
+                    last_position = [page[-1].source["seq"], page[-1].source["document_id"]]
+                    has_progressed = True
+                return
+            except StoreUnavailableError as error:
+                # 呼び出し側がページの処理(`last-seen` の送り直し)に時間をかけると、PIT が期限切れ
+                # になる。先頭からやり直すと同じ場所で切れ続けるので、返し終えた位置から開き直す。
+                if error.reason != "pit_expired" or not has_progressed:
+                    raise
 
     def list_invalid_documents(self, ref: RunRef, *, limit: int) -> list[InvalidDocument]:
         hits = self._search_records(
@@ -552,11 +563,20 @@ class OpenSearchCrawlStateStore(CrawlStateStore):
         return [to_record(hit["_id"], hit) for hit in response["hits"]["hits"]]
 
     def _scan_pages(
-        self, record_filter: RecordFilter, sort: Sequence[SortKey]
+        self,
+        record_filter: RecordFilter,
+        sort: Sequence[SortKey],
+        *,
+        search_after: Sequence[Any] | None = None,
     ) -> Iterator[list[StoredRecord]]:
         self._refresh_if_needed()
         with scan_records(
-            self._client, self._index_name, record_filter, sort, self._settings
+            self._client,
+            self._index_name,
+            record_filter,
+            sort,
+            self._settings,
+            search_after=search_after,
         ) as pages:
             yield from pages
 

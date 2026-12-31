@@ -24,6 +24,7 @@ from loreley_crawler.crawl import (
     CrawlSettings,
     CrawlStateCleaner,
 )
+from loreley_crawler.crawl_state import PendingTarget
 from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import (
     BatchReply,
@@ -126,7 +127,7 @@ class FusedStore(MemoryCrawlStateStore):
         self.behavior = FusedBehavior(fuse)
         self._fuse = fuse
 
-    def add_targets(self, ref: Any, targets: Sequence[Any]) -> set[str]:
+    def add_targets(self, ref: Any, targets: Sequence[Any]) -> dict[str, PendingTarget]:
         self._stop_midway(super().add_targets, ref, targets)
         return super().add_targets(ref, targets)
 

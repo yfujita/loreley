@@ -1,12 +1,21 @@
 """クロール状態の実行の記録(crawl-state の 6章・9a)。"""
 
+from collections.abc import Callable
+
 import pytest
 
 from loreley_crawler.connectors.interface import DocumentRef
 from loreley_crawler.crawl_state import RunState, RunStatus, StoredRun
-from loreley_crawler.infrastructure.indexer_client import FailureType
+from loreley_crawler.documents import DocumentsSettings
+from loreley_crawler.infrastructure.indexer_client import (
+    BatchResults,
+    Change,
+    DocumentRegistered,
+    FailureType,
+)
 from tests.crawl.support import CrawlEnv, crawl_env, document_id_of, run_full
 from tests.fakes.fake_connector import NEXT, fetched_document
+from tests.fakes.fake_indexer_client import REGISTER_DOCUMENTS
 from tests.fakes.session_stream import Completed
 from tests.jobs.support import JOB_ID, SOURCE_ID
 
@@ -38,15 +47,54 @@ def test_the_run_stays_resumable_when_the_crawl_fails() -> None:
         assert state.expected_enumerated_count == 1
 
 
-def test_a_failure_that_would_repeat_makes_the_run_unresumable() -> None:
-    items = [DocumentRef("a\\b", "1"), DocumentRef("a/b", "2"), Completed()]
-    with crawl_env(items=items) as env:
-        assert run_full(env)["failure_reason"] == "external_id_collision"
+def collide(env: CrawlEnv) -> None:
+    """何もしない(台本の 2 つの文書が衝突する)。"""
+
+
+def return_another_document_id(env: CrawlEnv) -> None:
+    mismatched = DocumentRegistered("a", "other-id", Change.CREATED, extract_failed=False)
+    env.indexer.behavior.inject(REGISTER_DOCUMENTS, BatchResults(documents=(mismatched,)))
+
+
+@pytest.mark.parametrize(
+    ("items", "documents_settings", "arrange", "reason"),
+    [
+        (
+            [DocumentRef("a\\b", "1"), DocumentRef("a/b", "2"), Completed()],
+            DocumentsSettings(),
+            collide,
+            "external_id_collision",
+        ),
+        (
+            [DocumentRef("a", "a"), DocumentRef("b", "b"), Completed()],
+            DocumentsSettings(max_enumerated_documents=1),
+            collide,
+            "enumeration_too_large",
+        ),
+        (
+            [DocumentRef("a", "a"), Completed()],
+            DocumentsSettings(),
+            return_another_document_id,
+            "document_id_mismatch",
+        ),
+    ],
+)
+def test_a_failure_that_would_repeat_makes_the_run_unresumable(
+    items: list[object],
+    documents_settings: DocumentsSettings,
+    arrange: Callable[[CrawlEnv], None],
+    reason: str,
+) -> None:
+    documents = {"a": fetched_document(b"a")}
+    with crawl_env(items=items, documents=documents, documents_settings=documents_settings) as env:
+        arrange(env)
+
+        assert run_full(env)["failure_reason"] == reason
 
         state = stored_run(env)
         assert state is not None
         assert state.status is RunStatus.UNRESUMABLE
-        assert state.unresumable_reason == "external_id_collision"
+        assert state.unresumable_reason == reason
 
 
 def test_a_missing_document_record_makes_the_run_unresumable() -> None:

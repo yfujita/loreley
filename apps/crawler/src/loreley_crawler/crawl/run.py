@@ -624,6 +624,7 @@ class CrawlRun:
             self._skip_counter.record_retry_skip()
         limit = self._settings.consecutive_skip_limit
         if skip.consecutive_count >= limit:
+            self._exploration.save_before_skip_limit_failure()
             # スキップ記録を持たないので、`skip_limit_exceeded`(文書の確認へ導く)にしない。
             raise CrawlFailure(
                 FailureReason.ENUMERATION_FAILED,

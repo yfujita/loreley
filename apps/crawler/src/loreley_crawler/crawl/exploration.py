@@ -12,6 +12,7 @@
 """
 
 import hashlib
+import logging
 from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -19,7 +20,7 @@ from datetime import datetime, timedelta
 
 from loreley_crawler.common.clock import Clock
 from loreley_crawler.common.display_text import format_display_text, replace_lone_surrogates
-from loreley_crawler.common.log_context import log_context
+from loreley_crawler.common.log_context import ContextLogger, log_context
 from loreley_crawler.connectors.interface import (
     Connector,
     ConnectorInterrupted,
@@ -61,6 +62,8 @@ from loreley_crawler.documents import (
     check_exploration_item,
 )
 from loreley_crawler.jobs import FailureReason, JobContext
+
+logger = ContextLogger(logging.getLogger(__name__))
 
 # 最初の確定待ちから、この時間がたったら書き出す(長い待ちの対象が続くときのため)。
 _MAX_SETTLE_DELAY = timedelta(seconds=5)
@@ -201,6 +204,22 @@ class Exploration:
         """
         while chunk := self._take_chunk():
             yield chunk
+
+    def save_before_skip_limit_failure(self) -> None:
+        """連続スキップの上限で失敗する前に、調べ中の対象(スキップあり)までを書く。
+
+        書かないと、再開が同じ対象を数え直して、同じ場所で失敗し続ける(crawl-state の 6.3)。調べ中の
+        対象は、見つけ残しがあっても、再開で未処理に戻して丸ごと調べ直すので、確定してよい。
+        失敗しても、元の失敗を上書きしない。
+        """
+        if self._exploring is not None:
+            self._add_settlements_of(self._exploring, TargetExplored(), has_skip=True)
+        try:
+            self._flush()
+        except Exception as error:
+            logger.warning(
+                "could not save the exploration before failing: error=%s", type(error).__name__
+            )
 
     def ensure_source_available(self) -> None:
         """データソースに届くことを Connector に確かめさせる。失敗は `ConnectorError`。"""

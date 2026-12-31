@@ -2,7 +2,9 @@
 
 状態ストア・Indexer・`loreley-jobs` の操作の k 回目の直前で、プロセスを落としたことにして(後始末を
 通らない)、TTL より長い時間の後に再開する。すべての k で、中断しない実行と同じ結果になること
-(欠落・重複・誤削除がないこと)を確かめる。再開したジョブをさらに止める組み合わせも行う。
+(欠落・重複・誤削除がないこと)を確かめる。結果は新規にやり直しても同じになるので、実行の記録が
+残る位置で止めた場合は再開したこと(登録済みの文書を登録し直さないこと)も確かめる。再開したジョブを
+さらに止める組み合わせも行う。
 """
 
 from collections.abc import Callable, Iterator
@@ -15,6 +17,7 @@ import pytest
 from loreley_crawler.connectors.filesystem import FileSystemConnectorType, FileSystemSettings
 from loreley_crawler.connectors.interface import ConnectorError, DocumentRef, ErrorCategory
 from loreley_crawler.connectors.registry import WEB
+from loreley_crawler.crawl_state import DocumentStatus
 from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import FailureType
 from tests.connectors.filesystem.support import write_file
@@ -24,7 +27,9 @@ from tests.crawl.resume_support import World
 from tests.crawl.support import document_id_of
 from tests.fakes.fake_connector import FETCH, FakeConnector, FakeConnectorType, fetched_document
 from tests.fakes.fake_fs_ops import OPEN, SCANDIR, ScriptedFsOps
+from tests.fakes.fake_indexer_client import REGISTER_DOCUMENTS
 from tests.fakes.session_stream import Completed
+from tests.jobs.support import SOURCE_ID
 
 MAX_RAW_BYTES = 200
 BATCH_WRITES = {"add_targets", "add_documents", "settle_targets", "settle_documents"}
@@ -194,6 +199,7 @@ class Outcome:
     num_registered: int
     registration: tuple[int, ...]
     document_record_ids: tuple[str, ...]
+    num_enumeration_skips: int
 
 
 def outcome_of(world: World) -> Outcome:
@@ -230,6 +236,11 @@ def outcome_of(world: World) -> Outcome:
             )
         ),
         document_record_ids=tuple(world.document_record_ids()),
+        num_enumeration_skips=sum(
+            warning["count"]
+            for warning in job.get("warnings", [])
+            if warning["code"] == "enumeration_errors_skipped"
+        ),
     )
 
 
@@ -260,19 +271,54 @@ def test_the_reference_run_covers_the_cases(kind: str, tmp_path: Path) -> None:
     assert BATCH_WRITES | {"report_last_seen", "finish_crawl", "remove_run"} <= set(operations)
 
 
+def registered_document_ids(world: World) -> set[str]:
+    """クロール状態で、登録済みになっている文書。"""
+    return {
+        stored.document.document_id
+        for stored in world.state.documents.values()
+        if stored.status is DocumentStatus.REGISTERED
+    }
+
+
+def document_ids_sent_by(world: World, job_id: str) -> set[str]:
+    """`job_id` のジョブが登録を要請した文書。"""
+    return {
+        document_id_of(document.external_id)
+        for call in world.indexer.calls_of(REGISTER_DOCUMENTS)
+        if call.arguments["crawl_id"] == job_id
+        for document in call.arguments["documents"]
+    }
+
+
 @pytest.mark.parametrize("kind", WORLDS)
 def test_stopping_before_any_operation_and_resuming_matches(kind: str, tmp_path: Path) -> None:
     with WORLDS[kind](tmp_path) as build:
         expected, operations = uninterrupted(build)
+        # 操作の番号は 1 から。この区間で止めたら、実行の記録がなければならない。
+        first_save = operations.index("save_run") + 1
+        finish_notice = operations.index("finish_crawl") + 1
+        num_skipped_refetches = 0
         for stop_at, operation in enumerate(operations, start=1):
             # まとめ書きは、半分だけ反映して落ちた場合も。
             for partial in (False, True) if operation in BATCH_WRITES else (False,):
                 world = build()
                 where = f"stop_at={stop_at} operation={operation} partial={partial}"
-                assert not world.run_attempt(stop_at=stop_at, partial=partial), where
+                # 基準の実行と同じ指定にして、操作の並びをそろえる。
+                is_finished = world.run_attempt(stop_at=stop_at, partial=partial, resume=False)
+                assert not is_finished, where
+                has_record = SOURCE_ID in world.state.runs
+                if first_save < stop_at <= finish_notice:
+                    assert has_record, where
+                registered = registered_document_ids(world)
                 world.interrupt_for()
                 assert world.run_attempt(), where
+                mode = world.job_body()["resume"]["mode"]
+                assert mode == ("resumed" if has_record else "new"), where
+                if has_record:
+                    assert not registered & document_ids_sent_by(world, world.last_job_id), where
+                    num_skipped_refetches += len(registered)
                 assert outcome_of(world) == expected, where
+        assert num_skipped_refetches > 0
 
 
 @pytest.mark.parametrize("kind", WORLDS)

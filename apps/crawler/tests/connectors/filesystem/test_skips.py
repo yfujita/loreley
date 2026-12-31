@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from loreley_crawler.connectors.filesystem import DirEntryLike
+from loreley_crawler.connectors.filesystem import enumeration as filesystem_enumeration
 from loreley_crawler.connectors.interface import (
     ConnectorError,
     ConnectorInterrupted,
@@ -516,6 +517,21 @@ def test_a_skip_in_a_retried_directory_is_marked_and_does_not_count(tmp_path: Pa
     assert skip_of("a", is_retry=True) == (0, True)
     assert skip_of("b", is_retry=False) == (1, False)
     assert skip_of("c", is_retry=True) == (1, True)
+
+
+def test_the_source_check_retries_after_the_enumeration_budget_is_used_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(filesystem_enumeration, "_RETRY_BUDGET", 1)
+    write_file(tmp_path, "a/file.txt")
+    fs = ScriptedFsOps()
+    fs.behavior.inject(SCANDIR, OSError(errno.EIO, "io"), key=str(tmp_path / "a"))
+    connector = create_connector(tmp_path, fs)
+    session = connector.open_enumeration(find_visited=lambda _key: None, resumed=False)
+    list(session.explore("a", is_retry=False))  # 総数の 1 回を使う。
+    fs.behavior.inject(SCANDIR, OSError(errno.EIO, "io"), key=str(tmp_path))
+
+    session.ensure_source_available()
 
 
 def test_the_source_check_fails_when_the_root_has_become_empty(tmp_path: Path) -> None:

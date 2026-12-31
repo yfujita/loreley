@@ -129,6 +129,12 @@ class OsCallRetrier:
         self._random_source = random_source
         self.retries_used = 0
 
+    def with_unused_budget(self) -> "OsCallRetrier":
+        """同じ設定で、総数をまだ使っていないもの。"""
+        return OsCallRetrier(
+            interrupt=self._interrupt, sleep=self._sleep, random_source=self._random_source
+        )
+
     def run[T](self, operation: Callable[[], T]) -> T:
         return run_with_retry(
             operation,
@@ -197,10 +203,12 @@ class _Walker:
         """再開の前に、`root` が読めて空でないことを確かめる(FS 3.3。CFS-P-46)。
 
         読み終えた `root` は走査し直さないので、マウントが外れて空のディレクトリが見えていても、
-        残りの対象が「見つからない」スキップになるだけで、クロールが完了しうる。
+        残りの対象が「見つからない」スキップになるだけで、クロールが完了しうる。走査で再試行の総数を
+        使い切った後でも、一時的な失敗 1 回でクロールを失敗させないように、総数は数え直す。
         """
+        retrier = self.retrier.with_unused_budget()
         with translating_root_errors(self.config.root, max_chars=self.path_max_chars):
-            first_entry = self.retrier.run(self._read_first_entry_of_root)
+            first_entry = retrier.run(self._read_first_entry_of_root)
         if first_entry is None:
             raise ConnectorError.of(ErrorCategory.SOURCE_UNREACHABLE, _EMPTY_ROOT_ON_RESUME)
 

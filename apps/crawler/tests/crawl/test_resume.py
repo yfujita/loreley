@@ -5,18 +5,30 @@
 import copy
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from loreley_crawler.common.errors import StoreUnavailableError
 from loreley_crawler.connectors.interface import ConnectorError, ErrorCategory
+from loreley_crawler.crawl.run import INCOMPLETE_EXPLORATION_DETAIL
+from loreley_crawler.crawl_state import RunRef, RunStatus, TargetSettlement, TargetStatus
 from loreley_crawler.documents import DocumentsSettings
-from loreley_crawler.infrastructure.indexer_client import FinishOutcome, IndexerRejected
-from tests.crawl.resume_support import ProcessKilled, World
+from loreley_crawler.infrastructure.indexer_client import (
+    FinishOutcome,
+    IndexerRejected,
+    LastSeenEntry,
+    LastSeenResult,
+    LastSeenResults,
+)
+from loreley_crawler.jobs import LockAlreadyHeld
+from tests.crawl.resume_support import SMALL_SETTINGS, ProcessKilled, World
 from tests.crawl.support import document_id_of
 from tests.fakes.fake_connector import FETCH, FakeConnector, FakeConnectorType
 from tests.fakes.fake_indexer_client import FINISH_CRAWL, REPORT_LAST_SEEN, START_CRAWL
+from tests.jobs.support import SOURCE_ID
+from tests.jobs.test_admission import make_admission
 
 FILES = {name: name.encode() for name in ("a", "b", "c", "d", "e", "f")}
 ALL_IDS = {document_id_of(name) for name in FILES}
@@ -273,23 +285,41 @@ def test_a_resumed_job_that_fails_before_counting_keeps_the_expected_count() -> 
 # --- 再開の途中の中断 ---
 
 
-@pytest.mark.parametrize("interruption", ["cancel", "maintenance"])
-def test_a_stop_while_resending_last_seen_deletes_nothing(interruption: str) -> None:
+def cancel_at_last_seen(world: World) -> None:
+    world.indexer.behavior.before(
+        REPORT_LAST_SEEN, lambda: world.jobs.cancel_requests.request(world.last_job_id)
+    )
+
+
+def enable_maintenance_at_last_seen(world: World) -> None:
+    world.indexer.behavior.before(REPORT_LAST_SEEN, lambda: world.jobs.seed_maintenance(True))
+
+
+def lose_the_lock_at_last_seen(world: World) -> None:
+    entry = LastSeenEntry(document_id_of("a"), LastSeenResult.LOCK_NOT_OWNED)
+    world.indexer.behavior.inject(REPORT_LAST_SEEN, LastSeenResults(entries=(entry,)))
+
+
+@pytest.mark.parametrize(
+    ("interrupt", "status", "failure_reason"),
+    [
+        (cancel_at_last_seen, "cancelled", None),
+        (enable_maintenance_at_last_seen, "failed", "maintenance"),
+        (lose_the_lock_at_last_seen, "failed", "lock_lost"),
+    ],
+)
+def test_a_stop_while_resending_last_seen_deletes_nothing(
+    interrupt: Callable[[World], None], status: str, failure_reason: str | None
+) -> None:
     world = interrupted_world()
     world.interrupt_for()
-
-    def interrupt() -> None:
-        if interruption == "cancel":
-            world.jobs.cancel_requests.request(world.last_job_id)
-        else:
-            world.jobs.seed_maintenance(True)
-
-    world.indexer.behavior.before(REPORT_LAST_SEEN, interrupt)
+    interrupt(world)
     num_indexed = len(world.indexer.index)
 
     world.run_attempt()
 
-    assert world.job_body()["status"] in ("cancelled", "failed")
+    job = world.job_body()
+    assert (job["status"], job.get("failure_reason")) == (status, failure_reason)
     assert world.indexer.judgements == []
     assert len(world.indexer.index) == num_indexed
     assert run_of(world).status.value == "active"
@@ -340,13 +370,16 @@ def test_a_record_lost_during_the_crawl_fails_it_without_a_finish_notice() -> No
     assert_next_crawl_is_new(world)
 
 
-def on_the_third_save_of_the_run(action: Callable[[Any], None]) -> Callable[..., None]:
-    """1 回目が開始、2 回目が列挙数の書き込み、3 回目が再開できないことの記録。"""
-
+def on_saving_the_run_as_unresumable(action: Callable[[Any], None]) -> Callable[..., None]:
     def prepare(store: Any, _context: object) -> None:
-        store.behavior.before("save_run", lambda: None)
-        store.behavior.before("save_run", lambda: None)
-        store.behavior.before("save_run", lambda: action(store))
+        save_run = store.save_run
+
+        def act_then_save(state: Any, *, expected: Any) -> Any:
+            if state.status is RunStatus.UNRESUMABLE:
+                action(store)
+            return save_run(state, expected=expected)
+
+        store.save_run = act_then_save
 
     return prepare
 
@@ -366,7 +399,7 @@ def test_the_loss_is_found_again_even_if_it_could_not_be_recorded(
     world = new_world()
     lose_a_record_during_the_crawl(world)
 
-    world.run_attempt(prepare=on_the_third_save_of_the_run(action))
+    world.run_attempt(prepare=on_saving_the_run_as_unresumable(action))
 
     assert run_of(world).status.value == "active"
     assert world.indexer.judgements == []
@@ -411,19 +444,162 @@ def test_a_record_lost_before_its_outcome_is_saved_is_a_count_mismatch() -> None
     assert run_of(world).unresumable_reason == "state_count_mismatch"
 
 
-def test_a_document_left_unprocessed_at_the_end_is_not_reported_as_complete() -> None:
-    world = new_world()
+def leave_a_document_pending(world: World) -> None:
+    key = min(world.state.documents, key=lambda key: key[1])
+    left = copy.deepcopy(world.state.documents[key])
+    world.state.documents[(key[0], "left-behind")] = type(left)(left.document)
 
-    def leave_one_pending() -> None:
-        key = min(world.state.documents, key=lambda key: key[1])
-        left = copy.deepcopy(world.state.documents[key])
-        world.state.documents[(key[0], "left-behind")] = type(left)(left.document)
+
+def leave_a_target_pending(world: World) -> None:
+    ref = RunRef(SOURCE_ID, world.last_job_id)
+    world.state.targets[(ref, "left-behind")] = TargetSettlement(
+        key="left-behind",
+        seq=1_000,
+        status=TargetStatus.PENDING,
+        visited=False,
+        failure=None,
+        counted=False,
+        secret_url_excluded_count=0,
+    )
+
+
+@pytest.mark.parametrize("leave_one_pending", [leave_a_document_pending, leave_a_target_pending])
+def test_what_is_left_unprocessed_at_the_end_is_not_reported_as_complete(
+    leave_one_pending: Callable[[World], None],
+) -> None:
+    world = new_world()
 
     def prepare(store: Any, _context: object) -> None:
         store.behavior.before("summarize", lambda: None)  # 起点の登録の後
-        store.behavior.before("summarize", leave_one_pending)  # 完了の判定
+        store.behavior.before("summarize", lambda: None)  # 認証値を除いた URL の件数
+        store.behavior.before("summarize", lambda: leave_one_pending(world))  # 完了の判定
 
     world.run_attempt(prepare=prepare)
 
     assert_failed_without_finish_notice(world)
+    assert world.job_body()["failure_detail"] == INCOMPLETE_EXPLORATION_DETAIL
+    assert finish_outcomes(world) == [FinishOutcome.FAILED]
     assert run_of(world).status.value == "active"
+
+
+# --- 実行の記録を消す時点と、時間で書くもの ---
+
+
+def test_the_run_record_is_kept_until_the_finish_notice_is_accepted() -> None:
+    world = new_world()
+    had_record: list[bool] = []
+    world.indexer.behavior.before(
+        FINISH_CRAWL, lambda: had_record.append(SOURCE_ID in world.state.runs)
+    )
+    world.indexer.behavior.inject(FINISH_CRAWL, IndexerRejected(409, "rejected"))
+
+    world.run_attempt()
+
+    assert had_record == [True]
+    assert world.job_body()["failure_reason"] == "finish_notice_failed"
+    world.run_attempt()
+    assert resume_of(world)["mode"] == "resumed"
+    assert_completed_without_loss(world)
+
+
+def test_the_count_and_the_last_update_are_written_while_the_crawl_runs() -> None:
+    world = new_world()
+    behavior = connector_of(world).behavior
+    observed: list[tuple[bool, int]] = []
+
+    def observe() -> None:
+        run = run_of(world)
+        observed.append((run.updated_at == world.jobs.clock.now(), run.expected_enumerated_count))
+
+    behavior.before(FETCH, lambda: world.jobs.clock.advance(seconds=61), key="c")
+    behavior.before(FETCH, observe, key="e")
+
+    world.run_attempt()
+
+    [(is_updated, expected_count)] = observed
+    assert is_updated and expected_count >= 4
+
+
+def test_resuming_extends_the_resumable_period() -> None:
+    world = interrupted_world()
+    world.interrupt_for(6 * DAY_SECONDS)
+
+    def stop_after_taking_over(store: Any, _context: object) -> None:
+        def kill_process() -> None:
+            raise ProcessKilled
+
+        store.behavior.before("return_skipped_to_pending", kill_process)
+
+    assert not world.run_attempt(prepare=stop_after_taking_over)
+    world.interrupt_for(6 * DAY_SECONDS)
+    world.run_attempt()
+
+    assert resume_of(world)["mode"] == "resumed"
+    assert_completed_without_loss(world)
+
+
+def test_document_outcomes_are_written_after_a_while_without_filling_the_batch() -> None:
+    world = new_world()
+    world.settings = replace(SMALL_SETTINGS, chunk_size=10, crawl_state_settle_documents=100)
+    behavior = connector_of(world).behavior
+    num_saved: list[int] = []
+    behavior.before(FETCH, lambda: world.jobs.clock.advance(seconds=6), key="c")
+    behavior.before(
+        FETCH,
+        lambda: num_saved.append(
+            sum(d.status.value == "registered" for d in world.state.documents.values())
+        ),
+        key="e",
+    )
+
+    world.run_attempt()
+
+    assert num_saved == [3]
+
+
+# --- 受付と、再開の準備の確認 ---
+
+
+def test_a_resume_is_not_accepted_while_a_job_holds_the_source() -> None:
+    world = interrupted_world()
+    world.jobs.seed_lock("job-20261113T000000Z-99999999")
+    runs = copy.deepcopy(world.state.runs)
+    job_ids = world.jobs.job_ids()
+
+    result = make_admission(world.jobs).accept_manual_crawl(SOURCE_ID, resume_if_available=True)
+
+    assert isinstance(result, LockAlreadyHeld)
+    assert world.jobs.job_ids() == job_ids
+    assert world.state.runs == runs
+
+
+def test_a_resume_checks_the_document_limit_before_processing() -> None:
+    # すべて列挙した後で中断する(再開では文書が増えないので、準備の確認だけが上限を見つける)。
+    world = new_world()
+    world.settings = replace(SMALL_SETTINGS, chunk_size=10)
+    cancel_at_fetch(world, "d")
+    world.run_attempt()
+    connector_of(world).fetch_calls.clear()
+    world.documents_settings = DocumentsSettings(max_enumerated_documents=2)
+
+    world.run_attempt()
+
+    assert world.job_body()["failure_reason"] == "enumeration_too_large"
+    assert fetched_names(world) == []
+    assert run_of(world).unresumable_reason == "enumeration_too_large"
+
+
+def test_a_document_skipped_before_the_interruption_is_registered_by_the_resume() -> None:
+    world = new_world()
+    connector_of(world).behavior.inject(
+        FETCH, ConnectorError.of(ErrorCategory.FETCH_PERMISSION_DENIED, "denied"), key="a"
+    )
+    cancel_at_fetch(world, "d")
+    world.run_attempt()
+    assert document_id_of("a") not in world.indexer.index
+
+    world.run_attempt()
+
+    assert_completed_without_loss(world)
+    assert world.job_body()["registration"]["skipped_count"] == 0
+    assert world.document_record_ids() == []

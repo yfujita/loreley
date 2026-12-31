@@ -24,8 +24,10 @@ from loreley_crawler.connectors.interface import (
     TargetExplored,
     VisitedTarget,
 )
+from loreley_crawler.crawl import exploration as exploration_module
 from loreley_crawler.crawl.failure import CrawlFailure
 from loreley_crawler.crawl.settings import CrawlSettings
+from loreley_crawler.crawl_state import TargetStatus
 from loreley_crawler.documents import DocumentsSettings, EnumeratedDocument, compute_document_id
 from loreley_crawler.jobs import FailureReason
 from tests.fakes.fake_connector import NEXT, FakeConnector, enumeration_skip
@@ -542,3 +544,90 @@ def test_a_chunk_whose_outcomes_are_not_saved_is_not_taken_again() -> None:
 
     with pytest.raises(RuntimeError, match="not saved"):
         list(env.exploration.remaining_chunks())
+
+
+def test_the_targets_are_settled_after_a_while_without_filling_the_batch() -> None:
+    statuses: list[TargetStatus] = []
+    connector = TargetConnector({})
+    env = open_exploration(connector)
+
+    def look_at_the_first_child() -> None:
+        known = env.store.find_target(env.ref, "a")
+        assert known is not None
+        statuses.append(known.status)
+
+    connector.targets = {
+        "root": [FoundTarget("a"), FoundTarget("b"), FoundTarget("c")],
+        # "a" が確定待ちになった後の対象で時間がたつ。
+        "b": [lambda: env.clock.advance(seconds=6)],
+        "c": [look_at_the_first_child],
+    }
+
+    drain_exploration(env)
+
+    assert statuses == [TargetStatus.DONE]
+
+
+# --- メモリの上限 ---
+
+
+def test_the_queue_is_bounded_and_drops_the_oldest_targets_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    limit = 2
+    monkeypatch.setattr(exploration_module, "_MAX_QUEUED_TARGETS", limit)
+    children = ["a", "b", "c", "d", "e", "f"]
+    connector = TargetConnector({}, order=ExplorationOrder.NEWEST_FIRST)
+    env = open_exploration(connector, settings=CrawlSettings(crawl_state_target_page_size=limit))
+    queue_sizes: list[int] = []
+    connector.targets = {"root": [FoundTarget(child) for child in children]} | {
+        child: [lambda: queue_sizes.append(len(env.exploration._queue))] for child in children
+    }
+
+    drain_exploration(env)
+
+    assert max(queue_sizes) < limit
+    # 捨てたものは後で読み直し、後に見つけたものから、全部を 1 回ずつ調べる。
+    assert connector.explored_keys == ["root", *reversed(children)]
+
+
+def linked_pages() -> dict[str, list[object]]:
+    """どのページも、同じ共通のリンクを持つ。"""
+    pages = ["a", "b", "c", "d"]
+    common = [FoundTarget("nav"), FoundTarget("help")]
+    return {"root": [*common, *(FoundTarget(page) for page in pages)]} | {
+        page: list(common) for page in pages
+    }
+
+
+def explore_and_record_the_added_keys(connector: TargetConnector) -> list[str]:
+    env = open_exploration(connector, settings=CrawlSettings(crawl_state_write_batch_size=1))
+    added_keys: list[str] = []
+    add_targets = env.store.add_targets
+
+    def record(ref: object, targets: Sequence[object]) -> object:
+        added_keys.extend(target.key for target in targets)  # type: ignore[attr-defined]
+        return add_targets(ref, targets)  # type: ignore[arg-type]
+
+    env.store.add_targets = record  # type: ignore[assignment,method-assign]
+    drain_exploration(env)
+    assert len(env.exploration._written_keys._digests) <= exploration_module._MAX_REMEMBERED_KEYS
+    return added_keys
+
+
+def test_a_link_repeated_on_many_pages_is_written_once() -> None:
+    added_keys = explore_and_record_the_added_keys(TargetConnector(linked_pages()))
+
+    assert sorted(added_keys) == ["a", "b", "c", "d", "help", "nav"]
+
+
+def test_forgetting_written_keys_does_not_change_what_is_explored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(exploration_module, "_MAX_REMEMBERED_KEYS", 2)
+    connector = TargetConnector(linked_pages())
+
+    added_keys = explore_and_record_the_added_keys(connector)
+
+    assert added_keys.count("nav") > 1  # 忘れたキーは書き直すが、ストアが無視する。
+    assert connector.explored_keys == ["root", "nav", "help", "a", "b", "c", "d"]
