@@ -2,8 +2,8 @@
 name: test-reviewer
 description: "テストコードと、その網羅性・品質をレビューするエージェント。要件・プランの受け入れ基準がテストで検証されているか、テストが壊れやすくないか、意味のあるアサーションがあるかを確認する。プランの実装フェーズ完了後のレビューフェーズで使う。テスト・コードは修正しない。\n\n<example>\nContext: 実装とテスト追加が終わった。\nuser: \"login-api のテストをレビューして\"\nassistant: \"test-reviewerエージェントでテストの網羅性と品質をレビューします\"\n</example>"
 tools: Glob, Grep, Read, Bash, WebFetch, WebSearch, Skill
-model: sonnet
-effort: high
+model: opus
+effort: medium
 color: green
 ---
 
