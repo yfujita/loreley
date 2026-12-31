@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { crawlStartAppearance, optionNames } from './crawlOptions'
 
-const NONE = { forceDelete: false, rewriteMode: false }
+const NONE = { resumeIfAvailable: false, forceDelete: false, rewriteMode: false }
 const UNCONFIRMED = { forceDelete: false, rewriteMode: false }
 
 describe('crawlStartAppearance(admin-view 6 章・7.6。DS 4.8 の色の規則)', () => {
@@ -13,6 +13,14 @@ describe('crawlStartAppearance(admin-view 6 章・7.6。DS 4.8 の色の規則)'
       executeLabel: 'クロールを起動',
       disabledReason: null,
     })
+  })
+
+  it('途中から再開だけをオンにしても、指定なしと同じ水準・文言で、確認は要らない', () => {
+    const resumeOnly = { ...NONE, resumeIfAvailable: true }
+
+    expect(crawlStartAppearance(resumeOnly, UNCONFIRMED)).toEqual(
+      crawlStartAppearance(NONE, UNCONFIRMED),
+    )
   })
 
   it.each([
@@ -35,7 +43,7 @@ describe('crawlStartAppearance(admin-view 6 章・7.6。DS 4.8 の色の規則)'
   })
 
   it('両方オンのときは、両方の確認が揃うまで実行できない(片方だけでは無効のまま)', () => {
-    const both = { forceDelete: true, rewriteMode: true }
+    const both = { resumeIfAvailable: false, forceDelete: true, rewriteMode: true }
 
     expect(
       crawlStartAppearance(both, { forceDelete: true, rewriteMode: false }).disabledReason,
@@ -49,7 +57,7 @@ describe('crawlStartAppearance(admin-view 6 章・7.6。DS 4.8 の色の規則)'
   })
 
   it('オンにしていない指定の確認は要らない(確認だけチェックが残っていても影響しない)', () => {
-    const forceOnly = { forceDelete: true, rewriteMode: false }
+    const forceOnly = { resumeIfAvailable: false, forceDelete: true, rewriteMode: false }
 
     expect(
       crawlStartAppearance(forceOnly, { forceDelete: true, rewriteMode: false }).disabledReason,
@@ -60,7 +68,8 @@ describe('crawlStartAppearance(admin-view 6 章・7.6。DS 4.8 の色の規則)'
 describe('optionNames(拒否の注記)', () => {
   it('オンにした指定の名前だけ', () => {
     expect(optionNames(NONE)).toEqual([])
-    expect(optionNames({ forceDelete: true, rewriteMode: true })).toEqual([
+    expect(optionNames({ resumeIfAvailable: true, forceDelete: true, rewriteMode: true })).toEqual([
+      '途中からの再開',
       '強制削除モード',
       '再書き込みモード',
     ])

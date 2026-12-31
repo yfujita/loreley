@@ -6,20 +6,25 @@
 // 次の行動の文(「再実行」「削除を再実行」の案内)は、画面に出ている操作と食い違わせない。種別が読めないジョブ(`job_type=null`)や、
 // 新しいジョブがある・ロックが残っている・データソースがない・状態を確認できない、などで操作が出ないときは、再実行を案内しない
 // (`rerunOffered`。`jobActions` の結果から導く)。失敗の理由の見出し・詳細・設定へのリンクは、操作の有無によらず出す。
+// 途中から再開できる失敗(クロール)で再実行できるときは、再開の方法も案内し、ほかに導線がなければデータソースの詳細(S2)へ導く。
 // 終了通知の後の取消(`cancel_after_finish_notice`)は別のアラート(`cancelAfterFinishNoticeAlert`)。
 import type { JobDetailResponse } from '@/admin/api'
 import { formatLeaseExpiry } from '@/admin/lib/leaseExpiry'
 import { formatDateTime } from '@/shared/lib/datetime'
 
-import { describeFailure } from '@/admin/features/jobs/catalogs/failureReasons'
+import {
+  describeFailure,
+  RESUME_ADVICE,
+  type FailureAdvice,
+} from '@/admin/features/jobs/catalogs/failureReasons'
 import { isLeaseExpired } from '@/admin/features/jobs/jobActions'
 
 export type JobAlertView = {
   type: 'error' | 'warning' | 'info'
   title: string
   paragraphs: string[]
-  /** 次の行動の導線(設定の確認=S4、文書の確認=X1) */
-  link: { kind: 'source-edit' | 'documents'; label: string } | null
+  /** 次の行動の導線(設定の確認=S4、文書の確認=X1、再開の指定=S2) */
+  link: { kind: 'source-edit' | 'documents' | 'source-detail'; label: string } | null
   /** `data-testid` の末尾 */
   testid: string
 }
@@ -40,6 +45,8 @@ export type AlertOptions = {
   /** 「再実行」(クロール)・「削除を再実行」(ソース削除)が押せる形で出ているか(`isRerunOffered`) */
   rerunOffered: boolean
 }
+
+const SOURCE_DETAIL_LINK = { kind: 'source-detail', label: 'データソースの詳細を確認' } as const
 
 /**
  * リース切れで、期限を過ぎても終了していないことの後に続く文(ロックが何を止めていて、解放すると何が起きるか)。
@@ -84,11 +91,12 @@ function lockReleasedAlert(job: AlertInput, options: AlertOptions): JobAlertView
   const at = job.finished_at === null ? null : formatDateTime(job.finished_at)
   const when = at === null ? '' : `(${at})`
   const retry = lockReleasedRetry(job.job_type, options)
+  const offersResume = job.job_type === 'crawl' && options.rerunOffered
   return {
     type: 'info',
     title: `ロックを解放しました${when}`,
-    paragraphs: [`ジョブは再起動されません。${retry}`],
-    link: null,
+    paragraphs: [`ジョブは再起動されません。${retry}`, ...(offersResume ? [RESUME_ADVICE] : [])],
+    link: offersResume ? SOURCE_DETAIL_LINK : null,
     testid: 'j2-alert-lock-released',
   }
 }
@@ -115,17 +123,32 @@ function crawlFailedAlert(job: AlertInput, options: AlertOptions): JobAlertView 
   const failure = describeFailure(job.failure_reason, job.failure_detail, options)
   // 種別が読めないジョブは操作を出さないので、次の行動(「再実行」など)は案内しない。
   const advice = job.job_type === null ? null : failure.advice
+  const resumeAdvice = job.job_type === null ? null : failure.resumeAdvice
   return {
     type: 'error',
     title: failure.title,
-    paragraphs: [...detailParagraph(failure.detail), ...(advice === null ? [] : [advice.text])],
-    link:
-      advice?.link === 'source-edit'
-        ? { kind: 'source-edit', label: '設定を確認' }
-        : advice?.link === 'documents'
-          ? { kind: 'documents', label: '文書の確認' }
-          : null,
+    paragraphs: [
+      ...detailParagraph(failure.detail),
+      ...(advice === null ? [] : [advice.text]),
+      ...(resumeAdvice === null ? [] : [resumeAdvice]),
+    ],
+    link: crawlFailedLink(advice, resumeAdvice),
     testid: 'j2-alert-failed',
+  }
+}
+
+/** アラートの導線は 1 つ。原因を直す画面があればそれを優先する(データソースの詳細へは、見出しの下のリンクからも行ける)。 */
+function crawlFailedLink(
+  advice: FailureAdvice | null,
+  resumeAdvice: string | null,
+): JobAlertView['link'] {
+  switch (advice?.link) {
+    case 'source-edit':
+      return { kind: 'source-edit', label: '設定を確認' }
+    case 'documents':
+      return { kind: 'documents', label: '文書の確認' }
+    default:
+      return resumeAdvice === null ? null : SOURCE_DETAIL_LINK
   }
 }
 

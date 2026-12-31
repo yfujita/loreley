@@ -113,6 +113,7 @@ def new_queued_job_fields(
     owner: str,
     force_delete: bool,
     rewrite_mode: bool,
+    resume_if_available: bool,
     queued_at: datetime,
 ) -> dict[str, Any]:
     """受付(architecture 4.3 の手順 5)が保存する `queued` のジョブ記録。
@@ -130,4 +131,5 @@ def new_queued_job_fields(
         "queued_at": format_instant(queued_at),
         "force_delete": force_delete,
         "rewrite_mode": rewrite_mode,
+        "resume_if_available": resume_if_available,
     }

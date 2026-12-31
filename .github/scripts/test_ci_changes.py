@@ -199,10 +199,10 @@ class ClassifyPathTest(unittest.TestCase):
             select("scripts/lib/it-common.sh"), expected(it=COMPONENTS, admin_real_backend=True)
         )
 
-    def test_opensearch_runs_all_it_smoke_and_api_python(self) -> None:
+    def test_opensearch_runs_all_it_smoke_and_schema_reading_python(self) -> None:
         self.assertEqual(
             select("infra/opensearch/schema/x.json"),
-            expected(python=["api"], it=COMPONENTS, admin_real_backend=True),
+            expected(python=["crawler", "api"], it=COMPONENTS, admin_real_backend=True),
         )
 
     def test_paths_without_tests(self) -> None:

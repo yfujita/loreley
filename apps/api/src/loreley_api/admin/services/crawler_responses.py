@@ -48,9 +48,9 @@ def to_source_settings(body: Mapping[str, Any]) -> SourceSettings | None:
 
 
 def to_job_accepted(body: Mapping[str, Any], *, has_options: bool) -> JobAccepted | None:
-    """EP-05・06 の 202 の本文。`has_options` は、`force_delete`・`rewrite_mode` を含むか(EP-06)。
+    """EP-05・06 の 202 の本文。`has_options` は、起動の指定 3 項目を含むか(EP-06)。
 
-    EP-05(`source_delete`)の応答は 2 項目を含まないので、`null` にする(B 3.5)。
+    EP-05(`source_delete`)の応答は指定を含まないので、`null` にする(B 3.5)。
     """
     job_id = read_non_empty_str(body.get("job_id"))
     job_type = read_choice(body.get("job_type"), JobType)
@@ -60,9 +60,10 @@ def to_job_accepted(body: Mapping[str, Any], *, has_options: bool) -> JobAccepte
     queued_at = read_instant_text(body.get("queued_at"))
     force_delete = read_bool(body.get("force_delete")) if has_options else None
     rewrite_mode = read_bool(body.get("rewrite_mode")) if has_options else None
+    resume_if_available = read_bool(body.get("resume_if_available")) if has_options else None
     required = [job_id, job_type, source_id, status, trigger, queued_at]
     if has_options:
-        required += [force_delete, rewrite_mode]
+        required += [force_delete, rewrite_mode, resume_if_available]
     if any(value is None for value in required):
         return None
     return JobAccepted.model_validate(
@@ -74,6 +75,7 @@ def to_job_accepted(body: Mapping[str, Any], *, has_options: bool) -> JobAccepte
             "trigger": trigger,
             "force_delete": force_delete,
             "rewrite_mode": rewrite_mode,
+            "resume_if_available": resume_if_available,
             "queued_at": queued_at,
         }
     )

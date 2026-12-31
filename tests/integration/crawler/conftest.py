@@ -15,6 +15,7 @@ from collections.abc import Iterator
 import httpx
 import pytest
 
+from crawler_container import restore_crawler
 from support import (
     CRAWLER_URL,
     DOCUMENTS_DIR,
@@ -134,6 +135,13 @@ def registered_source(
     """
     register_source(crawler_api, source_directory)
     return source_directory
+
+
+@pytest.fixture
+def restorable_crawler() -> Iterator[None]:
+    """Crawler を止めるテストが、失敗しても後のテストのために起動し直す。"""
+    yield
+    restore_crawler()
 
 
 @pytest.fixture(scope="session")

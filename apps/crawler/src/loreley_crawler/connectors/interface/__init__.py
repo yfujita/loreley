@@ -3,7 +3,8 @@
 from loreley_crawler.connectors.interface.connector import (
     Connector,
     ConnectorType,
-    EnumerationStream,
+    EnumerationSession,
+    FindVisited,
 )
 from loreley_crawler.connectors.interface.errors import (
     RESOURCE_EXHAUSTED_ERRNOS,
@@ -17,30 +18,37 @@ from loreley_crawler.connectors.interface.errors import (
     to_connector_error,
 )
 from loreley_crawler.connectors.interface.models import (
-    Completed,
     DocumentMetadata,
     DocumentRef,
     EnumerationSkip,
     EnumerationSkipReason,
+    ExplorationOrder,
     FetchedDocument,
+    FoundTarget,
+    TargetExplored,
+    VisitedTarget,
 )
 
 __all__ = [
     "RESOURCE_EXHAUSTED_ERRNOS",
-    "Completed",
     "Connector",
     "ConnectorError",
     "ConnectorInterrupted",
     "ConnectorType",
     "DocumentMetadata",
     "DocumentRef",
+    "EnumerationSession",
     "EnumerationSkip",
     "EnumerationSkipReason",
-    "EnumerationStream",
     "ErrorCategory",
     "ErrorScope",
+    "ExplorationOrder",
     "FetchedDocument",
+    "FindVisited",
+    "FoundTarget",
     "RetryHint",
+    "TargetExplored",
+    "VisitedTarget",
     "converting_unexpected_errors",
     "errno_name",
     "to_connector_error",

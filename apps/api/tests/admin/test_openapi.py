@@ -482,8 +482,12 @@ def test_the_request_body_schemas_are_in_the_components(schema: dict[str, Any]) 
         "min_delete_count",
     }
     assert "source_id" not in components["UpdateSourceBody"]["properties"]
-    assert components["StartCrawlBody"].get("required") is None  # 2 項目とも既定がある
-    assert set(components["StartCrawlBody"]["properties"]) == {"force_delete", "rewrite_mode"}
+    assert components["StartCrawlBody"].get("required") is None  # 3 項目とも既定がある
+    assert set(components["StartCrawlBody"]["properties"]) == {
+        "force_delete",
+        "rewrite_mode",
+        "resume_if_available",
+    }
 
 
 def test_the_request_of_ep_15_has_the_method_enum_and_the_optional_nullable_body(

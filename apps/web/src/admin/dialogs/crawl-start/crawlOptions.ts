@@ -1,8 +1,10 @@
-// DLG-1 の起動オプション(強制削除モード・再書き込みモード)から、ダイアログの水準・色・実行ボタンの文言・無効の理由を決める純関数
+// DLG-1 の起動オプション(途中から再開・強制削除モード・再書き込みモード)と、そこからダイアログの水準・色・実行ボタンの文言・無効の理由を決める純関数
 // (admin-view 6 章・7.6。DS 4.8 の色の規則: 複数の指定を含むときは最も重い指定に合わせる)。
 import type { DialogLevel, Severity } from '@/shared/ui/confirm-dialog/dialogLevel'
 
 export type CrawlStartOptions = {
+  /** 中断したクロールの再開。データを消さず負荷も増やさないので、水準・色・確認には影響させない(sources v0.9) */
+  resumeIfAvailable: boolean
   forceDelete: boolean
   rewriteMode: boolean
 }
@@ -21,8 +23,11 @@ export type CrawlStartAppearance = {
   disabledReason: string | null
 }
 
+/** 水準・色・確認・実行ボタンの文言を決める指定。 */
+type DestructiveOptions = Pick<CrawlStartOptions, 'forceDelete' | 'rewriteMode'>
+
 export function crawlStartAppearance(
-  options: CrawlStartOptions,
+  options: DestructiveOptions,
   confirmations: CrawlStartConfirmations,
 ): CrawlStartAppearance {
   const { forceDelete, rewriteMode } = options
@@ -41,7 +46,7 @@ export function crawlStartAppearance(
   }
 }
 
-function executeLabel({ forceDelete, rewriteMode }: CrawlStartOptions): string {
+function executeLabel({ forceDelete, rewriteMode }: DestructiveOptions): string {
   if (forceDelete && rewriteMode) return '強制削除・再書き込みモードで起動'
   if (forceDelete) return '強制削除モードで起動'
   if (rewriteMode) return '再書き込みモードで起動'
@@ -53,6 +58,11 @@ function executeLabel({ forceDelete, rewriteMode }: CrawlStartOptions): string {
  * `tone` は影響の警告枠の色(強制削除=赤、再書き込み=琥珀)。
  */
 export const CRAWL_OPTION_TEXTS = {
+  resumeIfAvailable: {
+    title: '中断したクロールがあれば途中から再開する',
+    description:
+      '前回と設定や起動オプションが違うとき、または中断したクロールがないときは、最初から始めます。オフのまま起動すると、中断したクロールの途中の状態は破棄されます。',
+  },
   forceDelete: {
     title: '強制削除モード',
     description: '削除の割合ルール・最小件数ルールを無視して削除します。',
@@ -81,6 +91,7 @@ export const CRAWL_OPTION_TEXTS = {
 /** 反映されなかった指定の名前(拒否の注記に使う。admin-view 7.7)。 */
 export function optionNames(options: CrawlStartOptions): string[] {
   return [
+    ...(options.resumeIfAvailable ? ['途中からの再開'] : []),
     ...(options.forceDelete ? ['強制削除モード'] : []),
     ...(options.rewriteMode ? ['再書き込みモード'] : []),
   ]

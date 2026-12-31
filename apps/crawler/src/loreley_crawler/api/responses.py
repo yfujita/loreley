@@ -162,6 +162,7 @@ def _accepted_job_body(job: AcceptedJob) -> dict[str, Any]:
     if job.job_type is JobType.CRAWL:  # ソース削除ジョブは含めない(4.6)
         body["force_delete"] = job.force_delete
         body["rewrite_mode"] = job.rewrite_mode
+        body["resume_if_available"] = job.resume_if_available
     body["queued_at"] = format_instant(job.queued_at)
     return body
 

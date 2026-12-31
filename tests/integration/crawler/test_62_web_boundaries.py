@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from crawler_container import fetch_crawler_logs
 from support import (
     JOBS_INDEX,
     CrawlerApi,
@@ -34,7 +35,6 @@ from web_support import (
     OTHER_HOST,
     SITE_HOST,
     WebSite,
-    fetch_crawler_logs,
     html_page,
     indexed_documents,
     register_web_source,

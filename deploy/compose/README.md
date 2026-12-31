@@ -17,7 +17,7 @@ OpenSearch・Indexer・Crawler・api・web・mcp・chat を起動する compose 
 | サービス | 役割 | ホストへの公開 |
 | --- | --- | --- |
 | `opensearch` | 検索インデックスと Store 層のバックエンド(単一ノード、セキュリティ無効)。公式イメージに日本語解析のプラグインを加えた独自イメージ `loreley-opensearch` を `infra/opensearch/Dockerfile` からビルドする | なし(手元の開発では「[OpenSearch・Indexer を一時的に publish する](#opensearchindexer-を一時的に-publish-する開発用)」) |
-| `opensearch-init` | インデックス(`loreley-documents-000001` とエイリアス `loreley-documents`、`loreley-deletions`、`loreley-jobs`、`loreley-sources`、`loreley-users`、`loreley-sessions`)を作る使い捨てコンテナ。冪等。作成後は終了する | なし |
+| `opensearch-init` | インデックス(`loreley-documents-000001` とエイリアス `loreley-documents`、`loreley-deletions`、`loreley-jobs`、`loreley-sources`、`loreley-crawl-state`、`loreley-users`、`loreley-sessions`)を作る使い捨てコンテナ。冪等。作成後は終了する | なし |
 | `indexer` | `apps/indexer` をビルドして起動。`opensearch` が healthy で、`opensearch-init` が正常終了してから起動する。認証がない | なし |
 | `crawler` | `apps/crawler` をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了、`indexer` が healthy になってから起動する。検索対象のディレクトリを `:ro` で mount する(後述の「`crawler` サービス」) | なし(設計書どおり。結合テストの上書き `tests/integration/crawler/compose.test.yaml` だけが `127.0.0.1:8001` に publish する。後述「ループバックのみ公開する理由」) |
 | `api` | `apps/api`(Admin API)をビルドして起動。`opensearch` が healthy、`opensearch-init` が正常終了してから起動する。`crawler`・`indexer`・`web` は待たない(後述の「`api` サービス」)。管理の API はログインが要り、検索の API は API トークンか、ログイン(guest が有効なら不要)で使う | なし(コンテナ間の `api:8080` だけ。`web` が `/api/` で中継する。結合テストの上書き `tests/integration/api/compose.test.yaml` だけが `127.0.0.1:8080` に publish する) |
@@ -83,6 +83,7 @@ cp .env.example .env
 | `LORELEY_SOURCES_INDEX_NAME` | `loreley-sources` | `loreley-sources` の索引名。`opensearch-init`・Crawler・api に同じ値が渡る。`LORELEY_JOBS_INDEX_NAME` とは別の名前にする |
 | `LORELEY_DELETIONS_INDEX_NAME` | `loreley-deletions` | 削除記録の索引名。`opensearch-init`・Indexer・api に同じ値が渡る |
 | `LORELEY_SEARCH_INDEX_ALIAS` | `loreley-documents` | 検索インデックスの**エイリアス**。`opensearch-init`(`SEARCH_INDEX_ALIAS`)・Indexer(`LORELEY_INDEXER_SEARCH_INDEX_NAME`)・api(`LORELEY_API_SEARCH_INDEX_NAME`)に同じ値が渡る。`opensearch-init` が作る実体名(`SEARCH_INDEX_NAME`。既定 `loreley-documents-000001`)とは別物で、実体名は Indexer・api に渡さない |
+| `LORELEY_CRAWL_STATE_INDEX_NAME` | `loreley-crawl-state` | クロール状態(途中再開に使う)の索引名。`opensearch`(自動作成の除外)・`opensearch-init`・Crawler に同じ値が渡る。`LORELEY_JOBS_INDEX_NAME`・`LORELEY_SOURCES_INDEX_NAME` とは別の名前にする |
 | `LORELEY_USERS_INDEX_NAME` | `loreley-users` | 利用者の索引名。`opensearch`(自動作成の除外)・`opensearch-init`・api に同じ値が渡る |
 | `LORELEY_SESSIONS_INDEX_NAME` | `loreley-sessions` | セッションと API トークンの索引名。渡し先は同上。api は、索引名 6 つが互いに異なることを起動時に確かめる |
 | `LORELEY_CRON_TIMEZONE` | `UTC` | cron を解釈するタイムゾーン(IANA 名)。Crawler(`LORELEY_CRAWLER_TIMEZONE`)と api(`LORELEY_API_CRON_TIMEZONE`)に同じ値が渡る。ずれると、画面の表示と実際の実行時刻がずれる |
@@ -384,6 +385,8 @@ docker compose up -d --build    # 起動し直す。opensearch-init が新しい
 - コードを以前の版に戻しても、作成済みの索引の定義は戻らない。戻すときも `down -v` で作り直す
 
 ## `crawler` サービス
+
+中断したクロールは、手動起動で `resume_if_available` を指定すると途中から再開できる。状態は `loreley-crawl-state`(`opensearch-data` ボリューム内)に保存するので、コンテナを作り直しても残り、`down -v` で消える。定期起動と、再開を指定しない起動は、中断した状態を破棄する。再開を指定しても、設定や起動オプションの違いなどで最初からになった起動は、中断した状態を置き換える。使い方と限界は [apps/crawler](../../apps/crawler/README.md#中断したクロールの再開)。再開できる期間などの Crawler の環境変数(`LORELEY_CRAWLER_CRAWL_RESUME_MAX_AGE_SECONDS` ほか。既定は 7 日)は、`compose.yaml` では渡していないので、変えるときは上書きの compose ファイルで指定する。
 
 - **起動順**: `opensearch` が healthy、`opensearch-init` が正常終了、`indexer` が healthy になってから起動する。`indexer` の healthy を待つのは、起動直後のクロールが失敗しないようにするため(Crawler の設計は Indexer の起動を待たなくても動く)。`restart: unless-stopped`
 - **healthcheck**: イメージの `HEALTHCHECK`(`GET /healthz`、`start-period` 180 秒)をそのまま使う。Crawler は起動時の回復(OpenSearch への読み書き)が終わるまで HTTP を開かないため、healthy まで時間がかかりうる。結合テスト用の上書き(`tests/integration/crawler/compose.test.yaml`)で `interval` と `start_period` だけを指定しても、イメージの `test` は保持された(`docker inspect` で確認)ので、`compose.yaml` に `test` は書いていない

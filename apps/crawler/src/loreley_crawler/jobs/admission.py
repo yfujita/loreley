@@ -55,6 +55,7 @@ class AcceptedJob:
     force_delete: bool
     rewrite_mode: bool
     queued_at: datetime
+    resume_if_available: bool = False
 
     status: JobStatus = JobStatus.QUEUED
 
@@ -100,8 +101,9 @@ class _Admission:
     source_id: str
     job_type: JobType
     trigger: JobTrigger
-    force_delete: bool
-    rewrite_mode: bool
+    force_delete: bool = False
+    rewrite_mode: bool = False
+    resume_if_available: bool = False
 
     @property
     def accepts_deleting_source(self) -> bool:
@@ -133,20 +135,33 @@ class JobAdmission:
         self._random_token = random_token
 
     def accept_manual_crawl(
-        self, source_id: str, *, force_delete: bool = False, rewrite_mode: bool = False
+        self,
+        source_id: str,
+        *,
+        force_delete: bool = False,
+        rewrite_mode: bool = False,
+        resume_if_available: bool = False,
     ) -> AdmissionResult:
+        """手動クロール。再開できるかは、ここでは調べない(実行開始で判定する)。"""
         return self._admit(
-            _Admission(source_id, JobType.CRAWL, JobTrigger.MANUAL, force_delete, rewrite_mode)
+            _Admission(
+                source_id,
+                JobType.CRAWL,
+                JobTrigger.MANUAL,
+                force_delete=force_delete,
+                rewrite_mode=rewrite_mode,
+                resume_if_available=resume_if_available,
+            )
         )
 
     def accept_scheduled_crawl(self, source_id: str) -> AdmissionResult:
-        """定期クロール。`force_delete`・`rewrite_mode` は受け取らない(常に false。CA-P-13)。"""
-        return self._admit(_Admission(source_id, JobType.CRAWL, JobTrigger.SCHEDULE, False, False))
+        """定期クロール。`force_delete`・`rewrite_mode`(CA-P-13)・`resume_if_available`
+        (中断した実行は再開しない)は受け取らず、常に false。
+        """
+        return self._admit(_Admission(source_id, JobType.CRAWL, JobTrigger.SCHEDULE))
 
     def accept_source_delete(self, source_id: str) -> AdmissionResult:
-        return self._admit(
-            _Admission(source_id, JobType.SOURCE_DELETE, JobTrigger.MANUAL, False, False)
-        )
+        return self._admit(_Admission(source_id, JobType.SOURCE_DELETE, JobTrigger.MANUAL))
 
     def _admit(self, admission: _Admission) -> AdmissionResult:
         rejection = self._check_source_and_maintenance(admission)
@@ -211,6 +226,7 @@ class JobAdmission:
             owner=self._owner,
             force_delete=admission.force_delete,
             rewrite_mode=admission.rewrite_mode,
+            resume_if_available=admission.resume_if_available,
             queued_at=queued_at,
         )
         # 保存する内容は 1 回だけ作る(応答が失われたリトライが、同じ内容の `create` になるように)。
@@ -230,6 +246,7 @@ class JobAdmission:
                 force_delete=admission.force_delete,
                 rewrite_mode=admission.rewrite_mode,
                 queued_at=queued_at,
+                resume_if_available=admission.resume_if_available,
             )
         )
 

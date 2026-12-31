@@ -334,6 +334,8 @@ def test_the_detail_has_every_documented_field(
         "rerun_blocked_reason",
         "cancel_after_finish_notice",
         "warnings",
+        "resume_if_available",
+        "resume",
         "registration",
         "deletion",
         "unavailable",
@@ -343,6 +345,39 @@ def test_the_detail_has_every_documented_field(
     assert body["registration"]["created_count"] is None
     assert body["deletion"]["current_state"] == "not_found"
     assert body["unavailable"] == {}
+
+
+def test_the_detail_shows_the_resume_option_and_result_of_the_job_record(
+    readers: InMemoryReaders, client: TestClient
+) -> None:
+    resume = {
+        "run_id": "job-0",
+        "mode": "resumed",
+        "new_run_reason": None,
+        "resumed_from_job_id": "job-0",
+        "attempt": 2,
+        "inherited_registered_count": 41230,
+        "inherited_pending_document_count": 412,
+        "inherited_pending_target_count": 1890,
+    }
+    seed_job(readers, "job-1", resume_if_available=True, resume=resume)
+    readers.refresh_search()
+
+    body = client.get(f"{JOBS}/job-1").json()
+
+    assert body["resume_if_available"] is True
+    assert body["resume"] == resume
+
+
+def test_the_detail_of_a_job_record_without_the_resume_items_has_nulls(
+    client: TestClient, readers: InMemoryReaders
+) -> None:
+    seed_job(readers, "job-1")
+    readers.refresh_search()
+
+    body = client.get(f"{JOBS}/job-1").json()
+
+    assert (body["resume_if_available"], body["resume"]) == (None, None)
 
 
 def test_a_missing_job_is_a_404_job_not_found(client: TestClient) -> None:

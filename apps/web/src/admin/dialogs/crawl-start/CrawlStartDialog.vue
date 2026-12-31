@@ -25,19 +25,27 @@ type StartInput = { sourceId: string; options: CrawlStartOptions }
 const router = useRouter()
 const startCrawl = useStartCrawlMutation()
 
+function noOptions(): CrawlStartOptions {
+  return { resumeIfAvailable: false, forceDelete: false, rewriteMode: false }
+}
+
 const sourceId = ref('')
-const options = ref<CrawlStartOptions>({ forceDelete: false, rewriteMode: false })
+const options = ref<CrawlStartOptions>(noOptions())
 const confirmations = ref({ forceDelete: false, rewriteMode: false })
 // 拒否の注記(「指定した…は反映されていません」)には、送ったときの指定を使う(拒否の後に変えても注記は変わらない)。
-const submitted = ref<CrawlStartOptions>({ forceDelete: false, rewriteMode: false })
+const submitted = ref<CrawlStartOptions>(noOptions())
 
 const dialog = useOperationDialog<StartInput, JobAccepted>({
   operation: 'startCrawl',
-  // 本文は常に両方を明示する(E 7.5)。
+  // 本文は常に全項目を明示する(E 7.5)。
   execute: ({ sourceId: id, options: chosen }) =>
     startCrawl.mutateAsync({
       path: { source_id: id },
-      body: { force_delete: chosen.forceDelete, rewrite_mode: chosen.rewriteMode },
+      body: {
+        force_delete: chosen.forceDelete,
+        rewrite_mode: chosen.rewriteMode,
+        resume_if_available: chosen.resumeIfAvailable,
+      },
     }),
   successNotice: (accepted) => ({
     text: `クロールを受け付けました(ジョブ ID: ${accepted.job_id})`,
@@ -61,7 +69,7 @@ const isRefused = computed(() => isRefusedFailure(failure.value))
 
 function open(targetSourceId: string): void {
   sourceId.value = targetSourceId
-  options.value = { forceDelete: false, rewriteMode: false }
+  options.value = noOptions()
   confirmations.value = { forceDelete: false, rewriteMode: false }
   dialog.open()
 }
@@ -105,14 +113,18 @@ defineExpose({ open })
     <fieldset class="crawl-start__options">
       <legend class="text-body-strong">起動オプション(手動起動のみ)</legend>
       <CrawlOption
+        v-model:enabled="options.resumeIfAvailable"
+        :title="CRAWL_OPTION_TEXTS.resumeIfAvailable.title"
+        :description="CRAWL_OPTION_TEXTS.resumeIfAvailable.description"
+        :disabled="isPending || isRefused"
+        data-testid="crawl-option-resume"
+      />
+      <CrawlOption
         v-model:enabled="options.forceDelete"
         v-model:confirmed="confirmations.forceDelete"
         :title="CRAWL_OPTION_TEXTS.forceDelete.title"
         :description="CRAWL_OPTION_TEXTS.forceDelete.description"
-        :tone="CRAWL_OPTION_TEXTS.forceDelete.tone"
-        :consequence-title="CRAWL_OPTION_TEXTS.forceDelete.consequenceTitle"
-        :consequences="CRAWL_OPTION_TEXTS.forceDelete.consequences"
-        :confirm-label="CRAWL_OPTION_TEXTS.forceDelete.confirmLabel"
+        :warning="CRAWL_OPTION_TEXTS.forceDelete"
         :disabled="isPending || isRefused"
       />
       <CrawlOption
@@ -120,10 +132,7 @@ defineExpose({ open })
         v-model:confirmed="confirmations.rewriteMode"
         :title="CRAWL_OPTION_TEXTS.rewriteMode.title"
         :description="CRAWL_OPTION_TEXTS.rewriteMode.description"
-        :tone="CRAWL_OPTION_TEXTS.rewriteMode.tone"
-        :consequence-title="CRAWL_OPTION_TEXTS.rewriteMode.consequenceTitle"
-        :consequences="CRAWL_OPTION_TEXTS.rewriteMode.consequences"
-        :confirm-label="CRAWL_OPTION_TEXTS.rewriteMode.confirmLabel"
+        :warning="CRAWL_OPTION_TEXTS.rewriteMode"
         :disabled="isPending || isRefused"
       />
     </fieldset>

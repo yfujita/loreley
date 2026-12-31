@@ -32,6 +32,8 @@ ALLOWED: dict[str, frozenset[str]] = {
     # R3: アプリケーション機能どうしの依存は 9 本だけ。
     #   jobs → sources、crawl → jobs・sources・documents・connectors、
     #   source_delete → jobs・sources、sources → connectors、documents → connectors。
+    # これに、クロール状態の抽象(`crawl_state`。`common` だけに依存する葉)への crawl・source_delete
+    # の 2 本を足す(module v0.12)。
     # jobs は crawl・source_delete を import しない(実行対象は main が注入する)。
     # R6: jobs の内部は、直下 → records・locks。records と locks は互いに依存しない。
     "jobs": frozenset({"jobs.records", "jobs.locks", "sources", "infrastructure.opensearch"}),
@@ -45,10 +47,12 @@ ALLOWED: dict[str, frozenset[str]] = {
             "documents",
             "connectors",
             "connectors.interface",
+            "crawl_state",
             "infrastructure.indexer_client",
         }
     ),
-    "source_delete": frozenset({"jobs", "sources", "infrastructure.indexer_client"}),
+    "source_delete": frozenset({"jobs", "sources", "crawl_state", "infrastructure.indexer_client"}),
+    "crawl_state": frozenset(),
     # documents → connectors は interface/ の型と変換関数だけ(module 4.7)。
     "documents": frozenset({"connectors.interface"}),
     # R5: connectors は opensearch・indexer_client と他の機能に依存しない(葉)。
@@ -61,7 +65,9 @@ ALLOWED: dict[str, frozenset[str]] = {
     "connectors.web": frozenset({"connectors.interface"}),
     "connectors.interface": frozenset(),
     # R2・R5: 外部システムへのアクセスは infrastructure に限る。infrastructure どうしも依存しない。
-    "infrastructure.opensearch": frozenset(),
+    # 例外: `infrastructure.opensearch` は、実装する抽象を持つ `crawl_state` に依存する。
+    # `crawl_state` は何にも依存しないので、循環しない(CM-P-48)。
+    "infrastructure.opensearch": frozenset({"crawl_state"}),
     "infrastructure.indexer_client": frozenset(),
     # main.py は Composition Root(組み立て。module 3章)。config を使い、全モジュールを組み立てる。
     "main": frozenset(
@@ -74,6 +80,7 @@ ALLOWED: dict[str, frozenset[str]] = {
             "jobs.records",
             "jobs.locks",
             "crawl",
+            "crawl_state",
             "source_delete",
             "documents",
             "connectors",
@@ -142,6 +149,7 @@ _SINGLE_MODULES = {
     "scheduler",
     "sources",
     "crawl",
+    "crawl_state",
     "source_delete",
     "documents",
     COMMON,

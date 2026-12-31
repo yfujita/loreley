@@ -45,6 +45,8 @@
 #   `loreley-deletions`(LORELEY_DELETIONS_INDEX_NAME)は opensearch-init・Indexer・api に、
 #   `loreley-users`・`loreley-sessions`(LORELEY_USERS_INDEX_NAME・LORELEY_SESSIONS_INDEX_NAME)は
 #   opensearch(自動作成の除外)・opensearch-init・api に、
+#   `loreley-crawl-state`(LORELEY_CRAWL_STATE_INDEX_NAME)は
+#   opensearch(自動作成の除外)・opensearch-init・crawler に、
 #   検索インデックスのエイリアス(LORELEY_SEARCH_INDEX_ALIAS)は opensearch-init・Indexer・api に渡す。
 #   opensearch-init の SEARCH_INDEX_NAME は実体名(loreley-documents-000001)で別物なので、
 #   Indexer・api には渡さない(再インデックスでエイリアスを付け替えたあと、古い索引を読まないため)。
@@ -125,8 +127,9 @@ services:
       # 既定の 512m は、Docker VM のメモリが約 4GB の環境で OOM(exit 137)を避けるための値。
       # 文書量が増えたら .env の OPENSEARCH_HEAP_SIZE で増やす(VM のメモリの半分以下を目安にする)。
       OPENSEARCH_JAVA_OPTS: -Xms${OPENSEARCH_HEAP_SIZE:-512m} -Xmx${OPENSEARCH_HEAP_SIZE:-512m}
-      # 認証の 2 つの索引は、ないときに書き込まれても自動で作らない(マッピングの合わない索引ができるため)。
-      action.auto_create_index: "-${LORELEY_USERS_INDEX_NAME:-loreley-users},-${LORELEY_SESSIONS_INDEX_NAME:-loreley-sessions},+*"
+      # 認証の 2 つの索引とクロール状態の索引は、ないときに書き込まれても自動で作らない(マッピングの
+      # 合わない索引ができるため)。
+      action.auto_create_index: "-${LORELEY_USERS_INDEX_NAME:-loreley-users},-${LORELEY_SESSIONS_INDEX_NAME:-loreley-sessions},-${LORELEY_CRAWL_STATE_INDEX_NAME:-loreley-crawl-state},+*"
     ulimits:
       # 開いてよいファイル数。OpenSearch は 65535 以上を要求する(公式の Docker 手順と同じ値)。
       # Docker の既定値が環境で異なるため、明示して環境差をなくす。
@@ -173,6 +176,7 @@ services:
       JOBS_INDEX_NAME: ${LORELEY_JOBS_INDEX_NAME:-loreley-jobs}
       SOURCES_INDEX_NAME: ${LORELEY_SOURCES_INDEX_NAME:-loreley-sources}
       DELETIONS_INDEX_NAME: ${LORELEY_DELETIONS_INDEX_NAME:-loreley-deletions}
+      CRAWL_STATE_INDEX_NAME: ${LORELEY_CRAWL_STATE_INDEX_NAME:-loreley-crawl-state}
       USERS_INDEX_NAME: ${LORELEY_USERS_INDEX_NAME:-loreley-users}
       SESSIONS_INDEX_NAME: ${LORELEY_SESSIONS_INDEX_NAME:-loreley-sessions}
       # エイリアス(SEARCH_INDEX_NAME は init が作る実体名で、ここでは設定しない。既定のまま)。
@@ -244,6 +248,7 @@ services:
       # Indexer・opensearch-init と同じ値にする(ファイル冒頭の「上限・索引名の同値定義」)。
       LORELEY_CRAWLER_JOBS_INDEX_NAME: ${LORELEY_JOBS_INDEX_NAME:-loreley-jobs}
       LORELEY_CRAWLER_SOURCES_INDEX_NAME: ${LORELEY_SOURCES_INDEX_NAME:-loreley-sources}
+      LORELEY_CRAWLER_CRAWL_STATE_INDEX_NAME: ${LORELEY_CRAWL_STATE_INDEX_NAME:-loreley-crawl-state}
       # api と同じ値にする(ファイル冒頭の「Crawler と api の同値定義」)。
       LORELEY_CRAWLER_TIMEZONE: ${LORELEY_CRON_TIMEZONE:-UTC}
       LORELEY_CRAWLER_ADMITTING_LOCK_GRACE_SECONDS: ${LORELEY_ADMITTING_LOCK_GRACE_SECONDS:-60}

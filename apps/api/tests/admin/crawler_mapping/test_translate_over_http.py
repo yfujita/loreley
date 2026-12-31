@@ -39,7 +39,7 @@ Call = Callable[[HttpCrawlerClient], CrawlerResult]
 CANCEL_JOB: Call = lambda client: client.cancel_job("job-1")  # noqa: E731
 RELEASE_LOCK: Call = lambda client: client.release_lock("docs")  # noqa: E731
 START_CRAWL: Call = lambda client: client.start_crawl(  # noqa: E731
-    "docs", force_delete=False, rewrite_mode=False
+    "docs", force_delete=False, rewrite_mode=False, resume_if_available=False
 )
 REGISTER: Call = lambda client: client.register_source("docs", "file_system", SETTINGS)  # noqa: E731
 
@@ -124,7 +124,9 @@ def test_a_lock_conflict_keeps_the_existing_job_of_the_crawler_response(
         CrawlerOperation.START_CRAWL,
         START_CRAWL,
         reply,
-        requested=RequestedOptions(force_delete=False, rewrite_mode=False),
+        requested=RequestedOptions(
+            force_delete=False, rewrite_mode=False, resume_if_available=False
+        ),
     )
 
     assert error.details is not None

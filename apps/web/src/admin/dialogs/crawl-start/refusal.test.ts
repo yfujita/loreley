@@ -24,8 +24,8 @@ function describeStart(error: unknown): ErrorDescription {
   return describeError(error, { operation: 'startCrawl' })
 }
 
-const FORCE = { forceDelete: true, rewriteMode: false }
-const NO_OPTIONS = { forceDelete: false, rewriteMode: false }
+const FORCE = { resumeIfAvailable: false, forceDelete: true, rewriteMode: false }
+const NO_OPTIONS = { resumeIfAvailable: false, forceDelete: false, rewriteMode: false }
 const context = (options = NO_OPTIONS) => ({ sourceId: 'demo-handbook', options })
 
 describe('crawlStartFailure(DLG-1 の拒否。admin-view 7.7・E 6.3)', () => {

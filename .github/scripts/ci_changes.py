@@ -186,11 +186,12 @@ RULES: tuple[Rule, ...] = (
     _rule(r"scripts/run-admin-real-backend-test\.sh", Selection(admin_real_backend=True)),
     # スモークのスクリプトも scripts/lib/it-common.sh を使う。
     _rule(r"scripts/lib/.*", _ALL_STACK_TESTS),
-    # api の単体テスト(tests/contract/test_schema_contract.py)が infra/opensearch/schema を読む。
+    # api の単体テスト(tests/contract/test_schema_contract.py)と、crawler の単体テスト
+    # (tests/infrastructure/opensearch/test_crawl_state_store.py)が infra/opensearch/schema を読む。
     _rule(
         r"infra/opensearch/.*",
         Selection(
-            python_components=frozenset({"api"}),
+            python_components=frozenset({"api", "crawler"}),
             it_components=frozenset(COMPONENTS),
             admin_real_backend=True,
         ),

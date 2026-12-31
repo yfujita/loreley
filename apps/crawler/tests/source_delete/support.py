@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from loreley_crawler.common.retry import Retrier, RetryPolicy
+from loreley_crawler.crawl_state import CrawlStateStore
 from loreley_crawler.infrastructure.indexer_client import (
     DeleteDocumentsReply,
     DeleteRecordsReply,
@@ -46,6 +47,7 @@ from loreley_crawler.jobs.locks import Heartbeat, LeaseSet
 from loreley_crawler.source_delete import SourceDeleteDependencies, SourceDeleteExecutor
 from loreley_crawler.sources import SourceStatus, SourceStore
 from tests.fakes.clock import FixedClock
+from tests.fakes.crawl_state_store import MemoryCrawlStateStore
 from tests.fakes.fake_indexer_client import (
     DELETE_DELETION_RECORDS,
     DELETE_DOCUMENTS,
@@ -148,6 +150,7 @@ class SourceDeleteEnv:
     heartbeat: Heartbeat
     record: JobRecord
     sleeps: list[float]
+    crawl_state: MemoryCrawlStateStore
     events: list[str] = field(default_factory=list)
 
     def run(self) -> dict[str, Any]:
@@ -241,15 +244,17 @@ def source_delete_env(
         clock=jobs.clock,
         retrier=retrier,
     )
+    crawl_state = MemoryCrawlStateStore()
     env = SourceDeleteEnv(
         jobs=jobs,
         indexer=indexer,
         store=store,
-        executor=make_executor(jobs, indexer, store),
+        executor=make_executor(jobs, indexer, store, crawl_state),
         context=context,
         heartbeat=heartbeat,
         record=record,
         sleeps=sleeps,
+        crawl_state=crawl_state,
         events=events,
     )
     # 実行開始までは、イベントに残さない(置いた記録の準備の書き込み)。
@@ -261,13 +266,18 @@ def source_delete_env(
 
 
 def make_executor(
-    jobs: JobsEnv, indexer: FakeIndexerClient, store: SourceStore
+    jobs: JobsEnv,
+    indexer: FakeIndexerClient,
+    store: SourceStore,
+    crawl_state: CrawlStateStore | None = None,
 ) -> SourceDeleteExecutor:
     return SourceDeleteExecutor(
         SourceDeleteDependencies(
             source_store=store,
             indexer_client=indexer,
             document_records=DocumentRecords(jobs.jobs_repository, jobs.clock),
+            crawl_state_store=crawl_state if crawl_state is not None else MemoryCrawlStateStore(),
+            crawl_state_delete_batch_size=2,
         )
     )
 

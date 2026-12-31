@@ -32,6 +32,7 @@ class RequestedOptions(BaseModel):
 
     force_delete: bool
     rewrite_mode: bool
+    resume_if_available: bool
 
 
 class ErrorDetails(BaseModel):

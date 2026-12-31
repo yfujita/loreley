@@ -35,13 +35,17 @@ async def test_a_crawl_passes_both_options_by_name(
     rewrite_mode: bool,
 ) -> None:
     accepted = await service.start_crawl(
-        "docs", force_delete=force_delete, rewrite_mode=rewrite_mode
+        "docs",
+        force_delete=force_delete,
+        rewrite_mode=rewrite_mode,
+        resume_if_available=False,
     )
 
     assert crawler.requests[0].arguments == {
         "source_id": "docs",
         "force_delete": force_delete,
         "rewrite_mode": rewrite_mode,
+        "resume_if_available": False,
     }
     assert (accepted.force_delete, accepted.rewrite_mode) == (force_delete, rewrite_mode)
 
@@ -54,11 +58,17 @@ async def test_a_crawl_conflict_carries_the_requested_options_and_says_they_were
     )
 
     with pytest.raises(AdminApiError) as raised:
-        await service.start_crawl("docs", force_delete=True, rewrite_mode=False)
+        await service.start_crawl(
+            "docs", force_delete=True, rewrite_mode=False, resume_if_available=False
+        )
 
     assert raised.value.details is not None
     assert raised.value.details["options_applied"] is False
-    assert raised.value.details["requested"] == {"force_delete": True, "rewrite_mode": False}
+    assert raised.value.details["requested"] == {
+        "force_delete": True,
+        "rewrite_mode": False,
+        "resume_if_available": False,
+    }
 
 
 async def test_a_cancel_returns_the_status_of_the_crawler(

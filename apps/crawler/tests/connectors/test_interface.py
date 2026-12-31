@@ -11,7 +11,6 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     ConnectorInterrupted,
     DocumentMetadata,
@@ -20,6 +19,8 @@ from loreley_crawler.connectors.interface import (
     ErrorScope,
     FetchedDocument,
     RetryHint,
+    TargetExplored,
+    VisitedTarget,
     converting_unexpected_errors,
     errno_name,
     to_connector_error,
@@ -224,13 +225,8 @@ def test_value_types_are_frozen() -> None:
             setattr(instance, attribute, "changed")
 
 
-def test_a_document_ref_defaults_to_no_size_hint_and_keeps_an_opaque_locator() -> None:
-    locator = ("opaque", 1)
-
-    ref = DocumentRef("id", locator)
-
-    assert ref.size_hint is None
-    assert ref.locator is locator
+def test_a_document_ref_defaults_to_no_size_hint() -> None:
+    assert DocumentRef("id", "locator").size_hint is None
 
 
 def test_optional_metadata_defaults_to_none() -> None:
@@ -256,16 +252,12 @@ def test_the_timezone_is_still_required_when_the_modification_time_is_given() ->
         DocumentMetadata("t", "text/plain", datetime(2026, 1, 1, 12, 0))
 
 
-def test_completed_has_no_excluded_secret_urls_by_default() -> None:
-    assert Completed().secret_url_excluded_count == 0
-    assert Completed(secret_url_excluded_count=3) != Completed()
+def test_a_target_is_explored_without_anything_to_report_by_default() -> None:
+    explored = TargetExplored()
 
-
-def test_completed_is_not_truncated_by_default() -> None:
-    assert Completed().truncated_at_page_limit is None
-    assert Completed(truncated_at_page_limit=1) != Completed()
-
-
-def test_completed_is_a_distinct_value_that_is_not_a_document_ref() -> None:
-    assert Completed() == Completed()
-    assert not isinstance(Completed(), DocumentRef)
+    assert (explored.visited, explored.counted, explored.secret_url_excluded_count) == (
+        (),
+        False,
+        0,
+    )
+    assert VisitedTarget("a").failure is None

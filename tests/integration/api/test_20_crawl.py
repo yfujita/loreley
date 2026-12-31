@@ -1,4 +1,4 @@
-"""AIT-20・AIT-21: クロールの起動から完了まで(EP-06 と、実行中・完了後の EP-01・02・05・08・09・10)。
+"""AIT-20・AIT-21・AIT-22・AIT-23: クロールの起動から完了まで(EP-06 と、実行中・完了後の EP-01・02・05・08・09・10)。
 
 目的:
     Admin API の EP-06 で起動したクロールが、実 Crawler・実 Indexer・実 OpenSearch の上で最後まで
@@ -7,6 +7,10 @@
         (409 `lock_held`・`lock_in_use`)を確かめ、終了後にジョブ詳細・ロック・一覧が更新されること
       - AIT-21: `force_delete=true`・`rewrite_mode=true` が Crawler・Indexer まで中継され、割合ルールで
         止まった削除が、強制削除で実行されること
+      - AIT-22: 中断した実行の状態がないソースで再開を指定すると、新規のクロールになり、その理由が
+        ジョブ詳細に出ること
+      - AIT-23: 実行中に取り消したクロールを、再開を指定して起動すると、保存した進捗を引き継いで完了し、
+        再開元と引き継ぎの件数がジョブ詳細に出ること
     単体テストでは、実行中のロックの状態(実際にリースを持つジョブ)、実 Indexer が返す削除結果、
     実時間での TTL の経過を確認できない。
 
@@ -16,7 +20,8 @@
     - crawler-architecture-v0.6.md 4.5(ジョブの実行)、5.1(ロック)、7.5〜7.7(終了通知・削除結果の確認)
     - indexer-architecture-v0.11.md 9.2(強制削除モード)、9.3(割合ルール)、9.7(削除判定の順序)
 
-扱うシナリオ: AIT-20(実行中と完了後の状態)、AIT-21(`force_delete`・`rewrite_mode` の中継)
+扱うシナリオ: AIT-20(実行中と完了後の状態)、AIT-21(`force_delete`・`rewrite_mode` の中継)、
+AIT-22(状態がないときの再開指定)、AIT-23(取り消したクロールの再開)
 
 検索で読む EP(EP-01・09 と、EP-02 の最終クロール・文書数)は、書き込みの反映が最大約 1 秒遅れる
 (admin-api-architecture AAA-P-6)。ID 指定で読む EP-10・ロック(EP-02 の `lock`)は即時なので、
@@ -32,8 +37,10 @@ from datetime import datetime
 from typing import Any
 
 from support import (
+    JOB_WAIT_TIMEOUT_SECONDS,
     READ_LAG_POLL_INTERVAL_SECONDS,
     READ_LAG_TIMEOUT_SECONDS,
+    TERMINAL_JOB_STATUSES,
     AdminApi,
     OpenSearchProbe,
     SourceDirectory,
@@ -57,6 +64,14 @@ from support import (
 FORCE_DELETE_TTL_SECONDS = 15
 # AIT-21: 割合ルールのしきい値(%)。削除対象 2 件 ÷ 文書 4 件 = 50% が、これを超える。
 FORCE_DELETE_RATIO_THRESHOLD_PERCENT = 10
+
+# AIT-23: ファイル数。取り消しが届く前にクロールが終わらないように、登録が 20 バッチ(1 バッチ 20 件)に
+# 分かれる件数にする。
+CANCEL_RESUME_FILE_COUNT = 400
+# AIT-23: 取り消す前に待つ登録件数。Crawler は文書の結果を 100 件ごとに状態へ書き出すので、これ以上
+# 登録されていれば、引き継ぐ登録済みの文書がある。
+MIN_REGISTERED_BEFORE_CANCEL = 100
+CANCEL_WINDOW_POLL_INTERVAL_SECONDS = 0.05
 
 
 def test_crawl_holds_the_lock_while_running_and_updates_the_states_when_finished(
@@ -346,6 +361,134 @@ def test_force_delete_and_rewrite_mode_reach_the_indexer_and_delete_what_the_rat
     assert row_after_c["document_count"] == 2, "EP-01 must count the 2 remaining"
 
 
+def test_resume_without_saved_state_starts_a_new_crawl_and_reports_the_reason(
+    api: AdminApi, opensearch: OpenSearchProbe, registered_source: SourceDirectory
+) -> None:
+    """【何を確認するか】(AIT-22)
+    再開できる状態がないときに `resume_if_available=true` で起動すると、拒否せず新規のクロールになり、
+    指定と理由が EP-06 の応答と EP-10 に出ること。完了した実行は、再開の対象に残らないこと。
+
+    【前提と手順】
+    前提: 登録済みで、一度もクロールしていないソースに md ファイル 1 つ。
+    手順:
+      1. 再開を指定してクロールし、完了まで待つ。
+      2. もう一度、再開を指定してクロールする。
+
+    【期待する結果とその根拠】
+    - どちらも 202 の `resume_if_available=true`、`succeeded` で、EP-10 の `resume` は `mode=new`・
+      `new_run_reason=no_saved_state`・`attempt=1`・`run_id` が自分の `job_id`・再開元と引き継ぎの件数は
+      null(crawl-state 5.2)。2 回目も同じなのは、完了した実行の記録が消えるため(crawl-state 6.2)。
+
+    【単体テストでは確認できず実機で確認する点】
+    指定が Admin API から実 Crawler まで届くことと、実 OpenSearch の状態の索引に前の実行が残らないこと。
+    """
+    source_id = registered_source.source_id
+    registered_source.write("alpha.md", b"# alpha\n\ntext of alpha\n")
+
+    for attempt in ("never crawled", "after a completed crawl"):
+        accepted = expect_json(api.start_crawl(source_id, {"resume_if_available": True}), 202)
+        assert accepted["resume_if_available"] is True, f"{attempt}: {accepted}"
+        job_id = accepted["job_id"]
+        job = wait_for_job_terminal(api, job_id)
+        wait_for_lock_released(opensearch, source_id)
+
+        assert job["status"] == "succeeded", (
+            f"{attempt}: {job['status']} {job['failure_reason']} {job['failure_detail']}"
+        )
+        assert job["resume_if_available"] is True, f"{attempt}: {job}"
+        assert job["resume"] == {
+            "run_id": job_id,
+            "mode": "new",
+            "new_run_reason": "no_saved_state",
+            "resumed_from_job_id": None,
+            "attempt": 1,
+            "inherited_registered_count": None,
+            "inherited_pending_document_count": None,
+            "inherited_pending_target_count": None,
+        }, f"{attempt}: a crawl without saved state must be new: {job['resume']}"
+
+
+def test_cancelled_crawl_is_resumed_and_reports_the_inherited_progress(
+    api: AdminApi, opensearch: OpenSearchProbe, registered_source: SourceDirectory
+) -> None:
+    """【何を確認するか】(AIT-23)
+    実行中に取り消したクロールを `resume_if_available=true` で起動すると、保存した進捗を引き継いで
+    完了し、EP-10 の `resume` に再開元と引き継ぎの件数が出ること。
+
+    【前提と手順】
+    前提: 登録済みのソースに md ファイル 400 個。
+    手順:
+      1. EP-06 でクロールを起動し、EP-10 の登録件数が 100 以上になったら、EP-07 で取り消す。
+      2. ジョブの終了とロックの解放を待つ。
+      3. 再開を指定してクロールし、完了まで待つ。
+
+    【期待する結果とその根拠】
+    - 手順 1・2: 202 で受け付けられ、ジョブは `cancelled`。終了通知の送信より前の取り消し
+      (`cancel_after_finish_notice=false`)なので、実行の状態は再開できるまま残る(crawl-state 2.2)。
+    - 手順 3: `succeeded` で、`resume.mode=resumed`・`run_id` と `resumed_from_job_id` は取り消した
+      ジョブの ID・`attempt=2`。引き継いだ件数は、登録済みが 100 以上、未処理の文書が残りの全部、
+      未処理の探索対象は 0(crawl-state 5章)。索引は 400 件になる。
+
+    【単体テストでは確認できず実機で確認する点】
+    実 Crawler の取り消しで残った状態が、実 OpenSearch から引き継がれ、件数が EP-10 まで届くこと。
+    """
+    source_id = registered_source.source_id
+    for number in range(CANCEL_RESUME_FILE_COUNT):
+        registered_source.write(f"filler{number:03d}.md", f"filler {number:03d}\n".encode())
+
+    # 1. 起動して、登録が進んだところで取り消す
+    cancelled_job_id = expect_json(api.start_crawl(source_id), 202)["job_id"]
+    observed_job = poll_until(
+        lambda: expect_json(api.get_job(cancelled_job_id), 200),
+        lambda body: (
+            body["status"] in TERMINAL_JOB_STATUSES
+            or _created_count_of(body) >= MIN_REGISTERED_BEFORE_CANCEL
+        ),
+        timeout_secs=JOB_WAIT_TIMEOUT_SECONDS,
+        poll_interval_secs=CANCEL_WINDOW_POLL_INTERVAL_SECONDS,
+        what=f"job {cancelled_job_id} registering {MIN_REGISTERED_BEFORE_CANCEL} documents",
+    )
+    assert observed_job["status"] == "running", (
+        f"the crawl ended before it could be cancelled: {observed_job}"
+    )
+    expect_json(api.cancel_job(cancelled_job_id), 202)
+
+    # 2. 取り消しで終わるのを待つ
+    cancelled_job = wait_for_job_terminal(api, cancelled_job_id)
+    wait_for_lock_released(opensearch, source_id)
+    assert (cancelled_job["status"], cancelled_job["cancel_after_finish_notice"]) == (
+        "cancelled",
+        False,
+    ), f"the crawl must be cancelled before its finish notice: {cancelled_job}"
+
+    # 3. 再開
+    job = run_crawl(api, opensearch, source_id, {"resume_if_available": True})
+    resume = job["resume"]
+    assert (resume["mode"], resume["new_run_reason"], resume["attempt"]) == ("resumed", None, 2), (
+        f"the cancelled crawl must be resumed: {resume}"
+    )
+    assert (resume["run_id"], resume["resumed_from_job_id"]) == (
+        cancelled_job_id,
+        cancelled_job_id,
+    ), f"the resume must point at the cancelled job: {resume}"
+    num_inherited_registered = resume["inherited_registered_count"]
+    assert num_inherited_registered is not None, f"progress must be inherited: {resume}"
+    assert num_inherited_registered >= MIN_REGISTERED_BEFORE_CANCEL, f"inherited: {resume}"
+    assert (
+        resume["inherited_pending_document_count"],
+        resume["inherited_pending_target_count"],
+    ) == (CANCEL_RESUME_FILE_COUNT - num_inherited_registered, 0), (
+        f"all the other documents must be inherited as pending: {resume}"
+    )
+    assert opensearch.count_source_documents(source_id) == CANCEL_RESUME_FILE_COUNT
+
+
+def _created_count_of(job: dict[str, Any]) -> int:
+    """EP-10 の新規登録の件数。登録結果を書く前(`registration` が null)は 0。"""
+    registration = job["registration"]
+    return 0 if registration is None else registration["created_count"]
+
+
 def _assert_held_by_the_running_crawl(api: AdminApi, source_id: str, job_id: str) -> None:
     """実行中のジョブがロックを持つ間の、EP-02・09 の状態と、EP-06・05・08 の 409(窓の中で呼ぶ)。
 
@@ -368,9 +511,11 @@ def _assert_held_by_the_running_crawl(api: AdminApi, source_id: str, job_id: str
     )
     details = crawl_conflict["details"]
     assert details["options_applied"] is False, f"the options must not be applied: {details}"
-    assert details["requested"] == {"force_delete": True, "rewrite_mode": False}, (
-        f"requested must echo the options: {details}"
-    )
+    assert details["requested"] == {
+        "force_delete": True,
+        "rewrite_mode": False,
+        "resume_if_available": False,
+    }, f"requested must echo the options: {details}"
     _assert_existing_job(details, job_id)
 
     delete_conflict = expect_error(

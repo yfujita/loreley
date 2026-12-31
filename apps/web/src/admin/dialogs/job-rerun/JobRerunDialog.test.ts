@@ -65,6 +65,9 @@ describe('JobRerunDialog(DLG-4)', () => {
 
     expect(dialog()?.textContent).toContain('job-5')
     expect(dialog()?.textContent).toContain('同じ指定で新しいジョブとして起動します')
+    expect(dialog()?.textContent).toContain(
+      '最初から実行します。中断したクロールの途中の状態は破棄されます。途中から再開するには、データソースの「クロール起動」を使ってください。',
+    )
     expect(confirmCheck()).toBeNull()
     expect(dialog()?.querySelector('.confirm-dialog--warning')).toBeNull()
     expect(button('同じ指定で再実行')?.disabled).toBe(false)
@@ -73,7 +76,11 @@ describe('JobRerunDialog(DLG-4)', () => {
     await flushPromises()
 
     expect(stub.requests).toHaveLength(1)
-    expect(stub.requests[0]?.bodyJson).toEqual({ force_delete: false, rewrite_mode: false })
+    expect(stub.requests[0]?.bodyJson).toEqual({
+      force_delete: false,
+      rewrite_mode: false,
+      resume_if_available: false,
+    })
   })
 
   it('引き継ぐ指定は読み取り専用で提示する(ダイアログ内で外せる入力はない)', async () => {
@@ -98,7 +105,11 @@ describe('JobRerunDialog(DLG-4)', () => {
     button('同じ指定で再実行')?.click()
     await flushPromises()
 
-    expect(stub.requests[0]?.bodyJson).toEqual({ force_delete: false, rewrite_mode: false })
+    expect(stub.requests[0]?.bodyJson).toEqual({
+      force_delete: false,
+      rewrite_mode: false,
+      resume_if_available: false,
+    })
   })
 
   it('強制削除あり: 要確認・警告つき(赤)。影響の警告枠と、確認チェック。確認するまで実行できない(理由を出す)', async () => {
@@ -116,7 +127,11 @@ describe('JobRerunDialog(DLG-4)', () => {
 
     button('同じ指定で再実行')?.click()
     await flushPromises()
-    expect(stub.requests[0]?.bodyJson).toEqual({ force_delete: true, rewrite_mode: false })
+    expect(stub.requests[0]?.bodyJson).toEqual({
+      force_delete: true,
+      rewrite_mode: false,
+      resume_if_available: false,
+    })
   })
 
   it('再書き込みのみ: 警告つき(琥珀)。再書き込みの警告枠だけを出す', async () => {
@@ -188,7 +203,11 @@ describe('JobRerunDialog(DLG-4)', () => {
     button('同じ指定で再実行')?.click()
     await flushPromises()
 
-    expect(stub.requests[0]?.bodyJson).toEqual({ force_delete: false, rewrite_mode: true })
+    expect(stub.requests[0]?.bodyJson).toEqual({
+      force_delete: false,
+      rewrite_mode: true,
+      resume_if_available: false,
+    })
   })
 })
 

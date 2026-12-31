@@ -1,0 +1,8 @@
+# Crawler の性能計測用の上書き。`measure.py` が `deploy/compose/compose.yaml` の後ろに重ね、
+# プロジェクト名 `loreley-perf` で opensearch と opensearch-init だけを起動する。
+services:
+  opensearch:
+    # 本番用の compose.yaml は OpenSearch をホストに公開しない(認証がないため)。計測のために、ループバックに
+    # だけ publish する。
+    ports:
+      - "127.0.0.1:${PERF_OPENSEARCH_PORT:?measure.py sets this}:9200"

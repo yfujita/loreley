@@ -11,12 +11,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     Connector,
     ConnectorError,
     DocumentRef,
     EnumerationSkip,
-    EnumerationStream,
 )
 from loreley_crawler.connectors.web import WebConnectorType
 from tests.connectors.web.transport_support import (
@@ -28,6 +26,7 @@ from tests.connectors.web.transport_support import (
     serving,
     short_settings,
 )
+from tests.fakes.session_stream import Completed, SessionStream, open_stream, without_stage
 
 HOST = "site.test"
 LOGGER_NAME = "loreley_crawler.connectors.web"
@@ -143,7 +142,7 @@ def create_connector(
 
 
 def drain_all(
-    stream: EnumerationStream,
+    stream: SessionStream,
 ) -> tuple[list[DocumentRef], list[EnumerationSkip], Completed | ConnectorError]:
     """終端(`Completed` か列挙の失敗)まで `next()` を呼ぶ。"""
     refs: list[DocumentRef] = []
@@ -161,7 +160,7 @@ def drain_all(
             refs.append(item)
 
 
-def drain(stream: EnumerationStream) -> tuple[list[DocumentRef], Completed | ConnectorError]:
+def drain(stream: SessionStream) -> tuple[list[DocumentRef], Completed | ConnectorError]:
     """`drain_all` のうち、スキップがないことも確かめる(スキップを期待しないテスト用)。"""
     refs, skips, terminal = drain_all(stream)
     assert skips == [], skips
@@ -177,20 +176,20 @@ def paths_of(web_site: Site, refs: list[DocumentRef]) -> list[str]:
 
 def enumerate_paths(web_site: Site, connector: Connector) -> list[str]:
     """列挙が `Completed` で終わることを確かめて、文書のパスを返す。"""
-    refs, terminal = drain(connector.enumerate())
+    refs, terminal = drain(open_stream(connector))
     assert isinstance(terminal, Completed), terminal
     return paths_of(web_site, refs)
 
 
 def enumeration_failure(connector: Connector) -> ConnectorError:
-    refs, terminal = drain(connector.enumerate())
+    refs, terminal = drain(open_stream(connector))
     assert isinstance(terminal, ConnectorError), (refs, terminal)
     return terminal
 
 
 def web_log_messages(records: list[logging.LogRecord], level: int = logging.INFO) -> list[str]:
     return [
-        record.getMessage()
+        without_stage(record.getMessage())
         for record in records
         if record.name == LOGGER_NAME and record.levelno == level
     ]

@@ -10,15 +10,16 @@ from loreley_crawler.connectors.interface import (
     ConnectorError,
     ConnectorType,
     DocumentRef,
-    EnumerationStream,
+    EnumerationSession,
     ErrorCategory,
     ErrorScope,
     FetchedDocument,
+    FindVisited,
 )
 from loreley_crawler.connectors.web.address_guard import WebNet
 from loreley_crawler.connectors.web.cache import ContentCache
 from loreley_crawler.connectors.web.config import WebConfig, parse_config
-from loreley_crawler.connectors.web.enumeration import WebEnumerationStream
+from loreley_crawler.connectors.web.enumeration import WebEnumerationSession
 from loreley_crawler.connectors.web.fetch import fetch_document
 from loreley_crawler.connectors.web.pacing import Interrupt, Pacer
 from loreley_crawler.connectors.web.redirect import create_redirect_check
@@ -70,13 +71,13 @@ class WebConnector(Connector):
             login_url_prefixes=config.login_url_prefixes,
             robots=self._robots,
         )
-        self._stream: WebEnumerationStream | None = None
+        self._session: WebEnumerationSession | None = None
         self._is_closed = False
 
-    def enumerate(self) -> EnumerationStream:
+    def open_enumeration(self, *, find_visited: FindVisited, resumed: bool) -> EnumerationSession:
         # 前の列挙で読んだ内容を、この列挙の後の取得で返さない。
         self._cache.clear()
-        self._stream = WebEnumerationStream(
+        self._session = WebEnumerationSession(
             config=self._config,
             transport=self._transport,
             robots=self._robots,
@@ -87,8 +88,12 @@ class WebConnector(Connector):
             max_body_bytes=self._settings.max_body_bytes,
             interrupt=self._interrupt,
             ensure_connector_open=partial(self._ensure_open, ErrorScope.SOURCE),
+            find_visited=find_visited,
         )
-        return self._stream
+        if resumed:
+            # 確定済みの起点は調べ直さないので、サイトが止まったまま続けないように、ここで確かめる。
+            self._session.ensure_source_available()
+        return self._session
 
     def fetch(self, ref: DocumentRef, max_bytes: int) -> FetchedDocument:
         self._ensure_open(ErrorScope.DOCUMENT)
@@ -104,8 +109,8 @@ class WebConnector(Connector):
     def close(self) -> None:
         self._is_closed = True
         self._cache.clear()
-        if self._stream is not None:
-            self._stream.release()
+        if self._session is not None:
+            self._session.release()
 
     def _ensure_open(self, scope: ErrorScope) -> None:
         if self._is_closed:

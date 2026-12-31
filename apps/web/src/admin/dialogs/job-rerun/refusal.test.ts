@@ -9,7 +9,10 @@ import {
 } from '../../../../tests/support/admin/fixtures/jobs'
 import { jobRerunFailure } from './refusal'
 
-function rerun(error: ApiError, options = { forceDelete: true, rewriteMode: false }) {
+function rerun(
+  error: ApiError,
+  options = { resumeIfAvailable: false, forceDelete: true, rewriteMode: false },
+) {
   return jobRerunFailure(describeError(error, { operation: 'startCrawl' }), {
     sourceId: 'demo-handbook',
     options,
@@ -44,6 +47,7 @@ describe('jobRerunFailure(DLG-4 の拒否・失敗。DLG-1 と同じ EP-06 の�
     const failure = rerun(
       api(409, 'lock_held', { lock_state: 'held_crawl', existing_job: existingJob() }),
       {
+        resumeIfAvailable: false,
         forceDelete: false,
         rewriteMode: false,
       },

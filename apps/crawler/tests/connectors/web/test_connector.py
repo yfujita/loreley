@@ -30,6 +30,7 @@ from tests.connectors.web.site_support import (
     web_log_messages,
 )
 from tests.connectors.web.transport_support import resolver
+from tests.fakes.session_stream import open_stream
 
 C = ErrorCategory
 MAX_BYTES = 10_000
@@ -60,7 +61,7 @@ def test_fetches_cached_html_without_a_request_once_and_then_refetches() -> None
     )
     with site({"/": page}) as web:
         connector = create_connector(web)
-        refs, _ = drain(connector.enumerate())
+        refs, _ = drain(open_stream(connector))
         requested_by_enumeration = len(web.requested_paths)
 
         first = connector.fetch(refs[0], MAX_BYTES)
@@ -79,7 +80,7 @@ def test_fetches_cached_html_without_a_request_once_and_then_refetches() -> None
 def test_the_limit_applies_to_cached_content() -> None:
     with site({"/": html()}) as web:
         connector = create_connector(web)
-        refs, _ = drain(connector.enumerate())
+        refs, _ = drain(open_stream(connector))
 
         with pytest.raises(ConnectorError) as exc_info:
             connector.fetch(refs[0], 5)
@@ -90,7 +91,7 @@ def test_the_limit_applies_to_cached_content() -> None:
 def test_content_over_the_cache_limit_is_fetched_again_and_has_no_size_hint() -> None:
     with site({"/": html()}) as web:
         connector = create_connector(web, settings={"content_cache_max_bytes": 1})
-        refs, _ = drain(connector.enumerate())
+        refs, _ = drain(open_stream(connector))
         connector.fetch(refs[0], MAX_BYTES)
 
     assert refs[0].size_hint is None
@@ -100,9 +101,9 @@ def test_content_over_the_cache_limit_is_fetched_again_and_has_no_size_hint() ->
 def test_enumerating_again_drops_the_cached_content() -> None:
     with site({"/": html()}) as web:
         connector = create_connector(web)
-        refs, _ = drain(connector.enumerate())
+        refs, _ = drain(open_stream(connector))
 
-        connector.enumerate()
+        open_stream(connector)
         connector.fetch(refs[0], MAX_BYTES)
 
     assert web.requested_paths == ["/", "/"]
@@ -112,7 +113,7 @@ def test_a_redirected_page_is_served_from_the_cache_under_its_final_url() -> Non
     pages = {"/": html("/old"), "/old": redirect("/new"), "/new": html()}
     with site(pages) as web:
         connector = create_connector(web)
-        refs, _ = drain(connector.enumerate())
+        refs, _ = drain(open_stream(connector))
         requested_by_enumeration = list(web.requested_paths)
 
         document = connector.fetch(refs[1], MAX_BYTES)
@@ -246,7 +247,7 @@ def test_noindex_added_after_the_enumeration_is_found_on_the_refetch() -> None:
     added = html(head='<meta name="robots" content="noindex">')
     with site({"/": in_turn(html(), added)}) as web:
         connector = create_connector(web, settings={"content_cache_max_bytes": 1})
-        refs, _ = drain(connector.enumerate())
+        refs, _ = drain(open_stream(connector))
 
         with pytest.raises(ConnectorError) as exc_info:
             connector.fetch(refs[0], MAX_BYTES)
@@ -327,7 +328,7 @@ def test_stops_before_the_first_request() -> None:
     with site({"/": html()}) as web:
         connector = create_connector(web, interrupt=lambda: True)
         with pytest.raises(ConnectorInterrupted):
-            connector.enumerate().next()
+            open_stream(connector).next()
         with pytest.raises(ConnectorInterrupted):
             connector.fetch(ref_to(web, "/"), MAX_BYTES)
 
@@ -337,7 +338,7 @@ def test_stops_before_the_first_request() -> None:
 def test_stops_between_pages_and_never_completes_afterwards() -> None:
     interrupt = Interrupt()
     with site({"/": html("/a"), "/a": html()}) as web:
-        stream = create_connector(web, interrupt=interrupt).enumerate()
+        stream = open_stream(create_connector(web, interrupt=interrupt))
         stream.next()
         interrupt.is_requested = True
         with pytest.raises(ConnectorInterrupted):
@@ -352,7 +353,7 @@ def test_stops_between_pages_and_never_completes_afterwards() -> None:
 def test_does_not_complete_when_interrupted_after_the_last_page() -> None:
     interrupt = Interrupt()
     with site({"/": html()}) as web:
-        stream = create_connector(web, interrupt=interrupt).enumerate()
+        stream = open_stream(create_connector(web, interrupt=interrupt))
         stream.next()
         interrupt.is_requested = True
         with pytest.raises(ConnectorInterrupted):
@@ -363,7 +364,7 @@ def test_stops_before_a_redirect_step() -> None:
     interrupt = Interrupt()
     pages = {"/": interrupting(interrupt, redirect("/next")), "/next": html()}
     with site(pages) as web:
-        stream = create_connector(web, interrupt=interrupt).enumerate()
+        stream = open_stream(create_connector(web, interrupt=interrupt))
         with pytest.raises(ConnectorInterrupted):
             stream.next()
 
@@ -392,7 +393,7 @@ def test_stops_during_a_wait(wait: str, requested: list[str], caplog) -> None:
             obey_robots=False,
         )
         with pytest.raises(ConnectorInterrupted):
-            drain(connector.enumerate())
+            drain(open_stream(connector))
 
     assert len(waits_after_interrupt) == 1
     assert waits_after_interrupt[0] <= 1
@@ -406,7 +407,7 @@ def test_stops_during_a_wait(wait: str, requested: list[str], caplog) -> None:
 def test_a_closed_connector_cannot_be_used() -> None:
     with site({"/": html("/a"), "/a": html()}) as web:
         connector = create_connector(web)
-        stream = connector.enumerate()
+        stream = open_stream(connector)
         ref = stream.next()
 
         connector.close()
@@ -428,7 +429,7 @@ def test_closing_the_connector_releases_the_unfinished_enumeration(caplog) -> No
     caplog.set_level(logging.INFO)
     with site({"/": html("/a"), "/a": html()}) as web:
         connector = create_connector(web)
-        connector.enumerate().next()
+        open_stream(connector).next()
 
         connector.close()
         connector.close()

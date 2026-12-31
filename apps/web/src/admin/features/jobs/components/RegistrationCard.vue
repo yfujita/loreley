@@ -2,6 +2,7 @@
 // J2「登録結果」カード(AF-9。jobs 2.8): 列挙・登録(新規・更新の内訳)・スキップ・原本サイズ超過・エラー(抽出失敗)の件数ブロック。
 // スキップ・原本サイズ超過・エラーの値は、データソースの文書の確認(X1)へのリンク。見出しの右の枠線タグで、集計の途中か確定済みかを示す。
 // 件数・`partial`・`phase` が読めない(null)ものは「—」(E 5.9)。
+// 途中から再開したジョブの件数は実行全体の分なので、そのことを添える(jobs 2.8)。
 import { computed } from 'vue'
 
 import type { Registration, RegistrationPhase } from '@/admin/api'
@@ -15,6 +16,8 @@ const props = defineProps<{
   sourceId: string
   /** 登録結果の記録がないとき(null)の説明を、実行待ちかどうかで変える */
   queued: boolean
+  /** 途中から再開したジョブか */
+  resumed: boolean
 }>()
 
 const PHASE_LABELS: Readonly<Record<RegistrationPhase, string>> = {
@@ -80,6 +83,12 @@ const items = computed<StatItem[]>(() => {
     </template>
     <div v-if="registration !== null" class="registration-card__stats">
       <StatList :items="items" />
+      <p
+        v-if="resumed"
+        class="registration-card__resumed-note text-caption-sm text-on-surface-variant"
+      >
+        中断の前に処理した文書を含む件数です。
+      </p>
     </div>
     <p v-else class="registration-card__empty text-on-surface-variant">
       {{
@@ -99,6 +108,9 @@ const items = computed<StatItem[]>(() => {
 <style scoped>
 .registration-card__stats {
   padding: 16px;
+}
+.registration-card__resumed-note {
+  margin: 8px 0 0;
 }
 .registration-card__empty {
   margin: 0;

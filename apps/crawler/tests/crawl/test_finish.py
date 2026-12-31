@@ -10,7 +10,6 @@ import pytest
 
 from loreley_crawler.common.timestamps import format_instant
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     DocumentRef,
     ErrorCategory,
@@ -36,6 +35,7 @@ from tests.fakes.fake_indexer_client import (
     REGISTER_DOCUMENTS,
     REPORT_LAST_SEEN,
 )
+from tests.fakes.session_stream import Completed
 from tests.jobs.support import JOB_ID, SOURCE_ID
 
 

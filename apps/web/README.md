@@ -15,6 +15,8 @@ Loreley の Web UI。Vue 3 + Vuetify 4 + Vite の 4 つの SPA を持つ。
 
 Admin View の画面は 9 つ(ダッシュボード D1、データソース一覧 S1・詳細 S2・登録 S3・編集 S4、ジョブ一覧 J1・詳細 J2、文書確認 X1、OpenSearch 状態 O1。記号は `docs/v0.x/ui-design/admin-view-v0.1.md` の画面一覧による)と、SPA 内の 404。
 
+クロールの途中再開は、データソースの「クロール起動」の「中断したクロールがあれば途中から再開する」(初期値はオフ)で指定し、結果はジョブ詳細の「再開」に出る。ジョブの「再実行」は最初から実行する。再開の条件と限界は [apps/crawler](../crawler/README.md#中断したクロールの再開)。
+
 ## Node の版
 
 Node は `.nvmrc` の版(24.15.0)に合わせる。`package.json` の `engines` は `^22.22.2 || ^24.15.0 || >=26`、`.npmrc` は `engine-strict=true` で、範囲外の Node(例: 25)では `npm install` / `npm ci` が失敗する。その場合は `.nvmrc` の版に切り替える。

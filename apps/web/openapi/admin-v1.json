@@ -1135,6 +1135,17 @@
             "title": "Queued At",
             "type": "string"
           },
+          "resume_if_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume If Available"
+          },
           "rewrite_mode": {
             "anyOf": [
               {
@@ -1165,6 +1176,7 @@
           "trigger",
           "force_delete",
           "rewrite_mode",
+          "resume_if_available",
           "queued_at"
         ],
         "title": "JobAccepted",
@@ -1454,6 +1466,27 @@
             ],
             "title": "Rerunnable"
           },
+          "resume": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resume"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resume_if_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume If Available"
+          },
           "rewrite_mode": {
             "anyOf": [
               {
@@ -1544,6 +1577,8 @@
           "rerun_blocked_reason",
           "cancel_after_finish_notice",
           "warnings",
+          "resume_if_available",
+          "resume",
           "registration",
           "deletion",
           "unavailable"
@@ -2296,6 +2331,10 @@
             "title": "Force Delete",
             "type": "boolean"
           },
+          "resume_if_available": {
+            "title": "Resume If Available",
+            "type": "boolean"
+          },
           "rewrite_mode": {
             "title": "Rewrite Mode",
             "type": "boolean"
@@ -2303,7 +2342,8 @@
         },
         "required": [
           "force_delete",
-          "rewrite_mode"
+          "rewrite_mode",
+          "resume_if_available"
         ],
         "title": "RequestedOptions",
         "type": "object"
@@ -2320,6 +2360,90 @@
         ],
         "title": "RerunBlockedReason",
         "type": "string"
+      },
+      "Resume": {
+        "description": "再開の判定の結果。`mode` は `new`・`resumed`。知らない値も通すので、列挙型にしない。",
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "inherited_pending_document_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inherited Pending Document Count"
+          },
+          "inherited_pending_target_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inherited Pending Target Count"
+          },
+          "inherited_registered_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inherited Registered Count"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "new_run_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Run Reason"
+          },
+          "resumed_from_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumed From Job Id"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "mode",
+          "new_run_reason",
+          "resumed_from_job_id",
+          "attempt",
+          "inherited_registered_count",
+          "inherited_pending_document_count",
+          "inherited_pending_target_count"
+        ],
+        "title": "Resume",
+        "type": "object"
       },
       "Role": {
         "enum": [
@@ -2965,11 +3089,16 @@
       },
       "StartCrawlBody": {
         "additionalProperties": false,
-        "description": "EP-06 の本文。本文なし・`{}` は、どちらも既定の `false`(B 4.1)。",
+        "description": "EP-06 の本文。本文なし・`{}` は、どちらも全項目が既定の `false`(B 4.1)。",
         "properties": {
           "force_delete": {
             "default": false,
             "title": "Force Delete",
+            "type": "boolean"
+          },
+          "resume_if_available": {
+            "default": false,
+            "title": "Resume If Available",
             "type": "boolean"
           },
           "rewrite_mode": {

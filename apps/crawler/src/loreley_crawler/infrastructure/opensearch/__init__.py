@@ -1,4 +1,7 @@
-"""Store 層(`loreley-sources`・`loreley-jobs`)の Repository の OpenSearch 実装(module 4.8)。"""
+"""Store 層の OpenSearch 実装(module 4.8)。
+
+`loreley-sources`・`loreley-jobs` の Repository と、`loreley-crawl-state` のクロール状態ストア。
+"""
 
 from loreley_crawler.infrastructure.opensearch.connection import (
     OpenSearchConnectionConfig,
@@ -6,6 +9,7 @@ from loreley_crawler.infrastructure.opensearch.connection import (
     create_heartbeat_client,
     create_store_client,
 )
+from loreley_crawler.infrastructure.opensearch.crawl_state_store import OpenSearchCrawlStateStore
 from loreley_crawler.infrastructure.opensearch.opensearch_repository import OpenSearchRepository
 from loreley_crawler.infrastructure.opensearch.queries import FieldValue, RecordFilter, SortKey
 from loreley_crawler.infrastructure.opensearch.repository import (
@@ -38,6 +42,7 @@ __all__ = [
     "FieldValue",
     "NotFound",
     "OpenSearchConnectionConfig",
+    "OpenSearchCrawlStateStore",
     "OpenSearchRepository",
     "RecordFilter",
     "RecordPages",

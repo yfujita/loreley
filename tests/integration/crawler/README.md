@@ -156,6 +156,19 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 - **スクリプトにファイルやノード ID(`ファイル::テスト名`)をパス引数で渡しても、絞られず全テストが走る**(既定のコマンドの末尾に `tests/integration/crawler` があるため)。ノード ID で指定したいときは、「手動で実行する」の手順で pytest を直接実行する
 - 収集だけ確認したいときは、スクリプトを使わず `uv run --project tests/integration/crawler pytest tests/integration/crawler --collect-only -q` を実行する(`--collect-only` では疎通確認のフィクスチャが走らないため、スタックは不要のはず。Crawler の IT では未確認)
 
+## 途中再開のテスト
+
+`test_70_resume.py`。クロールの途中で Crawler のコンテナを `SIGKILL` し、起動し直して `resume_if_available=true` で再開する。期待値の根拠は `crawl-state-v0.1.md`(5〜8 章)。
+
+| ID | ファイル | テスト関数 | 何を確認するか |
+| --- | --- | --- | --- |
+| CIT-90 | `test_70_resume.py` | `test_web_crawl_killed_midway_is_resumed_without_losing_or_wrongly_deleting_documents` | Web。応答を返し終えないページで止まっている間に一時停止し、途中であることを確かめて落とす。起動後のジョブは `failed`(`crawler_restart`)で削除なし。再開は `mode=resumed` で完了し、期限切れにした文書は欠落・重複・誤削除がなく、ソースから消した 1 件だけが削除される。中断前に登録したページは要求し直さない。状態は消える |
+| CIT-91 | `test_70_resume.py` | `test_file_crawl_killed_midway_is_resumed_without_losing_or_wrongly_deleting_documents` | File System(300 ファイル)。状態に登録済みができたら一時停止し、途中であることを確かめて落とす。確認する内容は CIT-90 と同じ(要求の確認を除く) |
+
+- 対象のコンテナは、compose のプロジェクト `loreley-it` の `crawler` サービスだけ(ラベルで絞る。`crawler_container.py`)。テストが途中で失敗しても、フィクスチャ `restorable_crawler` が一時停止を解除して起動し直す
+- `compose.test.yaml` の `LORELEY_CRAWLER_CHUNK_SIZE=5` は、少ない文書でも探索の途中で登録が進むようにするためのもので、全テストに効く
+- CIT-91 は、止める前にクロールが終わると失敗する(途中であることを確かめてから落とすため、見逃したまま成功はしない)
+
 ## Web Connector のテスト
 
 設計書は `connector-web-v0.4.md`(以下 web。ページのスキップは `connector-web-v0.8.md` 6.9・8.2・13.4)。「ケース」は web 13.4 の番号(14a〜14d は、v0.4 のケース 14 を置き換えた `connector-web-v0.6.md` 13.4 の番号)。30 テスト(パラメータ違いを 1 件ずつ数える)で、ケース 19(FileSystem の回帰)は上の 18 テスト。
@@ -207,7 +220,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 - `fetch_permission_denied` / `skip` 記録(取得時の権限エラー)、ソース削除の順 3 の `skip` 記録の削除
 - 10,001 件超の全件走査、`create` の並行時の原子性、スレッド安全性
-- 運用系: 起動時の回復、`docker stop` の所要時間、ロック解放 API・取り消し API、定期起動
+- 運用系: 起動時の回復のうち孤児ロックの削除、`docker stop` の所要時間、ロック解放 API・取り消し API、定期起動
 - ソース削除ジョブ起動時のメンテナンス 409、メンテナンスフラグを `enabled: false` で下ろす手順
 - 実 NFS/SMB
 - Web Connector の HTTPS(社内 CA の指定を含む)、社内 CA・名前解決の差し替え、`X-Robots-Tag`・`<meta name="robots">`、ログイン画面への転送(これらは Crawler の単体テストで確かめる)
@@ -262,7 +275,8 @@ docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration
 | `pyproject.toml` / `uv.lock` | テスト専用の依存(`pytest`・`httpx`。dev に `ruff`)。Crawler・Indexer の依存とは分けている。`uv.lock` で固定している |
 | `compose.test.yaml` | Crawler のテスト用の上書き(原本上限、ポーリング間隔、healthcheck の間隔、テスト用の HTTP サーバとそのネットワーク、Web Connector の待ちと期限)。`deploy/compose` には混ぜない。Indexer 用の `tests/integration/indexer/compose.test.yaml` とは別で、重ねない |
 | `conftest.py` | フィクスチャと、起動済みのスタックへの疎通確認・メンテナンスフラグの残りの確認 |
-| `web_support.py` | Web のテストの共通部品(テスト用の HTTP サーバの操作、Web のソースの登録、失敗するクロールの確認、Crawler のログの取得) |
+| `web_support.py` | Web のテストの共通部品(テスト用の HTTP サーバの操作、Web のソースの登録、失敗するクロールの確認) |
+| `crawler_container.py` | Crawler のコンテナの操作(ログの取得、一時停止、`SIGKILL`、起動と起動の待機) |
 | `web-site/` | テスト用の HTTP サーバ(`server.py`・`Dockerfile`) |
 | `support.py` | Crawler の API クライアント、OpenSearch の検証ヘルパ、`document_id` の独立実装(Crawler・Indexer のコードは import しない)、ジョブの完了待ち、検索対象ディレクトリ(`SourceDirectory`) |
 | `test_*.py` | シナリオ別のテスト(上の表) |

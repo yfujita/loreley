@@ -218,7 +218,11 @@ def test_a_crawl_sends_both_options_explicitly_and_unswapped(
     assert response.status_code == 202
     [received] = server.requests
     assert received.request_line == "POST /sources/docs/crawl-jobs HTTP/1.1"
-    assert json.loads(received.body) == {"force_delete": force_delete, "rewrite_mode": rewrite_mode}
+    assert json.loads(received.body) == {
+        "force_delete": force_delete,
+        "rewrite_mode": rewrite_mode,
+        "resume_if_available": False,
+    }
     assert (response.json()["force_delete"], response.json()["rewrite_mode"]) == (
         force_delete,
         rewrite_mode,
@@ -233,7 +237,11 @@ def test_a_crawl_without_a_body_sends_false_for_both_options(
     client.post(f"{SOURCES}/docs/crawl-jobs")
 
     [received] = server.requests
-    assert json.loads(received.body) == {"force_delete": False, "rewrite_mode": False}
+    assert json.loads(received.body) == {
+        "force_delete": False,
+        "rewrite_mode": False,
+        "resume_if_available": False,
+    }
 
 
 def test_a_lock_release_sends_one_delete(client: TestClient, server: LocalHttpServer) -> None:
@@ -404,7 +412,11 @@ def test_a_lock_conflict_over_http_keeps_the_existing_job_and_adds_the_lock_stat
             "retryable": False,
             "details": {
                 "options_applied": False,
-                "requested": {"force_delete": True, "rewrite_mode": False},
+                "requested": {
+                    "force_delete": True,
+                    "rewrite_mode": False,
+                    "resume_if_available": False,
+                },
                 "existing_job": existing_job,
                 "lock_state": "lease_expired",
             },

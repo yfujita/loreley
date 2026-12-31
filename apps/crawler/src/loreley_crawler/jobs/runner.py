@@ -18,6 +18,9 @@
    `store_unavailable`、それ以外は `internal_error`。想定外の例外の捕捉と終了通知の試みは、
    まず実行対象が行う(`crawl`)。
 
+ジョブを実行していない合間の仕事(`between_jobs`。クロール状態の掃除)は、最初の走査の前と、
+ジョブのロックを解放した後の走査の前に呼ぶ。中身は知らない(`main.py` が渡す)。
+
 起床通知(`RunnerWakeup`)か走査間隔で動く。1 回の走査の失敗(Store 層の異常など)でスレッドを
 終わらせず、次の走査で再試行する。ログには例外の種類だけを出す(R11)。
 """
@@ -51,6 +54,13 @@ logger = logging.getLogger(__name__)
 # 実行対象: ジョブ記録(`queued`)と `JobContext` を受けて、最終状態の記録までを行う。
 JobExecutor = Callable[[JobRecord, JobContext], None]
 
+# 合間の仕事: 停止が要求されたかを調べる関数を受け取り、やり残しがあれば真を返す。
+BetweenJobs = Callable[[Callable[[], bool]], bool]
+
+
+def _nothing_between_jobs(is_stop_requested: Callable[[], bool]) -> bool:
+    return False
+
 
 class JobRunner:
     def __init__(
@@ -66,6 +76,7 @@ class JobRunner:
         read_maintenance_flag: Callable[[], bool],
         clock: Clock,
         retrier: Retrier,
+        between_jobs: BetweenJobs = _nothing_between_jobs,
         stop_requested: threading.Event | None = None,
     ) -> None:
         if set(executors) != set(JobType):
@@ -81,6 +92,9 @@ class JobRunner:
         self._read_maintenance_flag = read_maintenance_flag
         self._clock = clock
         self._retrier = retrier
+        self._between_jobs = between_jobs
+        # 起動の後、最初のジョブの前にも呼ぶ。
+        self._is_between_jobs_due = True
         self._stop_requested = stop_requested or threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -109,6 +123,8 @@ class JobRunner:
 
     def run_until_stopped(self) -> None:
         while not self._stop_requested.is_set():
+            if self._is_between_jobs_due:
+                self._work_between_jobs()
             try:
                 ran = self.run_next()
             except Exception as error:
@@ -117,6 +133,14 @@ class JobRunner:
                 ran = False
             if not ran:
                 self._wakeup.wait(self._settings.runner_scan_interval_seconds)
+
+    def _work_between_jobs(self) -> None:
+        # やり残しがあれば次の走査の前にも呼ぶ。待っているジョブは、その前に 1 件実行する。
+        try:
+            self._is_between_jobs_due = self._between_jobs(self._stop_requested.is_set)
+        except Exception as error:
+            logger.warning("work between jobs failed: error=%s", type(error).__name__)
+            self._is_between_jobs_due = False
 
     # --- 1 件の実行 ---
 
@@ -164,6 +188,7 @@ class JobRunner:
             self._execute(executor, record, context)
         finally:
             self._release(record, context, heartbeat)
+            self._is_between_jobs_due = True
         return context.is_terminal
 
     def _set_lease(self, record: JobRecord) -> LeaseSet | None:

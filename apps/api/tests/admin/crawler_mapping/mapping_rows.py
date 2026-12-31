@@ -23,7 +23,7 @@ EXISTING_JOB = {
     "trigger": "schedule",
     "lease_expires_at": "2026-11-22T01:07:03.456Z",
 }
-REQUESTED = RequestedOptions(force_delete=True, rewrite_mode=False)
+REQUESTED = RequestedOptions(force_delete=True, rewrite_mode=False, resume_if_available=False)
 
 
 def rejected(
@@ -63,7 +63,11 @@ ROWS: list[tuple[CrawlerOperation, CrawlerRejected, tuple[Any, ...]]] = [
             False,
             {
                 "options_applied": False,
-                "requested": {"force_delete": True, "rewrite_mode": False},
+                "requested": {
+                    "force_delete": True,
+                    "rewrite_mode": False,
+                    "resume_if_available": False,
+                },
                 **LOCK_HELD_DETAILS,
             },
         ),

@@ -83,6 +83,23 @@ describe('CrawlStartDialog(DLG-1)', () => {
     expect(button('クロールを起動')).toBeDefined()
   })
 
+  it('再開を指定して拒否された後、別のソースで開くと、再開の指定はオフに戻る', async () => {
+    stub.routes({ 'POST /sources/demo-handbook/crawl-jobs': lockRefusals.heldCrawl() })
+    const resumeLabel = '中断したクロールがあれば途中から再開する'
+    const { wrapper } = await openDialog()
+    await check(resumeLabel)
+    button('クロールを起動')?.click()
+    await flushPromises()
+    expect(stub.requests[0]?.bodyJson).toMatchObject({ resume_if_available: true })
+
+    button('閉じる')?.click()
+    await flushPromises()
+    wrapper.findComponent(CrawlStartDialog).vm.open('demo-wiki')
+    await flushPromises()
+
+    expect(checkbox(resumeLabel)?.checked).toBe(false)
+  })
+
   it('404 source_config_not_found: 「一覧を更新」を押すと、画面へ reload を通知する(再取得は画面の責務)', async () => {
     stub.routes({
       'POST /sources/demo-handbook/crawl-jobs': apiErrorResponse(404, 'source_config_not_found'),

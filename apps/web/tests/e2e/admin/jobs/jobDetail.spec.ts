@@ -26,6 +26,9 @@ import {
 
 const heading2 = (page: Page) => page.getByRole('heading', { level: 2 })
 
+const RESUME_ADVICE =
+  '途中から再開するには、データソースの「クロール起動」で再開を指定してください。'
+
 test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
   test('実行中: 状態タグ・データソースへのリンク・自動更新の表示・「更新」「取消」。概要・登録結果(集計の途中)・削除結果(待ち)', async ({
     page,
@@ -211,6 +214,11 @@ test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
     await expect(alert).toContainText(
       'ジョブは再起動されません。「再実行」でクロールを起動し直してください。',
     )
+    await expect(alert).toContainText(RESUME_ADVICE)
+    await expect(alert.getByRole('link', { name: 'データソースの詳細を確認' })).toHaveAttribute(
+      'href',
+      '/admin/sources/demo-handbook',
+    )
     await expect(page.getByTestId('j2-alert-failed')).toHaveCount(0)
     await expect(headerAction(page, '再実行')).toBeEnabled()
     await expect(page.getByTestId('j2-lock')).toHaveCount(0)
@@ -360,6 +368,45 @@ test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
       .locator('.warning-list__detail')
       .evaluate((el) => el.getBoundingClientRect().right)
     expect(detailRight).toBeLessThanOrEqual(375)
+  })
+
+  test('途中から再開したジョブ: 回数・再開元へのリンク・引き継いだ件数・登録結果の補足。320px で横にはみ出さない', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    const detail = jobDetails.resumed()
+    const previousJobId = detail.resume!.resumed_from_job_id!
+    await openJob(page, 'job-resumed', crawl('job-resumed', detail), {
+      [jobDetailKey(previousJobId)]: jsonResponse(crawl(previousJobId, jobDetails.succeeded())),
+    })
+
+    const resume = page.getByTestId('j2-resume')
+    await expect(resume).toContainText('途中から再開(3 回目の実行)')
+    await expect(resume).toContainText(
+      '引き継ぎ: 登録済み 41,230 件 / 未処理の文書 412 件 / 未探索の対象 1,890 件',
+    )
+    await expect(page.getByTestId('j2-registration')).toContainText(
+      '中断の前に処理した文書を含む件数です。',
+    )
+    await expectNoHorizontalOverflow(page)
+
+    await resume.getByRole('link', { name: previousJobId }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`/admin/jobs/${previousJobId}$`))
+  })
+
+  test('再開を指定して最初から開始したジョブ: 理由を出し、登録結果の補足は出さない', async ({
+    page,
+  }) => {
+    await openJob(page, 'job-new', crawl('job-new', jobDetails.resumeFellBackToNew()))
+
+    const resume = page.getByTestId('j2-resume')
+    await expect(resume).toContainText('指定あり(最初から開始)')
+    await expect(resume).toContainText('理由: 強制削除・再書き込みの指定が前回と違います')
+    await expect(resume.getByRole('link')).toHaveCount(0)
+    await expect(page.getByTestId('j2-registration')).not.toContainText(
+      '中断の前に処理した文書を含む件数です。',
+    )
   })
 
   test('警告のない成功したジョブには、警告カードを出さない', async ({ page }) => {
@@ -674,7 +721,9 @@ test.describe('J2: 失敗アラートの次の行動は、画面に出ている�
     await expect(alert).not.toContainText('再実行')
   })
 
-  test('再実行できる(最新のジョブ): 同じ理由で、再実行を案内する', async ({ page }) => {
+  test('再実行できる(最新のジョブ): 同じ理由で、再実行と途中からの再開を案内し、データソースへ移れる', async ({
+    page,
+  }) => {
     await openJob(
       page,
       'job-fail',
@@ -682,12 +731,15 @@ test.describe('J2: 失敗アラートの次の行動は、画面に出ている�
         ...jobDetails.failedRerunnable(),
         failure_reason: 'indexer_unavailable',
       }),
+      { 'GET /sources/demo-handbook': jsonResponse(sourceDetails.normal()) },
     )
 
     await expect(headerAction(page, '再実行')).toBeEnabled()
-    await expect(page.getByTestId('j2-alert-failed')).toContainText(
-      'しばらくしてから再実行してください。',
-    )
+    const alert = page.getByTestId('j2-alert-failed')
+    await expect(alert).toContainText('しばらくしてから再実行してください。')
+    await expect(alert).toContainText(RESUME_ADVICE)
+    await alert.getByRole('link', { name: 'データソースの詳細を確認' }).click()
+    await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
   })
 
   for (const [name, base] of [

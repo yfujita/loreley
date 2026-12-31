@@ -9,7 +9,8 @@
 2. ログの設定(秘密値のマスキングを含む)と、未設定の Indexer 上限の警告
 3. OpenSearch のクライアントと Repository(`create_backends`)。Repository は**ちょうど 3 つ**:
    `loreley-sources` 用・`loreley-jobs` 用(Store 層のクライアントを共有)と、ハートビート専用の
-   `loreley-jobs` 用(専用クライアント。R7。CM-P-14)。`loreley-deletions`・検索インデックスは指さない
+   `loreley-jobs` 用(専用クライアント。R7。CM-P-14)。`loreley-deletions`・検索インデックスは
+   指さない。ほかに、`loreley-crawl-state` のクロール状態ストアを 1 つ作る(保存先を選ぶのはここだけ)
 4. 各モジュールの組み立て(`assemble`。I/O もスレッドもない)
 5. 起動時の回復(`StartupRecovery.run()`)
 6. Job Runner、Scheduler のスレッドの開始(この順。回復の後)
@@ -56,9 +57,11 @@ from loreley_crawler.config import (
     warn_about_unchecked_indexer_limits,
 )
 from loreley_crawler.connectors.registry import ConnectorRegistry, create_connector_registry
-from loreley_crawler.crawl import CrawlDependencies, CrawlExecutor
+from loreley_crawler.crawl import CrawlDependencies, CrawlExecutor, CrawlStateCleaner
+from loreley_crawler.crawl_state import CrawlStateStore
 from loreley_crawler.infrastructure.indexer_client import HttpIndexerClient, IndexerClient
 from loreley_crawler.infrastructure.opensearch import (
+    OpenSearchCrawlStateStore,
     OpenSearchRepository,
     Repository,
     create_heartbeat_client,
@@ -99,6 +102,7 @@ class Backends:
     sources_repository: Repository
     jobs_repository: Repository
     heartbeat_jobs_repository: Repository
+    crawl_state_store: CrawlStateStore
     indexer_client: IndexerClient
 
 
@@ -115,7 +119,8 @@ class Components:
 
 
 def create_backends(config: CrawlerConfig) -> Backends:
-    """OpenSearch のクライアント 2 つ(Store 層・ハートビート専用)と、Repository 3 つを作る。
+    """OpenSearch のクライアント 2 つ(Store 層・ハートビート専用)と、Repository 3 つ・
+    クロール状態ストアを作る。
 
     クライアントを作るだけで、接続はしない(最初の読み書きが接続する)。Repository の数と索引は
     R7 の機械検査(`tests/architecture/test_write_rules.py`)が見る。ここ以外では作らない。
@@ -131,6 +136,12 @@ def create_backends(config: CrawlerConfig) -> Backends:
         ),
         heartbeat_jobs_repository=OpenSearchRepository(
             heartbeat_client, config.jobs_index_name, config.repository
+        ),
+        crawl_state_store=OpenSearchCrawlStateStore(
+            store_client,
+            config.crawl_state_index_name,
+            write_batch_size=config.crawl.crawl_state_write_batch_size,
+            settings=config.repository,
         ),
         indexer_client=HttpIndexerClient(config.indexer),
     )
@@ -199,6 +210,7 @@ def assemble(
                 indexer_client=backends.indexer_client,
                 document_records=document_records,
                 job_history=job_history,
+                crawl_state_store=backends.crawl_state_store,
                 clock=clock,
                 settings=config.crawl,
                 documents_settings=config.documents,
@@ -209,6 +221,8 @@ def assemble(
                 source_store=source_store,
                 indexer_client=backends.indexer_client,
                 document_records=document_records,
+                crawl_state_store=backends.crawl_state_store,
+                crawl_state_delete_batch_size=config.repository.bulk_delete_batch_size,
             )
         ),
     }
@@ -235,6 +249,12 @@ def assemble(
             read_maintenance_flag=read_maintenance_flag,
             clock=clock,
             retrier=retrier,
+            between_jobs=CrawlStateCleaner(
+                store=backends.crawl_state_store,
+                clock=clock,
+                resume_max_age_seconds=config.crawl.crawl_resume_max_age_seconds,
+                delete_batch_size=config.repository.bulk_delete_batch_size,
+            ),
         ),
         scheduler=Scheduler(
             settings=config.scheduler,

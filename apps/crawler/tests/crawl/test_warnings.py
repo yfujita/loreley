@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     DocumentRef,
     ErrorCategory,
@@ -22,6 +21,7 @@ from tests.crawl.support import CrawlEnv, crawl_env, document_id_of, run_full
 from tests.fakes.clock import DEFAULT_NOW
 from tests.fakes.fake_connector import fetched_document
 from tests.fakes.fake_indexer_client import FINISH_CRAWL
+from tests.fakes.session_stream import Completed
 from tests.jobs.support import SOURCE_ID
 
 PREVIOUS_JOB_ID = "job-20261112T000000Z-00000001"
@@ -119,7 +119,7 @@ def test_the_previous_crawl_is_looked_up_for_at_most_the_configured_number_of_jo
 
 
 def test_invalid_ids_leave_a_warning_with_a_count_and_bounded_examples() -> None:
-    refs = [DocumentRef("ok", "ok")] + [DocumentRef(f"/bad{i}", i) for i in range(3)]
+    refs = [DocumentRef("ok", "ok")] + [DocumentRef(f"/bad{i}", str(i)) for i in range(3)]
     with crawl_env(
         items=[*refs, Completed()],
         documents={"ok": fetched_document(b"1")},
@@ -140,7 +140,7 @@ def test_invalid_ids_leave_a_warning_with_a_count_and_bounded_examples() -> None
 
 def test_a_long_or_control_character_name_is_shown_escaped_and_cut() -> None:
     name = "/bad\n" + "x" * 500
-    with crawl_env(items=[DocumentRef(name, 0), Completed()]) as env:
+    with crawl_env(items=[DocumentRef(name, "0"), Completed()]) as env:
         body = run_full(env)
 
         shown = body["warnings"][0]["examples"][0]["external_id"]
@@ -269,7 +269,7 @@ def test_an_id_list_at_the_threshold_leaves_no_warning() -> None:
 
 def test_the_warnings_are_capped() -> None:
     settings = CrawlSettings(warnings_max_entries=1, finish_id_list_warning_threshold=1)
-    refs = [DocumentRef("/bad", 0), DocumentRef("a", "a"), DocumentRef("b", "b"), Completed()]
+    refs = [DocumentRef("/bad", "0"), DocumentRef("a", "a"), DocumentRef("b", "b"), Completed()]
     with crawl_env(items=refs, settings=settings, documents={}) as env:
         body = run_full(env)
 

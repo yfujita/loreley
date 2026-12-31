@@ -7,6 +7,7 @@ import pytest
 
 from loreley_crawler.connectors.interface import ConnectorError, ErrorCategory, ErrorScope
 from loreley_crawler.crawl.executor import FailureRecorded, ReadyToFinish
+from loreley_crawler.crawl_state import DocumentStatus
 from loreley_crawler.infrastructure.indexer_client import (
     MALFORMED_RESPONSE,
     BatchResults,
@@ -21,7 +22,12 @@ from loreley_crawler.infrastructure.indexer_client import (
     LastSeenResults,
 )
 from loreley_crawler.jobs import OwnershipLost
-from tests.crawl.support import CrawlEnv, crawl_env, document_id_of
+from tests.crawl.support import (
+    CrawlEnv,
+    crawl_env,
+    document_id_of,
+    document_ids,
+)
 from tests.fakes.fake_connector import FETCH
 from tests.fakes.fake_indexer_client import REGISTER_DOCUMENTS, REPORT_LAST_SEEN
 
@@ -86,7 +92,7 @@ def test_a_fetch_failure_that_persists_skips_the_document_after_three_attempts(
         assert record["attempts"] == 3
         assert record["reason"].startswith(category.value)
         assert record["consecutive_skips"] == 1
-        assert result.run.tally.skipped_document_ids == (document_id_of("a"),)
+        assert document_ids(env, DocumentStatus.SKIPPED) == (document_id_of("a"),)
 
 
 @pytest.mark.parametrize(
@@ -224,7 +230,7 @@ def test_a_rejected_document_alone_is_resent_and_skipped_after_three_attempts() 
         assert record is not None
         assert (record["stage"], record["attempts"]) == ("index", 3)
         assert record["reason"].startswith("document_rejected")
-        assert result.run.tally.skipped_document_ids == (document_id_of("b"),)
+        assert document_ids(env, DocumentStatus.SKIPPED) == (document_id_of("b"),)
         registration = env.job_body()["registration"]
         assert (registration["created_count"], registration["skipped_count"]) == (2, 1)
 
@@ -262,8 +268,8 @@ def test_an_oversize_failure_from_the_indexer_is_recorded_without_retry() -> Non
         record = env.jobs.jobs_repository.body_of(record_id)
         assert record is not None
         assert (record["detected_by"], record["size"]) == ("indexer", 3)
-        assert result.run.tally.oversize_document_ids == (document_id_of("a"),)
-        assert result.run.tally.skipped_document_ids == ()
+        assert document_ids(env, DocumentStatus.OVERSIZE) == (document_id_of("a"),)
+        assert document_ids(env, DocumentStatus.SKIPPED) == ()
 
 
 @pytest.mark.parametrize("failure_type", [FailureType.WRITE_CONFLICT, FailureType.UPDATE_CONFLICT])

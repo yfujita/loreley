@@ -6,7 +6,6 @@ import logging
 import pytest
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     DocumentRef,
     EnumerationSkipReason,
     ErrorCategory,
@@ -30,6 +29,7 @@ from tests.connectors.web.site_support import (
     site,
     web_log_messages,
 )
+from tests.fakes.session_stream import Completed, open_stream
 
 C = ErrorCategory
 R = EnumerationSkipReason
@@ -75,7 +75,7 @@ def test_a_redirect_to_a_waiting_url_is_processed_as_that_url_and_not_requested_
 
 def test_max_pages_counts_the_requested_urls_and_not_the_redirect_stages() -> None:
     with site(REDIRECT_TO_PENDING) as web:
-        refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
+        refs, terminal = drain(open_stream(create_connector(web, max_pages=2)))
 
     assert terminal == Completed(truncated_at_page_limit=2)
     assert paths_of(web, refs) == ["/", "/page-b"]
@@ -228,7 +228,7 @@ def test_a_page_that_cannot_be_judged_is_skipped(
 ) -> None:
     pages = {"/": html("/a", "/b"), "/a": page, "/b": html()}
     with site(pages) as web:
-        refs, skips, terminal = drain_all(create_connector(web).enumerate())
+        refs, skips, terminal = drain_all(open_stream(create_connector(web)))
 
     assert terminal == Completed()
     assert paths_of(web, refs) == ["/", "/b"]
@@ -253,7 +253,7 @@ def test_a_page_that_does_not_answer_is_retried_and_skipped(
 ) -> None:
     pages = {"/": html("/a", "/b"), "/a": page, "/b": html()}
     with site(pages) as web:
-        refs, [skip], terminal = drain_all(create_connector(web, settings=settings).enumerate())
+        refs, [skip], terminal = drain_all(open_stream(create_connector(web, settings=settings)))
 
     assert terminal == Completed()
     assert paths_of(web, refs) == ["/", "/b"]
@@ -280,7 +280,7 @@ def test_a_link_to_a_host_that_cannot_be_reached_is_skipped(
         connector = create_connector(
             web, include_prefixes=[web.url("/"), f"http://{host}/"], obey_robots=obey_robots
         )
-        refs, [skip], terminal = drain_all(connector.enumerate())
+        refs, [skip], terminal = drain_all(open_stream(connector))
 
     assert terminal == Completed()
     assert paths_of(web, refs) == ["/", "/b"]
@@ -298,7 +298,7 @@ def test_a_redirect_to_a_url_excluded_by_the_scope_rules_is_not_requested(
     pages = {"/docs/": html("/docs/a"), "/docs/a": redirect(target), target: html()}
     with site(pages) as web:
         connector = create_connector(web, "/docs/", exclude_prefixes=[web.url("/docs/skip/")])
-        _, [skip], terminal = drain_all(connector.enumerate())
+        _, [skip], terminal = drain_all(open_stream(connector))
 
     assert terminal == Completed()
     assert skip.reason is R.REDIRECT_REFUSED
@@ -312,7 +312,7 @@ def test_a_redirect_to_the_login_page_is_skipped_as_access_denied() -> None:
     pages = {"/": html("/a"), "/a": redirect("http://sso.example/login?back=a")}
     with site(pages) as web:
         connector = create_connector(web, login_url_prefixes=["http://sso.example/login"])
-        _, [skip], terminal = drain_all(connector.enumerate())
+        _, [skip], terminal = drain_all(open_stream(connector))
 
     assert terminal == Completed()
     assert skip.reason is R.ACCESS_DENIED
@@ -331,7 +331,7 @@ def test_a_start_url_redirected_to_the_login_page_is_access_denied() -> None:
 def test_an_out_of_scope_redirect_target_is_not_requested() -> None:
     pages = {"/docs/": html("/docs/a"), "/docs/a": redirect("/private/b"), "/private/b": html()}
     with site(pages) as web:
-        _, [skip], terminal = drain_all(create_connector(web, "/docs/").enumerate())
+        _, [skip], terminal = drain_all(open_stream(create_connector(web, "/docs/")))
 
     assert (skip.reason, terminal) == (R.REDIRECT_REFUSED, Completed())
     assert web.requested_paths == ["/docs/", "/docs/a"]
@@ -341,7 +341,7 @@ def test_too_many_redirects_are_skipped() -> None:
     pages = {f"/r{index}": redirect(f"/r{index + 1}") for index in range(4)}
     with site({"/": html("/r0"), **pages}) as web:
         connector = create_connector(web, settings={"max_redirects": 2})
-        _, [skip], terminal = drain_all(connector.enumerate())
+        _, [skip], terminal = drain_all(open_stream(connector))
 
     assert (skip.reason, terminal) == (R.REDIRECT_REFUSED, Completed())
     assert "回数が上限を超えた" in skip.message
@@ -360,7 +360,7 @@ def test_an_html_page_over_the_limit_is_skipped() -> None:
     pages = {"/": html("/a"), "/a": reply(b"x" * 2000)}
     with site(pages) as web:
         connector = create_connector(web, settings={"max_body_bytes": 1000})
-        _, [skip], terminal = drain_all(connector.enumerate())
+        _, [skip], terminal = drain_all(open_stream(connector))
 
     assert (skip.reason, terminal) == (R.UNPARSABLE, Completed())
     assert "HTML が上限を超えリンクを抽出できない" in skip.message
@@ -369,7 +369,7 @@ def test_an_html_page_over_the_limit_is_skipped() -> None:
 def test_a_truncated_page_is_retried_and_then_skipped() -> None:
     broken = reply(b"abc", headers=("Content-Length: 30",), content_length=False)
     with site({"/": html("/a"), "/a": broken}) as web:
-        _, [skip], terminal = drain_all(create_connector(web).enumerate())
+        _, [skip], terminal = drain_all(open_stream(create_connector(web)))
 
     assert (skip.reason, terminal) == (R.UNREACHABLE, Completed())
     assert "再試行の上限" in skip.message
@@ -392,7 +392,7 @@ def test_temporary_failures_are_retried_without_counting_against_max_pages() -> 
 def test_a_retry_after_over_the_limit_is_skipped_without_retrying() -> None:
     limited = error_status("429 Too Many Requests", headers=("Retry-After: 3600",))
     with site({"/": html("/a"), "/a": limited}) as web:
-        _, [skip], terminal = drain_all(create_connector(web).enumerate())
+        _, [skip], terminal = drain_all(open_stream(create_connector(web)))
 
     assert (skip.reason, terminal) == (R.UNREACHABLE, Completed())
     assert web.requested_paths == ["/", "/a"]
@@ -403,7 +403,7 @@ def test_an_unexpected_exception_does_not_let_the_stream_continue(monkeypatch) -
         raise KeyError("boom")
 
     with site({"/": html("/a"), "/a": html()}) as web:
-        stream = create_connector(web).enumerate()
+        stream = open_stream(create_connector(web))
         monkeypatch.setattr("loreley_crawler.connectors.web.enumeration.build_document", broken)
         with pytest.raises(KeyError):
             stream.next()
@@ -466,7 +466,7 @@ def test_counts_the_urls_excluded_for_credentials_once_each(caplog) -> None:
         "/a": html("/f?token=secret-1", "/h?x-amz-signature=secret-3"),
     }
     with site(pages) as web:
-        _refs, terminal = drain(create_connector(web).enumerate())
+        _refs, terminal = drain(open_stream(create_connector(web)))
 
     assert terminal == Completed(secret_url_excluded_count=3)
     assert web.requested_paths == ["/", "/a"]
@@ -502,7 +502,7 @@ def test_does_not_request_links_with_a_session_id_beside_a_semicolon(caplog) -> 
         "/d?x=1;y=2": html(),
     }
     with site(pages) as web:
-        refs, terminal = drain(create_connector(web).enumerate())
+        refs, terminal = drain(open_stream(create_connector(web)))
 
     assert terminal == Completed(secret_url_excluded_count=3)
     assert [ref.external_id for ref in refs] == [web.url("/"), web.url("/d?x=1;y=2")]
@@ -653,7 +653,7 @@ def test_an_unavailable_robots_txt_of_a_redirect_target_is_skipped() -> None:
         web.pages["/a"] = redirect(web.url("/x", host="other.test"))
         include = [web.url("/"), web.url("/", host="other.test")]
         connector = create_connector(web, include_prefixes=include)
-        _, [skip], terminal = drain_all(connector.enumerate())
+        _, [skip], terminal = drain_all(open_stream(connector))
 
     assert (skip.reason, terminal) == (R.ROBOTS_UNAVAILABLE, Completed())
     assert "robots.txt を取得できない" in skip.message
@@ -671,7 +671,7 @@ def test_the_robots_txt_of_a_redirect_target_is_retried() -> None:
     with site({"/robots.txt": robots_of, "/": html("/a"), "/x": html()}) as web:
         web.pages["/a"] = redirect(web.url("/x", host="other.test"))
         include = [web.url("/"), web.url("/", host="other.test")]
-        refs, terminal = drain(create_connector(web, include_prefixes=include).enumerate())
+        refs, terminal = drain(open_stream(create_connector(web, include_prefixes=include)))
 
     assert isinstance(terminal, Completed), terminal
     assert [ref.external_id for ref in refs] == [web.url("/"), web.url("/x", host="other.test")]
@@ -692,7 +692,7 @@ def test_robots_rules_are_kept_per_origin_and_not_per_host() -> None:
     with site(first_pages) as first, site(second_pages) as second:
         first.pages["/"] = html("/a-only", "/b-only", second.url("/a-only"), second.url("/b-only"))
         include = [first.url("/"), second.url("/")]
-        _refs, terminal = drain(create_connector(first, include_prefixes=include).enumerate())
+        _refs, terminal = drain(open_stream(create_connector(first, include_prefixes=include)))
 
     assert isinstance(terminal, Completed), terminal
     assert first.requested_paths == ["/", "/b-only"]
@@ -757,7 +757,7 @@ def test_lists_target_mime_types_without_reading_bodies_that_are_not_html() -> N
         "/e": reply('<a href="/f">x</a>', content_type="application/xml"),
     }
     with site(pages) as web:
-        refs, terminal = drain(create_connector(web).enumerate())
+        refs, terminal = drain(open_stream(create_connector(web)))
 
     assert isinstance(terminal, Completed)
     hints = {ref.external_id.removeprefix(web.url("")): ref.size_hint for ref in refs}
@@ -799,7 +799,7 @@ def test_a_compressed_pdf_has_no_size_hint() -> None:
         headers=("Content-Encoding: gzip",),
     )
     with site({"/": html("/a.pdf"), "/a.pdf": pdf}) as web:
-        refs, terminal = drain(create_connector(web).enumerate())
+        refs, terminal = drain(open_stream(create_connector(web)))
 
     assert isinstance(terminal, Completed), terminal
     assert refs[1].external_id == web.url("/a.pdf")
@@ -808,7 +808,7 @@ def test_a_compressed_pdf_has_no_size_hint() -> None:
 
 def test_a_ref_carries_the_normalized_final_url() -> None:
     with site({"/": html("/%7Ea"), "/~a": html()}) as web:
-        refs, _ = drain(create_connector(web).enumerate())
+        refs, _ = drain(open_stream(create_connector(web)))
 
     assert refs[1] == DocumentRef(
         web.url("/~a"), web.url("/~a"), refs[1].size_hint, display_name=web.url("/~a")
@@ -821,7 +821,7 @@ def test_a_ref_carries_the_normalized_final_url() -> None:
 def test_reaching_max_pages_completes_with_the_limit_and_stays_completed() -> None:
     pages = {"/": html("/a", "/b"), "/a": html(), "/b": html()}
     with site(pages) as web:
-        stream = create_connector(web, max_pages=2).enumerate()
+        stream = open_stream(create_connector(web, max_pages=2))
         refs, terminal = drain(stream)
         again = stream.next()
 
@@ -842,7 +842,7 @@ def test_reaching_max_pages_completes_with_the_limit_and_stays_completed() -> No
 )
 def test_nothing_left_to_request_at_max_pages_is_a_normal_completion(pages) -> None:
     with site(pages) as web:
-        _refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
+        _refs, terminal = drain(open_stream(create_connector(web, max_pages=2)))
 
     assert terminal == Completed()
 
@@ -850,21 +850,10 @@ def test_nothing_left_to_request_at_max_pages_is_a_normal_completion(pages) -> N
 def test_many_more_discovered_urls_than_max_pages_do_not_fail_the_enumeration() -> None:
     links = [f"/p{index}" for index in range(50)]
     with site({"/": html(*links), **{link: html() for link in links}}) as web:
-        refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
+        refs, terminal = drain(open_stream(create_connector(web, max_pages=2)))
 
     assert terminal == Completed(truncated_at_page_limit=2)
     assert paths_of(web, refs) == ["/", "/p0"]
-
-
-def test_the_remembered_urls_are_released_when_the_enumeration_completes() -> None:
-    pages = {"/": html("/a", "/b"), "/a": html(), "/b": html()}
-    with site(pages) as web:
-        stream = create_connector(web, max_pages=2).enumerate()
-        _refs, terminal = drain(stream)
-
-        # 外からは観測できないので、内部の状態を見る。
-        assert not (stream._frontier or stream._discovered or stream._processed)
-        assert stream.next() == terminal
 
 
 def test_urls_waiting_ahead_do_not_push_out_a_url_that_fits_within_max_pages() -> None:
@@ -876,7 +865,7 @@ def test_urls_waiting_ahead_do_not_push_out_a_url_that_fits_within_max_pages() -
         "/a": html(),
     }
     with site(pages) as web:
-        refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
+        refs, terminal = drain(open_stream(create_connector(web, max_pages=2)))
 
     assert terminal == Completed()
     assert paths_of(web, refs) == ["/", "/a"]
@@ -884,7 +873,7 @@ def test_urls_waiting_ahead_do_not_push_out_a_url_that_fits_within_max_pages() -
 
 def test_a_truncated_completion_still_counts_the_urls_excluded_for_credentials() -> None:
     with site({"/": html("/a", "/b?token=x"), "/a": html()}) as web:
-        _refs, terminal = drain(create_connector(web, max_pages=1).enumerate())
+        _refs, terminal = drain(open_stream(create_connector(web, max_pages=1)))
 
     assert terminal == Completed(secret_url_excluded_count=1, truncated_at_page_limit=1)
 
@@ -905,7 +894,7 @@ def test_max_pages_only_cuts_the_tail_of_the_requests(max_pages: int) -> None:
         "/e": html(),
     }
     with site(pages) as web:
-        _refs, terminal = drain(create_connector(web, max_pages=max_pages).enumerate())
+        _refs, terminal = drain(open_stream(create_connector(web, max_pages=max_pages)))
 
     expected = [path for paths in REQUESTS_PER_COUNTED_URL[:max_pages] for path in paths]
     assert web.requested_paths == expected
@@ -918,7 +907,7 @@ def test_start_urls_beyond_max_pages_are_left_without_reading_their_robots_txt()
         start_urls = [web.url("/s1"), web.url("/s2")]
         start_urls += [web.url(f"/s{index}", host="other.test") for index in range(3, 6)]
         connector = create_connector(web, start_urls=start_urls, max_pages=2)
-        refs, terminal = drain(connector.enumerate())
+        refs, terminal = drain(open_stream(connector))
 
     assert terminal == Completed(truncated_at_page_limit=2)
     assert [ref.external_id for ref in refs] == start_urls[:2]
@@ -935,7 +924,7 @@ def test_no_robots_txt_is_requested_after_max_pages() -> None:
         web.pages["/"] = html(web.url("/x", host="other.test"))
         include = [web.url("/"), web.url("/", host="other.test")]
         connector = create_connector(web, include_prefixes=include, max_pages=1)
-        _refs, terminal = drain(connector.enumerate())
+        _refs, terminal = drain(open_stream(connector))
 
     assert terminal == Completed(truncated_at_page_limit=1)
     assert web.all_requested_paths == ["/robots.txt", "/"]
@@ -949,7 +938,7 @@ def test_only_urls_robots_disallows_left_at_max_pages_still_counts_as_truncated(
         "/a": html(),
     }
     with site(pages) as web:
-        _refs, terminal = drain(create_connector(web, max_pages=2).enumerate())
+        _refs, terminal = drain(open_stream(create_connector(web, max_pages=2)))
 
     assert terminal == Completed(truncated_at_page_limit=2)
 
@@ -957,7 +946,7 @@ def test_only_urls_robots_disallows_left_at_max_pages_still_counts_as_truncated(
 def test_a_skipped_page_counts_against_max_pages_and_can_be_truncated_too() -> None:
     pages = {"/": html("/a", "/b"), "/a": error_status("500 Internal Server Error"), "/b": html()}
     with site(pages) as web:
-        refs, [skip], terminal = drain_all(create_connector(web, max_pages=2).enumerate())
+        refs, [skip], terminal = drain_all(open_stream(create_connector(web, max_pages=2)))
 
     assert terminal == Completed(truncated_at_page_limit=2)
     assert paths_of(web, refs) == ["/"]
@@ -971,7 +960,7 @@ def test_a_skipped_page_counts_against_max_pages_and_can_be_truncated_too() -> N
 def test_logs_whether_the_enumeration_was_truncated(max_pages: int, logged: str, caplog) -> None:
     caplog.set_level(logging.INFO)
     with site({"/": html("/a"), "/a": html()}) as web:
-        drain(create_connector(web, max_pages=max_pages).enumerate())
+        drain(open_stream(create_connector(web, max_pages=max_pages)))
 
     assert form_rule_log(caplog).endswith(logged)
 
@@ -1011,7 +1000,7 @@ def test_logs_the_urls_excluded_by_the_form_rules_once_each_without_urls(caplog)
 def test_logs_the_summary_once_when_the_enumeration_fails(caplog) -> None:
     caplog.set_level(logging.INFO)
     with site({"/": html(DEEP_PATH), "/a": error_status("403 Forbidden")}) as web:
-        stream = create_connector(web, "/", "/a").enumerate()
+        stream = open_stream(create_connector(web, "/", "/a"))
         drain(stream)
         drain(stream)
         stream.close()
@@ -1025,7 +1014,7 @@ def test_logs_the_summary_once_when_the_stream_is_closed_midway(caplog) -> None:
     caplog.set_level(logging.INFO)
     with site({"/": html(DEEP_PATH, "/a"), "/a": html()}) as web:
         connector = create_connector(web)
-        stream = connector.enumerate()
+        stream = open_stream(connector)
         stream.next()
         stream.close()
         connector.close()

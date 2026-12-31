@@ -8,7 +8,7 @@ from collections.abc import Callable
 from loreley_crawler.common.retry import RandomSource, Sleep
 from loreley_crawler.connectors.filesystem.config import FileSystemConfig, parse_config
 from loreley_crawler.connectors.filesystem.enumeration import (
-    FileSystemEnumerationStream,
+    FileSystemEnumerationSession,
     OsCallRetrier,
 )
 from loreley_crawler.connectors.filesystem.errors import describe_path, translating_root_errors
@@ -20,15 +20,16 @@ from loreley_crawler.connectors.interface import (
     ConnectorError,
     ConnectorType,
     DocumentRef,
-    EnumerationStream,
+    EnumerationSession,
     ErrorCategory,
     ErrorScope,
     FetchedDocument,
+    FindVisited,
 )
 
 
 class FileSystemConnector(Connector):
-    """保持する資源がないので、`close` は何もしない。列挙の打ち切りは `EnumerationStream.close`。"""
+    """保持する資源がないので、`close` は何もしない(列挙の打ち切りは、セッションの `close`)。"""
 
     def __init__(
         self,
@@ -36,7 +37,7 @@ class FileSystemConnector(Connector):
         config: FileSystemConfig,
         fs: FsOps,
         settings: FileSystemSettings,
-        root_real: str | None,
+        root_real: str,
         interrupt: Callable[[], bool] | None,
         sleep: Sleep,
         random_source: RandomSource,
@@ -49,8 +50,10 @@ class FileSystemConnector(Connector):
         self._sleep = sleep
         self._random_source = random_source
 
-    def enumerate(self) -> EnumerationStream:
-        return FileSystemEnumerationStream(
+    def open_enumeration(self, *, find_visited: FindVisited, resumed: bool) -> EnumerationSession:
+        # 1 つのディレクトリは 1 回だけ調べ、リンクの重複は実パスで決まらないので、`find_visited`
+        # は使わない。
+        return FileSystemEnumerationSession(
             config=self._config,
             fs=self._fs,
             root_real=self._root_real,
@@ -60,10 +63,13 @@ class FileSystemConnector(Connector):
                 sleep=self._sleep,
                 random_source=self._random_source,
             ),
+            resumed=resumed,
         )
 
     def fetch(self, ref: DocumentRef, max_bytes: int) -> FetchedDocument:
-        return fetch_document(self._fs, self._config, self._settings, ref, max_bytes)
+        return fetch_document(
+            self._fs, self._config, self._settings, ref, max_bytes, root_real=self._root_real
+        )
 
     def close(self) -> None:
         pass
@@ -115,7 +121,8 @@ class FileSystemConnectorType(ConnectorType):
             # 中身は読まない。権限・I/O の失敗をここで検出するため。
             with self._fs.scandir(config.root):
                 pass
-            root_real = self._fs.realpath(config.root) if config.follow_symlinks else None
+            # 開く前の実パスの確認(FS 4.7)に使うので、リンクをたどらない設定でも求める。
+            root_real = self._fs.realpath_strict(config.root)
 
         return FileSystemConnector(
             config=config,

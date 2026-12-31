@@ -11,6 +11,7 @@
 #   DELETIONS_INDEX_NAME    削除記録のインデックス名 (loreley-deletions)
 #   JOBS_INDEX_NAME         ジョブ・ロックのインデックス名 (loreley-jobs)
 #   SOURCES_INDEX_NAME      データソース設定のインデックス名 (loreley-sources)
+#   CRAWL_STATE_INDEX_NAME  クロール状態のインデックス名 (loreley-crawl-state)
 #   USERS_INDEX_NAME        利用者のインデックス名 (loreley-users)
 #   SESSIONS_INDEX_NAME     セッション・API トークンのインデックス名 (loreley-sessions)
 set -eu
@@ -22,6 +23,7 @@ SEARCH_INDEX_ALIAS="${SEARCH_INDEX_ALIAS:-loreley-documents}"
 DELETIONS_INDEX_NAME="${DELETIONS_INDEX_NAME:-loreley-deletions}"
 JOBS_INDEX_NAME="${JOBS_INDEX_NAME:-loreley-jobs}"
 SOURCES_INDEX_NAME="${SOURCES_INDEX_NAME:-loreley-sources}"
+CRAWL_STATE_INDEX_NAME="${CRAWL_STATE_INDEX_NAME:-loreley-crawl-state}"
 USERS_INDEX_NAME="${USERS_INDEX_NAME:-loreley-users}"
 SESSIONS_INDEX_NAME="${SESSIONS_INDEX_NAME:-loreley-sessions}"
 
@@ -175,6 +177,9 @@ extend_mapping "$JOBS_INDEX_NAME" jobs.json
 create_index_if_absent "$SOURCES_INDEX_NAME" sources.json
 # loreley-sources も、項目(description・registration_id)を足した。拡張前に作った索引にも項目を足す。
 extend_mapping "$SOURCES_INDEX_NAME" sources.json
+# Crawler の、クロールの途中の状態。書くのは Crawler だけ。
+create_index_if_absent "$CRAWL_STATE_INDEX_NAME" crawl-state.json
+extend_mapping "$CRAWL_STATE_INDEX_NAME" crawl-state.json
 # 認証・認可の索引。書くのは api だけで、api は索引がそろうまで何も書かない。
 create_index_if_absent "$USERS_INDEX_NAME" users.json
 # loreley-users は、組み込みの guest の項目を足した。拡張前に作った索引にも項目を足す。

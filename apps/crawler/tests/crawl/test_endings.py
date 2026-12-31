@@ -555,7 +555,7 @@ def break_the_tally_by_double_counting(monkeypatch: pytest.MonkeyPatch) -> None:
     original = RegistrationTally.record_registered
 
     def record_registered(self: RegistrationTally, result: Any) -> bool:
-        self.record_skipped(result.document_id)
+        self.record_skipped()
         return original(self, result)
 
     monkeypatch.setattr(RegistrationTally, "record_registered", record_registered)
@@ -667,7 +667,7 @@ def test_the_notice_itself_also_refuses_to_go_out_with_counts_that_do_not_add_up
     with crawl_env(files={"a": b"1"}) as env:
         result = env.run()
         assert isinstance(result, ReadyToFinish)
-        result.run.tally.record_skipped("f" * 64)  # 集計を壊す(列挙数より多くなる)
+        result.run.tally.record_skipped()  # 集計を壊す(列挙数より多くなる)
 
         with pytest.raises(CrawlFailure):
             result.run.send_finish_notice()

@@ -22,6 +22,7 @@ from loreley_crawler.crawl import (
     CrawlSettings,
 )
 from loreley_crawler.crawl.executor import StageResult
+from loreley_crawler.crawl_state import DocumentStatus, RunRef
 from loreley_crawler.documents import DocumentsSettings, compute_document_id
 from loreley_crawler.infrastructure.indexer_client import (
     BatchReply,
@@ -47,6 +48,7 @@ from loreley_crawler.jobs import (
 )
 from loreley_crawler.jobs.locks import Heartbeat, LeaseSet
 from tests.fakes.clock import FixedClock
+from tests.fakes.crawl_state_store import MemoryCrawlStateStore
 from tests.fakes.fake_connector import FakeConnector, FakeConnectorType, StreamItem
 from tests.fakes.fake_indexer_client import FINISH_CRAWL, FakeIndexerClient
 from tests.jobs.locks.support import SETTINGS as HEARTBEAT_SETTINGS
@@ -137,6 +139,7 @@ class CrawlEnv:
     indexer: RecordingIndexerClient
     connector: RecordingConnector
     connector_type: FakeConnectorType
+    crawl_state: MemoryCrawlStateStore
     executor: CrawlExecutor
     context: JobContext
     heartbeat: Heartbeat
@@ -233,12 +236,14 @@ def crawl_env(
         clock=jobs.clock,
         retrier=make_retrier(sleeps, jobs.clock if advance_clock_on_sleep else None),
     )
+    crawl_state = MemoryCrawlStateStore()
     dependencies = CrawlDependencies(
         source_reader=jobs.source_reader,
         connector_registry=ConnectorRegistry({FILE_SYSTEM: connector_type}),
         indexer_client=indexer,
         document_records=DocumentRecords(jobs.jobs_repository, jobs.clock),
         job_history=JobHistory(jobs.jobs_repository),
+        crawl_state_store=crawl_state,
         clock=jobs.clock,
         settings=settings or CrawlSettings(),
         documents_settings=documents_settings or DocumentsSettings(),
@@ -248,6 +253,7 @@ def crawl_env(
         indexer=indexer,
         connector=connector,
         connector_type=connector_type,
+        crawl_state=crawl_state,
         executor=CrawlExecutor(dependencies),
         context=context,
         heartbeat=heartbeat,
@@ -275,6 +281,12 @@ def finish_calls(env: CrawlEnv) -> list[dict[str, Any]]:
     return [call.arguments for call in env.indexer.calls_of(FINISH_CRAWL)]
 
 
+def document_ids(env: CrawlEnv, status: DocumentStatus) -> tuple[str, ...]:
+    """クロール状態にある、`status` の文書の ID(列挙の順)。"""
+    pages = env.crawl_state.iterate_document_ids(RunRef(SOURCE_ID, JOB_ID), status)
+    return tuple(document_id for page in pages for document_id in page)
+
+
 def outcomes(env: CrawlEnv) -> list[str]:
     """送った終了通知の `outcome`(送った順)。"""
     return [arguments["outcome"].value for arguments in finish_calls(env)]
@@ -293,6 +305,7 @@ def make_runner(
             indexer_client=indexer,
             document_records=DocumentRecords(jobs.jobs_repository, jobs.clock),
             job_history=JobHistory(jobs.jobs_repository),
+            crawl_state_store=MemoryCrawlStateStore(),
             clock=jobs.clock,
             settings=CrawlSettings(),
             documents_settings=DocumentsSettings(),

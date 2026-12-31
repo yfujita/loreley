@@ -68,7 +68,7 @@ def crawler_accepted_body(
         "queued_at": "2026-11-24T01:02:03.456Z",
     }
     if with_options:
-        body.update({"force_delete": False, "rewrite_mode": False})
+        body.update({"force_delete": False, "rewrite_mode": False, "resume_if_available": False})
     body.update(overrides)
     return {name: value for name, value in body.items() if value is not ...}
 

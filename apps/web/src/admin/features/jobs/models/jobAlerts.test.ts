@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { jobDetails } from '../../../../../tests/support/admin/fixtures/jobs'
+import { RESUME_ADVICE } from '../catalogs/failureReasons'
 import { cancelAfterFinishNoticeAlert, jobAlertView } from './jobAlerts'
 
 const OFFERED = { rerunOffered: true }
 const NOT_OFFERED = { rerunOffered: false }
+const SOURCE_DETAIL_LINK = { kind: 'source-detail', label: 'データソースの詳細を確認' }
 
 describe('jobAlertView(jobs 2.3・2.5・2.6)', () => {
   it('失敗(クロール): 理由の見出し・詳細・次の行動。error', () => {
@@ -149,7 +151,9 @@ describe('jobAlertView(jobs 2.3・2.5・2.6)', () => {
     expect(alert?.title).toMatch(/^ロックを解放しました\(\d{4}-\d{2}-\d{2} \d{2}:\d{2}\)$/)
     expect(alert?.paragraphs).toEqual([
       'ジョブは再起動されません。「再実行」でクロールを起動し直してください。',
+      RESUME_ADVICE,
     ])
+    expect(alert?.link).toEqual(SOURCE_DETAIL_LINK)
   })
 
   it('実行中・実行待ち・成功・一部成功・取消: アラートなし(終了通知後の取消は別のアラート)', () => {
@@ -231,6 +235,7 @@ describe('jobAlertView(jobs 2.3・2.5・2.6)', () => {
       )
 
       expect(alert?.paragraphs).toContain('しばらくしてから再実行してください。')
+      expect(alert?.paragraphs).toContain(RESUME_ADVICE)
     })
 
     it('失敗(ソース削除): 「削除を再実行」が出ていなければ案内しない(取消できない旨は残す)。出ていれば案内する', () => {
@@ -261,9 +266,49 @@ describe('jobAlertView(jobs 2.3・2.5・2.6)', () => {
         expect(jobAlertView(released, NOT_OFFERED)).toMatchObject({
           type: 'info',
           paragraphs: ['ジョブは再起動されません。'],
+          link: null,
         })
         expect(jobAlertView(released, OFFERED)?.paragraphs[0]).toContain('再実行')
       }
+    })
+
+    it('ロック解放済み(ソース削除): 再開の案内と導線は出さない(削除に途中再開の指定はない)', () => {
+      const alert = jobAlertView(
+        {
+          ...jobDetails.failedRerunnable(),
+          job_type: 'source_delete',
+          failure_reason: 'lock_released',
+        },
+        OFFERED,
+      )
+
+      expect(alert?.paragraphs).toEqual([
+        'ジョブは再起動されません。「削除を再実行」で削除をやり直してください。',
+      ])
+      expect(alert?.link).toBeNull()
+    })
+
+    it('失敗(クロール・再開できる理由で、ほかに導線がない): 再開の方法を案内し、データソースの詳細へ導く', () => {
+      const failed = { ...jobDetails.failedRerunnable(), failure_reason: 'crawler_restart' }
+
+      expect(jobAlertView(failed, OFFERED)).toMatchObject({
+        paragraphs: [expect.any(String), '再実行してください。', RESUME_ADVICE],
+        link: SOURCE_DETAIL_LINK,
+      })
+      expect(jobAlertView(failed, NOT_OFFERED)).toMatchObject({
+        paragraphs: [expect.any(String)],
+        link: null,
+      })
+    })
+
+    it('失敗(クロール・再開できる理由で、原因を直す導線がある): 再開の方法を案内し、導線は原因を直す画面のまま', () => {
+      const alert = jobAlertView(
+        { ...jobDetails.failedRerunnable(), failure_reason: 'skip_limit_exceeded' },
+        OFFERED,
+      )
+
+      expect(alert?.paragraphs).toContain(RESUME_ADVICE)
+      expect(alert?.link).toEqual({ kind: 'documents', label: '文書の確認' })
     })
 
     it('リース切れ: 解放した後の再実行を約束しない(クロール・ソース削除とも)', () => {

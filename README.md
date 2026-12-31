@@ -54,6 +54,8 @@ docker compose ps
 4. データソースの詳細画面で「クロール起動」を実行します。
 5. 「ジョブ」でクロールが成功したことを確認し、「文書の確認」で取り込まれた文書を確認します。
 
+クロールが停止や障害で途中で終わったときは、「クロール起動」で「中断したクロールがあれば途中から再開する」を選ぶと続きから実行できます。定期起動や、この指定をしない起動は、中断した状態を破棄して最初から実行します。指定しても、設定や起動オプションが中断したクロールと違うなどの理由で最初からになった起動は、中断した状態を置き換えます。条件と限界は [apps/crawler の README](apps/crawler/README.md#中断したクロールの再開) を参照してください。
+
 ### ユーザーと閲覧できるデータソース
 
 利用者は、管理画面の「ユーザー」で登録します(ユーザー名・仮パスワード・ロール・閲覧できるデータソース)。仮パスワードは本人に伝え、本人が初回ログインで変更します。
@@ -263,7 +265,7 @@ Runner は `ubuntu-24.04` です。uv は 0.13.7 で、`apps/*/Dockerfile` の `
 | 3 | `scripts/run-<x>-integration-test.sh` | `it (<x>)` |
 | 3 | `scripts/run-admin-real-backend-test.sh` | `admin-real-backend` |
 | 3 | `scripts/lib/**` | `it` の 5 種すべて、`admin-real-backend`(スモークのスクリプトも `scripts/lib/it-common.sh` を使うため) |
-| 3 | `infra/opensearch/**` | `python (api)`(単体テストがスキーマを読むため)、`it` の 5 種すべて、`admin-real-backend` |
+| 3 | `infra/opensearch/**` | `python (crawler・api)`(単体テストがスキーマを読むため)、`it` の 5 種すべて、`admin-real-backend` |
 | 4 | `docs/**`、`agent_tasks/**`、`.claude/**`、リポジトリ直下の `*.md`、`scripts/new-task.sh`、`scripts/archive_task.sh`、`.agent-dev-workflow.lock.json` | テストは実行しない。動くのは `changes` と `ci-result` だけで、`ci-result` は成功する |
 | 5 | 上のどれにも当てはまらないファイル(例: リポジトリ直下の `.gitignore` や `LICENSE` など `*.md` 以外のファイル、新しく作ったディレクトリ) | 全件。影響範囲を限定できないためです |
 

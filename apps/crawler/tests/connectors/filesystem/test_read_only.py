@@ -13,6 +13,7 @@ from pathlib import Path
 from loreley_crawler.connectors.filesystem import FsOps
 from tests.connectors.filesystem.support import create_connector, drain, write_file
 from tests.fakes.fake_fs_ops import ScriptedFsOps
+from tests.fakes.session_stream import open_stream
 
 FILESYSTEM_PACKAGE = (
     Path(__file__).resolve().parents[3] / "src" / "loreley_crawler" / "connectors" / "filesystem"
@@ -40,7 +41,7 @@ def opened_flags_of_a_run(tmp_path: Path, *, follow_symlinks: bool) -> list[int]
     fs = ScriptedFsOps()
     connector = create_connector(tmp_path, fs, follow_symlinks=follow_symlinks)
 
-    refs, _ = drain(connector.enumerate())
+    refs, _ = drain(open_stream(connector))
     for ref in refs:
         connector.fetch(ref, 100)
 
@@ -71,6 +72,7 @@ def test_the_fs_ops_interface_has_only_read_operations() -> None:
         "scandir",
         "stat",
         "realpath",
+        "realpath_strict",
         "open",
         "fstat",
         "read",

@@ -114,10 +114,12 @@ OPERATION_CASES: list[tuple[str, Call, str, str, dict[str, Any] | None, StubRepl
     ),
     (
         "start_crawl",
-        lambda client: client.start_crawl("docs.v2", force_delete=True, rewrite_mode=False),
+        lambda client: client.start_crawl(
+            "docs.v2", force_delete=True, rewrite_mode=False, resume_if_available=False
+        ),
         "POST",
         "/sources/docs%2Ev2/crawl-jobs",
-        {"force_delete": True, "rewrite_mode": False},
+        {"force_delete": True, "rewrite_mode": False, "resume_if_available": False},
         json_reply(202, {"job_id": "j"}),
     ),
     (
@@ -279,7 +281,9 @@ def test_an_error_response_is_not_retried(
 ) -> None:
     server.set_default_reply(reply)
 
-    result = make_client(server.url).start_crawl("docs", force_delete=False, rewrite_mode=False)
+    result = make_client(server.url).start_crawl(
+        "docs", force_delete=False, rewrite_mode=False, resume_if_available=False
+    )
 
     assert result == expected
     assert len(server.requests) == 1
@@ -300,7 +304,9 @@ def test_a_response_timeout_is_after_send_and_is_not_retried(server: LocalHttpSe
     server.set_default_reply(json_reply(202, {}, delay_seconds=2.0))
     client = make_client(server.url, response_timeout_seconds=0.2)
 
-    result = client.start_crawl("docs", force_delete=False, rewrite_mode=False)
+    result = client.start_crawl(
+        "docs", force_delete=False, rewrite_mode=False, resume_if_available=False
+    )
 
     assert result == CrawlerTransportFailed("after_send", "response_timeout")
     assert len(server.requests) == 1  # 送った要求は 1 回だけ(再送で二重に起動しない)
@@ -427,7 +433,9 @@ def test_a_lock_conflict_keeps_the_existing_job_details(server: LocalHttpServer)
     existing = {"job_id": "j", "job_type": "crawl", "status": "running"}
     server.set_default_reply(error_reply(409, "lock_held", existing_job=existing))
 
-    result = make_client(server.url).start_crawl("docs", force_delete=False, rewrite_mode=False)
+    result = make_client(server.url).start_crawl(
+        "docs", force_delete=False, rewrite_mode=False, resume_if_available=False
+    )
 
     assert result == CrawlerRejected(409, "lock_held", {"existing_job": existing}, None)
 

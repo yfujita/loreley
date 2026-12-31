@@ -4,7 +4,8 @@
 リクエスト(HTTP メソッド・パス・クエリパラメータ・本文)を解釈して、`OpenSearchRepository` を
 メモリ上の記録に対して動かす。同じ契約テストを、これを使った `OpenSearchRepository` と、
 `InMemoryRepository` の両方に流すためのもの
-(tests/infrastructure/opensearch/test_repository_contract.py)。
+(tests/infrastructure/opensearch/test_repository_contract.py)。クロール状態ストアの
+`OpenSearchCrawlStateStore` も同じ使い方をする(tests/crawl_state/test_store_contract.py)。
 
 OpenSearch の理解を再現したもので、実機と食い違う可能性がある(実 OpenSearch の統合テストで確認する。
 architecture 12章 #37。CM-U-1、CA-U-18)。再現するもの:
@@ -12,9 +13,13 @@ architecture 12章 #37。CM-U-1、CA-U-18)。再現するもの:
 - `_seq_no`・`_primary_term` による版条件、`op_type=create` の競合(409。記録がないときの版条件つきの
   書き込み・削除も 409)
 - PIT(開いた時点の見える状態のスナップショット)と `search_after`、PIT を閉じるまで開いたままの数
-- `_bulk` の delete(存在しない ID は `status: 404`・`result: not_found`・`errors: false`)
-- 例外・項目ごとの失敗の差し込み(`fail_on`、`fail_bulk_items`)、応答の一部の差し替え(部分失敗・
-  `timed_out`。`patch_response`)、PIT の期限切れ(`expire_pits`)
+- `_bulk` の delete(存在しない ID は `status: 404`・`result: not_found`・`errors: false`)、
+  `create`(作成済みは 409)、版条件つきの `index`(条件が外れたら 409)
+- `_mget`(リアルタイム。ない ID は `found: false`)
+- 集計の `filters`・`sum`・`max`・`terms`(検索と同じく、refresh 済みの記録が対象)
+- 例外・項目ごとの失敗の差し込み(`fail_on`、`fail_bulk_items`、`fail_mget_items`)、応答の喪失
+  (処理した後に例外。`lose_response`)、応答の一部の差し替え(部分失敗・`timed_out`。
+  `patch_response`)、PIT の期限切れ(`expire_pits`)
 - PIT の検索の保護: 2 ページ目以降に `search_after` がない・同じ PIT での検索が多すぎる、は
   `AssertionError`(`search_after` を外した実装が、無限に同じページを読んでハングしないように)
 - 部分結果を許さないパラメータ(`allow_partial_search_results=false`・
@@ -31,6 +36,7 @@ architecture 12章 #37。CM-U-1、CA-U-18)。再現するもの:
 import copy
 import json
 import re
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import cmp_to_key
@@ -50,6 +56,7 @@ SEARCH = "search"
 CREATE_PIT = "create_pit"
 DELETE_PIT = "delete_pit"
 BULK = "bulk"
+MGET = "mget"
 
 
 @dataclass(frozen=True)
@@ -106,7 +113,9 @@ class FakeOpenSearchTransport:
         self._pit_search_counts: dict[str, int] = {}
         self._response_patches: dict[str, list[_ResponsePatch]] = {}
         self._failures: dict[str, list[_Failure]] = {}
+        self._lost_responses: dict[str, list[_Failure]] = {}
         self._item_failures: dict[str, _ItemFailure] = {}
+        self._failing_mget_ids: set[str] = set()
 
     # --- テストの準備・確認用 ---
 
@@ -126,6 +135,19 @@ class FakeOpenSearchTransport:
         """`operation` を、`skip` 回通した後の `times` 回(None なら以後ずっと)失敗させる。"""
         self._failures.setdefault(operation, []).append(_Failure(error, times, skip))
 
+    def lose_response(
+        self, operation: str, error: Exception, *, times: int | None = 1, skip: int = 0
+    ) -> None:
+        """`operation` を処理した後に、応答の代わりに `error` を送出する(応答の喪失)。"""
+        self._lost_responses.setdefault(operation, []).append(_Failure(error, times, skip))
+
+    def fail_mget_items(self, record_ids: Sequence[str]) -> None:
+        """`_mget` で、これらの ID の項目をエラーにする。"""
+        self._failing_mget_ids.update(record_ids)
+
+    def record_ids(self, index_name: str) -> list[str]:
+        return sorted(self._index(index_name).docs)
+
     def fail_bulk_items(
         self,
         record_ids: Sequence[str],
@@ -134,7 +156,7 @@ class FakeOpenSearchTransport:
         error_type: str = "es_rejected_execution_exception",
         times: int | None = 1,
     ) -> None:
-        """`_bulk` の delete で、これらの ID の項目だけを失敗させる(部分失敗)。"""
+        """`_bulk` で、これらの ID の項目だけを失敗させる(部分失敗)。"""
         for record_id in record_ids:
             self._item_failures[record_id] = _ItemFailure(status, error_type, times)
 
@@ -180,8 +202,10 @@ class FakeOpenSearchTransport:
         normalized_params = {name: _as_text(value) for name, value in (params or {}).items()}
         operation, handler, groups = self._route(method, url)
         self.requests.append(RecordedRequest(operation, method, url, normalized_params, body))
-        self._raise_injected_failure(operation)
-        return self._apply_response_patch(operation, handler(groups, normalized_params, body))
+        self._raise_injected(self._failures, operation)
+        response = handler(groups, normalized_params, body)
+        self._raise_injected(self._lost_responses, operation)
+        return self._apply_response_patch(operation, response)
 
     def close(self) -> None:
         pass
@@ -214,6 +238,7 @@ class FakeOpenSearchTransport:
             ("POST", r"/([^/]+)/_search", SEARCH, self._search),
             ("POST", r"/_search", SEARCH, self._search),
             ("POST", r"/_bulk", BULK, self._bulk),
+            ("POST", r"/([^/]+)/_mget", MGET, self._mget),
         ]
         for route_method, pattern, operation, handler in routes:
             match = re.fullmatch(pattern, url)
@@ -221,8 +246,9 @@ class FakeOpenSearchTransport:
                 return operation, handler, match.groups()
         raise AssertionError(f"the fake does not support: {method} {url}")
 
-    def _raise_injected_failure(self, operation: str) -> None:
-        failures = self._failures.get(operation, [])
+    @staticmethod
+    def _raise_injected(injections: dict[str, list[_Failure]], operation: str) -> None:
+        failures = injections.get(operation, [])
         for failure in failures:
             if failure.skip > 0:
                 failure.skip -= 1
@@ -243,6 +269,25 @@ class FakeOpenSearchTransport:
         return {
             "_index": index_name,
             "_id": record_id,
+            "found": True,
+            "_source": copy.deepcopy(doc.source),
+            "_seq_no": doc.seq_no,
+            "_primary_term": PRIMARY_TERM,
+        }
+
+    def _mget(self, groups: tuple[str, ...], params: dict[str, str], body: Any) -> dict[str, Any]:
+        index_name = groups[0]
+        return {"docs": [self._mget_item(index_name, record_id) for record_id in body["ids"]]}
+
+    def _mget_item(self, index_name: str, record_id: str) -> dict[str, Any]:
+        item: dict[str, Any] = {"_index": index_name, "_id": record_id}
+        if record_id in self._failing_mget_ids:
+            return {**item, "error": {"type": "no_shard_available_action_exception"}}
+        doc = self._index(index_name).docs.get(record_id)
+        if doc is None:
+            return {**item, "found": False}
+        return {
+            **item,
             "found": True,
             "_source": copy.deepcopy(doc.source),
             "_seq_no": doc.seq_no,
@@ -327,8 +372,9 @@ class FakeOpenSearchTransport:
             visible = self._pits[pit["id"]]
         else:
             visible = self._index(groups[0]).visible
-        assert body.get("seq_no_primary_term") is True
-        orders = [_sort_order(entry) for entry in body["sort"]]
+        is_aggregation = "aggs" in body
+        assert is_aggregation or body.get("seq_no_primary_term") is True
+        orders = [_sort_order(entry) for entry in body.get("sort", [])]
         matching = [
             (record_id, doc)
             for record_id, doc in visible.items()
@@ -366,6 +412,11 @@ class FakeOpenSearchTransport:
         }
         if pit is not None:
             response["pit_id"] = pit["id"]
+        if is_aggregation:
+            sources = [doc.source for _, doc in matching]
+            response["aggregations"] = {
+                name: _aggregate(aggregation, sources) for name, aggregation in body["aggs"].items()
+            }
         return response
 
     def _guard_pit_search(self, pit_id: str, body: dict[str, Any]) -> None:
@@ -375,19 +426,44 @@ class FakeOpenSearchTransport:
         assert count < MAX_SEARCHES_PER_PIT, "too many searches on one PIT"
         self._pit_search_counts[pit_id] = count + 1
 
-    # --- バルク削除 ---
+    # --- バルク ---
 
     def _bulk(self, groups: tuple[str, ...], params: dict[str, str], body: Any) -> dict[str, Any]:
-        lines = [json.loads(line) for line in body.splitlines() if line.strip()]
+        lines = iter(json.loads(line) for line in body.splitlines() if line.strip())
         items = []
-        has_errors = False
         for line in lines:
-            assert list(line) == ["delete"], "the Repository only bulk-deletes"
-            index_name, record_id = line["delete"]["_index"], line["delete"]["_id"]
-            item = self._bulk_delete_item(index_name, record_id)
-            has_errors = has_errors or "error" in item
-            items.append({"delete": item})
+            ((action, target),) = line.items()
+            index_name, record_id = target["_index"], target["_id"]
+            if action == "delete":
+                item = self._bulk_delete_item(index_name, record_id)
+            elif action == "create" or (action == "index" and "if_seq_no" in target):
+                item = self._bulk_write_item(action, target, next(lines))
+            else:
+                raise AssertionError(f"unconditional bulk action: {action}")
+            items.append({action: item})
+        has_errors = any("error" in item for entry in items for item in entry.values())
         return {"errors": has_errors, "items": items}
+
+    def _bulk_write_item(
+        self, action: str, target: dict[str, Any], source: dict[str, Any]
+    ) -> dict[str, Any]:
+        index_name, record_id = target["_index"], target["_id"]
+        item: dict[str, Any] = {"_index": index_name, "_id": record_id}
+        failure = self._take_item_failure(record_id)
+        if failure is not None:
+            return {**item, "status": failure.status, "error": {"type": failure.error_type}}
+        index = self._index(index_name)
+        existing = index.docs.get(record_id)
+        is_conflict = (
+            existing is not None
+            if action == "create"
+            else existing is None or existing.seq_no != target["if_seq_no"]
+        )
+        if is_conflict:
+            error = {"type": "version_conflict_engine_exception"}
+            return {**item, "status": 409, "error": error}
+        index.docs[record_id] = self._new_doc(source)
+        return {**item, "status": 201 if existing is None else 200}
 
     def _bulk_delete_item(self, index_name: str, record_id: str) -> dict[str, Any]:
         item: dict[str, Any] = {"_index": index_name, "_id": record_id}
@@ -456,6 +532,25 @@ def _missing_search_context_body() -> dict[str, Any]:
 
 def _version_conflict() -> TransportError:
     return _http_error(409, {"error": {"type": "version_conflict_engine_exception"}, "status": 409})
+
+
+def _aggregate(aggregation: dict[str, Any], sources: list[dict[str, Any]]) -> dict[str, Any]:
+    ((kind, spec),) = aggregation.items()
+    if kind == "filters":
+        buckets = {
+            name: {"doc_count": sum(_matches(query, source) for source in sources)}
+            for name, query in spec["filters"].items()
+        }
+        return {"buckets": buckets}
+    values = [source[spec["field"]] for source in sources if spec["field"] in source]
+    if kind == "sum":
+        return {"value": float(sum(values))}
+    if kind == "max":
+        return {"value": float(max(values)) if values else None}
+    if kind == "terms":
+        counts = Counter(values).most_common(spec["size"])
+        return {"buckets": [{"key": key, "doc_count": count} for key, count in counts]}
+    raise AssertionError(f"the fake does not support the aggregation: {kind}")
 
 
 def _matches(query: dict[str, Any], source: dict[str, Any]) -> bool:

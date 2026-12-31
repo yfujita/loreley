@@ -51,6 +51,20 @@ class Registration(ResponseModel):
     phase: RegistrationPhase | None
 
 
+class Resume(ResponseModel):
+    """再開の判定の結果。`mode` は `new`・`resumed`。知らない値も通すので、列挙型にしない。"""
+
+    run_id: str
+    mode: str
+    new_run_reason: str | None
+    resumed_from_job_id: str | None
+    attempt: int
+    # 再開の準備が終わるまで `null`。新規の実行は常に `null`。
+    inherited_registered_count: int | None
+    inherited_pending_document_count: int | None
+    inherited_pending_target_count: int | None
+
+
 class DeletionSummary(ResponseModel):
     status: str | None
     reason: str | None
@@ -107,6 +121,9 @@ class JobDetailResponse(JobBrief):
     cancel_after_finish_notice: bool
     # コード名・項目は Crawler が定める(解釈せずそのまま通す)。
     warnings: list[dict[str, Any]]
+    # 起動時の指定と、再開の判定の結果。`source_delete` と、項目のない古いジョブは `null`。
+    resume_if_available: bool | None
+    resume: Resume | None
     registration: Registration | None
     deletion: Deletion | None
     unavailable: Unavailable

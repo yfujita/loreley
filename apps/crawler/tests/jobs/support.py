@@ -112,6 +112,7 @@ class JobsEnv:
             owner=owner,
             force_delete=False,
             rewrite_mode=False,
+            resume_if_available=False,
             queued_at=queued_at,
         )
         body.update({"status": status.value, **fields})

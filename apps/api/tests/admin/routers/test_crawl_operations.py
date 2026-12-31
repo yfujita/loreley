@@ -66,6 +66,7 @@ def test_the_options_of_a_crawl_reach_the_crawler_and_the_response_unswapped(
         "source_id": "docs",
         "force_delete": force_delete,
         "rewrite_mode": rewrite_mode,
+        "resume_if_available": False,
     }
     body = response.json()
     assert (body["force_delete"], body["rewrite_mode"]) == (force_delete, rewrite_mode)
@@ -88,6 +89,7 @@ def test_the_requested_options_of_a_lock_conflict_are_the_ones_that_were_sent(
     assert response.json()["error"]["details"]["requested"] == {
         "force_delete": force_delete,
         "rewrite_mode": rewrite_mode,
+        "resume_if_available": False,
     }
 
 
@@ -96,7 +98,7 @@ def test_the_requested_options_of_a_lock_conflict_are_the_ones_that_were_sent(
     [{}, {"json": {}}, {"content": b"", "headers": JSON_HEADERS}, {"content": b"", "headers": {}}],
     ids=["no-body", "empty-object", "empty-json-body", "empty-without-content-type"],
 )
-def test_a_crawl_without_options_uses_false_for_both(
+def test_a_crawl_without_options_uses_false_for_all(
     client: TestClient, crawler: FakeCrawlerClient, request_kwargs: dict[str, Any]
 ) -> None:
     response = client.post(f"{SOURCES}/docs/crawl-jobs", **request_kwargs)
@@ -106,7 +108,36 @@ def test_a_crawl_without_options_uses_false_for_both(
         "source_id": "docs",
         "force_delete": False,
         "rewrite_mode": False,
+        "resume_if_available": False,
     }
+
+
+@pytest.mark.parametrize("resume_if_available", [True, False])
+def test_the_resume_option_reaches_the_crawler_and_the_response(
+    client: TestClient, crawler: FakeCrawlerClient, resume_if_available: bool
+) -> None:
+    response = client.post(
+        f"{SOURCES}/docs/crawl-jobs", json={"resume_if_available": resume_if_available}
+    )
+
+    assert response.status_code == 202
+    assert response.json()["resume_if_available"] is resume_if_available
+    assert crawler.requests[0].arguments == {
+        "source_id": "docs",
+        "force_delete": False,
+        "rewrite_mode": False,
+        "resume_if_available": resume_if_available,
+    }
+
+
+def test_the_resume_option_of_a_lock_conflict_is_reported_as_requested(
+    client: TestClient, crawler: FakeCrawlerClient
+) -> None:
+    crawler.behavior.inject("start_crawl", lock_conflict())
+
+    response = client.post(f"{SOURCES}/docs/crawl-jobs", json={"resume_if_available": True})
+
+    assert response.json()["error"]["details"]["requested"]["resume_if_available"] is True
 
 
 def test_only_one_option_given_leaves_the_other_false(
@@ -129,6 +160,8 @@ def test_only_one_option_given_leaves_the_other_false(
         ({"rewrite_mode": "false"}, [("rewrite_mode", "type")]),
         ({"rewrite_mode": 0}, [("rewrite_mode", "type")]),
         ({"force_delete": []}, [("force_delete", "type")]),
+        ({"resume_if_available": "true"}, [("resume_if_available", "type")]),
+        ({"resume_if_available": None}, [("resume_if_available", "type")]),
         ({"unknown": True}, [("unknown", "unknown_field")]),
         (
             {"force_delete": "x", "rewrite_mode": "y", "other": 1},
@@ -542,6 +575,8 @@ def test_a_lock_conflict_whose_existing_job_cannot_be_read_is_a_crawler_error(
         {},
         crawler_accepted_body(force_delete=...),
         crawler_accepted_body(rewrite_mode="false"),
+        crawler_accepted_body(resume_if_available=...),
+        crawler_accepted_body(resume_if_available="true"),
         crawler_accepted_body(job_type="other"),
         crawler_accepted_body(queued_at="never"),
     ],

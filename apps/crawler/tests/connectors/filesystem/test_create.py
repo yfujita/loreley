@@ -29,6 +29,7 @@ from tests.connectors.filesystem.support import (
 from tests.fakes.fake_fs_ops import (
     FILESYSTEM_ENCODING,
     REALPATH,
+    REALPATH_STRICT,
     SCANDIR,
     STAT,
     ScriptedFsOps,
@@ -144,16 +145,17 @@ def test_a_root_that_is_a_symlink_to_a_directory_is_accepted(tmp_path: Path) -> 
         assert enumerate_ids(connector) == {"a.md"}
 
 
-def test_the_real_path_of_the_root_is_resolved_only_when_following_links(
-    tmp_path: Path,
+@pytest.mark.parametrize("follow_symlinks", [False, True])
+def test_the_real_path_of_the_root_is_resolved_strictly(
+    tmp_path: Path, follow_symlinks: bool
 ) -> None:
+    # 開く前の実パスの確認に使うので、リンクをたどらない設定でも求める(FS 4.7)。
     fs = ScriptedFsOps()
-    create_connector(tmp_path, fs)
+
+    create_connector(tmp_path, fs, follow_symlinks=follow_symlinks)
+
+    assert [call.key for call in fs.behavior.calls_of(REALPATH_STRICT)] == [str(tmp_path)]
     assert fs.behavior.calls_of(REALPATH) == []
-
-    create_connector(tmp_path, fs, follow_symlinks=True)
-
-    assert [call.key for call in fs.behavior.calls_of(REALPATH)] == [str(tmp_path)]
 
 
 def test_a_filesystem_encoding_other_than_utf8_fails_the_creation(tmp_path: Path) -> None:

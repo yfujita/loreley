@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     DocumentMetadata,
     DocumentRef,
@@ -19,6 +18,7 @@ from loreley_crawler.connectors.interface import (
 )
 from loreley_crawler.crawl import CrawlSettings
 from loreley_crawler.crawl.executor import ReadyToFinish
+from loreley_crawler.crawl_state import DocumentStatus
 from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import (
     BatchResults,
@@ -27,7 +27,12 @@ from loreley_crawler.infrastructure.indexer_client import (
     FailureType,
     IndexerRejected,
 )
-from tests.crawl.support import CrawlEnv, crawl_env, document_id_of
+from tests.crawl.support import (
+    CrawlEnv,
+    crawl_env,
+    document_id_of,
+    document_ids,
+)
 from tests.fakes.fake_connector import (
     CONNECTOR_CLOSE,
     FETCH,
@@ -36,6 +41,7 @@ from tests.fakes.fake_connector import (
     fetched_document,
 )
 from tests.fakes.fake_indexer_client import REGISTER_DOCUMENTS, REPORT_LAST_SEEN
+from tests.fakes.session_stream import Completed
 
 NAMES = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]
 
@@ -238,22 +244,21 @@ def test_unregistered_documents_are_kept_for_the_finish_notice() -> None:  # 観
     ) as env:
         env.indexer.registration_failures["rejected"] = FailureType.DOCUMENT_REJECTED
 
-        result = run_to_finish(env)
+        run_to_finish(env)
 
-        tally = result.run.tally
-        assert set(tally.skipped_document_ids) == {
+        assert set(document_ids(env, DocumentStatus.SKIPPED)) == {
             document_id_of("gone"),
             document_id_of("rejected"),
         }
-        assert tally.oversize_document_ids == (document_id_of("big"),)
+        assert document_ids(env, DocumentStatus.OVERSIZE) == (document_id_of("big"),)
         # 列挙した文書は、登録されたか、スキップ・サイズ超過のどちらかに載っている。
         registration = env.job_body()["registration"]
         assert registration["enumerated_count"] == (
             registration["created_count"]
             + registration["updated_count"]
             + registration["unchanged_count"]
-            + len(tally.skipped_document_ids)
-            + len(tally.oversize_document_ids)
+            + len(document_ids(env, DocumentStatus.SKIPPED))
+            + len(document_ids(env, DocumentStatus.OVERSIZE))
         )
 
 
@@ -263,9 +268,9 @@ def test_an_oversize_document_is_not_counted_as_skipped_and_has_its_own_record()
     with crawl_env(
         files={"big": b"x" * 100}, documents_settings=DocumentsSettings(max_raw_bytes=10)
     ) as env:
-        result = run_to_finish(env)
+        run_to_finish(env)
 
-        assert result.run.tally.skipped_document_ids == ()
+        assert document_ids(env, DocumentStatus.SKIPPED) == ()
         assert env.skip_record_ids() == []
         (record_id,) = env.oversize_record_ids()
         record = env.jobs.jobs_repository.body_of(record_id)
@@ -382,7 +387,7 @@ def test_registration_is_zero_and_partial_for_a_failure_before_any_counting() ->
 
 
 def test_invalid_ids_are_counted_and_examples_are_kept_up_to_the_limit() -> None:
-    refs = [DocumentRef(f"/bad{i}", i) for i in range(5)]
+    refs = [DocumentRef(f"/bad{i}", str(i)) for i in range(5)]
     with crawl_env(
         items=[*refs, Completed()], settings=CrawlSettings(invalid_id_example_limit=2)
     ) as env:

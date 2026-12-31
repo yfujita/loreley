@@ -14,14 +14,15 @@
   ID の文字列だけなので、想定規模では小さい)。
 - バルク削除の部分失敗は、失敗した ID だけを再送する。リトライを尽くしても残れば、Store 層への
   書き込みの失敗(`StoreWriteFailedError`。`store_unavailable`)。
-- どの記録を消すかの判断は呼び出し側(`crawl`)。ここは対象の選択の仕組みと削除まで。
+- どの記録を消すかの判断は呼び出し側(`crawl`)。ここは対象の選択の仕組みと削除まで。判断は走査の
+  1 ページごとにまとめて受ける(1 件ずつだと、件数分の読み取りになるため)。
 - **限界**: `document_id` を持たない(異常な)記録が 1 ソース・1 種類に 2 件以上あると、
   `document_id` の並びが同値になり、走査が `non_unique_sort`(`StoreUnexpectedResponseError`。
   ソース削除は `failed(internal_error)`)になりうる。Crawler が書く記録は必ず `document_id` を持つ
   ので、異常なデータに対する想定外として許容する。
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 
 from loreley_crawler.common.errors import StoreUnavailableError, is_store_unavailable
 from loreley_crawler.common.retry import Retrier
@@ -52,19 +53,28 @@ def purge_document_records(
     *,
     source_id: str,
     record_type: DocumentRecordType,
-    should_delete: Callable[[str], bool],
+    select_deletable: Callable[[Sequence[str]], Collection[str]],
 ) -> int:
-    """そのソースの `record_type` の記録のうち、`should_delete(document_id)` が真のものを削除する。
+    """そのソースの `record_type` の記録のうち、`select_deletable` が返した `document_id` のものを
+    削除する。
 
-    `document_id` が読めない(形式が不正な)記録は、判断できないので消さない。削除した件数を返す。
-    記録の整理(architecture 6.4)に使う。
+    `select_deletable` には、走査の 1 ページ分の `document_id` を渡す。Store 層全体の異常は、走査の
+    やり直しで再試行する。`document_id` が読めない(形式が不正な)記録は、判断できないので消さない。
+    削除した件数を返す。記録の整理(architecture 6.4)に使う。
     """
 
-    def should_delete_record(record: StoredRecord) -> bool:
-        document_id = record.source.get("document_id")
-        return isinstance(document_id, str) and should_delete(document_id)
+    def select_records(page: Sequence[StoredRecord]) -> list[str]:
+        readable = [
+            (document_id, record.id)
+            for record in page
+            if isinstance(document_id := record.source.get("document_id"), str)
+        ]
+        if not readable:
+            return []
+        deletable = set(select_deletable([document_id for document_id, _ in readable]))
+        return [record_id for document_id, record_id in readable if document_id in deletable]
 
-    return _purge(repository, retrier, source_id, record_type, should_delete_record)
+    return _purge(repository, retrier, source_id, record_type, select_records)
 
 
 def delete_document_records_of_source(
@@ -76,7 +86,13 @@ def delete_document_records_of_source(
     形式が不正な記録も消す(ソース削除では孤児を残さない)。
     """
     return sum(
-        _purge(repository, retrier, source_id, record_type, lambda _record: True)
+        _purge(
+            repository,
+            retrier,
+            source_id,
+            record_type,
+            lambda page: [record.id for record in page],
+        )
         for record_type in DocumentRecordType
     )
 
@@ -86,7 +102,7 @@ def _purge(
     retrier: Retrier,
     source_id: str,
     record_type: DocumentRecordType,
-    should_delete_record: Callable[[StoredRecord], bool],
+    select_records: Callable[[Sequence[StoredRecord]], list[str]],
 ) -> int:
     record_filter = RecordFilter(equals={"record_type": record_type.value, "source_id": source_id})
 
@@ -94,7 +110,7 @@ def _purge(
         record_ids: list[str] = []
         with repository.scan(record_filter, sort=SCAN_SORT) as pages:
             for page in pages:
-                record_ids.extend(record.id for record in page if should_delete_record(record))
+                record_ids.extend(select_records(page))
         return record_ids
 
     record_ids = retrier.run(collect_record_ids, is_retryable_error=is_store_unavailable)

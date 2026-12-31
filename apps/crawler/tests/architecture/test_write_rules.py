@@ -1,8 +1,8 @@
 """R7(書き込みの範囲)の部分検査。
 
-R7: Crawler が書く索引は `loreley-sources` と `loreley-jobs` だけで、書き込みの呼び出しは
-`infrastructure/opensearch` の中に閉じる。検索インデックスと `loreley-deletions` は Indexer だけが
-書き、Crawler は指さない(CA-K-2)。
+R7: Crawler が書く索引は `loreley-sources`・`loreley-jobs`・`loreley-crawl-state` だけで、
+書き込みの呼び出しは `infrastructure/opensearch` の中に閉じる。検索インデックスと
+`loreley-deletions` は Indexer だけが書き、Crawler は指さない(CA-K-2)。
 
 import では検査できないため、OpenSearch クライアントの書き込み呼び出しの場所と、禁止する索引名の
 文字列を AST で見る。受け口は、名前に `client` を含む属性チェーン(`client`、`self._client.indices`
@@ -11,7 +11,8 @@ import では検査できないため、OpenSearch クライアントの書き�
 
 Repository の中(`infrastructure/opensearch/`)の書き込みは、すべて条件つきであることも検査する
 `index` は `op_type`(`create`)か版(`if_seq_no`・`if_primary_term`)を条件にし、`delete` は
-版を条件にする。`bulk`(ID のバルク削除)は `bulk_delete.py` だけが使う。`update`・
+版を条件にする。`bulk` は、`bulk_delete.py`(ID のバルク削除)と `bulk_write.py`(`create` と版条件
+つきの `index` だけ)が使う。`update`・
 `update_by_query`・`delete_by_query`・`reindex` と、索引・マッピングの変更は使わない(索引の作成は
 `opensearch-init`。CM-K-9)。索引名は設定で与えるので、`loreley-` で始まる文字列を持たない。
 どの呼び出しが版を持つ値を渡すか(読んだ版か)は、検査できない(Repository の契約テストで確かめる)。
@@ -37,6 +38,11 @@ Repository の呼び出しの検出は、受け口の名前に `repository` を�
 Repository は作らない。クライアントの生成(`create_store_client`・`create_heartbeat_client`)も
 `main.py` で 1 回ずつ。生成の検出は呼び出しの名前(`OpenSearchRepository`)に頼るので、別名での
 生成や動的な生成は検出できない(限界)。
+
+クロール状態の索引(`loreley-crawl-state`。module v0.12): 書くのは `crawl_state_store.py` だけで、
+`bulk_write.py` を import してよいのもこのファイルだけ。状態ストア(`OpenSearchCrawlStateStore`)は
+`main.py` が、設定の `crawl_state_index_name` で 1 つだけ作る。`bulk_write.py` の操作の検査は、
+辞書リテラルのキー(`create`・`index`・`update`・`delete`)に頼る。
 """
 
 import ast
@@ -74,8 +80,12 @@ WRITE_METHODS = {
 # クライアントの書き込み呼び出しを置いてよい場所(パッケージルートからの相対パスの接頭辞)。
 WRITE_SITE_PREFIX = "infrastructure/opensearch/"
 
-# `bulk`(ID のバルク削除)を使ってよい場所。
-BULK_SITE = "infrastructure/opensearch/bulk_delete.py"
+# `bulk` を使ってよい場所(ID のバルク削除と、状態ストアの書き込み)。
+BULK_DELETE_SITE = "infrastructure/opensearch/bulk_delete.py"
+BULK_WRITE_SITE = "infrastructure/opensearch/bulk_write.py"
+BULK_SITES = {BULK_DELETE_SITE, BULK_WRITE_SITE}
+# `bulk_write.py` を使ってよい場所。
+STATE_STORE_SITE = "infrastructure/opensearch/crawl_state_store.py"
 VERSION_CONDITIONS = {"if_seq_no", "if_primary_term"}
 
 # Repository の書き込み操作と、その呼び出しを置いてよい場所。
@@ -99,6 +109,7 @@ SOURCE_STORE_USER_SITES = ("sources/", "api/", "source_delete/", "main.py")
 
 # Repository・OpenSearch クライアントの生成(R7: `main.py` だけが行う)。
 REPOSITORY_FACTORY = "OpenSearchRepository"
+STATE_STORE_FACTORY = "OpenSearchCrawlStateStore"
 CLIENT_FACTORIES = {"create_store_client", "create_heartbeat_client"}
 MAIN_PATH = "main.py"
 CREATION_SITE_PREFIXES = (MAIN_PATH, "infrastructure/opensearch/")
@@ -108,6 +119,8 @@ EXPECTED_MAIN_REPOSITORIES = [
     ("store_client", "config.jobs_index_name"),
     ("heartbeat_client", "config.jobs_index_name"),
 ]
+# `main.py` が作る状態ストア。
+EXPECTED_MAIN_STATE_STORES = [("store_client", "config.crawl_state_index_name")]
 
 # Crawler が指してはならない索引(Indexer だけが書く。`apps/indexer` の既定の索引名)。
 FORBIDDEN_INDEX_NAMES = {"loreley-documents", "loreley-deletions"}
@@ -270,7 +283,7 @@ def _is_allowed_write(path: str, method: str, keywords: set[str | None]) -> bool
     if method == "delete":
         return has_version
     if method == "bulk":
-        return path == BULK_SITE
+        return path in BULK_SITES
     return False
 
 
@@ -308,17 +321,58 @@ def find_creations_outside_main(sources: Mapping[str, str]) -> list[str]:
         f"{path}:{call.lineno}: {_called_name(call)}(...)"
         for path, source in sorted(sources.items())
         if not path.startswith(CREATION_SITE_PREFIXES)
-        for call in find_calls(source, {REPOSITORY_FACTORY, *CLIENT_FACTORIES})
+        for call in find_calls(source, {REPOSITORY_FACTORY, STATE_STORE_FACTORY, *CLIENT_FACTORIES})
     ]
 
 
-def main_repositories(source: str) -> list[tuple[str, str]]:
+def main_repositories(source: str, factory: str = REPOSITORY_FACTORY) -> list[tuple[str, str]]:
     """`main.py` が作る Repository の (クライアント、索引名)。引数の式を文字列にして返す。"""
     repositories: list[tuple[str, str]] = []
-    for call in find_calls(source, {REPOSITORY_FACTORY}):
+    for call in find_calls(source, {factory}):
         client, index_name = call.args[0], call.args[1]
         repositories.append((ast.unparse(client), ast.unparse(index_name)))
     return repositories
+
+
+def find_bulk_write_imports_outside_state_store(sources: Mapping[str, str]) -> list[str]:
+    """`bulk_write.py` を、状態ストア以外が import している箇所。"""
+    problems: list[str] = []
+    for path, source in sorted(sources.items()):
+        if path == STATE_STORE_SITE:
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.ImportFrom):
+                names = [node.module or "", *(alias.name for alias in node.names)]
+            elif isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            else:
+                continue
+            if any(name.split(".")[-1] == "bulk_write" for name in names):
+                problems.append(f"{path}:{node.lineno}: imports bulk_write")
+    return problems
+
+
+def find_disallowed_bulk_actions(source: str) -> list[str]:
+    """`bulk_write.py` の Bulk の操作のうち、`create` と版条件つきの `index` 以外。"""
+    problems: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Dict):
+            continue
+        for key, value in zip(node.keys, node.values, strict=True):
+            if not isinstance(key, ast.Constant):
+                continue
+            if key.value in ("update", "delete"):
+                problems.append(f"{node.lineno}: {key.value}")
+            if key.value == "index" and not _has_version_conditions(value):
+                problems.append(f"{node.lineno}: index without version conditions")
+    return problems
+
+
+def _has_version_conditions(node: ast.expr) -> bool:
+    if not isinstance(node, ast.Dict):
+        return False
+    keys = {key.value for key in node.keys if isinstance(key, ast.Constant)}
+    return keys >= VERSION_CONDITIONS
 
 
 def main_client_creations(source: str) -> list[str]:
@@ -416,6 +470,59 @@ def test_the_repository_checks_fail_on_violating_files_added_to_the_actual_tree(
     ]
 
 
+# --- クロール状態の索引(module v0.12) ---
+
+
+def test_only_the_state_store_uses_the_bulk_write_module() -> None:
+    assert find_bulk_write_imports_outside_state_store(load_package_sources()) == []
+
+
+def test_the_bulk_write_module_only_creates_or_replaces_the_version_that_was_read() -> None:
+    assert find_disallowed_bulk_actions(load_package_sources()[BULK_WRITE_SITE]) == []
+
+
+def test_main_creates_exactly_one_state_store_on_its_own_index() -> None:
+    main_source = load_package_sources()[MAIN_PATH]
+
+    assert main_repositories(main_source, STATE_STORE_FACTORY) == EXPECTED_MAIN_STATE_STORES
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "from loreley_crawler.infrastructure.opensearch.bulk_write import write_in_bulk",
+        "from loreley_crawler.infrastructure.opensearch import bulk_write",
+        "import loreley_crawler.infrastructure.opensearch.bulk_write",
+    ],
+)
+def test_another_user_of_the_bulk_write_module_is_found(statement: str) -> None:
+    sources = {"infrastructure/opensearch/a.py": f"{statement}\n"}
+
+    assert find_bulk_write_imports_outside_state_store(sources) == [
+        "infrastructure/opensearch/a.py:1: imports bulk_write"
+    ]
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "{'delete': target}",
+        "{'update': target}",
+        "{'index': {'_id': i}}",
+        "{'index': {'_id': i, 'if_seq_no': 1}}",
+        "{'index': target}",
+    ],
+)
+def test_a_disallowed_bulk_action_is_found(action: str) -> None:
+    assert len(find_disallowed_bulk_actions(f"line = {action}\n")) == 1
+
+
+def test_a_state_store_created_outside_main_is_found() -> None:
+    sources = {"crawl/a.py": "OpenSearchCrawlStateStore(client, 'i')\n"}
+
+    assert find_creations_outside_main(sources) == ["crawl/a.py:1: OpenSearchCrawlStateStore(...)"]
+
+
 # --- 検査器の自己テスト ---
 
 
@@ -506,7 +613,7 @@ def test_conditional_writes_in_the_repository_are_allowed(call: str) -> None:
         "client.delete_by_query(index='i', body={})",
         "client.indices.put_mapping(index='i', body={})",
         "client.indices.create(index='i')",
-        "client.bulk(body=[])",  # `bulk_delete.py` の外
+        "client.bulk(body=[])",  # `bulk_delete.py`・`bulk_write.py` の外
     ],
 )
 def test_unconditional_or_unlisted_writes_in_the_repository_are_found(call: str) -> None:
@@ -514,9 +621,10 @@ def test_unconditional_or_unlisted_writes_in_the_repository_are_found(call: str)
     assert len(find_unconditional_writes(sources)) == 1
 
 
-def test_bulk_is_allowed_only_in_the_bulk_delete_module() -> None:
+def test_bulk_is_allowed_only_in_the_bulk_modules() -> None:
     sources = {
         "infrastructure/opensearch/bulk_delete.py": "client.bulk(body=[])\n",
+        "infrastructure/opensearch/bulk_write.py": "client.bulk(body=[])\n",
         "infrastructure/opensearch/other.py": "client.bulk(body=[])\n",
     }
     assert find_unconditional_writes(sources) == [

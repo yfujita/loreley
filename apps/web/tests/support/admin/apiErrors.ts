@@ -105,7 +105,7 @@ type LockRefusalOptions = {
   lockState: LockState
   /** `details.existing_job`。ジョブ記録がない・読めないときの値(`status`・`job_type` が null)も、ここで作る */
   existingJob: ExistingJob | null
-  /** EP-06(クロール起動)だけ。指定した `force_delete`・`rewrite_mode`(EP-05 には `requested` がない。B 2.7) */
+  /** EP-06(クロール起動)だけ。指定した `force_delete`・`rewrite_mode`・`resume_if_available`(EP-05 には `requested` がない。B 2.7) */
   requested?: RequestedOptions
 }
 
@@ -130,7 +130,11 @@ export function lockInUseResponse(options: LockRefusalOptions): MockResponse {
   })
 }
 
-const REQUESTED: RequestedOptions = { force_delete: true, rewrite_mode: false }
+const REQUESTED: RequestedOptions = {
+  force_delete: true,
+  rewrite_mode: false,
+  resume_if_available: false,
+}
 /** ジョブ記録がない・読めない既存ジョブ(孤児ロック・取得直後)。 */
 const NO_JOB_RECORD = existingJob({
   job_type: null,

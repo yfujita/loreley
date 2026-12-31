@@ -7,6 +7,7 @@
 
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -77,6 +78,7 @@ def make_runner(
     heartbeat_settings: HeartbeatSettings = HEARTBEAT_SETTINGS,
     scan_interval_seconds: float = 5.0,
     heartbeat_type: type[Heartbeat] = Heartbeat,
+    between_jobs: Callable[[Callable[[], bool]], bool] = lambda _is_stop_requested: False,
 ) -> RunnerFixture:
     heartbeats: list[Heartbeat] = []
     waiters: list[ManualWaiter] = []
@@ -114,6 +116,7 @@ def make_runner(
         read_maintenance_flag=env.read_maintenance_flag,
         clock=env.clock,
         retrier=NO_WAIT_RETRIER,
+        between_jobs=between_jobs,
     )
     return RunnerFixture(env, runner, heartbeats, waiters, calls)
 
@@ -1182,3 +1185,98 @@ def test_the_executors_are_called_only_from_the_runner_thread() -> None:
         stop_runner_thread(fixture)
 
     assert thread_names == ["job-runner"]
+
+
+# --- ジョブの合間の仕事(クロール状態の掃除) ---
+
+
+def run_loop_with_between_jobs(
+    env: JobsEnv, between_jobs: Callable[[Callable[[], bool]], bool], events: list[str]
+) -> None:
+    """1 回目の待ちで停止するまで、ループを回す。"""
+    wakeup = StoppingWakeup()
+    env.wakeup = wakeup
+
+    def execute(record: JobRecord, context: JobContext) -> None:
+        events.append(f"run:{record.job_id}")
+        succeed(record, context)
+
+    fixture = make_runner(env, crawl=execute, between_jobs=between_jobs)
+    wakeup.runner = fixture.runner
+    fixture.runner.run_until_stopped()
+
+
+def test_the_work_between_jobs_runs_before_the_first_job_and_after_each_release() -> None:
+    env = make_env()
+    seed_queued(env)
+    events: list[str] = []
+
+    def between_jobs(is_stop_requested: Callable[[], bool]) -> bool:
+        events.append("between:" + ("locked" if env.lock_body() else "released"))
+        return False
+
+    run_loop_with_between_jobs(env, between_jobs, events)
+
+    # 最初は、ジョブのロックが残っていても呼ぶ(実行中のジョブはない)。
+    assert events == ["between:locked", f"run:{JOB_ID}", "between:released"]
+
+
+def test_leftover_work_is_continued_before_the_next_scan() -> None:
+    env = make_env()
+    seed_queued(env, "job-a", "source-a")
+    seed_queued(env, "job-b", "source-b")
+    events: list[str] = []
+    leftovers = [True, True, True, False]
+
+    def between_jobs(is_stop_requested: Callable[[], bool]) -> bool:
+        events.append("between")
+        return leftovers.pop(0) if leftovers else False
+
+    run_loop_with_between_jobs(env, between_jobs, events)
+
+    # やり残しがあっても、待っているジョブは 1 回おきに実行される。
+    assert events == ["between", "run:job-a", "between", "run:job-b", "between"]
+
+
+def test_leftover_work_is_continued_at_the_next_scan_while_idle() -> None:
+    env = make_env()
+    events: list[str] = []
+    leftovers = [True, False]
+
+    def between_jobs(is_stop_requested: Callable[[], bool]) -> bool:
+        events.append(f"between:{is_stop_requested()}")
+        return leftovers.pop(0)
+
+    wakeup = StoppingWakeup()
+    env.wakeup = wakeup
+
+    def request_stop_on_second_wait(timeout_seconds: float) -> bool:
+        wakeup.waits.append(timeout_seconds)
+        if len(wakeup.waits) == 2:
+            fixture.runner.request_stop()
+        return False
+
+    wakeup.wait = request_stop_on_second_wait  # type: ignore[method-assign]
+    fixture = make_runner(env, between_jobs=between_jobs)
+    fixture.runner.run_until_stopped()
+
+    # やり残しがなくなった後は、ジョブがなければ呼ばない。
+    assert events == ["between:False", "between:False"]
+
+
+def test_a_failure_of_the_work_between_jobs_does_not_stop_the_runner(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    env = make_env()
+    seed_queued(env)
+    events: list[str] = []
+
+    def between_jobs(is_stop_requested: Callable[[], bool]) -> bool:
+        raise RuntimeError("secret detail")
+
+    with caplog.at_level(logging.WARNING):
+        run_loop_with_between_jobs(env, between_jobs, events)
+
+    assert env.job_body()["status"] == "succeeded"
+    assert "work between jobs failed: error=RuntimeError" in caplog.text
+    assert "secret detail" not in caplog.text

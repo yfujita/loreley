@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 
 from loreley_crawler.connectors.filesystem import DirEntryLike
+from loreley_crawler.connectors.filesystem import enumeration as filesystem_enumeration
 from loreley_crawler.connectors.interface import (
-    Completed,
+    ConnectorError,
     ConnectorInterrupted,
     EnumerationSkip,
     EnumerationSkipReason,
@@ -29,6 +30,7 @@ from tests.fakes.fake_fs_ops import (
     STAT,
     ScriptedFsOps,
 )
+from tests.fakes.session_stream import Completed, open_stream
 
 ENUMERATION_LOGGER = "loreley_crawler.connectors.filesystem.enumeration"
 
@@ -42,7 +44,7 @@ def denied() -> OSError:
 
 
 def enumerate_all(connector) -> tuple[set[str], list[EnumerationSkip]]:
-    refs, skips, terminal = drain_all(connector.enumerate())
+    refs, skips, terminal = drain_all(open_stream(connector))
     assert terminal == Completed(), terminal
     return {ref.external_id for ref in refs}, skips
 
@@ -153,7 +155,7 @@ def test_the_root_that_cannot_be_read_any_more_fails_instead_of_skipping(
     fs.behavior.before(operation, lose_the_share, key=str(tmp_path / path))
     fs.behavior.inject(operation, denied(), key=str(tmp_path / path))
 
-    _, skips, terminal = drain_all(connector.enumerate())
+    _, skips, terminal = drain_all(open_stream(connector))
 
     assert skips == []
     assert terminal.category is category
@@ -425,7 +427,7 @@ def test_running_out_of_resources_is_raised_without_retry_or_skip(
     fs = ScriptedFsOps()
     connector = create_connector(tmp_path, fs)
     fs.behavior.inject(operation, io_error(code), key=str(tmp_path / path), times=None)
-    stream = connector.enumerate()
+    stream = open_stream(connector)
 
     # 分類しないので、共通処理が `connector_internal_error` にする。
     for _ in range(2):
@@ -451,7 +453,7 @@ def test_an_interruption_is_neither_a_skip_nor_a_failure(
 
     connector = create_connector(tmp_path, fs, interrupt=lambda: bool(interrupted), sleep=cancel)
     fs.behavior.inject(SCANDIR, io_error(), key=str(tmp_path / "docs"), times=None)
-    stream = connector.enumerate()
+    stream = open_stream(connector)
     if not cancel_while_waiting:
         interrupted.append(True)
 
@@ -492,3 +494,53 @@ def test_the_summary_counts_the_skips_and_retries(
     enumerate_all(connector)
 
     assert "directories=2 documents=1 skipped=1 retries=1 " in caplog.text
+
+
+# --- 再試行 ----------------------------------------------------------------------------------
+
+
+def test_a_skip_in_a_retried_directory_is_marked_and_does_not_count(tmp_path: Path) -> None:
+    fs = ScriptedFsOps()
+    for name in ("a", "b", "c"):
+        write_file(tmp_path, f"{name}/file.txt")
+        fs.behavior.inject(
+            SCANDIR, PermissionError(13, "denied"), key=str(tmp_path / name), times=None
+        )
+    connector = create_connector(tmp_path, fs)
+    session = connector.open_enumeration(find_visited=lambda _key: None, resumed=False)
+
+    def skip_of(name: str, *, is_retry: bool) -> tuple[int, bool]:
+        items = session.explore(name, is_retry=is_retry)
+        (skip,) = [item for item in items if isinstance(item, EnumerationSkip)]
+        return skip.consecutive_count, skip.is_retry
+
+    assert skip_of("a", is_retry=True) == (0, True)
+    assert skip_of("b", is_retry=False) == (1, False)
+    assert skip_of("c", is_retry=True) == (1, True)
+
+
+def test_the_source_check_retries_after_the_enumeration_budget_is_used_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(filesystem_enumeration, "_RETRY_BUDGET", 1)
+    write_file(tmp_path, "a/file.txt")
+    fs = ScriptedFsOps()
+    fs.behavior.inject(SCANDIR, OSError(errno.EIO, "io"), key=str(tmp_path / "a"))
+    connector = create_connector(tmp_path, fs)
+    session = connector.open_enumeration(find_visited=lambda _key: None, resumed=False)
+    list(session.explore("a", is_retry=False))  # 総数の 1 回を使う。
+    fs.behavior.inject(SCANDIR, OSError(errno.EIO, "io"), key=str(tmp_path))
+
+    session.ensure_source_available()
+
+
+def test_the_source_check_fails_when_the_root_has_become_empty(tmp_path: Path) -> None:
+    entry = write_file(tmp_path, "file.txt")
+    connector = create_connector(tmp_path)
+    session = connector.open_enumeration(find_visited=lambda _key: None, resumed=False)
+    session.ensure_source_available()
+
+    entry.unlink()
+
+    with pytest.raises(ConnectorError):
+        session.ensure_source_available()

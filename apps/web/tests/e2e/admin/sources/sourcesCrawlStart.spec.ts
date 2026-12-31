@@ -22,7 +22,7 @@ async function chooseForceDelete(page: Page) {
 }
 
 test.describe('DLG-1 クロール起動', () => {
-  test('受付(202): 両方 false を明示して送り、閉じて、スナックバー(ジョブ ID・ジョブを表示)。一覧を再取得する', async ({
+  test('受付(202): 全項目 false を明示して送り、閉じて、スナックバー(ジョブ ID・ジョブを表示)。一覧を再取得する', async ({
     page,
   }) => {
     const api = await openSources(page, {
@@ -48,6 +48,7 @@ test.describe('DLG-1 クロール起動', () => {
     ).toEqual({
       force_delete: false,
       rewrite_mode: false,
+      resume_if_available: false,
     })
     await expect.poll(() => api.callCount('GET /sources')).toBe(2)
     // 二重送信しない
@@ -80,6 +81,7 @@ test.describe('DLG-1 クロール起動', () => {
     expect(api.requests.find((r) => r.path.endsWith('/crawl-jobs'))?.bodyJson).toEqual({
       force_delete: true,
       rewrite_mode: false,
+      resume_if_available: false,
     })
   })
 
@@ -104,7 +106,48 @@ test.describe('DLG-1 クロール起動', () => {
     expect(api.requests.find((r) => r.path.endsWith('/crawl-jobs'))?.bodyJson).toEqual({
       force_delete: false,
       rewrite_mode: true,
+      resume_if_available: false,
     })
+  })
+
+  test('途中から再開: 既定はオフ。オンにしても水準・ボタンは変わらず、確認なしで実行できる。送る本文は resume_if_available=true', async ({
+    page,
+  }) => {
+    const api = await openSources(page, {
+      [CRAWL_JOBS]: jsonResponse(jobAccepted.crawl({ resume_if_available: true }), 202),
+    })
+    await crawlButton(page).click()
+    const dlg = dialog(page, 'dlg-crawl-start')
+    const resume = dlg.getByRole('checkbox', { name: /中断したクロールがあれば途中から再開する/ })
+    await expect(resume).not.toBeChecked()
+
+    await resume.check()
+
+    await expect(dlg.getByTestId('crawl-option-resume').getByRole('checkbox')).toHaveCount(1)
+    await expect(dlg.locator('.confirm-dialog--warning')).toHaveCount(0)
+    await dlg.getByRole('button', { name: 'クロールを起動' }).click()
+
+    await expect(dlg).toBeHidden()
+    expect(api.requests.find((r) => r.path.endsWith('/crawl-jobs'))?.bodyJson).toEqual({
+      force_delete: false,
+      rewrite_mode: false,
+      resume_if_available: true,
+    })
+  })
+
+  test('途中から再開を指定して 409 lock_held: 指定が反映されていない旨に含める', async ({
+    page,
+  }) => {
+    await openSources(page, { [CRAWL_JOBS]: lockRefusals.heldCrawl() })
+    await crawlButton(page).click()
+    const dlg = dialog(page, 'dlg-crawl-start')
+    await dlg.getByRole('checkbox', { name: /中断したクロールがあれば途中から再開する/ }).check()
+
+    await dlg.getByRole('button', { name: 'クロールを起動' }).click()
+
+    await expect(dlg.getByRole('alert')).toContainText(
+      '指定した途中からの再開は反映されていません。',
+    )
   })
 
   test('409 lock_held: 開いたまま、error のアラート(フォーカスが移る)。指定が反映されていない旨・既存ジョブ・「閉じる」', async ({

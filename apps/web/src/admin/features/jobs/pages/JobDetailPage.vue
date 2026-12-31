@@ -178,6 +178,7 @@ function onAction(actionId: string): void {
         :registration="job.registration"
         :source-id="job.source_id"
         :queued="job.status === 'queued'"
+        :resumed="job.resume?.mode === 'resumed'"
       />
       <DeletionCard v-if="hasCrawlResults && deletion !== null" :view="deletion" />
       <LockCard v-if="showLockCard" />

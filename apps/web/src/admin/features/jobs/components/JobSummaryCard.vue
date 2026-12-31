@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// J2「概要」カード(AF-8。jobs 2.4): 種別・起動・起動時の指定(クロールのみ)・受付 / 開始 / 終了・リース期限(実行中・リース切れのとき)。
+// J2「概要」カード(AF-8。jobs 2.4): 種別・起動・起動時の指定と再開(クロールのみ)・受付 / 開始 / 終了・リース期限(実行中・リース切れのとき)。
 // 起動時の指定は、ジョブ記録の受付時の指定(導出。ゲート C 承認済み)。「あり」は枠線タグ、記録がない(null)ときは「記録なし」。
 import { computed } from 'vue'
 
@@ -7,14 +7,18 @@ import type { JobDetailResponse } from '@/admin/api'
 import DetailCard from '@/admin/components/detail-card/DetailCard.vue'
 import KeyValueList, { type KeyValueItem } from '@/admin/components/key-value-list/KeyValueList.vue'
 import { formatLeaseExpiry } from '@/admin/lib/leaseExpiry'
+import { ROUTE_NAMES } from '@/admin/lib/routeNames'
 import TimeText from '@/shared/ui/TimeText.vue'
 
 import { jobTypeLabel, triggerLabel } from '@/admin/features/jobs/models/jobLabels'
+import { resumeView } from '@/admin/features/jobs/models/resumeView'
 
 const props = defineProps<{ job: JobDetailResponse }>()
 
 const isCrawl = computed(() => props.job.job_type === 'crawl')
 const showLeaseExpiry = computed(() => props.job.status === 'running')
+
+const resume = computed(() => resumeView(props.job))
 
 const items = computed<KeyValueItem[]>(() => [
   {
@@ -30,6 +34,7 @@ const items = computed<KeyValueItem[]>(() => [
     emptyLabel: '読み取れません',
   },
   ...(isCrawl.value ? [{ key: 'options', label: '起動時の指定' }] : []),
+  ...(resume.value === null ? [] : [{ key: 'resume', label: '再開' }]),
   { key: 'period', label: '受付 / 開始 / 終了' },
   ...(showLeaseExpiry.value ? [{ key: 'lease', label: 'リース期限' }] : []),
 ])
@@ -74,6 +79,20 @@ const leaseExpiry = computed(() => {
           </template>
         </span>
       </template>
+      <template v-if="resume !== null" #value-resume>
+        <span class="job-summary__resume" data-testid="j2-resume">
+          <span>{{ resume.headline }}</span>
+          <span v-if="resume.resumedFromJobId !== null">
+            再開元:
+            <router-link
+              class="text-id"
+              :to="{ name: ROUTE_NAMES.jobDetail, params: { jobId: resume.resumedFromJobId } }"
+              >{{ resume.resumedFromJobId }}</router-link
+            >
+          </span>
+          <span v-if="resume.detail !== null">{{ resume.detail }}</span>
+        </span>
+      </template>
       <template #value-period>
         <TimeText :value="job.queued_at" /> / <TimeText :value="job.started_at" /> /
         <TimeText :value="job.finished_at" empty-label="まだ終了していません" />
@@ -89,6 +108,11 @@ const leaseExpiry = computed(() => {
 </template>
 
 <style scoped>
+.job-summary__resume {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
 .job-summary__options {
   display: inline-flex;
   flex-wrap: wrap;

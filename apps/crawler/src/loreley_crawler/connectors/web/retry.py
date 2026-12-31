@@ -7,6 +7,7 @@
 列挙だけで使う。
 """
 
+import copy
 import logging
 import random
 import time
@@ -115,6 +116,12 @@ class EnumerationRetrier:
         self._random_source = random_source
         self._now = now
         self.retries_used = 0
+
+    def with_unused_budget(self) -> "EnumerationRetrier":
+        """同じ設定で、総数をまだ使っていないもの。"""
+        retrier = copy.copy(self)
+        retrier.retries_used = 0
+        return retrier
 
     def run[ResponseT: RetryableResponse](
         self, operation: Callable[[], ResponseT], *, display_url: str

@@ -361,7 +361,7 @@ describe('lockRefusals(409 lock_held・lock_in_use の拒否)', () => {
   it('EP-06 の拒否だけが、指定が反映されていないこと(options_applied=false)と requested を持つ', () => {
     expect(details(lockRefusals.heldCrawl())).toMatchObject({
       options_applied: false,
-      requested: { force_delete: true, rewrite_mode: false },
+      requested: { force_delete: true, rewrite_mode: false, resume_if_available: false },
     })
     for (const mock of [lockRefusals.heldDelete(), lockRefusals.releaseInUseRunning()]) {
       expect(details(mock)).not.toHaveProperty('requested')

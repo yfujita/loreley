@@ -10,13 +10,13 @@
 
 ## 1. 概要
 
-- **責務**: データソース(FileSystem と Web サイト)の列挙・取得、Indexer への開始通知・`last-seen`・バッチ登録・終了通知、削除結果の確認(Status API のポーリング)、ジョブとソース単位のロック(リース+ハートビート)の管理、ソース削除ジョブ(arch 8章)、定期起動(Scheduler)、Crawler の HTTP API(Admin API から呼ばれる)の受け口
+- **責務**: データソース(FileSystem と Web サイト)の列挙・取得、Indexer への開始通知・`last-seen`・バッチ登録・終了通知、削除結果の確認(Status API のポーリング)、ジョブとソース単位のロック(リース+ハートビート)の管理、ソース削除ジョブ(arch 8章)、定期起動(Scheduler)、中断したクロールの途中再開(6 章)、Crawler の HTTP API(Admin API から呼ばれる)の受け口
 - **MVP の前提**: 単一ホスト・単一 Crawler・直列実行(Job Runner は 1 スレッドで、ジョブを 1 件ずつ実行する)・認証なし。ソース単位のロック・Job Runner・取り消し要求・起床通知はプロセス内にあり、**複数プロセス・複数 Crawler は対象外**
 - **認証・認可がない**: Crawler の HTTP API(クロール・ソース削除ジョブの起動、ロック解放、設定の登録・更新)は、内部ネットワークにだけ置き、ホストや外部に公開しない(api 3.1)。`deploy/compose/compose.yaml` はホストに公開しない。結合テスト用の `tests/integration/crawler/compose.test.yaml` だけが、ホストのループバック(`127.0.0.1:8001`)に publish する(`deploy/compose/README.md`)
-- **他モジュールとの関係**: Indexer と HTTP で直接通信する(メッセージブローカーなし)。OpenSearch の `loreley-sources`(データソース設定。Crawler だけが書く)と `loreley-jobs`(ジョブ・ロック・スキップ記録・原本サイズ超過記録。Crawler が書く。メンテナンスフラグは**読み取りのみ**)に読み書きする。検索インデックスと `loreley-deletions` は読まない・書かない(Indexer だけが書く)。**索引とマッピングは作らない**(作成は `opensearch-init`。9 章)
+- **他モジュールとの関係**: Indexer と HTTP で直接通信する(メッセージブローカーなし)。OpenSearch の `loreley-sources`(データソース設定。Crawler だけが書く)と `loreley-jobs`(ジョブ・ロック・スキップ記録・原本サイズ超過記録。Crawler が書く。メンテナンスフラグは**読み取りのみ**)に読み書きする。クロールの途中の状態は `loreley-crawl-state` に読み書きする(Crawler だけが使う。6 章の「中断したクロールの再開」)。検索インデックスと `loreley-deletions` は読まない・書かない(Indexer だけが書く)。**索引とマッピングは作らない**(作成は `opensearch-init`。9 章)
 - **削除の判断・実行はしない**: 削除は Indexer の Deletion Manager が行う。Crawler は終了通知(列挙の完了と件数)を送り、結果を確認するだけ
 - **Web サイトの取り込み**: 設定・使い方・既知の制約は 11 章。infra の前提作業(9 章)と結合テスト(8 章)は、別タスクで実施した
-- **現在のステータス**: 単体テストに加え、結合テスト(`tests/integration/crawler`。compose で実 OpenSearch・実 Indexer・実 FileSystem(Docker の bind mount)に接続。2026-11-16 に OpenSearch 3.9.0 で 13 件成功(結果記録の時点)。その後テストを足し、現在は 18 件で、2026-12-27 に全件成功。結果記録は `docs/v0.x/test-results/crawler-integration.md`)を実施した。主要フロー・件数照合・TTL 削除・ソース削除・メンテナンスフラグは実機で確認済み。**権限エラー(`skip` 記録)・10,001 件超・並行時の原子性・`docker stop`・起動時の回復・実 NFS/SMB などは未実施**(8 章)。infra の前提作業(索引定義・compose の `crawler` サービス)は済み(9 章)
+- **現在のステータス**: 単体テストに加え、結合テスト(`tests/integration/crawler`。compose で実 OpenSearch・実 Indexer・実 FileSystem(Docker の bind mount)に接続。2026-11-16 に OpenSearch 3.9.0 で 13 件成功(結果記録の時点)。その後テストを足し、2026-12-31 時点で 51 件で、全件成功。結果記録は `docs/v0.x/test-results/crawler-integration.md`)を実施した。主要フロー・件数照合・TTL 削除・ソース削除・メンテナンスフラグは実機で確認済み。**権限エラー(`skip` 記録)・10,001 件超・並行時の原子性・`docker stop`・起動時の回復・実 NFS/SMB などは未実施**(8 章)。infra の前提作業(索引定義・compose の `crawler` サービス)は済み(9 章)
 
 ## 2. 構成
 
@@ -32,13 +32,14 @@
 | `jobs` | ジョブの記録(`records/`)、ロックとハートビート(`locks/`)、受付・取り消し・ロック解放・起動時の回復・Job Runner |
 | `crawl` | クロールジョブの実行(列挙・`last-seen`・取得・バッチ登録・終了通知・ポーリング、リトライとスキップの判断) |
 | `source_delete` | ソース削除ジョブの実行(arch 8.1 の順 0〜6) |
-| `documents` | Connector の結果を Crawler の規則に合わせる共通処理(識別子の規則、`document_id`、`content_hash`、重複除去) |
+| `documents` | Connector の結果を Crawler の規則に合わせる共通処理(識別子の規則、`document_id`、`content_hash`) |
+| `crawl_state` | クロール状態(途中再開に使う実行・探索対象・文書の状態)の型と、保存先の抽象 `CrawlStateStore` |
 | `connectors` | データソースの列挙・取得(`interface/` に型、`filesystem/` に FileSystem)と、`connector_type` から実装を引くレジストリ |
-| `infrastructure/opensearch` | Store 層の Repository(取得・作成・版条件つきの置き換えと削除・一覧・全件走査・バルク削除) |
+| `infrastructure/opensearch` | Store 層の Repository(取得・作成・版条件つきの置き換えと削除・一覧・全件走査・バルク削除)と、`CrawlStateStore` の OpenSearch 実装 |
 | `infrastructure/indexer_client` | Indexer の HTTP API のクライアント(urllib3) |
 | `common` | 時計・日時・リトライ・ログ・表示用の文字列整形・エラー型(他に依存しない葉) |
 
-依存(許可される import): `api`・`scheduler` → `jobs`・`sources`、`jobs` → `sources`・`opensearch`、`sources` → `opensearch`・`connectors`、`crawl` → `jobs`・`sources`・`documents`・`connectors`・`indexer_client`、`source_delete` → `jobs`・`sources`・`indexer_client`、`documents` → `connectors`。`jobs` は `crawl`・`source_delete` を import しない(実行対象は `main.py` が渡す)。`connectors` は他のモジュールに依存しない。**この規則は `tests/architecture/` が import を AST で検査する**(module の R1〜R7・R10。R7 は「`main` が作る Repository は 3 つ(`loreley-sources` 用・`loreley-jobs` 用・ハートビート専用)」の検査を含む)。
+依存(許可される import): `api`・`scheduler` → `jobs`・`sources`、`jobs` → `sources`・`opensearch`、`sources` → `opensearch`・`connectors`、`crawl` → `jobs`・`sources`・`documents`・`connectors`・`indexer_client`、`source_delete` → `jobs`・`sources`・`indexer_client`、`documents` → `connectors`。あわせて、`crawl`・`source_delete`・`infrastructure.opensearch` → `crawl_state`(`crawl_state` はほかの機能に依存しない)。`jobs` は `crawl`・`source_delete` を import しない(実行対象は `main.py` が渡す)。`connectors` は他のモジュールに依存しない。**この規則は `tests/architecture/` が import を AST で検査する**(module の R1〜R7・R10。R7 は「`main` が作る Repository は 3 つ(`loreley-sources` 用・`loreley-jobs` 用・ハートビート専用)」の検査を含む)。
 
 実行の単位(単一プロセス・4 つ): HTTP ハンドラ(uvicorn。同期ハンドラ)、Job Runner(1 スレッド)、ハートビート(1 スレッド。ロック文書のリース更新)、Scheduler(1 スレッド)。
 
@@ -127,6 +128,7 @@ uv lock --check              # uv.lock が pyproject.toml と一致している�
 | `OS_STORE_REQUEST_TIMEOUT_SECONDS` | `30.0` | Store 層の通常のリクエストのタイムアウト(秒) |
 | `OS_HEARTBEAT_REQUEST_TIMEOUT_SECONDS` | `10.0` | ハートビート専用クライアントのタイムアウト(秒) |
 | `SOURCES_INDEX_NAME` / `JOBS_INDEX_NAME` | `loreley-sources` / `loreley-jobs` | 索引名。2 つは別の名前にする(同じだと起動に失敗する。記録 ID の衝突を防ぐため)。**`JOBS_INDEX_NAME` は、Indexer の `LORELEY_INDEXER_JOBS_INDEX_NAME`・`opensearch-init` の `JOBS_INDEX_NAME` と同じ値にする**(Indexer はロックとメンテナンスフラグをここから読む) |
+| `CRAWL_STATE_INDEX_NAME` | `loreley-crawl-state` | クロール状態の索引名。`SOURCES_INDEX_NAME`・`JOBS_INDEX_NAME` と別の名前にする(同じだと起動に失敗する)。`opensearch-init` の `CRAWL_STATE_INDEX_NAME` と同じ値にする |
 | `SCAN_PAGE_SIZE` / `SCAN_PIT_KEEP_ALIVE_SECONDS` / `SCAN_REQUEST_TIMEOUT_SECONDS` / `BULK_DELETE_BATCH_SIZE` | `1000` / `60` / `60.0` / `1000` | 全件走査(PIT+`search_after`)とバルク削除 |
 
 ### Indexer への要請
@@ -170,6 +172,10 @@ Indexer のリクエストの上限(超えるとリクエスト全体が 400 に
 | `LAST_SEEN_MAX_IDS` | `500` | 1 回の `last-seen` の `document_ids` の件数 |
 | `BATCH_MAX_DOCUMENTS` / `BATCH_MAX_RAW_BYTES` | `20` / `33554432`(32 MiB) | バッチ登録 1 回の文書数・原本の合計バイト数 |
 | `CONSECUTIVE_SKIP_LIMIT` | `20` | 連続スキップでジョブを `failed` にする件数。列挙・取得・登録の 3 つの段階に同じ値を使い、段階ごとに別々に数える。失敗理由は、列挙が `enumeration_failed`、取得・登録が `skip_limit_exceeded` |
+| `CRAWL_RESUME_MAX_AGE_SECONDS` | `604800`(7 日) | 中断したクロールを再開できる期間(状態の最終更新から)。過ぎると最初から始める。1 以上 |
+| `CRAWL_STATE_TARGET_PAGE_SIZE` | `100` | 未処理の探索対象(Web の URL・ファイルシステムのディレクトリ)を 1 回に読む件数(1〜1,000) |
+| `CRAWL_STATE_SETTLE_TARGETS` / `CRAWL_STATE_SETTLE_DOCUMENTS` | `20` / `100` | 調べ終えた対象・処理した文書の結果を、まとめて状態に書く件数(1 以上)。件数に達しなくても、一定の時間(5 秒)や区切りで書く |
+| `CRAWL_STATE_WRITE_BATCH_SIZE` | `500` | 状態の索引に 1 回にまとめて書く件数(1〜1,000) |
 | `INVALID_ID_EXAMPLE_LIMIT` | `20` | 識別子エラーの例として記録する件数 |
 | `FINISH_ID_LIST_WARNING_THRESHOLD` | `8000` | 終了通知の ID 一覧(スキップ・サイズ超過)の合算件数の警告閾値 |
 | `POLLING_INTERVAL_SECONDS` / `POLLING_TIMEOUT_SECONDS` / `POLLING_MAX_CONSECUTIVE_FAILURES` | `5.0` / `1800.0` / `3` | 削除結果(Status)のポーリング |
@@ -187,6 +193,7 @@ Indexer のリクエストの上限(超えるとリクエスト全体が 400 に
 - `HEARTBEAT_STOP_TIMEOUT_SECONDS` ≥ `OS_HEARTBEAT_REQUEST_TIMEOUT_SECONDS` の 2 倍(ちょうど 2 倍は可)
 - 再試行間隔 < 更新間隔 < リース(`HEARTBEAT_*`)
 - `SOURCES_INDEX_NAME` ≠ `JOBS_INDEX_NAME`
+- `CRAWL_STATE_INDEX_NAME` は、上の 2 つのどちらとも異なる
 
 ## 5. API
 
@@ -194,7 +201,7 @@ Indexer のリクエストの上限(超えるとリクエスト全体が 400 に
 
 | API | メソッドとパス | 成功時の応答 |
 | --- | --- | --- |
-| クロール起動 | `POST /sources/{source_id}/crawl-jobs` | 202(受け付けたジョブ)。`force_delete`・`rewrite_mode` を指定できる |
+| クロール起動 | `POST /sources/{source_id}/crawl-jobs` | 202(受け付けたジョブ)。`force_delete`・`rewrite_mode`・`resume_if_available` を指定できる |
 | ソース削除ジョブ起動 | `POST /sources/{source_id}/delete-jobs` | 202(受け付けたジョブ) |
 | 取り消し | `POST /jobs/{job_id}/cancel` | 200(`queued` を取り消した)、202(`running` への取り消し要求を受けた。完了はジョブ記録で確認) |
 | ロック解放 | `DELETE /sources/{source_id}/lock` | 200(ロックがなければ何もしない) |
@@ -206,7 +213,7 @@ Indexer のリクエストの上限(超えるとリクエスト全体が 400 に
 - **`GET /healthz` は、6 つの API に数えない運用上の API**(置くことは確定、パス・応答の形は承認済みの案。上記)。ジョブ・設定・OpenSearch・Indexer の状態を調べず、200 を返すだけ。**起動時の回復が終わるまで、接続自体できない**(HTTP を開くのが回復の後のため。6 章)
 - 設定の取得・一覧、ジョブの状態の取得、メンテナンスフラグの操作、設定レコードだけの削除の API はない(ジョブ状態・削除結果は、Admin API が `loreley-jobs`・`loreley-deletions` を読み取りのみで直接読む設計。api 1章)。**データソース設定の取得・一覧の経路は未決**(CAPI-U-2)。確認の手段は 6 章の curl の例(OpenSearch への直接の読み取り)
 - 取り消しの対象は `crawl` ジョブだけ。`source_delete` ジョブは状態を問わず 409 `job_not_cancellable`(終了済みのジョブは 409 `job_already_finished`、存在しなければ 404 `job_not_found`)。ロック解放は**実行中でない**ロック(リース切れ・孤児ロック)だけで、実行中のジョブのロックは 409 `lock_in_use`(api 4.2・4.3)
-- 定期起動は Scheduler が内部で行い、API ではない。定期起動は `force_delete`・`rewrite_mode` を常に `false` にする
+- 定期起動は Scheduler が内部で行い、API ではない。定期起動は `force_delete`・`rewrite_mode`・`resume_if_available` を常に `false` にする
 - **クロールのジョブの `succeeded` と `partially_succeeded`**: `partially_succeeded` は、識別子エラー(`invalid_external_id`)があるときだけ。列挙・取得・登録のスキップだけなら `succeeded` で、スキップは登録結果の `skipped_count`(取得・登録)と、ジョブの警告 `enumeration_errors_skipped`(列挙)で確認する
 
 ### 最初の一歩: データソースの登録とクロールの起動
@@ -232,7 +239,7 @@ curl -X POST "http://<crawler>/sources" -H 'Content-Type: application/json' -d '
 - `description` は文字列または `null`(文字列以外は 400 の `type`、孤立サロゲートを含むと `format`)。Crawler は長さ・前後の空白を検証・加工せず、そのまま保存する(上限と空白の除去は Admin API)。`PUT /sources/{source_id}` は全置換なので、省略すると `null` で上書きされる。同じ内容かの判定(再送の 200・不一致の 409、更新の変更なし)にも含める。Indexer への開始通知には含めない。
 - 登録に成功すると 201(`status: active`)。同じ内容の再送は 200。例のリクエストは、`file_system` の Connector を組み込んだ API を単体テストの fake 上で動かして、201 になることを確認した。
 - **定期起動を有効にする**: `schedule_cron` に、標準の 5 項目の cron 式(分 時 日 月 曜日。例の `0 3 * * *` は毎日 03:00)を指定する(登録または `PUT /sources/{source_id}` の全置換で)。秒つきの 6 項目や `@daily` などの別名は受け付けず、400(`invalid_request`。`details.errors` の `schedule_cron` が、不正な式なら `format`、文字列でなければ `type`)になる。時刻は `LORELEY_CRAWLER_TIMEZONE`(未設定は UTC。全ソース共通)の暦で解釈する。式の解釈は cronsim に任せるので、英語名(`MON`・`JAN`)や `L` などの拡張も通る。夏時間のあるタイムゾーンでの存在しない・2 回ある時刻の扱いも cronsim に従う(運用は UTC・`Asia/Tokyo` の想定)。Scheduler は、前回の判定時刻(プロセスの起動時刻から始まり、判定のたびに進む)より後で最初に式に合う時刻が現在以前なら、1 回だけ起動する。**Crawler が動いていない間(停止・再起動・起動時の回復)に過ぎた時刻は起動しない**。ロック保持中・メンテナンス中などで見送った時刻も取り返さない。直前の手動クロールや設定の更新時刻は判定に使わない
-- **クロールの手動起動**: `curl -X POST "http://<crawler>/sources/docs-share/crawl-jobs"`(ボディは省略可。`{"force_delete": false, "rewrite_mode": false}` と同じ)。202 のとき、本文に受け付けたジョブ(`job_id`)が返る。進捗・結果は `loreley-jobs` のジョブ記録で確認する(Admin API が読む)。
+- **クロールの手動起動**: `curl -X POST "http://<crawler>/sources/docs-share/crawl-jobs"`(ボディは省略可。`{"force_delete": false, "rewrite_mode": false, "resume_if_available": false}` と同じ。途中で止まったクロールの続きは `{"resume_if_available": true}`。6 章の「中断したクロールの再開」)。202 のとき、本文に受け付けたジョブ(`job_id`)が返る。進捗・結果は `loreley-jobs` のジョブ記録で確認する(Admin API が読む)。
 
 ## 6. 運用
 
@@ -247,11 +254,65 @@ curl -X POST "http://<crawler>/sources" -H 'Content-Type: application/json' -d '
 
 **以下の挙動は設計書の承認済みの案**(CM-U-4。2026-11-16 に案どおり承認)。停止は SIGTERM(`docker stop`)で、uvicorn が受け付けを止め、続けて Scheduler・Job Runner に停止を要求して終了を待つ(各最大 5 秒)。
 
-- **実行中のジョブの完了は待たず、最終状態の記録・ロックの解放といった終了処理もしない**(CM-U-4)。ジョブは `running` のまま、ロックも残り、**次回の起動時の回復が `failed`(`crawler_restart`)にしてロックを削除する**。これは承認済みの案(CM-U-4)のとおりで、データの安全性は変わらない(削除は Indexer の期限方式で、遅れるだけ)。再実行は管理者が改めてクロールを起動する
+- **実行中のジョブの完了は待たず、最終状態の記録・ロックの解放といった終了処理もしない**(CM-U-4)。ジョブは `running` のまま、ロックも残り、**次回の起動時の回復が `failed`(`crawler_restart`)にしてロックを削除する**。これは承認済みの案(CM-U-4)のとおりで、データの安全性は変わらない(削除は Indexer の期限方式で、遅れるだけ)。再実行は管理者が改めてクロールを起動する(`resume_if_available=true` なら、途中から再開する)
 - OpenSearch・Indexer の接続は閉じない(閉じると、実行中のジョブが途中で失敗の記録を試み、「終了処理をしない」方針とずれる。プロセスの終了に任せる)
 - プロセスの終了コードは 0(uvicorn が再送した SIGTERM を受け流して正常に戻る)。**PID 1 の Linux コンテナでも終了コード 0**(fake のバックエンド・実 uvicorn で確認済み)。停止処理が走ったかは、ログ `the crawler stopped` で確認できる
 
 **停止の時間予算と `stop_grace_period`**: 停止にかかる最大の時間は、uvicorn の graceful shutdown(最大 10 秒。接続が残っているとき)+ Scheduler の停止の待ち(最大 5 秒。Scheduler のリトライの待ち最大約 3 秒を含む)+ Job Runner の停止の待ち(最大 5 秒)で、足して **最悪約 20 秒**。Docker の既定の停止猶予(10 秒)を超えうる。さらに、処理中の HTTP ハンドラ(Store 層のリトライで最大約 90 秒)があると、終了はそれだけ遅れる。uvicorn の graceful shutdown の 10 秒と、join の 5 秒は、環境変数ではなく `main.py` の固定値(仮値)で、`HEARTBEAT_STOP_TIMEOUT_SECONDS`(ロックの解放のためにハートビートの停止を待つ上限)とは別。**compose の `stop_grace_period`(`docker run` なら `--stop-timeout`)は 30 秒以上にする**(`deploy/compose` で 30s を設定済み。実行中のジョブがある状態での `docker stop` の所要時間は未実施。8 章)。猶予を超えて SIGKILL されても、ジョブは次回の回復で `failed(crawler_restart)` になるので、安全性は変わらない。
+
+### 中断したクロールの再開
+
+Crawler は、クロールの途中の状態(探索の対象と、文書の処理状態)を `loreley-crawl-state` に保存する。停止・異常終了・取り消し・障害で止まったクロールは、次の手動起動で続きから実行できる。設計の正本は `docs/v0.x/system-design/crawler/crawl-state-v0.1.md`(以下 crawl-state)。
+
+**使い方**: Admin View のデータソースの「クロール起動」で「中断したクロールがあれば途中から再開する」を選ぶ。API は `resume_if_available=true`(省略時は `false`)。
+
+```sh
+curl -X POST "http://<crawler>/sources/docs-share/crawl-jobs" \
+  -H 'Content-Type: application/json' -d '{"resume_if_available": true}'
+```
+
+- 再開は**新しいジョブ**になる。202 は、再開できることを意味しない。再開するかはジョブの実行開始時に決まり、結果はジョブ記録の `resume`(`mode`・`new_run_reason`・再開元・引き継いだ件数。Admin View のジョブ詳細の「再開」)で確認する
+- 処理済みの文書は、取得し直さずに `last-seen` を送り直す(中断が `ttl` より長くても、期限切れとして削除されないようにするため)。`ttl`・`ratio_threshold`・`min_delete_count` は再開時点の設定を使う
+- 前回スキップした対象・文書は、もう一度処理する
+- 文書が多いと、再開の直後は `last-seen` の送り直しが続き、進んでいないように見える(10,000 件ごとにログに件数が出る)
+- 停止の直前に処理した分は、もう一度取得・登録する(Web では対象サイトへの要求が少し増える。再開したジョブの作成・更新の件数は、その分だけ少なく出ることがある)
+
+**再開できないとき**は、拒否せず**最初から**クロールする。理由は `resume.new_run_reason` に残る。
+
+| `new_run_reason` | いつ |
+| --- | --- |
+| `no_saved_state` | 中断したクロールがない(直前のクロールが完了した場合を含む) |
+| `source_config_changed` | `connector_type` か `connector_config` が、中断したクロールと違う |
+| `options_changed` | `force_delete` か `rewrite_mode` が違う |
+| `expired` | 再開できる期間(`CRAWL_RESUME_MAX_AGE_SECONDS`)を過ぎた |
+| `crawler_changed` | Crawler の更新で状態の形式・規則が変わった、または `MAX_RAW_BYTES` が違う |
+| `previous_run_not_resumable` | 前回が、再開しても同じになる失敗(識別子の衝突・文書数の上限の超過・`document_id` の不一致)か、保存した状態の欠落を検出した |
+
+**中断した状態は、次のときに破棄される**(置き換えられる)。続きから実行したいときは、ほかの起動より先に、中断したクロールと同じ設定・起動オプションで、再開を指定して手動で起動する。
+
+- **定期起動**(常に最初からクロールする)
+- 再開を指定しない手動起動。Admin View のジョブの「再実行」も、最初から実行する
+- 再開を指定しても、最初からになった起動(設定や起動オプションの違いなど。上の表の `no_saved_state` 以外の理由)
+- ソースの削除
+- 再開できる期間を過ぎたとき
+
+**再開したジョブが失敗するとき**: 再開では、取得元に届くことを確かめる。Web は起点の URL を要求し(通常の列挙の起点と同じ判定)、ファイルシステムは `root` が読めて空でないことを確かめる。
+
+- 確かめるのは、開始時、前回スキップした分のやり直しが取得・登録の成功を挟まず `CONSECUTIVE_SKIP_LIMIT` 件失敗するたび、終了通知の前(スキップがあるとき)
+- 届かなければ `failed`(`enumeration_failed`)になり、何も削除しない。中断した状態は残るので、取得元が戻ってから、もう一度再開できる
+- Web では、確かめるたびに起点の数だけ対象サイトへの要求が増える(`max_pages` には数えない)
+
+**残る限界**。当てはまりそうなときは、再開を指定せず新規で起動する。
+
+- **取得元の一部だけの停止は検知できない**(`force_delete` を指定した再開は、調べられないページ・ディレクトリが残ると `enumeration_failed` で失敗し、何も削除しない。直らない場合は、再開せずに起動する): 起点は応答するのに配下の一部が止まっていると、前回スキップした分のやり直しの失敗は連続スキップの上限に数えないので、そのまま完了しうる。同じ理由で、連続スキップの上限で失敗したクロールも、再開を重ねると先へ進み、最後は完了しうる。スキップした文書は削除されないが、スキップしたページ・ディレクトリの先の、まだ見つけていない文書は守られない(削除の割合・最小件数のしきい値だけが止める。crawl-state 5.6)
+- **再開したクロールは、1 つの時点の写しではない**(crawl-state 7.1): 調べ終えた対象への追加と、登録済みの文書の更新・削除は、次の新規クロールで反映される。中断中に削除された登録済みの文書は、次の新規クロールの後、`ttl` が過ぎるまで検索に残る。Web の robots.txt の変更は、再開後に調べる分にだけ効く。名前の文字の正規化だけを変える改名(NFD → NFC など)があると、`external_id_collision` で失敗しうる(何も削除しない)
+- **ファイル共有の `root` の先を、別の共有に替えても検知しない**(空でなければ)。前の共有の登録済みの文書が残る
+- `max_pages` で打ち切る Web のクロールは、中断すると対象になる URL が変わりうる
+- **状態の索引 `loreley-crawl-state` の破損**: 一部の記録だけが失われると、検出できない場合がある(crawl-state 6.4)。破損が疑われるときは再開しない
+
+中断中に取得元が変わっても、再開したクロールは範囲と `root` の外を読まない。ファイルシステムは、走査と取得の直前に実パスを確認する。`follow_symlinks=false` では、途中がディレクトリへのリンクに替わった対象は読まず、スキップ(ファイルは `fetch_not_found`)になる。`true` でも、`root` の外を指すものは読まない。
+
+状態の索引は `opensearch-init` が作る(`dynamic: strict`。自動作成はしない)。**更新した環境では、`opensearch-init` を再実行する**(`docker compose up -d` で実行される)。完了したクロール・置き換えられた実行・期限切れの状態は、Job Runner がジョブの合間に消す。再開の判定と引き継いだ件数は、INFO ログ(`crawl mode: ...`・`inherited from the interrupted crawl: ...`)にも出る。
 
 ### メンテナンスフラグ(運用者の手動手順)
 
@@ -379,7 +440,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 ## 8. fake だけでは検証できないこと(結合テストの結果と持ち越し)
 
-**単体テストは fake・スタブ・一時ディレクトリで通っているが、次は実 OpenSearch・実 Indexer・実機のファイルシステム・実コンテナでしか確認できない。** 結合テスト(`tests/integration/crawler`。compose で OpenSearch・Indexer・Crawler を起動して行う。arch 12 章)を 2026-11-16 に OpenSearch 3.9.0 で実施し(13 件成功。その後テストを足し、現在は 18 件で、2026-12-27 に全件成功。手順は `tests/integration/crawler/README.md`、結果は `docs/v0.x/test-results/crawler-integration.md`)、確認できた項目と、**未確認・未実施のまま残る項目**を分けて示す(項目別の判定の正本は結果記録の 4.3。同じ項目には同じ語を使う)。
+**単体テストは fake・スタブ・一時ディレクトリで通っているが、次は実 OpenSearch・実 Indexer・実機のファイルシステム・実コンテナでしか確認できない。** 結合テスト(`tests/integration/crawler`。compose で OpenSearch・Indexer・Crawler を起動して行う。arch 12 章)を 2026-11-16 に OpenSearch 3.9.0 で実施し(13 件成功。その後テストを足し、2026-12-31 時点で 51 件で、全件成功。手順は `tests/integration/crawler/README.md`、結果は `docs/v0.x/test-results/crawler-integration.md`)、確認できた項目と、**未確認・未実施のまま残る項目**を分けて示す(項目別の判定の正本は結果記録の 4.3。同じ項目には同じ語を使う)。
 
 **用語**: 未実施=テストを作っていない / 未確認=実機で見ていない(「一部確認」の項目の、見ていない部分にも使う)。
 
@@ -409,7 +470,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 - **実 OpenSearch・実 Indexer に接続し、実行中のジョブがある状態での `docker stop`**: 猶予(`stop_grace_period`)を超えて SIGKILL されたときの挙動: **未実施**。所要時間は実測した(2026-12。10,000 件のクロール中の `docker stop` が約 6 秒で終了コード 0。1 台の開発用 Mac)。PID 1 の Linux コンテナでの SIGTERM は、fake のバックエンド・実 uvicorn で終了コード 0 を確認済み(6 章)
 - **`/healthz` が `healthy` になること**: **確認**。実 OpenSearch・実 Indexer に接続して回復が終わり、`HEALTHCHECK` が `healthy` になった(compose で `interval` と `start_period` だけ上書きしても、イメージの `test` は保持される)
-- 起動時の回復(`running` → `failed(crawler_restart)`、孤児ロックの削除)、ロック解放 API・取り消し API、定期起動(Scheduler)、10,001 件超の走査: 結合テストの対象外で**未実施**
+- 起動時の回復のうち孤児ロックの削除、ロック解放 API・取り消し API、定期起動(Scheduler)、10,001 件超の走査: 結合テストの対象外で**未実施**(`running` → `failed(crawler_restart)` は、途中再開の結合テストの `SIGKILL` で確かめる)
 
 ## 9. 前提作業(別タスクで実施)
 
@@ -422,7 +483,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 | **既存の環境への反映** | **対応済み**(`loreley-jobs`・`loreley-sources`)。`init-indices.sh` は索引を作り直さないが、`loreley-jobs` と `loreley-sources` には `extend_mapping`(`PUT _mapping`)で、スキーマファイルにあって索引にない項目を足す。既存環境では、更新後に `opensearch-init` を再実行する。**再実行しないと、`loreley-sources`(`dynamic: strict`)に `description`・`registration_id` が無いため、登録(と説明つきの更新)が 500 になる**(OpenSearch の 400 拒否からの導出。Crawler が 500 を返すことまでは実機で確認していない)。`extend_mapping` の実機確認は済み(`tests/integration/crawler/test_01_startup.py` の新規テスト。旧定義の strict の `loreley-sources` が説明つきの書き込みを 400 で拒否し、`init-indices.sh` の再実行で `description` が `text`・`index: false` で足され、strict のまま、説明つきの書き込みが 201 で通る。2026-12-02) |
 | **compose の `crawler` サービス** | **済み**。`deploy/compose/compose.yaml`: イメージの `HEALTHCHECK`(`start-period` 180 秒)を継承、`stop_grace_period: 30s`、検索対象ディレクトリの `:ro` マウント(`CRAWLER_DOCUMENTS_DIR`)、Indexer の上限 6 項目を Indexer と Crawler に同じ変数で受け渡し(4 章)、`JOBS_INDEX_NAME` を Indexer・`opensearch-init`・Crawler で同値、ループバックのみ publish。実行中のジョブがある状態での `docker stop` は未実施(8 章) |
 | **OpenSearch の `action.auto_create_index` の無効化の判断** | **未対応のまま**。OpenSearch 3.9.0 は、存在しない索引への書き込みで索引を自動作成する(実機の使い捨て確認)。Crawler は索引を作らない前提のため、`opensearch-init` が作る前に Crawler が書くと、意図しないマッピングで索引ができうる(compose では `opensearch-init` の完了を待つので、通常は起きない)。無効化するかは infra 側の判断 |
-| **結合テスト**(8 章) | **済み**(`tests/integration/crawler`。18 件。2026-12-27 に全件成功)。未確認の項目は 8 章 |
+| **結合テスト**(8 章) | **済み**(`tests/integration/crawler`。51 件。2026-12-31 に全件成功)。未確認の項目は 8 章 |
 | メンテナンスフラグの書き込み手段の確定(arch U-24) | **未決のまま**。現状は 6 章の手動手順(承認済みの案) |
 
 拡張前の `jobs.json`(4 項目だけ)や、`loreley-sources` の索引がない状態で Crawler を動かしたときの挙動は、実機では確認していない(拡張後の定義で結合テストを行ったため)。
@@ -577,7 +638,9 @@ rm ~/loreley-cookies.txt
 
 **取り込みと削除**
 
-- 列挙で見つけた URL の保持に上限はなく、メモリは見つけた範囲内の URL の異なり数に比例する。目安は、1 ページあたり新しいリンクが 50 件のサイトで、`max_pages` 10,000 なら約 125 MB、100,000 なら約 1.25 GB(推測。1 URL あたり約 250 バイトで、URL が長いと増える。1 ページのリンクの数に上限はないので、さらに増えうる)。メモリを使い切るとプロセスが止まり、ジョブは次の起動時の回復で `failed`(`crawler_restart`)になる(何も削除しない)。リンクの多いサイトでは、`max_pages` を必要以上に大きくしない
+- 発見した URL と文書の状態は、状態の索引 `loreley-crawl-state`(OpenSearch)に保存し、Crawler のメモリには上限つきの列とキャッシュだけを置く。見つけた URL が増えても、ピーク RSS は比例して増えない(合成サイトの計測で、発見 1 万 URL で約 77 MiB、30 万 URL で約 91 MiB。`docs/v0.x/test-results/crawler-performance.md`)
+  - 件数に比例してメモリに残るのは、終了通知に載せるスキップ・原本サイズ超過の文書の ID と、(ファイルシステムの)1 ディレクトリ内の一覧。Web は、1 ページのリンクの一覧がそのページのリンクの数に比例する(数に上限はない)
+  - 状態の索引は、見つけた URL の数に比例して大きくなり、完了の後の掃除で消える(計測では 30 万 URL で最大約 84 MiB。URL が長いと増える)
 - 次の場合は、ページ(と、そこからしかたどれないページ)が静かに列挙から外れ、TTL の後に削除されうる
   - 起点以外のページが 400・405・406・414・451 などの 4xx を一時的に返す(WAF など)
   - 起点以外のページの転送先が robots.txt で拒否されている(ジョブは失敗にしない)

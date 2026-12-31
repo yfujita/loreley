@@ -76,6 +76,7 @@ export type {
   ReleaseLockResponse,
   RequestedOptions,
   RerunBlockedReason,
+  Resume,
   Role,
   SetUserPasswordBody,
   ShardEntry,

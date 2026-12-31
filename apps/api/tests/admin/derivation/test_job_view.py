@@ -13,11 +13,14 @@ from loreley_api.admin.base.codes import (
 )
 from loreley_api.admin.derivation.job_view import (
     JobBriefView,
+    ResumeView,
     derive_phase,
     existence_of,
     read_failure_detail,
     read_job_brief,
     read_registration,
+    read_resume,
+    read_resume_if_available,
     read_warnings,
 )
 
@@ -250,3 +253,95 @@ def test_existence_is_decided_by_the_set_of_ids_found_in_the_search_index(
     document_id: str | None, existing_ids: frozenset[str] | None, expected: DocumentExistence
 ) -> None:
     assert existence_of(document_id, existing_ids) is expected
+
+
+# --- 再開の指定と結果(B 5.2) ---
+
+RESUME = {
+    "run_id": "job-1",
+    "mode": "resumed",
+    "new_run_reason": None,
+    "resumed_from_job_id": "job-2",
+    "attempt": 3,
+    "inherited_registered_count": 41230,
+    "inherited_pending_document_count": 412,
+    "inherited_pending_target_count": 0,
+}
+
+
+def test_the_resume_result_is_read_as_stored() -> None:
+    resume = read_resume({"resume": RESUME}, JobType.CRAWL)
+
+    assert resume == ResumeView(**RESUME)
+
+
+def test_an_unknown_mode_and_reason_are_passed_through() -> None:
+    record = {"resume": {**RESUME, "mode": "partial", "new_run_reason": "brand_new"}}
+
+    resume = read_resume(record, JobType.CRAWL)
+
+    assert resume is not None
+    assert (resume.mode, resume.new_run_reason) == ("partial", "brand_new")
+
+
+@pytest.mark.parametrize("name", ["run_id", "mode", "attempt"])
+@pytest.mark.parametrize("value", [..., None, True, 1.5])
+def test_the_resume_result_is_none_when_a_required_item_is_unreadable(
+    name: str, value: object
+) -> None:
+    broken = {key: item for key, item in {**RESUME, name: value}.items() if item is not ...}
+
+    assert read_resume({"resume": broken}, JobType.CRAWL) is None
+
+
+def test_the_other_resume_items_are_none_item_by_item() -> None:
+    record = {
+        "resume": {
+            "run_id": "job-1",
+            "mode": "new",
+            "attempt": 1,
+            "new_run_reason": 5,
+            "inherited_registered_count": "12",
+            "inherited_pending_document_count": True,
+        }
+    }
+
+    assert read_resume(record, JobType.CRAWL) == ResumeView(
+        run_id="job-1",
+        mode="new",
+        new_run_reason=None,
+        resumed_from_job_id=None,
+        attempt=1,
+        inherited_registered_count=None,
+        inherited_pending_document_count=None,
+        inherited_pending_target_count=None,
+    )
+
+
+@pytest.mark.parametrize("record", [{}, {"resume": None}, {"resume": "text"}])
+def test_the_resume_result_is_none_for_an_old_or_unreadable_record(
+    record: dict[str, object],
+) -> None:
+    assert read_resume(record, JobType.CRAWL) is None
+
+
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        ({"resume_if_available": True}, True),
+        ({"resume_if_available": False}, False),
+        ({"resume_if_available": "true"}, None),
+        ({}, None),
+    ],
+)
+def test_the_resume_option_of_a_job_record(
+    record: dict[str, object], expected: bool | None
+) -> None:
+    assert read_resume_if_available(record, JobType.CRAWL) is expected
+
+
+def test_a_source_delete_job_has_neither_the_resume_option_nor_the_result() -> None:
+    record = {"resume_if_available": False, "resume": RESUME}
+
+    assert read_resume_if_available(record, JobType.SOURCE_DELETE) is None
+    assert read_resume(record, JobType.SOURCE_DELETE) is None

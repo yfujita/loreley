@@ -31,6 +31,7 @@ PLANNED_PACKAGES = [
     "jobs/records",
     "jobs/locks",
     "crawl",
+    "crawl_state",
     "source_delete",
     "documents",
     "connectors",
@@ -151,15 +152,17 @@ def test_the_allowed_table_is_exactly_the_reviewed_one() -> None:
             "documents",
             "connectors",
             "connectors.interface",
+            "crawl_state",
             "infrastructure.indexer_client",
         },
-        "source_delete": {"jobs", "sources", "infrastructure.indexer_client"},
+        "source_delete": {"jobs", "sources", "crawl_state", "infrastructure.indexer_client"},
+        "crawl_state": set(),
         "documents": {"connectors.interface"},
         "connectors": {"connectors.filesystem", "connectors.web", "connectors.interface"},
         "connectors.filesystem": {"connectors.interface"},
         "connectors.web": {"connectors.interface"},
         "connectors.interface": set(),
-        "infrastructure.opensearch": set(),
+        "infrastructure.opensearch": {"crawl_state"},
         "infrastructure.indexer_client": set(),
         "main": {
             "config",
@@ -170,6 +173,7 @@ def test_the_allowed_table_is_exactly_the_reviewed_one() -> None:
             "jobs.records",
             "jobs.locks",
             "crawl",
+            "crawl_state",
             "source_delete",
             "documents",
             "connectors",
@@ -620,6 +624,40 @@ def test_api_and_scheduler_must_not_import_the_executors_connectors_or_infrastru
 ) -> None:
     [violation] = violations_of({path: f"from loreley_crawler.{forbidden} import x"})
     assert f"must not import {forbidden}" in violation
+
+
+# --- クロール状態の抽象(`crawl_state`。module v0.12) ---
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["crawl/a.py", "source_delete/a.py", "infrastructure/opensearch/a.py", "main.py"],
+)
+def test_the_users_and_the_implementation_of_the_state_store_may_import_it(path: str) -> None:
+    assert violations_of({path: "from loreley_crawler.crawl_state import CrawlStateStore"}) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "api/a.py",
+        "scheduler/a.py",
+        "jobs/a.py",
+        "documents/a.py",
+        "connectors/web/a.py",
+        "connectors/interface/a.py",
+        "infrastructure/indexer_client/a.py",
+    ],
+)
+def test_other_modules_must_not_import_the_state_store(path: str) -> None:
+    [violation] = violations_of({path: "from loreley_crawler.crawl_state import CrawlStateStore"})
+    assert "must not import crawl_state" in violation
+
+
+@pytest.mark.parametrize("target", ["crawl", "jobs", "infrastructure.opensearch"])
+def test_the_state_store_abstraction_depends_only_on_common(target: str) -> None:
+    [violation] = violations_of({"crawl_state/a.py": f"import loreley_crawler.{target}"})
+    assert violation.startswith(f"crawl_state/a.py: crawl_state must not import {target}")
 
 
 # --- R5: connectors の内部と infrastructure どうし ---

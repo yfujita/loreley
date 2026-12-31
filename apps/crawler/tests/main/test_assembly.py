@@ -11,12 +11,13 @@ import pytest
 
 from loreley_crawler import main as main_module
 from loreley_crawler.common.errors import StoreUnavailableError
-from loreley_crawler.crawl import CrawlExecutor
+from loreley_crawler.crawl import CrawlExecutor, CrawlStateCleaner
 from loreley_crawler.jobs import JobType
 from loreley_crawler.jobs.locks import LockStore
 from loreley_crawler.jobs.locks.lock_document import new_lock_fields
 from loreley_crawler.source_delete import SourceDeleteExecutor
 from tests.fakes.clock import DEFAULT_NOW, FixedClock
+from tests.fakes.crawl_state_store import MemoryCrawlStateStore
 from tests.fakes.in_memory_repository import InMemoryRepository
 from tests.main.support import Fakes, make_components, make_config, started_threads
 
@@ -101,6 +102,20 @@ def test_the_jobs_settings_with_the_owner_reach_the_recovery_and_the_runner() ->
     assert components.runner._owner == "crawler-77"
 
 
+def test_the_job_runner_cleans_up_the_crawl_state_with_the_configured_settings() -> None:
+    config = make_config(crawl_resume_max_age_seconds=3_600, bulk_delete_batch_size=50)
+    fakes = Fakes()
+
+    components, _ = make_components(fakes, config=config)
+
+    cleaner: Any = components.runner._between_jobs
+    assert isinstance(cleaner, CrawlStateCleaner)
+    assert cleaner._store is fakes.crawl_state
+    assert (cleaner._max_age, cleaner._delete_batch_size) == (timedelta(hours=1), 50)
+    delete_dependencies = components.runner._executors[JobType.SOURCE_DELETE]._dependencies
+    assert delete_dependencies.crawl_state_store is fakes.crawl_state
+
+
 # --- ハートビートは専用の Repository ---
 
 
@@ -170,6 +185,28 @@ def test_create_backends_makes_exactly_three_repositories_on_two_clients(
     assert backends.sources_repository is not backends.jobs_repository
     assert backends.heartbeat_jobs_repository is not backends.jobs_repository
     assert backends.indexer_client is not None
+
+
+def test_create_backends_makes_the_state_store_on_the_store_client_and_its_own_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = make_config(crawl_state_index_name="c-index", crawl_state_write_batch_size=7)
+    created: list[tuple[str, str, int, Any]] = []
+    store_client, heartbeat_client = FakeClient("store"), FakeClient("heartbeat")
+
+    def create_state_store(
+        client: FakeClient, index_name: str, *, write_batch_size: int, settings: Any
+    ) -> MemoryCrawlStateStore:
+        created.append((client.name, index_name, write_batch_size, settings))
+        return MemoryCrawlStateStore()
+
+    monkeypatch.setattr(main_module, "create_store_client", lambda c: store_client)
+    monkeypatch.setattr(main_module, "create_heartbeat_client", lambda c: heartbeat_client)
+    monkeypatch.setattr(main_module, "OpenSearchCrawlStateStore", create_state_store)
+
+    main_module.create_backends(config)
+
+    assert created == [("store", "c-index", 7, config.repository)]
 
 
 def test_each_client_is_created_from_its_own_timeout_setting(

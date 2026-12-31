@@ -49,7 +49,10 @@ def build_router(dependencies: ApiDependencies) -> APIRouter:
         check_source_id_path(source_id)
         options = parse_crawl_options(raw_body)
         result = deps.job_admission.accept_manual_crawl(
-            source_id, force_delete=options.force_delete, rewrite_mode=options.rewrite_mode
+            source_id,
+            force_delete=options.force_delete,
+            rewrite_mode=options.rewrite_mode,
+            resume_if_available=options.resume_if_available,
         )
         return responses.admission_response(result)
 

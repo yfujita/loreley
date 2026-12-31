@@ -61,7 +61,12 @@ def test_calls_at_debug_log_no_id_connector_config_or_crawler_message() -> None:
         results = [
             client.register_source(SENTINEL_SOURCE_ID, "file_system", SETTINGS),
             client.update_source(SENTINEL_SOURCE_ID, SETTINGS),
-            client.start_crawl(SENTINEL_SOURCE_ID, force_delete=False, rewrite_mode=False),
+            client.start_crawl(
+                SENTINEL_SOURCE_ID,
+                force_delete=False,
+                rewrite_mode=False,
+                resume_if_available=False,
+            ),
             client.cancel_job(SENTINEL_JOB_ID),
             refused.release_lock(SENTINEL_SOURCE_ID),
         ]

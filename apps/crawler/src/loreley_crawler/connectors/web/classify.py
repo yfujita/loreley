@@ -11,6 +11,7 @@
 列挙の一時的な失敗は、`EnumerationRetrier` を尽くした後のものを渡すこと。
 """
 
+import json
 from dataclasses import dataclass
 from enum import Enum, auto
 
@@ -96,6 +97,15 @@ class PageFailure:
 
     def message_for(self, url: str) -> str:
         return _describe(self.phrase, url, self.details)
+
+    def to_text(self) -> str:
+        """`VisitedTarget.failure` に保存する形(ASCII の JSON)。"""
+        return json.dumps([self.reason.value, self.phrase, list(self.details)])
+
+    @classmethod
+    def from_text(cls, text: str) -> "PageFailure":
+        reason, phrase, details = json.loads(text)
+        return cls(EnumerationSkipReason(reason), phrase, tuple(details))
 
 
 class PageSkipped(Exception):

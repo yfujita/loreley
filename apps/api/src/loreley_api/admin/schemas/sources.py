@@ -122,10 +122,11 @@ class RegisterSourceBody(UpdateSourceBody):
 
 
 class StartCrawlBody(RequestModel):
-    """EP-06 の本文。本文なし・`{}` は、どちらも既定の `false`(B 4.1)。"""
+    """EP-06 の本文。本文なし・`{}` は、どちらも全項目が既定の `false`(B 4.1)。"""
 
     force_delete: bool = False
     rewrite_mode: bool = False
+    resume_if_available: bool = False
 
 
 class ReleaseLockResponse(ResponseModel):

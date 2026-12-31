@@ -70,7 +70,7 @@ def test_a_cleanup_scan_also_sorts_by_document_id_within_one_record_type() -> No
         NO_WAIT_RETRIER,
         source_id="docs",
         record_type=SKIP,
-        should_delete=lambda _: True,
+        select_deletable=lambda document_ids: document_ids,
     )
 
     assert len(repository.scans) == 1
@@ -135,7 +135,7 @@ def test_cleanup_deletes_only_the_records_the_caller_selects_by_document_id() ->
         NO_WAIT_RETRIER,
         source_id="docs",
         record_type=SKIP,
-        should_delete=lambda document_id: document_id in {"d1", "d3"},
+        select_deletable=lambda document_ids: {"d1", "d3"} & set(document_ids),
     )
 
     assert deleted == 2
@@ -158,7 +158,7 @@ def test_cleanup_leaves_a_record_whose_document_id_cannot_be_read() -> None:
         NO_WAIT_RETRIER,
         source_id="docs",
         record_type=SKIP,
-        should_delete=lambda _: True,
+        select_deletable=lambda document_ids: document_ids,
     )
 
     assert repository.record_ids() == ["skip-docs-x"]
@@ -174,7 +174,7 @@ def test_cleanup_keeps_every_record_when_the_caller_selects_none() -> None:
         NO_WAIT_RETRIER,
         source_id="docs",
         record_type=OVERSIZE,
-        should_delete=lambda _: False,
+        select_deletable=lambda _document_ids: [],
     )
 
     assert deleted == 0
@@ -247,7 +247,7 @@ def test_a_failure_to_start_the_scan_is_retried_too() -> None:
         NO_WAIT_RETRIER,
         source_id="docs",
         record_type=SKIP,
-        should_delete=lambda _: True,
+        select_deletable=lambda document_ids: document_ids,
     )
 
     assert deleted == 1
@@ -266,7 +266,7 @@ def test_an_unexpected_response_is_not_retried() -> None:
             NO_WAIT_RETRIER,
             source_id="docs",
             record_type=SKIP,
-            should_delete=lambda _: True,
+            select_deletable=lambda document_ids: document_ids,
         )
 
     assert len(repository.scans) == 1
@@ -293,7 +293,11 @@ def test_the_checkpoint_can_interrupt_the_retry() -> None:
 
     with pytest.raises(Cancelled):
         purge_document_records(
-            repository, retrier, source_id="docs", record_type=SKIP, should_delete=lambda _: True
+            repository,
+            retrier,
+            source_id="docs",
+            record_type=SKIP,
+            select_deletable=lambda document_ids: document_ids,
         )
 
 
@@ -331,7 +335,7 @@ def test_a_partial_failure_that_persists_becomes_a_store_write_failure() -> None
             NO_WAIT_RETRIER,
             source_id="docs",
             record_type=SKIP,
-            should_delete=lambda _: True,
+            select_deletable=lambda document_ids: document_ids,
         )
 
     assert isinstance(raised.value, StoreUnavailableError)  # `store_unavailable` として扱われる
@@ -356,7 +360,7 @@ def test_a_whole_bulk_delete_failure_is_retried_with_the_same_ids() -> None:
         NO_WAIT_RETRIER,
         source_id="docs",
         record_type=SKIP,
-        should_delete=lambda _: True,
+        select_deletable=lambda document_ids: document_ids,
     )
 
     assert deleted == 2

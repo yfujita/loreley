@@ -49,6 +49,8 @@ ROOT_NOT_FOUND_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP, err
 FETCH_NOT_FOUND_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EISDIR, errno.ELOOP})
 # `follow_symlinks=true` のとき、これらはリンクが壊れている印で、列挙の失敗にしない(4.2)。
 BROKEN_LINK_ERRNOS = frozenset({errno.ENOENT, errno.ELOOP, errno.ENOTDIR})
+# 開く直前の実パスの確認(FS 4.7)に合わないときの説明文。実パスは載せない。
+RELOCATED_MESSAGE = "場所が変わった(リンクに置き換わったか、ルートの外を指している)"
 
 
 def describe_path(message: str, path: str, *, max_chars: int) -> str:

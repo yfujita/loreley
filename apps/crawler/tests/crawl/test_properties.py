@@ -16,7 +16,6 @@ import random
 import pytest
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     DocumentRef,
     ErrorCategory,
@@ -26,6 +25,7 @@ from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import FailureType
 from tests.crawl.support import CrawlEnv, crawl_env, document_id_of, finish_calls, run_full
 from tests.fakes.fake_connector import FETCH, enumeration_skip, fetched_document
+from tests.fakes.session_stream import Completed
 from tests.jobs.support import SOURCE_ID
 
 KINDS = (
@@ -81,7 +81,7 @@ def test_a_random_crawl_keeps_the_counts_the_id_sets_and_the_purged_records_cons
         if kinds[name] == "duplicate":
             refs.append(DocumentRef(name, name))
         if rnd.random() < 0.15:
-            refs.append(DocumentRef(f"/invalid{index}", index))  # 識別子エラー
+            refs.append(DocumentRef(f"/invalid{index}", str(index)))  # 識別子エラー
         too_big = kinds[name] == "oversize_at_fetch"
         documents[name] = fetched_document(b"x" * 100 if too_big else b"hello")
     skips = [enumeration_skip(f"unlisted{index}") for index in range(rnd.randint(0, 3))]
