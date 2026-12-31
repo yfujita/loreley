@@ -84,5 +84,6 @@ uv run --project apps/crawler python tests/performance/crawler/measure.py \
 ## 限界
 
 - 1 台の合成データでの値で、実サイト・実ファイルサーバー・実 Indexer の値ではない。
+- 検索の応答時間は、合成文書 5,000 件の索引への OpenSearch の直接の検索で測った。Search API は通していない。
 - 合成サイトの URL は短い。メモリと索引のサイズは、URL が長いと増える。
 - 中断と再開(`last-seen` の送り直しなど)の性能は測っていない。
