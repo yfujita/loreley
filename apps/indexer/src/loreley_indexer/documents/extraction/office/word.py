@@ -69,11 +69,14 @@ def word_to_text(raw_content: bytes, max_content_bytes: int) -> RawText:
     document = read_tree(package, office_document_part(package))
     if _W.get(document.tag) != "document":
         raise CorruptPackageError
+    bodies = [child for child in document if _W.get(child.tag) == "body"]
+    # 本文の入れ物(必須の要素)がない文書を、空の本文として成功にしない。
+    if not bodies:
+        raise CorruptPackageError
     builder = LineBuilder(max_content_bytes)
     try:
-        for body in document:
-            if _W.get(body.tag) == "body":
-                _add_blocks(body, builder, max_content_bytes)
+        for body in bodies:
+            _add_blocks(body, builder, max_content_bytes)
     except ContentLimitReached:
         return builder.build(stopped_early=True)
     return builder.build()

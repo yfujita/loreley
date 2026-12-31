@@ -233,7 +233,7 @@ API の担当(M-4):
 | `text_lines.py` | 新設 | 足した 5 形式が共有する出力の部品: セルの空白の整理、表のセルの中の段落をつなぐ処理(`join_cell_paragraphs`。Word・PowerPoint が使う)、行の組み立て、段落・セルを足すごとに大きさを累計し、本文の上限を超えたら行の途中でも止めて `stopped_early` を立てる部品(arch 4.5.2・4.5.9) | `normalization` |
 | `delimited.py` | 新設 | CSV・TSV(復号済みの文字列を受け取る。arch 4.5.6) | `text_lines` |
 | `office/package.py` | 新設 | **ZIP を開く唯一の場所**。検査、上限つきの部品の読み取り(同じ部品は 1 回だけ)、読んだバイト列の検査、上限の定数(arch 4.5.7) | `office/errors` |
-| `office/xml_parts.py` | 新設 | **lxml のパーサーを作る唯一の場所**(Office の範囲)。部品を木にする読み方と、受け取り側に通知する逐次の読み方の 2 つを持ち、`<` の数と走査量を数える。関係(rels)の解決、名前空間の定数(arch 4.5.5・4.5.7) | lxml、`office/package` |
+| `office/xml_parts.py` | 新設 | **lxml のパーサーを作る唯一の場所**(Office の範囲)。部品を木にする読み方と、受け取り側に通知する逐次の読み方の 2 つを持ち、木にする部品の `<` と属性の数、逐次に読む部品の走査量を数える。関係(rels)の解決、名前空間の定数(arch 4.5.5・4.5.7) | lxml、`office/package` |
 | `office/errors.py` | 新設 | 暗号化・上限超過・破損の例外 | — |
 | `office/word.py`・`office/powerpoint.py` | 新設 | 部品をたどって行を出す(arch 4.5.3・4.5.4) | `office/xml_parts`、`text_lines` |
 | `office/excel.py` | 新設 | スタイル・共有文字列・シートの受け取り側。セルを順に受けて行を出す(arch 4.5.5) | `office/xml_parts`、`office/excel_values`、`text_lines` |

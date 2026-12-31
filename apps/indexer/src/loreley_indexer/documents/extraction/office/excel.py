@@ -50,7 +50,7 @@ _S = names_by_tag(
         *("workbook", "workbookPr", "sheets", "sheet"),
         *("styleSheet", "numFmt", "cellXfs", "xf"),
         *("sst", "si", "t", "rPh"),
-        *("worksheet", "row", "c", "v", "is"),
+        *("worksheet", "sheetData", "row", "c", "v", "is"),
     ),
 )
 _MAX_COLUMN = 16_384  # XFD
@@ -62,10 +62,7 @@ def excel_to_text(raw_content: bytes, max_content_bytes: int) -> RawText:
     workbook_part = office_document_part(package)
     # 関係を先に読む。2 つの部品の木を同時に持たないようにする(戻り値は辞書だけ)
     relationships = read_relationships(package, workbook_part)
-    workbook = read_tree(package, workbook_part)
-    if _S.get(workbook.tag) != "workbook":
-        raise CorruptPackageError
-    sheets = _worksheets(package, workbook, relationships)
+    sheets, is_date1904 = _read_workbook(package, workbook_part, relationships)
     budget = ScanBudget()
     styles = _read_styles(package, _part_of_type(package, relationships, "styles"), budget)
     shared_strings = _read_shared_strings(
@@ -77,24 +74,38 @@ def excel_to_text(raw_content: bytes, max_content_bytes: int) -> RawText:
     context = _WorkbookContext(
         styles=styles,
         shared_strings=shared_strings,
-        is_date1904=_is_date1904(workbook),
+        is_date1904=is_date1904,
         builder=LineBuilder(max_content_bytes),
         max_chars=max_content_bytes,
     )
     stopped = False
     for sheet_name, sheet_part in sheets:
         context.builder.start_section()
+        receiver = _SheetReceiver(context, cell_text(sheet_name))
         stopped = stream_part(
             package,
             sheet_part,
-            _SheetReceiver(context, cell_text(sheet_name)),
+            receiver,
             root_tags=_root_tags("worksheet"),
             budget=budget,
             max_bytes=limits.MAX_STREAMED_PART_BYTES,
         )
         if stopped:
             break
+        # セルの入れ物(必須の要素)がないシートを、空のシートとして成功にしない。
+        if not receiver.has_sheet_data:
+            raise CorruptPackageError
     return context.builder.build(stopped_early=stopped or context.has_cut_cell)
+
+
+def _read_workbook(
+    package: OfficePackage, part: str, relationships: Mapping[str, Relationship]
+) -> tuple[list[tuple[str, str]], bool]:
+    """(シートの一覧, 1904 年起点か)。木は大きくなりうるので、ここで手放す。"""
+    workbook = read_tree(package, part)
+    if _S.get(workbook.tag) != "workbook":
+        raise CorruptPackageError
+    return _worksheets(package, workbook, relationships), _is_date1904(workbook)
 
 
 def _worksheets(
@@ -327,10 +338,13 @@ class _SheetReceiver:
         self._collecting: _CappedText | None = None
         self._is_in_inline_string = False
         self._phonetic_depth = 0
+        self.has_sheet_data = False
 
     def start(self, tag: str, attrib: Mapping[str, str]) -> None:
         name = _S.get(tag)
-        if name == "row":
+        if name == "sheetData":
+            self.has_sheet_data = True
+        elif name == "row":
             self._is_in_row = True
             self._column = 0
         elif name == "c" and self._is_in_row:

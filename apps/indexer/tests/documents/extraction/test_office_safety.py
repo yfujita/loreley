@@ -279,7 +279,7 @@ def test_limits_are_the_values_of_the_design() -> None:
         "MAX_DOCUMENT_TOTAL_BYTES": 64 * mib,
         "MAX_SPREADSHEET_TOTAL_BYTES": 128 * mib,
         "MAX_SCANNED_ELEMENTS": 5_000_000,
-        "MAX_STREAMED_MARKUP_BYTES": 1 * mib,
+        "MAX_MARKUP_SEGMENT_BYTES": 1 * mib,
         "MAX_NAMESPACE_URI_BYTES": 128,
         "MAX_PART_NAME_CHARS": 256,
     }
@@ -345,9 +345,63 @@ def test_markup_count_limit_of_tree_parts(
     monkeypatch: pytest.MonkeyPatch, mime_type: str, part: str
 ) -> None:
     parts = simple_parts(mime_type)
-    most = max(part_bytes(parts, name).count(b"<") for name in parts)
+    most = max(num_markup_items(part_bytes(parts, name)) for name in parts)
 
     assert_limit_boundary(monkeypatch, "MAX_TREE_PART_MARKUP", most, zip_bytes(parts), mime_type)
+
+
+def num_markup_items(content: bytes) -> int:
+    """テストの部品の `<` と属性の数(部品の属性は `="` か `='` の形だけ)。"""
+    return content.count(b"<") + content.count(b'="') + content.count(b"='")
+
+
+@pytest.mark.parametrize("eq", ["=", " = ", "\n=\r\n\t"], ids=["plain", "spaces", "newlines"])
+@pytest.mark.parametrize("quote", ['"', "'"], ids=["double-quote", "single-quote"])
+def test_attributes_of_tree_parts_count_toward_the_markup_limit(
+    monkeypatch: pytest.MonkeyPatch, eq: str, quote: str
+) -> None:
+    """属性は `<` を増やさないので、数えないと、要素の少ない部品で木が大きくなる。"""
+    num_tags, num_attributes = 100, 50
+    attributes = " ".join(f"a{index}{eq}{quote}{quote}" for index in range(num_attributes))
+    parts = docx_parts(w_paragraph("ok"))
+    plain = num_markup_items(part_bytes(parts, "word/document.xml"))
+    original = str(parts["word/document.xml"])
+    parts["word/document.xml"] = original.replace(
+        "<w:p>", f"<x {attributes}/>" * num_tags + "<w:p>"
+    )
+    total = plain + num_tags * (num_attributes + 1)
+
+    assert_limit_boundary(monkeypatch, "MAX_TREE_PART_MARKUP", total, zip_bytes(parts), DOCX_MIME)
+
+
+def test_equal_signs_in_the_text_are_not_counted_as_attributes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parts = docx_parts(w_paragraph("=" * 1000 + " a = b ok"))
+    markup_items = num_markup_items(part_bytes(parts, "word/document.xml"))
+    assert markup_items < 100
+    monkeypatch.setattr(limits, "MAX_TREE_PART_MARKUP", markup_items)
+
+    assert "ok" in extract(zip_bytes(parts), DOCX_MIME).text
+
+
+@pytest.mark.parametrize(
+    ("mime_type", "part"),
+    [
+        (DOCX_MIME, "word/document.xml"),
+        (DOCX_MIME, "_rels/.rels"),
+        (PPTX_MIME, "ppt/slides/slide1.xml"),
+        (PPTX_MIME, "ppt/presentation.xml"),
+        (XLSX_MIME, "xl/workbook.xml"),
+    ],
+    ids=["document", "relationships", "slide", "presentation", "workbook"],
+)
+def test_huge_start_tag_of_a_tree_part_is_rejected(mime_type: str, part: str) -> None:
+    parts = simple_parts(mime_type)
+    attributes = " ".join(f'a{index}=""' for index in range(200_000))
+    parts[part] = with_root_attribute(str(parts[part]), attributes)
+
+    assert failure_reason(zip_bytes(parts), mime_type) is EXCEEDED
 
 
 @pytest.mark.parametrize(
@@ -398,23 +452,27 @@ def test_huge_start_tag_of_a_streamed_part_is_rejected(part: str) -> None:
     """パーサーは読めるが、属性の数だけメモリを使う大きさのタグ。"""
     parts = xlsx_with_all_parts()
     attributes = " ".join(f'a{index}=""' for index in range(200_000))
-    assert limits.MAX_STREAMED_MARKUP_BYTES < len(attributes) < 5_000_000
+    assert limits.MAX_MARKUP_SEGMENT_BYTES < len(attributes) < 5_000_000
     parts[part] = with_root_attribute(str(parts[part]), attributes)
 
     assert failure_reason(zip_bytes(parts), XLSX_MIME) is EXCEEDED
 
 
 @pytest.mark.parametrize("excess, is_accepted", [(0, True), (1, False)])
-def test_streamed_markup_length_boundary(excess: int, is_accepted: bool) -> None:
+@pytest.mark.parametrize("mime_type", [DOCX_MIME, XLSX_MIME], ids=["tree", "streamed"])
+def test_markup_segment_length_boundary(mime_type: str, excess: int, is_accepted: bool) -> None:
     """`<` の後ろ(次の `<` の手前まで)の長さが、上限ちょうどと 1 バイト超。"""
-    filler = "a" * (limits.MAX_STREAMED_MARKUP_BYTES - len("x>") + excess)
-    rows = f"<x>{filler}</x>" + x_row(inline_cell("ok"))
-    raw = zip_bytes(xlsx_parts([("S", rows)]))
+    filler = "a" * (limits.MAX_MARKUP_SEGMENT_BYTES - len("x>") + excess)
+    element = f"<x>{filler}</x>"
+    if mime_type == DOCX_MIME:
+        raw = docx(element + w_paragraph("ok"))
+    else:
+        raw = zip_bytes(xlsx_parts([("S", element + x_row(inline_cell("ok")))]))
 
     if is_accepted:
-        assert extract(raw, XLSX_MIME).text == "S\nok"
+        assert "ok" in extract(raw, mime_type).text
     else:
-        assert failure_reason(raw, XLSX_MIME) is EXCEEDED
+        assert failure_reason(raw, mime_type) is EXCEEDED
 
 
 @pytest.mark.parametrize("character", ["\U0001f600", "&"], ids=["emoji", "escaped"])
@@ -769,6 +827,35 @@ def test_part_with_another_root_element_is_corrupt(
     parts[part] = renamed
 
     assert_corrupt_without_a_log(zip_bytes(parts), mime_type, caplog)
+
+
+def test_document_without_a_body_is_corrupt(caplog: pytest.LogCaptureFixture) -> None:
+    """必須の要素の欠落を、空の本文として成功にしない。"""
+    parts = docx_parts(w_paragraph("ok"))
+    parts["word/document.xml"] = str(parts["word/document.xml"]).replace("w:body", "w:other")
+
+    assert_corrupt_without_a_log(zip_bytes(parts), DOCX_MIME, caplog)
+
+
+def test_document_with_an_empty_body_has_an_empty_text() -> None:
+    assert extract(docx(""), DOCX_MIME).text == ""
+
+
+@pytest.mark.parametrize("num_sheets", [1, 2], ids=["only-sheet", "second-sheet"])
+def test_sheet_without_sheet_data_is_corrupt(
+    num_sheets: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    parts = xlsx_parts([(f"S{number}", x_row(inline_cell("ok"))) for number in range(num_sheets)])
+    last = f"xl/worksheets/sheet{num_sheets}.xml"
+    parts[last] = str(parts[last]).replace("sheetData", "other")
+
+    assert_corrupt_without_a_log(zip_bytes(parts), XLSX_MIME, caplog)
+
+
+def test_sheet_with_empty_sheet_data_has_no_text() -> None:
+    sheet = sheet_xml("").replace("<sheetData></sheetData>", "<sheetData/>")
+
+    assert extract(zip_bytes(xlsx_parts([("S", sheet)])), XLSX_MIME).text == ""
 
 
 @pytest.mark.parametrize("element", ["p:spTree", "p:cSld"])

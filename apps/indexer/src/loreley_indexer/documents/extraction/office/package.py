@@ -20,15 +20,15 @@ _MIB = 1024 * 1024
 
 MAX_ENTRIES = 10_000
 MAX_TREE_PART_BYTES = 32 * _MIB  # 木に展開する 1 部品
-MAX_TREE_PART_MARKUP = 4_000_000  # 同上の `<` の数
+MAX_TREE_PART_MARKUP = 4_000_000  # 同上の `<` と属性の数の合計(木のノードの数を抑える)
 MAX_STREAMED_PART_BYTES = 128 * _MIB  # 逐次に読む 1 部品
 MAX_SHARED_STRINGS_BYTES = 64 * _MIB  # 共有文字列は全件をメモリに持つ
 MAX_DOCUMENT_TOTAL_BYTES = 64 * _MIB  # docx・pptx で読む合計
 MAX_SPREADSHEET_TOTAL_BYTES = 128 * _MIB  # xlsx で読む合計
 MAX_SCANNED_ELEMENTS = 5_000_000  # Excel の走査量(要素の開始の数)
-# 逐次に読む部品の `<` から次の `<` まで(開始タグと後ろの文字)。Excel のセルの上限
-# (32,767 文字)は、文字参照で書かれても収まる。
-MAX_STREAMED_MARKUP_BYTES = 1 * _MIB
+# `<` から次の `<` まで(開始タグと後ろの文字)。Excel のセルの上限(32,767 文字)は、
+# 文字参照で書かれても収まる。
+MAX_MARKUP_SEGMENT_BYTES = 1 * _MIB
 # 名前空間の宣言の値。Office の標準の名前空間は 100 バイトに満たない。
 MAX_NAMESPACE_URI_BYTES = 128
 MAX_PART_NAME_CHARS = 256  # 参照先を持つ部品の名前
@@ -134,7 +134,7 @@ def _checked_entries(archive: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
 
 
 def _checked_xml(data: bytes) -> bytes:
-    """パーサーの設定に頼らずに、UTF-8 以外と DTD を拒否する。"""
+    """パーサーに渡す前に、UTF-8 以外、DTD、大きすぎる開始タグなどを、設定に頼らず拒否する。"""
     # NUL を含むのは UTF-16・UTF-32 か壊れた部品。後の検査がバイト列の照合なので、先に拒否する。
     if b"\x00" in data:
         raise CorruptPackageError
@@ -146,6 +146,10 @@ def _checked_xml(data: bytes) -> bytes:
         raise CorruptPackageError
     if _LONG_NAMESPACE_DECLARATION.search(body):
         raise CorruptPackageError
+    # libxml2 の 1 つのタグの制限は、メモリを抑えない(逐次の解析では、大きすぎるタグも全部の属性を
+    # 渡した後でエラーになる)。開始タグは `<` を含まないので、この範囲に収まる。
+    if re.search(rb"<[^<]{%d}" % (MAX_MARKUP_SEGMENT_BYTES + 1), body):
+        raise ExpandedSizeExceededError
     return body
 
 

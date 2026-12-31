@@ -30,6 +30,8 @@ MARKUP_COMPATIBILITY_NAMESPACES = ("http://schemas.openxmlformats.org/markup-com
 
 _RELATIONSHIP_TAG = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
 _FEED_CHUNK_BYTES = 64 * 1024
+# 属性の値の始まり。XML の属性は必ずこの形なので、数は属性の数以上になる。
+_ATTRIBUTE_VALUE_START = re.compile(rb"=[ \t\r\n]*+[\"']")
 
 
 def names_by_tag(namespaces: tuple[str, ...], local_names: tuple[str, ...]) -> Mapping[str, str]:
@@ -87,13 +89,18 @@ def relationship_id(element: etree._Element) -> str | None:
 
 def read_tree(package: OfficePackage, name: str) -> etree._Element:
     data = package.read_part(name, max_bytes=limits.MAX_TREE_PART_BYTES)
-    # 空の要素だけの部品は、大きさの上限内でも木が大きくなる。
-    if data.count(b"<") > limits.MAX_TREE_PART_MARKUP:
+    # 木のメモリはノードの数で決まる。大きさの上限内でも、空の要素や属性だけで大きくできる。
+    if _num_markup_items(data) > limits.MAX_TREE_PART_MARKUP:
         raise ExpandedSizeExceededError
     try:
         return etree.fromstring(data, _new_parser())
     except etree.XMLSyntaxError as error:
         raise CorruptPackageError from error
+
+
+def _num_markup_items(data: bytes) -> int:
+    """`<` と属性の数の合計。要素と文字のノードと、属性のノードの数の上限になる。"""
+    return data.count(b"<") + sum(1 for _ in _ATTRIBUTE_VALUE_START.finditer(data))
 
 
 def read_relationships(package: OfficePackage, source_part: str) -> dict[str, Relationship]:
@@ -184,10 +191,6 @@ def stream_part(
     止めた場合、その後ろの XML は検証しない。
     """
     data = package.read_part(name, max_bytes=max_bytes)
-    # libxml2 は大きすぎる開始タグも、全部の属性を `start` に渡した後でエラーにする。属性の数だけ
-    # メモリを使うので、解析する前に調べる。開始タグは `<` を含まないので、この範囲に収まる。
-    if re.search(rb"<[^<]{%d}" % (limits.MAX_STREAMED_MARKUP_BYTES + 1), data):
-        raise ExpandedSizeExceededError
     parser = _new_parser(target=_CountingTarget(receiver, budget, root_tags))
     try:
         for offset in range(0, len(data), _FEED_CHUNK_BYTES):
