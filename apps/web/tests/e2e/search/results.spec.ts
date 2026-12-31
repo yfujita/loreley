@@ -217,3 +217,24 @@ test('開ける `url` のタイトルだけを、新しいタブで開くリン�
   await link.click()
   await expect(await opened).toHaveTitle('原文の見本')
 })
+
+test('検索後のロゴを押すと、条件と未実行の入力が消えた検索のトップへ移り、「戻る」で結果に戻る', async ({
+  page,
+}) => {
+  await openWith(page, './?q=a&page=2', { documents: paged(25) })
+  await expect(rows(page)).toHaveCount(10)
+  await keywordInput(page).fill('未実行の入力')
+
+  const logoLink = page.getByRole('link', { name: /Loreley.*トップページへ戻る/ })
+  expect((await logoLink.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await logoLink.click()
+
+  await expect(page).toHaveURL(E2E_SEARCH_BASE_URL)
+  await expect(page.getByTestId('q1-state-idle')).toBeVisible()
+  await expect(keywordInput(page)).toHaveValue('')
+  await expect(page.getByRole('link', { name: /トップページへ戻る/ })).toHaveCount(0)
+
+  await page.goBack()
+  await expect(page).toHaveURL(`${E2E_SEARCH_BASE_URL}?q=a&page=2`)
+  await expect(rows(page)).toHaveCount(10)
+})

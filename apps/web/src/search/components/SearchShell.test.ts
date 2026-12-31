@@ -25,12 +25,23 @@ describe('SearchShell', () => {
     expect(wrapper.get('main #content').text()).toBe('本文')
   })
 
-  it('ロゴは見出しにもリンクにもしない', async () => {
+  it('未入力の画面のロゴは、見出しにもリンクにもしない', async () => {
     const wrapper = await mountShell({ view: 'idle', isMascotShown: false })
 
     const header = wrapper.get('header')
     expect(header.text()).toContain('Loreley')
     expect(header.findAll('a, h1, h2, h3, button')).toHaveLength(0)
+  })
+
+  it('検索後のロゴは、検索のトップへのリンクで、見出しにはしない', async () => {
+    const wrapper = await mountShell({ view: 'results', isMascotShown: false })
+
+    const links = wrapper.findAll('header a')
+    expect(links).toHaveLength(1)
+    expect(links[0].attributes('href')).toBe('/search/')
+    expect(links[0].text()).toContain('Loreley')
+    expect(links[0].text()).toContain('(トップページへ戻る)')
+    expect(wrapper.findAll('header :is(h1, h2, h3)')).toHaveLength(0)
   })
 
   it('形を切り替えても、検索の欄は同じ要素で、フォーカスが残る', async () => {
