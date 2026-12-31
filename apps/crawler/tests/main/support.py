@@ -19,6 +19,7 @@ from loreley_crawler.connectors.registry import ConnectorRegistry
 from loreley_crawler.main import Backends, Components, assemble
 from tests.crawl.support import RecordingIndexerClient
 from tests.fakes.clock import FixedClock
+from tests.fakes.crawl_state_store import MemoryCrawlStateStore
 from tests.fakes.fake_connector import FakeConnectorType
 from tests.fakes.in_memory_repository import InMemoryRepository
 from tests.main.conftest import PREFIX
@@ -66,6 +67,7 @@ class Fakes:
     jobs: InMemoryRepository = field(default_factory=InMemoryRepository)
     indexer: RecordingIndexerClient = field(default_factory=RecordingIndexerClient)
     heartbeat_jobs: InMemoryRepository | None = None
+    crawl_state: MemoryCrawlStateStore = field(default_factory=MemoryCrawlStateStore)
 
     @property
     def backends(self) -> Backends:
@@ -73,6 +75,7 @@ class Fakes:
             sources_repository=self.sources,
             jobs_repository=self.jobs,
             heartbeat_jobs_repository=self.heartbeat_jobs or self.jobs,
+            crawl_state_store=self.crawl_state,
             indexer_client=self.indexer,
         )
 

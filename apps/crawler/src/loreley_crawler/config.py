@@ -216,6 +216,9 @@ ENV_PREFIX = "LORELEY_CRAWLER_"
 MAX_REPORTED_SETTING_ERRORS = 10
 INVALID_OPENSEARCH_MESSAGE = "invalid OpenSearch settings"
 SAME_INDEX_NAME_MESSAGE = "sources_index_name and jobs_index_name must differ"
+SAME_STATE_INDEX_NAME_MESSAGE = (
+    "crawl_state_index_name must differ from sources_index_name and jobs_index_name"
+)
 
 
 class ConfigError(Exception):
@@ -267,6 +270,7 @@ class Settings(BaseSettings):
     # `loreley-jobs` の索引名は、Indexer の `LORELEY_INDEXER_JOBS_INDEX_NAME` と同じ値にする。
     sources_index_name: str = Field("loreley-sources", min_length=1)
     jobs_index_name: str = Field("loreley-jobs", min_length=1)
+    crawl_state_index_name: str = Field("loreley-crawl-state", min_length=1)
     # Repository(全件走査・バルク削除)
     scan_page_size: int = RepositorySettings.scan_page_size
     scan_pit_keep_alive_seconds: int = RepositorySettings.scan_pit_keep_alive_seconds
@@ -326,6 +330,12 @@ class Settings(BaseSettings):
     polling_max_consecutive_failures: int = CrawlSettings.polling_max_consecutive_failures
     warnings_max_entries: int = CrawlSettings.warnings_max_entries
     previous_crawl_lookup_jobs: int = CrawlSettings.previous_crawl_lookup_jobs
+    # クロール状態と再開(crawl-state の 10章)
+    crawl_resume_max_age_seconds: int = CrawlSettings.crawl_resume_max_age_seconds
+    crawl_state_target_page_size: int = CrawlSettings.crawl_state_target_page_size
+    crawl_state_settle_targets: int = CrawlSettings.crawl_state_settle_targets
+    crawl_state_settle_documents: int = CrawlSettings.crawl_state_settle_documents
+    crawl_state_write_batch_size: int = CrawlSettings.crawl_state_write_batch_size
 
     # --- documents・FS Connector ---
     max_raw_bytes: int = DocumentsSettings.max_raw_bytes
@@ -374,6 +384,7 @@ class CrawlerConfig:
     opensearch: OpenSearchConnectionConfig
     sources_index_name: str
     jobs_index_name: str
+    crawl_state_index_name: str
     repository: RepositorySettings
     indexer: IndexerClientConfig
     retry_policy: RetryPolicy
@@ -437,6 +448,7 @@ def build_config(settings: Settings) -> CrawlerConfig:
         opensearch=opensearch,
         sources_index_name=settings.sources_index_name,
         jobs_index_name=settings.jobs_index_name,
+        crawl_state_index_name=settings.crawl_state_index_name,
         repository=_construct("repository", lambda: _pick(settings, RepositorySettings, "{}")),
         indexer=_construct("Indexer", lambda: _indexer_client_config(settings)),
         retry_policy=_construct("retry", lambda: _pick(settings, RetryPolicy, "retry_{}")),
@@ -473,6 +485,8 @@ def build_config(settings: Settings) -> CrawlerConfig:
     ]
     if settings.sources_index_name == settings.jobs_index_name:
         violations.append(SAME_INDEX_NAME_MESSAGE)
+    if settings.crawl_state_index_name in (settings.sources_index_name, settings.jobs_index_name):
+        violations.append(SAME_STATE_INDEX_NAME_MESSAGE)
     if violations:
         raise ConfigError(f"startup consistency check failed: {'; '.join(violations)}")
     return config

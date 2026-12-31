@@ -36,7 +36,8 @@
       "finish_notice":              { "type": "object", "enabled": false },
       "registration":               { "type": "object", "enabled": false },
       "deletion_summary":           { "type": "object", "enabled": false },
-      "warnings":                   { "type": "object", "enabled": false }
+      "warnings":                   { "type": "object", "enabled": false },
+      "resume":                     { "type": "object", "enabled": false }
     }
   }
 }

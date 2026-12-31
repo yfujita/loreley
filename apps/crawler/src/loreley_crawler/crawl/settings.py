@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 
+# 状態ストアに 1 回で読み書きする件数の上限。
+MAX_STATE_BATCH_SIZE = 1_000
+
 
 @dataclass(frozen=True)
 class CrawlSettings:
@@ -21,6 +24,13 @@ class CrawlSettings:
       削除結果のポーリング(Status API)の間隔・全体の上限時間・失敗の連続回数(architecture 11章)
     - `warnings_max_entries`: ジョブ記録の `warnings` に残す警告の件数の上限(11章)
     - `previous_crawl_lookup_jobs`: 0 件列挙の警告のために読む過去のジョブの件数(11章)
+
+    クロール状態(crawl-state の 10章):
+    - `crawl_resume_max_age_seconds`: 中断した実行を再開できる期間(最終更新から)
+    - `crawl_state_target_page_size`: 未処理の探索対象を 1 回に読む件数
+    - `crawl_state_settle_targets`・`crawl_state_settle_documents`: 保存待ちを書き出す条件
+      (確定待ちの対象の件数・結果待ちの文書の件数)
+    - `crawl_state_write_batch_size`: 状態ストアが 1 回にまとめて書く件数
     """
 
     chunk_size: int = 500
@@ -35,6 +45,11 @@ class CrawlSettings:
     polling_max_consecutive_failures: int = 3
     warnings_max_entries: int = 20
     previous_crawl_lookup_jobs: int = 10
+    crawl_resume_max_age_seconds: int = 7 * 24 * 60 * 60
+    crawl_state_target_page_size: int = 100
+    crawl_state_settle_targets: int = 20
+    crawl_state_settle_documents: int = 100
+    crawl_state_write_batch_size: int = 500
 
     def __post_init__(self) -> None:
         for name in (
@@ -48,9 +63,15 @@ class CrawlSettings:
             "polling_max_consecutive_failures",
             "warnings_max_entries",
             "previous_crawl_lookup_jobs",
+            "crawl_resume_max_age_seconds",
+            "crawl_state_settle_targets",
+            "crawl_state_settle_documents",
         ):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be at least 1")
+        for name in ("crawl_state_target_page_size", "crawl_state_write_batch_size"):
+            if not 1 <= getattr(self, name) <= MAX_STATE_BATCH_SIZE:
+                raise ValueError(f"{name} must be between 1 and {MAX_STATE_BATCH_SIZE}")
         for name in ("polling_interval_seconds", "polling_timeout_seconds"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be positive")

@@ -1,0 +1,47 @@
+{
+  "settings": {
+    "index": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "-1"
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "record_type":               { "type": "keyword" },
+      "source_id":                 { "type": "keyword" },
+      "run_id":                    { "type": "keyword" },
+      "status":                    { "type": "keyword" },
+      "seq":                       { "type": "long" },
+
+      "job_id":                    { "type": "keyword" },
+      "attempt":                   { "type": "integer" },
+      "unresumable_reason":        { "type": "keyword" },
+      "format_version":            { "type": "integer" },
+      "connector_type":            { "type": "keyword" },
+      "connector_config_digest":   { "type": "keyword", "index": false, "doc_values": false },
+      "force_delete":              { "type": "boolean" },
+      "rewrite_mode":              { "type": "boolean" },
+      "max_raw_bytes":             { "type": "long" },
+      "expected_enumerated_count": { "type": "long" },
+      "started_at":                { "type": "date" },
+      "updated_at":                { "type": "date" },
+
+      "key":                       { "type": "keyword", "index": false, "doc_values": false },
+      "visited":                   { "type": "boolean" },
+      "counted":                   { "type": "boolean" },
+      "failure":                   { "type": "keyword", "index": false, "doc_values": false },
+      "secret_url_excluded_count": { "type": "integer" },
+
+      "document_id":               { "type": "keyword" },
+      "external_id":               { "type": "keyword", "index": false, "doc_values": false },
+      "locator":                   { "type": "keyword", "index": false, "doc_values": false },
+      "size_hint":                 { "type": "long" },
+      "display_name":              { "type": "keyword", "index": false, "doc_values": false },
+      "change":                    { "type": "keyword" },
+      "extract_failed":            { "type": "boolean" },
+      "error_message":             { "type": "keyword", "index": false, "doc_values": false }
+    }
+  }
+}

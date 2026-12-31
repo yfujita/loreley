@@ -17,6 +17,7 @@ from loreley_crawler.jobs.locks import LockStore
 from loreley_crawler.jobs.locks.lock_document import new_lock_fields
 from loreley_crawler.source_delete import SourceDeleteExecutor
 from tests.fakes.clock import DEFAULT_NOW, FixedClock
+from tests.fakes.crawl_state_store import MemoryCrawlStateStore
 from tests.fakes.in_memory_repository import InMemoryRepository
 from tests.main.support import Fakes, make_components, make_config, started_threads
 
@@ -170,6 +171,28 @@ def test_create_backends_makes_exactly_three_repositories_on_two_clients(
     assert backends.sources_repository is not backends.jobs_repository
     assert backends.heartbeat_jobs_repository is not backends.jobs_repository
     assert backends.indexer_client is not None
+
+
+def test_create_backends_makes_the_state_store_on_the_store_client_and_its_own_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = make_config(crawl_state_index_name="c-index", crawl_state_write_batch_size=7)
+    created: list[tuple[str, str, int, Any]] = []
+    store_client, heartbeat_client = FakeClient("store"), FakeClient("heartbeat")
+
+    def create_state_store(
+        client: FakeClient, index_name: str, *, write_batch_size: int, settings: Any
+    ) -> MemoryCrawlStateStore:
+        created.append((client.name, index_name, write_batch_size, settings))
+        return MemoryCrawlStateStore()
+
+    monkeypatch.setattr(main_module, "create_store_client", lambda c: store_client)
+    monkeypatch.setattr(main_module, "create_heartbeat_client", lambda c: heartbeat_client)
+    monkeypatch.setattr(main_module, "OpenSearchCrawlStateStore", create_state_store)
+
+    main_module.create_backends(config)
+
+    assert created == [("store", "c-index", 7, config.repository)]
 
 
 def test_each_client_is_created_from_its_own_timeout_setting(
