@@ -11,7 +11,19 @@ export const FILE_SYSTEM_CONNECTOR_TYPE = 'file_system'
 export const FILE_SYSTEM_TYPE_LABEL = 'ローカルディレクトリ / ファイル共有'
 
 /** 既定の拡張子(固定。FS 2.1)。設定項目ではないので、読み取り専用の注記として出す。 */
-export const DEFAULT_EXTENSIONS = ['.txt', '.md', '.markdown', '.html', '.htm', '.pdf'] as const
+export const DEFAULT_EXTENSIONS = [
+  '.txt',
+  '.md',
+  '.markdown',
+  '.html',
+  '.htm',
+  '.pdf',
+  '.docx',
+  '.xlsx',
+  '.pptx',
+  '.csv',
+  '.tsv',
+] as const
 
 /** フォームの値(入力欄の値そのもの。`connector_config` の 5 項目)。 */
 export type FileSystemFormConfig = {

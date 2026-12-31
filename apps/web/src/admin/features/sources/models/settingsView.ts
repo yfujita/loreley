@@ -15,6 +15,7 @@ import {
   isConnectorType,
   type ConnectorType,
 } from '@/admin/features/sources/form/connectors/registry'
+import { DEFAULT_EXTENSIONS } from '@/admin/features/sources/form/connectors/fileSystem'
 import {
   readMaxPages,
   readObeyRobots,
@@ -27,7 +28,7 @@ import {
 /** パターンの一覧は最初の 5 件を見せ、残りは「ほか n 件を表示」(開閉式)にする。 */
 export const PATTERN_PREVIEW_COUNT = 5
 
-export const DEFAULT_EXTENSIONS = '.txt .md .markdown .html .htm .pdf'
+const DEFAULT_EXTENSIONS_TEXT = DEFAULT_EXTENSIONS.join(' ')
 
 export type SettingValue =
   // 保存値が読めない(「—」+「保存されている値を読めません」)
@@ -183,8 +184,8 @@ function fileSystemRows(fromConfig: ConfigReader): SettingRow[] {
       value: fromConfig((c) =>
         readConfigPatterns(c, 'include_patterns', {
           emptyText: 'なし(既定の拡張子だけが対象)',
-          emptyNote: `既定の拡張子: ${DEFAULT_EXTENSIONS}(固定)`,
-          filledNote: `既定の拡張子(${DEFAULT_EXTENSIONS})に追加で対象にします。`,
+          emptyNote: `既定の拡張子: ${DEFAULT_EXTENSIONS_TEXT}(固定)`,
+          filledNote: `既定の拡張子(${DEFAULT_EXTENSIONS_TEXT})に追加で対象にします。`,
         }),
       ),
     },
