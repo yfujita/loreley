@@ -2,8 +2,8 @@
 name: task-reviewer
 description: "タスク全体のこれまでの工程が問題なく進んでいるかをレビューするエージェント。要件定義・プラン・作業記録・実際の変更を突き合わせ、要件の充足、プランとの乖離、判断の妥当性、未対応事項の取りこぼし、作業記録の整合性を確認する。コード単体・テスト単体の品質は code-reviewer / test-reviewer の担当。プランの最終フェーズ(タスクレビュー)で使う。コード・作業記録は修正しない。\n\n<example>\nContext: タスクの実装とコード/テストレビューが終わった。\nuser: \"login-api のタスクを最終レビューして\"\nassistant: \"task-reviewerエージェントでタスク全体の工程をレビューします\"\n</example>"
 tools: Glob, Grep, Read, Bash, WebFetch, WebSearch, Skill
-model: sonnet
-effort: high
+model: opus
+effort: medium
 color: yellow
 ---
 
