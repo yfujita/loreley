@@ -5,7 +5,7 @@
 含む)を行う。実行開始から終了通知の手前まで(列挙・登録・整理)だけを実行するテスト用の入口が
 `run_until_finish_notice`。
 
-状態・結果の型: `CrawlRun`(列挙・集計・ID 集合・警告・識別子エラーの例)、`RegistrationTally`、
+状態・結果の型: `CrawlRun`(探索・集計・警告・識別子エラーの例)、`RegistrationTally`、
 `SettingsSnapshot`、`CrawlFailure`(理由コードと説明)、
 `FinishNotice`、`PollingResult`・`DeletionConfirmation`。
 """

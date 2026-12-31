@@ -24,7 +24,6 @@ from loreley_crawler.crawl.failure import CrawlFailure
 from loreley_crawler.crawl.indexer_calls import IndexerCaller
 from loreley_crawler.crawl.outcomes import DocumentOutcomeRecorder
 from loreley_crawler.crawl.skip_counter import ConsecutiveSkipCounter
-from loreley_crawler.crawl.tally import RegistrationTally
 from loreley_crawler.documents import EnumeratedDocument, PreparedDocument
 from loreley_crawler.infrastructure.indexer_client import (
     BatchResults,
@@ -122,12 +121,10 @@ class BatchRegistrar:
         *,
         indexer: IndexerCaller,
         outcomes: DocumentOutcomeRecorder,
-        tally: RegistrationTally,
         skip_counter: ConsecutiveSkipCounter,
     ) -> None:
         self._indexer = indexer
         self._outcomes = outcomes
-        self._tally = tally
         self._skip_counter = skip_counter
 
     def register(self, batch: list[PendingDocument]) -> None:
@@ -166,7 +163,7 @@ class BatchRegistrar:
         for item, result in pairs:
             document_id = item.document.document_id
             if isinstance(result, DocumentRegistered):
-                self._tally.record_registered(result)
+                self._outcomes.record_registered(result)
                 settlements[document_id] = _Registered()
             elif result.failure_type is FailureType.OVERSIZE:
                 self._outcomes.record_oversize(
@@ -215,6 +212,7 @@ def _check_document_id(item: PendingDocument, result: DocumentResult) -> None:
             FailureReason.DOCUMENT_ID_MISMATCH,
             "Indexer の document_id が Crawler の算出値と一致しない"
             f"(crawler={item.document.document_id}、indexer={result.document_id})",
+            unresumable_reason="document_id_mismatch",
         )
 
 

@@ -146,7 +146,7 @@ def test_purge_deletes_only_the_selected_records_of_the_given_type() -> None:
     deleted = records.purge(
         source_id="docs",
         record_type=DocumentRecordType.SKIP,
-        should_delete=lambda document_id: document_id == drop,
+        select_deletable=lambda document_ids: {drop} & set(document_ids),
         retrier=NO_WAIT_RETRIER,
     )
 
@@ -166,7 +166,7 @@ def test_purge_raises_a_store_write_failure_when_a_partial_failure_persists() ->
         records.purge(
             source_id="docs",
             record_type=DocumentRecordType.SKIP,
-            should_delete=lambda _document_id: True,
+            select_deletable=lambda document_ids: document_ids,
             retrier=NO_WAIT_RETRIER,
         )
 

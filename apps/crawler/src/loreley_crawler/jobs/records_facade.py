@@ -10,7 +10,7 @@
 はリトライせずに伝播する(Crawler の不具合の疑い)。
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 
 from loreley_crawler.common.clock import Clock
 from loreley_crawler.common.errors import is_store_unavailable
@@ -90,10 +90,10 @@ class DocumentRecords:
         *,
         source_id: str,
         record_type: DocumentRecordType,
-        should_delete: Callable[[str], bool],
+        select_deletable: Callable[[Sequence[str]], Collection[str]],
         retrier: Retrier,
     ) -> int:
-        """そのソースの `record_type` の記録のうち、`should_delete(document_id)` が真のものを消す。
+        """そのソースの `record_type` の記録のうち、`select_deletable` が返した文書のものを消す。
 
         クロールの最後の整理(architecture 6.4)。`record_type` ごとに 1 回呼ぶ。消した件数を返す。
         バルク削除の部分失敗が尽きたら `StoreWriteFailedError`。
@@ -103,7 +103,7 @@ class DocumentRecords:
             retrier,
             source_id=source_id,
             record_type=record_type,
-            should_delete=should_delete,
+            select_deletable=select_deletable,
         )
 
     def delete_all_of_source(self, *, source_id: str, retrier: Retrier) -> int:

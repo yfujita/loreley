@@ -1,7 +1,8 @@
 """文書の取得(`fetch(ref, max_bytes)`。FS 設計書 5章・6章。案: CFS-P-13〜17)。
 
-手順: `locator` の検査 → `open` → `fstat`(通常ファイルか。上限を超えていれば**読まずに** `oversize`)
-→ `max_bytes + 1` バイトまで読む → もう一度 `fstat`(取得中の変更の検出)。
+手順: `locator` の検査 → 実パスの確認(4.7)→ `open` → `fstat`(通常ファイルか。上限を超えて
+いれば**読まずに** `oversize`)→ `max_bytes + 1` バイトまで読む → もう一度 `fstat`
+(取得中の変更の検出)。
 サイズの確認から読み取りまで同じ fd を使い、確認と読み取りの間の差し替えによる
 食い違いを避ける。
 """
@@ -14,9 +15,13 @@ from datetime import UTC, datetime, timedelta
 from loreley_crawler.common.display_text import format_display_text
 from loreley_crawler.common.log_context import ContextLogger
 from loreley_crawler.connectors.filesystem.config import FileSystemConfig
-from loreley_crawler.connectors.filesystem.errors import describe_path, translating_fetch_errors
+from loreley_crawler.connectors.filesystem.errors import (
+    RELOCATED_MESSAGE,
+    describe_path,
+    translating_fetch_errors,
+)
 from loreley_crawler.connectors.filesystem.fs_ops import FileStat, FsOps
-from loreley_crawler.connectors.filesystem.paths import join_path
+from loreley_crawler.connectors.filesystem.paths import is_real_path_allowed, join_path
 from loreley_crawler.connectors.filesystem.settings import FileSystemSettings
 from loreley_crawler.connectors.interface import (
     ConnectorError,
@@ -67,6 +72,8 @@ def fetch_document(
     settings: FileSystemSettings,
     ref: DocumentRef,
     max_bytes: int,
+    *,
+    root_real: str,
 ) -> FetchedDocument:
     if max_bytes < 0:
         raise ValueError("max_bytes must not be negative")
@@ -83,8 +90,20 @@ def fetch_document(
 
     # 応答しない共有でも対象が分かるように、`open` の前に出す。
     logger.info("reading a file: path=%s", format_display_text(relative_path, max_chars=max_chars))
+    path = join_path(config.root, relative_path)
     with translating_fetch_errors(relative_path, max_chars=max_chars):
-        fd = fs.open(join_path(config.root, relative_path), _open_flags(config))
+        # 列挙の後(再開では数日後)に、途中のディレクトリがリンクに差し替わりうる。
+        if not is_real_path_allowed(
+            fs.realpath_strict(path),
+            root_real=root_real,
+            relative_path=relative_path,
+            follow_symlinks=config.follow_symlinks,
+        ):
+            raise ConnectorError.of(
+                ErrorCategory.FETCH_NOT_FOUND,
+                describe_path(RELOCATED_MESSAGE, relative_path, max_chars=max_chars),
+            )
+        fd = fs.open(path, _open_flags(config))
         try:
             content, final_stat = _read_unchanged(fs, fd, relative_path, max_bytes, settings)
         finally:

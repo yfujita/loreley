@@ -72,6 +72,14 @@ class FsOps(ABC):
         """シンボリックリンクを解決した絶対パス(`os.path.realpath`。存在しなくても例外にしない)。"""
 
     @abstractmethod
+    def realpath_strict(self, path: str) -> str:
+        """`realpath` と同じだが、途中の要素を確かめられなければ `OSError`(`strict=True`)。
+
+        開く前の確認に使う(`realpath` は確かめられない要素を「リンクでない」とみなして続けるので、
+        確認が素通りする)。
+        """
+
+    @abstractmethod
     def open(self, path: str, flags: int) -> int:
         """ファイル記述子を返す(`os.open`)。"""
 
@@ -103,6 +111,9 @@ class OsFsOps(FsOps):
 
     def realpath(self, path: str) -> str:
         return os.path.realpath(path)
+
+    def realpath_strict(self, path: str) -> str:
+        return os.path.realpath(path, strict=True)
 
     def open(self, path: str, flags: int) -> int:
         return os.open(path, flags)

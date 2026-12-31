@@ -8,7 +8,6 @@
 import pytest
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     DocumentRef,
     ErrorCategory,
@@ -22,6 +21,7 @@ from loreley_crawler.jobs import CancellationRequested, MaintenanceDetected, Own
 from tests.crawl.support import CrawlEnv, crawl_env, document_id_of
 from tests.fakes.fake_connector import FETCH, NEXT
 from tests.fakes.fake_indexer_client import REGISTER_DOCUMENTS, REPORT_LAST_SEEN
+from tests.fakes.session_stream import Completed
 
 
 def assert_failed(env: CrawlEnv, result: object, reason: str) -> None:
@@ -100,7 +100,7 @@ def test_a_duplicate_with_the_same_raw_external_id_is_not_a_collision() -> None:
 
 
 def test_exceeding_the_enumerated_document_limit_fails_the_job() -> None:
-    refs = [DocumentRef(f"f{i}", i) for i in range(3)]
+    refs = [DocumentRef(f"f{i}", str(i)) for i in range(3)]
     with crawl_env(
         items=[*refs, Completed()],
         documents_settings=DocumentsSettings(max_enumerated_documents=2),
@@ -139,7 +139,7 @@ def test_a_cancel_request_during_enumeration_propagates_and_closes_the_resources
 
 def test_a_cancel_request_stops_an_enumeration_that_sends_no_request() -> None:
     # 識別子エラーの文書だけが続く列挙は、Indexer を呼ばない。列挙の途中でも確認点を通す。
-    refs = [DocumentRef(f"/bad{i}", i) for i in range(3)]
+    refs = [DocumentRef(f"/bad{i}", str(i)) for i in range(3)]
     with crawl_env(items=[*refs, Completed()]) as env:
         env.connector.behavior.before(
             NEXT, lambda: env.jobs.cancel_requests.request(env.context.job_id)

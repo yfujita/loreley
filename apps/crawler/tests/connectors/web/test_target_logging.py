@@ -6,7 +6,6 @@ import pytest
 
 from loreley_crawler.common.log_context import log_context
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorInterrupted,
     ErrorCategory,
 )
@@ -37,6 +36,7 @@ from tests.connectors.web.transport_support import (
     response_bytes,
     serving,
 )
+from tests.fakes.session_stream import Completed, open_stream, without_stage
 
 REQUEST_PREFIX = "要求を送る: "
 MAX_BYTES = 10_000
@@ -126,7 +126,7 @@ def test_a_fetch_logs_each_request_and_nothing_for_kept_content(
     pages = {"/": html("/a.txt"), "/a.txt": reply("text", content_type="text/plain")}
     with site(pages) as web:
         connector = create_connector(web, obey_robots=False)
-        refs, terminal = drain(connector.enumerate())
+        refs, terminal = drain(open_stream(connector))
         assert isinstance(terminal, Completed)
         caplog.clear()
 
@@ -143,7 +143,7 @@ def test_the_request_line_does_not_contain_secrets(caplog: pytest.LogCaptureFixt
         "/a;v=SECRET1?q=SECRET2": reply("SECRET3", content_type="text/plain"),
     }
     with site(pages) as web:
-        _refs, terminal = drain(create_connector(web, obey_robots=False).enumerate())
+        _refs, terminal = drain(open_stream(create_connector(web, obey_robots=False)))
 
     assert isinstance(terminal, Completed)
     assert web.all_requested_paths == ["/", "/a;v=SECRET1?q=SECRET2"]
@@ -188,7 +188,7 @@ def test_every_line_of_the_connector_carries_the_log_context(
 
 def test_a_ref_has_the_display_form_of_the_url(caplog: pytest.LogCaptureFixture) -> None:
     with site({"/": html("/a?q=SECRET"), "/a?q=SECRET": html()}) as web:
-        refs, _ = drain(create_connector(web, obey_robots=False).enumerate())
+        refs, _ = drain(open_stream(create_connector(web, obey_robots=False)))
 
     assert [ref.display_name for ref in refs] == [web.url("/"), web.url("/a") + "?…"]
     assert refs[1].external_id == web.url("/a?q=SECRET")
@@ -220,7 +220,7 @@ def test_a_failed_enumeration_is_warned_once_with_the_requested_url(
     pages, failed_path: str, category: ErrorCategory, caplog: pytest.LogCaptureFixture
 ) -> None:
     with site(pages) as web:
-        stream = create_connector(web, obey_robots=False).enumerate()
+        stream = open_stream(create_connector(web, obey_robots=False))
         _, failure = drain(stream)
         with pytest.raises(type(failure)):
             stream.next()
@@ -246,7 +246,7 @@ def test_the_failure_is_warned_before_the_summary(caplog: pytest.LogCaptureFixtu
     with site({"/": error_status("404 Not Found")}) as web:
         enumeration_failure(create_connector(web))
 
-    messages = [r.getMessage() for r in caplog.records if r.name == LOGGER_NAME]
+    messages = [without_stage(r.getMessage()) for r in caplog.records if r.name == LOGGER_NAME]
     positions = [
         next(i for i, message in enumerate(messages) if message.startswith(start))
         for start in ("列挙に失敗した", "列挙を終えた")
@@ -270,7 +270,7 @@ def test_an_unexpected_exception_is_warned_without_its_message(
 
     monkeypatch.setattr(enumeration, failing, fail)
     with site({"/": html()}) as web:
-        stream = create_connector(web, obey_robots=False).enumerate()
+        stream = open_stream(create_connector(web, obey_robots=False))
         with pytest.raises(OSError):
             stream.next()
         with pytest.raises(OSError):
@@ -300,7 +300,7 @@ def test_skipped_pages_are_not_warned_by_the_connector(caplog: pytest.LogCapture
     # スキップの WARN は `crawl` が出す。
     pages = {"/": html("/a", "/b"), "/a": error_status("403 Forbidden"), "/b": html()}
     with site(pages) as web:
-        _, skips, terminal = drain_all(create_connector(web, obey_robots=False).enumerate())
+        _, skips, terminal = drain_all(open_stream(create_connector(web, obey_robots=False)))
 
     assert (len(skips), terminal) == (1, Completed())
     assert warnings_in_logs(caplog) == []
@@ -334,13 +334,13 @@ def test_an_interrupted_or_closed_enumeration_is_not_warned(
 ) -> None:
     interrupted: list[bool] = []
     with site({"/": html("/a"), "/a": html()}) as web:
-        stream = create_connector(web, interrupt=lambda: bool(interrupted)).enumerate()
+        stream = open_stream(create_connector(web, interrupt=lambda: bool(interrupted)))
         stream.next()
         interrupted.append(True)
         with pytest.raises(ConnectorInterrupted):
             stream.next()
 
-        closed = create_connector(web).enumerate()
+        closed = open_stream(create_connector(web))
         closed.next()
         closed.close()
         with pytest.raises(RuntimeError):

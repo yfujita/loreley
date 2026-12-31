@@ -11,10 +11,13 @@ Job Runner がリースを設定した後、次の順に行う。
    `config_invalid` / `enumeration_failed`。`create` には、取り消し・所有権の喪失を知らせる
    中断の問い合わせ関数(`interrupt`)を渡す(interface 3.2。connector-web 11.3)
 
-`connector_config` は、このモジュールの局所変数にだけ持つ。ジョブ記録・`JobContext`・ログ・例外・
+`connector_config` は、このモジュールの局所変数にだけ持つ(再開の可否の比較には、要約値だけを
+渡す。crawl-state の 5.2)。ジョブ記録・`JobContext`・ログ・例外・
 `CrawlRun` の状態には出さない(中身は不透明で、認証情報の参照名を含みうる。R11)。
 """
 
+import hashlib
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -61,6 +64,8 @@ class PreparedCrawl:
     snapshot: SettingsSnapshot
     lock: LockInfo
     connector: Connector
+    connector_type: str
+    connector_config_digest: str
 
 
 def prepare_crawl(
@@ -94,7 +99,15 @@ def prepare_crawl(
         snapshot=snapshot,
         lock=LockInfo(owner=_job_owner(record), job_id=context.job_id),
         connector=connector,
+        connector_type=source.connector_type,
+        connector_config_digest=_digest_of_config(source.connector_config),
     )
+
+
+def _digest_of_config(connector_config: object) -> str:
+    """キーの順や空白が違うだけの同じ設定が、同じ値になる要約(crawl-state の 5.2)。"""
+    canonical = json.dumps(connector_config, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
 def _read_usable_source_once(

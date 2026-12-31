@@ -11,7 +11,6 @@ import threading
 import pytest
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorInterrupted,
     EnumerationSkip,
     EnumerationSkipReason,
@@ -30,7 +29,6 @@ from loreley_crawler.connectors.web.retry import FailureKind, TransportError
 from tests.connectors.web.site_support import (
     HOST,
     create_connector,
-    drain,
     drain_all,
     enumerate_paths,
     enumeration_failure,
@@ -51,6 +49,7 @@ from tests.connectors.web.transport_support import (
     short_settings,
     target,
 )
+from tests.fakes.session_stream import Completed, open_stream
 
 R = EnumerationSkipReason
 OTHER_HOST = "other.test"
@@ -61,7 +60,7 @@ SERVER_ERROR = error_status("500 Internal Server Error")
 
 
 def skips_of(web, **config) -> list[EnumerationSkip]:
-    _, skips, terminal = drain_all(create_connector(web, **config).enumerate())
+    _, skips, terminal = drain_all(open_stream(create_connector(web, **config)))
     assert isinstance(terminal, Completed), terminal
     return skips
 
@@ -77,7 +76,7 @@ def test_the_links_of_a_skipped_page_are_not_followed() -> None:
     broken = html("/only-from-broken", head="<b>" * 300)
     pages = {"/": html("/a", "/b"), "/a": broken, "/b": html(), "/only-from-broken": html()}
     with site(pages) as web:
-        refs, [skip], terminal = drain_all(create_connector(web).enumerate())
+        refs, [skip], terminal = drain_all(open_stream(create_connector(web)))
 
     assert (skip.reason, terminal) == (R.UNPARSABLE, Completed())
     assert paths_of(web, refs) == ["/", "/b"]
@@ -108,7 +107,7 @@ def test_the_links_of_a_skipped_page_are_not_followed() -> None:
 def test_the_failure_of_any_start_url_fails_the_enumeration(page, category: ErrorCategory) -> None:
     with site({"/s1": html(), "/s2": page}) as web:
         connector = create_connector(web, "/s1", "/s2", include_prefixes=[web.url("/")])
-        refs, skips, terminal = drain_all(connector.enumerate())
+        refs, skips, terminal = drain_all(open_stream(connector))
 
     assert paths_of(web, refs) == ["/s1"]
     assert skips == []
@@ -140,7 +139,7 @@ def test_after_the_retry_budget_the_pages_are_skipped_without_retrying() -> None
     pages = {"/": html("/a", "/b", "/c"), "/a": UNAVAILABLE, "/b": UNAVAILABLE, "/c": html()}
     with site(pages) as web:
         connector = create_connector(web, settings={"enumeration_retry_budget": 2})
-        refs, skips, terminal = drain_all(connector.enumerate())
+        refs, skips, terminal = drain_all(open_stream(connector))
 
     assert terminal == Completed()
     assert paths_of(web, refs) == ["/", "/c"]
@@ -163,7 +162,7 @@ def test_no_page_is_requested_while_its_robots_txt_is_unavailable() -> None:
         web.pages["/"] = html(other_x, other_y)
         include = [web.url("/"), web.url("/", host=OTHER_HOST)]
         refs, [skip], terminal = drain_all(
-            create_connector(web, include_prefixes=include).enumerate()
+            open_stream(create_connector(web, include_prefixes=include))
         )
 
     assert terminal == Completed()
@@ -189,7 +188,7 @@ def test_a_url_left_unrequested_by_its_robots_txt_does_not_count_against_max_pag
         web.pages["/"] = html(web.url("/x", host=OTHER_HOST), "/b")
         include = [web.url("/"), web.url("/", host=OTHER_HOST)]
         connector = create_connector(web, include_prefixes=include, max_pages=2)
-        _, _, terminal = drain_all(connector.enumerate())
+        _, _, terminal = drain_all(open_stream(connector))
 
     assert terminal == Completed(truncated_at_page_limit=expected_truncation)
 
@@ -203,7 +202,7 @@ def test_a_requested_url_counts_even_if_its_redirect_targets_robots_txt_is_unava
         web.pages["/a"] = redirect(web.url("/x", host=OTHER_HOST))
         include = [web.url("/"), web.url("/", host=OTHER_HOST)]
         connector = create_connector(web, include_prefixes=include, max_pages=2)
-        _, [skip], terminal = drain_all(connector.enumerate())
+        _, [skip], terminal = drain_all(open_stream(connector))
 
     assert skip.reason is R.ROBOTS_UNAVAILABLE
     assert terminal == Completed(truncated_at_page_limit=2)
@@ -282,7 +281,7 @@ def test_redirects_to_a_page_already_skipped_are_skipped_for_the_same_reason(
         "/error": in_turn(error_page, html()),
     }
     with site(pages) as web:
-        refs, skips, terminal = drain_all(create_connector(web).enumerate())
+        refs, skips, terminal = drain_all(open_stream(create_connector(web)))
 
     assert terminal == Completed()
     assert paths_of(web, refs) == ["/"]
@@ -388,7 +387,7 @@ def enumerate_with_a_link_to_the_other_host(obey_robots: bool):
         web.pages["/"] = html(web.url("/x", host=OTHER_HOST), "/b")
         include = [web.url("/"), web.url("/", host=OTHER_HOST)]
         connector = create_connector(web, include_prefixes=include, obey_robots=obey_robots)
-        return drain_all(connector.enumerate())
+        return drain_all(open_stream(connector))
 
 
 @pytest.mark.parametrize("obey_robots", [True, False], ids=["at-robots-txt", "at-the-page"])
@@ -535,7 +534,7 @@ def test_a_shortage_while_resolving_a_linked_host_fails_the_enumeration() -> Non
         web.pages["/"] = html(web.url("/x", host=OTHER_HOST))
         include = [web.url("/"), web.url("/", host=OTHER_HOST)]
         config = {"start_urls": [web.url("/")], "include_prefixes": include}
-        _, skips, terminal = drain_all(web_type.create("src-web", config).enumerate())
+        _, skips, terminal = drain_all(open_stream(web_type.create("src-web", config)))
 
     assert skips == []
     assert terminal.category is ErrorCategory.CONNECTOR_INTERNAL_ERROR
@@ -555,7 +554,7 @@ def test_an_interruption_while_waiting_to_retry_is_not_a_skip() -> None:
         connector = create_connector(
             web, interrupt=lambda: bool(interrupted), sleep=cancel_after_the_failed_request
         )
-        stream = connector.enumerate()
+        stream = open_stream(connector)
         stream.next()
 
         with pytest.raises(ConnectorInterrupted):
@@ -571,7 +570,7 @@ def test_an_unexpected_exception_while_judging_a_page_is_not_a_skip(
         raise KeyError("boom")
 
     with site({"/": html("/a"), "/a": html()}) as web:
-        stream = create_connector(web).enumerate()
+        stream = open_stream(create_connector(web))
         stream.next()
         monkeypatch.setattr("loreley_crawler.connectors.web.enumeration.build_document", broken)
 
@@ -597,7 +596,7 @@ def test_a_skip_does_not_carry_secrets() -> None:
 def test_the_summary_counts_the_skipped_pages(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
     with site({"/": html("/a", "/b"), "/a": FORBIDDEN, "/b": SERVER_ERROR}) as web:
-        drain_all(create_connector(web).enumerate())
+        drain_all(open_stream(create_connector(web)))
 
     [summary] = [
         message
@@ -606,13 +605,3 @@ def test_the_summary_counts_the_skipped_pages(caplog: pytest.LogCaptureFixture) 
     ]
     assert "404・410=0 エラーでスキップ=2 認証値で範囲外=" in summary
     assert web_log_messages(caplog.records, logging.WARNING) == []
-
-
-def test_the_remembered_skips_are_released_when_the_enumeration_completes() -> None:
-    with site({"/": html("/a"), "/a": FORBIDDEN}) as web:
-        stream = create_connector(web).enumerate()
-        drain_all(stream)
-
-        # 外からは観測できないので、内部の状態を見る。
-        assert not stream._skipped_by_final_url
-        assert drain(stream) == ([], Completed())

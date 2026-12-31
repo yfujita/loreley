@@ -31,6 +31,7 @@ from tests.fakes.behavior import FakeBehavior
 SCANDIR = "scandir"
 STAT = "stat"
 REALPATH = "realpath"
+REALPATH_STRICT = "realpath_strict"
 OPEN = "open"
 FSTAT = "fstat"
 READ = "read"
@@ -66,6 +67,12 @@ class ScriptedFsOps(FsOps):
         if outcome is not None:
             return outcome.value
         return self._virtual(self._inner.realpath(self._real(path)))
+
+    def realpath_strict(self, path: str) -> str:
+        outcome = self.behavior.enter(REALPATH_STRICT, path)
+        if outcome is not None:
+            return outcome.value
+        return self._virtual(self._inner.realpath_strict(self._real(path)))
 
     def open(self, path: str, flags: int) -> int:
         self.opened_flags.append(flags)

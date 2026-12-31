@@ -1,5 +1,6 @@
 """取得(FS 設計書 5章・6章。10章 #14〜#17・#22)。"""
 
+import errno
 import os
 import stat
 from datetime import UTC, datetime
@@ -24,7 +25,7 @@ from tests.connectors.filesystem.support import (
     skip_if_root,
     write_file,
 )
-from tests.fakes.fake_fs_ops import FSTAT, OPEN, READ, ScriptedFsOps
+from tests.fakes.fake_fs_ops import FSTAT, OPEN, READ, REALPATH_STRICT, ScriptedFsOps
 from tests.unicode_samples import GA_NFC, GA_NFD
 
 MAX_BYTES = 1024
@@ -344,7 +345,7 @@ def test_a_file_replaced_by_a_symlink_is_fetch_not_found_unless_links_are_follow
     error = fetch_failure(create_connector(tmp_path), "swapped.txt")
 
     assert error.category is ErrorCategory.FETCH_NOT_FOUND
-    assert "ELOOP" in error.message
+    assert error.message.startswith("場所が変わった")
     followed = create_connector(tmp_path, follow_symlinks=True).fetch(ref_of("swapped.txt"), 100)
     assert followed.content == b"other"
 
@@ -362,20 +363,38 @@ def test_a_file_replaced_by_a_fifo_is_fetch_not_found_and_does_not_block(
     assert error.category is ErrorCategory.FETCH_NOT_FOUND
 
 
-def test_a_directory_link_in_the_middle_of_a_locator_is_followed_by_design(
-    tmp_path: Path,
+@pytest.mark.parametrize("follow_symlinks", [False, True])
+def test_a_directory_link_in_the_middle_that_leads_outside_the_root_is_not_read(
+    tmp_path: Path, follow_symlinks: bool
 ) -> None:
     root = tmp_path / "root"
+    write_file(root, "dir/secret.txt", b"inside")
     write_file(tmp_path, "outside/secret.txt", b"secret")
-    root.mkdir()
-    os.symlink(tmp_path / "outside", root / "dir-link")
+    fs = ScriptedFsOps()
+    connector = create_connector(root, fs, follow_symlinks=follow_symlinks)
+    # 列挙の後で、途中のディレクトリが `root` の外へのリンクに差し替わる(FS 4.7。10章 #47)。
+    (root / "dir" / "secret.txt").unlink()
+    (root / "dir").rmdir()
+    os.symlink(tmp_path / "outside", root / "dir")
 
-    # 最後の構成要素でない(途中の)リンクは `O_NOFOLLOW` では防げない。列挙が返さない道で、
-    # 共有への書き込み権限を持つ者に限られるため、MVP の信頼の前提で許容する(FS 4.2)。
-    # ここでは、許容している挙動(読めてしまうこと)が変わったときに気づくために固定する。
-    fetched = create_connector(root).fetch(ref_of("dir-link/secret.txt"), 100)
+    error = fetch_failure(connector, "dir/secret.txt")
 
-    assert fetched.content == b"secret"
+    assert error.category is ErrorCategory.FETCH_NOT_FOUND
+    assert str(tmp_path) not in error.message  # 実パスは載せない
+    assert fs.opened_flags == []
+
+
+@pytest.mark.parametrize("code", [errno.EACCES, errno.EIO, errno.ENOENT])
+def test_a_real_path_that_cannot_be_checked_is_not_opened(tmp_path: Path, code: int) -> None:
+    path = write_file(tmp_path, "a.txt")
+    fs = ScriptedFsOps()
+    connector = create_connector(tmp_path, fs)
+    fs.behavior.inject(REALPATH_STRICT, OSError(code, "injected"), key=str(path))
+
+    error = fetch_failure(connector, "a.txt")
+
+    assert errno.errorcode[code] in error.message
+    assert fs.opened_flags == []
 
 
 # --- #17 取得中の変更 ---

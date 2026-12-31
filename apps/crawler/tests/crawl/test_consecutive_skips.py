@@ -7,7 +7,6 @@
 from collections.abc import Sequence
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     DocumentRef,
     ErrorCategory,
@@ -15,10 +14,16 @@ from loreley_crawler.connectors.interface import (
 )
 from loreley_crawler.crawl import CrawlSettings
 from loreley_crawler.crawl.executor import FailureRecorded, ReadyToFinish
+from loreley_crawler.crawl_state import DocumentStatus
 from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import FailureType
-from tests.crawl.support import CrawlEnv, crawl_env
+from tests.crawl.support import (
+    CrawlEnv,
+    crawl_env,
+    document_ids,
+)
 from tests.fakes.fake_connector import FETCH, fetched_document
+from tests.fakes.session_stream import Completed
 
 LIMIT = 3
 SETTINGS = CrawlSettings(consecutive_skip_limit=LIMIT)
@@ -64,7 +69,7 @@ def test_scattered_fetch_failures_do_not_abort_the_crawl() -> None:
         result = env.run()
 
         assert isinstance(result, ReadyToFinish)
-        assert len(result.run.tally.skipped_document_ids) == 10
+        assert len(document_ids(env, DocumentStatus.SKIPPED)) == 10
 
 
 def test_consecutive_fetch_failures_abort_the_crawl_at_the_limit() -> None:
@@ -141,7 +146,7 @@ def test_scattered_rejected_documents_in_one_batch_do_not_abort_the_crawl() -> N
         result = env.run()
 
         assert isinstance(result, ReadyToFinish)
-        assert len(result.run.tally.skipped_document_ids) == 4
+        assert len(document_ids(env, DocumentStatus.SKIPPED)) == 4
 
 
 def test_a_registered_document_resets_the_registration_count() -> None:
@@ -177,7 +182,7 @@ def test_fetch_and_registration_failures_are_counted_separately() -> None:
         result = env.run()
 
         assert isinstance(result, ReadyToFinish)
-        assert len(result.run.tally.skipped_document_ids) == 4
+        assert len(document_ids(env, DocumentStatus.SKIPPED)) == 4
 
 
 # --- oversize・識別子エラーは計数もリセットもしない ---

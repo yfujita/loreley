@@ -7,7 +7,6 @@ import pytest
 
 from loreley_crawler.common.log_context import ContextLogger
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     DocumentRef,
     ErrorCategory,
@@ -27,6 +26,7 @@ from tests.fakes.fake_connector import (
     fetched_document,
 )
 from tests.fakes.fake_indexer_client import FINISH_CRAWL, GET_CRAWL_STATUS
+from tests.fakes.session_stream import Completed
 from tests.jobs.support import JOB_ID, SOURCE_ID
 from tests.unicode_samples import GA_NFC, GA_NFD
 
@@ -75,13 +75,13 @@ def test_the_connector_logs_carry_the_job_the_source_and_the_stage(
     caplog.set_level(logging.INFO, logger=PROBE_LOGGER)
     with crawl_env(files={"a": b"x"}) as env:
         behavior = env.connector.behavior
-        enumerate_documents = env.connector.enumerate
+        open_enumeration = env.connector.open_enumeration
 
-        def log_and_enumerate():
+        def log_and_open(**arguments):
             probe.info("enumerate")
-            return enumerate_documents()
+            return open_enumeration(**arguments)
 
-        monkeypatch.setattr(env.connector, "enumerate", log_and_enumerate)
+        monkeypatch.setattr(env.connector, "open_enumeration", log_and_open)
         env.connector_type.behavior.before(CREATE, lambda: probe.info("create"))
         behavior.before(NEXT, lambda: probe.info("next"))
         behavior.before(FETCH, lambda: probe.info("fetch"))

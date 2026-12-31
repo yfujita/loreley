@@ -8,7 +8,6 @@ import pytest
 from loreley_crawler.connectors.filesystem import FileSystemConnectorType
 from loreley_crawler.connectors.filesystem.errors import UNREACHABLE_ERRNOS
 from loreley_crawler.connectors.interface import (
-    Completed,
     Connector,
     ConnectorError,
     DocumentRef,
@@ -26,6 +25,7 @@ from tests.connectors.filesystem.support import (
 )
 from tests.error_text import logged_text
 from tests.fakes.fake_fs_ops import IS_DIR, OPEN, READ, SCANDIR, STAT, ScriptedFsOps
+from tests.fakes.session_stream import Completed, open_stream
 
 # 集合 T(FS 設計書 7.1)。
 SET_T = [
@@ -76,9 +76,8 @@ def create_error(fs: ScriptedFsOps, root: Path) -> ConnectorError:
     return exc_info.value
 
 
-# 列挙の `root` の読み取りの失敗を起こす場所(`follow_symlinks`、操作)。`follow_symlinks=true` の
-# ときは、列挙の最初に `root` の `stat`(祖先ループの判定用)も行う。
-ROOT_FAILURE_SITES = [(False, SCANDIR), (True, SCANDIR), (True, STAT)]
+# 列挙の `root` の読み取りの失敗を起こす場所(`follow_symlinks`、操作)。
+ROOT_FAILURE_SITES = [(False, SCANDIR), (True, SCANDIR)]
 
 
 def enumeration_root_failures(code: int, root: Path) -> list[BaseException]:
@@ -89,7 +88,7 @@ def enumeration_root_failures(code: int, root: Path) -> list[BaseException]:
         # create の後(列挙の最初の `root` の読み取り)で失敗させる。
         fs.behavior.inject(operation, OSError(code, "injected"), key=str(root), times=None)
         try:
-            _, terminal = drain(connector.enumerate())
+            _, terminal = drain(open_stream(connector))
         except OSError as error:  # 分類されない errno は、そのまま送出される
             failures.append(error)
         else:
@@ -285,7 +284,7 @@ def test_an_os_error_below_the_root_is_skipped_with_its_reason(
     connector = create_connector(tmp_path, fs)
     fs.behavior.inject(operation, OSError(code, "injected"), key=str(tmp_path / path), times=None)
 
-    _, [skip], terminal = drain_all(connector.enumerate())
+    _, [skip], terminal = drain_all(open_stream(connector))
 
     assert terminal == Completed()
     assert skip.reason is reason
@@ -318,7 +317,7 @@ def test_classified_errors_do_not_leak_the_original_os_error_into_the_logged_tra
     fs = ScriptedFsOps()
     connector = create_connector(tmp_path, fs)
     fs.behavior.inject(SCANDIR, injected(), key=str(tmp_path), times=None)
-    _, terminal = drain(connector.enumerate())
+    _, terminal = drain(open_stream(connector))
     assert isinstance(terminal, ConnectorError)
     errors.append(terminal)
     # スキップの前の root の再確認
@@ -330,7 +329,7 @@ def test_classified_errors_do_not_leak_the_original_os_error_into_the_logged_tra
         key=str(tmp_path / "sub"),
     )
     fs.behavior.inject(SCANDIR, injected(), key=str(tmp_path / "sub"), times=None)
-    _, terminal = drain(connector.enumerate())
+    _, terminal = drain(open_stream(connector))
     assert isinstance(terminal, ConnectorError)
     errors.append(terminal)
     # 取得

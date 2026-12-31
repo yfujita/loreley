@@ -12,19 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from loreley_crawler.connectors.interface import (
-    Completed,
-    ConnectorError,
-    DocumentRef,
-    ErrorCategory,
-)
-from loreley_crawler.documents import (
-    DocumentEnumeration,
-    DocumentsSettings,
-    EnumeratedDocument,
-    InvalidExternalId,
-    apply_external_id_rules,
-)
+from loreley_crawler.connectors.interface import DocumentRef
+from loreley_crawler.crawl.failure import CrawlFailure
+from loreley_crawler.crawl_state import InvalidDocument
+from loreley_crawler.documents import EnumeratedDocument, apply_external_id_rules
+from loreley_crawler.jobs import FailureReason
 from tests.connectors.filesystem.support import (
     SOURCE_ID,
     create_connector,
@@ -34,6 +26,7 @@ from tests.connectors.filesystem.support import (
     skip_unless_listed,
     write_file,
 )
+from tests.fakes.session_stream import Completed, explore_to_the_end, open_stream
 from tests.unicode_samples import GA_NFC, GA_NFD
 
 REPLACEMENT = chr(0xFFFD)
@@ -59,7 +52,7 @@ def test_a_non_utf8_name_is_returned_as_surrogateescape_and_can_be_fetched(
     (tmp_path / os.fsdecode(raw_name)).write_bytes(b"cp932 name")
     connector = create_connector(tmp_path)
 
-    refs, terminal = drain(connector.enumerate())
+    refs, terminal = drain(open_stream(connector))
 
     assert terminal == Completed()
     [ref] = refs
@@ -90,7 +83,7 @@ def test_an_nfd_name_is_returned_unchanged_and_its_title_and_path_are_nfc(
     write_file(tmp_path, f"{NFD_DIRECTORY}/{NFD_NAME}")
     skip_unless_listed(tmp_path / NFD_DIRECTORY, NFD_NAME)
     connector = create_connector(tmp_path)
-    refs, _ = drain(connector.enumerate())
+    refs, _ = drain(open_stream(connector))
     [ref] = refs
 
     metadata = connector.fetch(ref, 100).metadata
@@ -103,17 +96,10 @@ def test_an_nfd_name_is_returned_unchanged_and_its_title_and_path_are_nfc(
     assert unicodedata.is_normalized("NFC", metadata.path)
 
 
-def collect_through_common_processing(connector_root: Path) -> list[object]:
-    connector = create_connector(connector_root)
-    enumeration = DocumentEnumeration(
-        connector.enumerate(), source_id=SOURCE_ID, settings=DocumentsSettings()
-    )
-    results: list[object] = []
-    while True:
-        result = enumeration.next()
-        if isinstance(result, Completed):
-            return results
-        results.append(result)
+def collect_through_common_processing(
+    connector_root: Path,
+) -> tuple[list[EnumeratedDocument], list[InvalidDocument]]:
+    return explore_to_the_end(create_connector(connector_root), source_id=SOURCE_ID)
 
 
 def test_a_backslash_name_and_a_nested_file_with_the_same_id_are_detected_as_a_collision(
@@ -122,10 +108,10 @@ def test_a_backslash_name_and_a_nested_file_with_the_same_id_are_detected_as_a_c
     write_file(tmp_path, "a\\b.txt", b"flat")
     write_file(tmp_path, "a/b.txt", b"nested")
 
-    with pytest.raises(ConnectorError) as exc_info:
+    with pytest.raises(CrawlFailure) as exc_info:
         collect_through_common_processing(tmp_path)
 
-    assert exc_info.value.category is ErrorCategory.EXTERNAL_ID_COLLISION
+    assert exc_info.value.reason is FailureReason.EXTERNAL_ID_COLLISION
 
 
 def test_a_name_starting_with_a_backslash_is_an_invalid_external_id(tmp_path: Path) -> None:
@@ -133,14 +119,10 @@ def test_a_name_starting_with_a_backslash_is_an_invalid_external_id(tmp_path: Pa
     write_file(tmp_path, "\\leading.txt", b"x")
     write_file(tmp_path, "ok.txt", b"x")
 
-    results = collect_through_common_processing(tmp_path)
+    valid, invalid = collect_through_common_processing(tmp_path)
 
-    # 順序は規定しないので、種類ごとに確かめる。
-    valid = [r for r in results if isinstance(r, EnumeratedDocument)]
-    invalid = [r for r in results if isinstance(r, InvalidExternalId)]
     assert [r.external_id for r in valid] == ["ok.txt"]
-    assert [r.error.category for r in invalid] == [ErrorCategory.INVALID_EXTERNAL_ID]
-    assert len(results) == 2
+    assert [r.external_id for r in invalid] == ["\\leading.txt"]
 
 
 def test_names_that_differ_only_by_case_are_different_documents(tmp_path: Path) -> None:
@@ -154,10 +136,10 @@ def test_nfc_and_nfd_names_that_coexist_are_detected_as_a_collision(tmp_path: Pa
         tmp_path, [NFC_NAME.encode(), NFD_NAME.encode()], what="NFC and NFD names together"
     )
 
-    with pytest.raises(ConnectorError) as exc_info:
+    with pytest.raises(CrawlFailure) as exc_info:
         collect_through_common_processing(tmp_path)
 
-    assert exc_info.value.category is ErrorCategory.EXTERNAL_ID_COLLISION
+    assert exc_info.value.reason is FailureReason.EXTERNAL_ID_COLLISION
 
 
 # --- 日本語・絵文字の名前 ---
@@ -183,10 +165,10 @@ def test_a_name_with_a_four_byte_character_is_not_mistaken_for_lone_surrogates(
     name = "メモ\U0001f600.txt"  # 絵文字は 1 つのコードポイント(UTF-16 では 2 つの単位)
     write_file(tmp_path, name, b"emoji")
 
-    results = collect_through_common_processing(tmp_path)
+    documents, invalid = collect_through_common_processing(tmp_path)
 
-    [document] = results
-    assert isinstance(document, EnumeratedDocument)
+    [document] = documents
+    assert invalid == []
     assert document.external_id == name  # ID 用エスケープされない
     assert REPLACEMENT not in document.external_id
     fetched = create_connector(tmp_path).fetch(document.ref, 100)

@@ -23,6 +23,8 @@
   前に限り、最終状態の前に可能なら送る(届かなくてよい。ロックを失っていても送る。終了通知は
   所有確認の対象外。5.7)。送信を始めた後は送らない(元の理由を `finish_notice_failed` に
   上書きさせないため)
+- 失敗・取り消しで終えるときは、終了通知の前に、クロール状態の実行の記録を更新する。再開しても
+  同じになる失敗は、再開できないものにする(crawl-state の 6.3・2.2.1)
 - すでにジョブが終端になっていた(他者が `failed`(`lock_released`)にした)ときは、何も書かず、
   終了通知も送らない
 - `JobNotStartable`(取り消しに負けた)は、Job Runner が扱うので伝播する
@@ -48,6 +50,7 @@ from loreley_crawler.crawl.failure import CrawlFailure
 from loreley_crawler.crawl.run import CrawlRun
 from loreley_crawler.crawl.start import prepare_crawl
 from loreley_crawler.crawl.tally import RegistrationTally
+from loreley_crawler.crawl_state import DocumentRecordMissingError
 from loreley_crawler.infrastructure.indexer_client import FinishOutcome
 from loreley_crawler.jobs import (
     CancellationRequested,
@@ -123,6 +126,8 @@ class CrawlExecutor:
                 self._run_until_finish_notice(run)
                 return ReadyToFinish(run)
             except CrawlFailure as failure:
+                if run is not None:
+                    run.record_abnormal_end(failure.unresumable_reason)
                 registration = run.registration_record() if run else _zero_registration()
                 recorded = _finish_failed(
                     context, failure.reason, failure.detail, {"registration": registration}
@@ -144,7 +149,8 @@ class CrawlExecutor:
         return CrawlRun(prepared=prepared, context=context, dependencies=self._dependencies)
 
     def _run_until_finish_notice(self, run: CrawlRun) -> None:
-        """開始通知 -> チャンク処理 -> 登録結果の確定 -> 件数の確認 -> 整理(手順 9〜11 の前半)。"""
+        """開始通知 -> 探索とチャンク処理 -> 登録結果の確定 -> 件数の確認 -> 整理
+        (手順 9〜11 の前半)。"""
         run.send_start_notice()
         run.process_chunks()
         run.finalize_registration()
@@ -177,6 +183,8 @@ class CrawlExecutor:
             return
         if isinstance(error, ConnectorInterrupted):
             error = _interruption_as_checkpoint(context)
+        if run is not None:
+            run.record_abnormal_end(_unresumable_reason_of(error))
         if isinstance(error, CancellationRequested):
             self._end_cancelled(context, run)
             return
@@ -238,6 +246,15 @@ def _interruption_as_checkpoint(context: JobContext) -> Exception:
     except (CancellationRequested, OwnershipLost) as detected:
         return detected
     return CrawlFailure(FailureReason.INTERNAL_ERROR, UNDETECTED_INTERRUPTION_DETAIL)
+
+
+def _unresumable_reason_of(error: Exception) -> str | None:
+    """再開できない終わり方なら、その理由(crawl-state の 2.2.1)。"""
+    if isinstance(error, CrawlFailure):
+        return error.unresumable_reason
+    if isinstance(error, DocumentRecordMissingError):
+        return "state_count_mismatch"
+    return None
 
 
 def _failure_of(error: Exception) -> tuple[FailureReason, str | None]:

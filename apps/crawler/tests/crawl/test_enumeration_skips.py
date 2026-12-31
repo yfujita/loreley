@@ -10,7 +10,6 @@ from collections.abc import Callable
 import pytest
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     ConnectorInterrupted,
     DocumentRef,
@@ -24,6 +23,7 @@ from loreley_crawler.jobs import JobStatus
 from tests.crawl.support import CrawlEnv, crawl_env, finish_calls, outcomes, run_full
 from tests.fakes.fake_connector import FETCH, NEXT, enumeration_skip, fetched_document
 from tests.fakes.fake_indexer_client import REPORT_LAST_SEEN
+from tests.fakes.session_stream import Completed
 from tests.jobs.support import JOB_ID, SOURCE_ID
 
 RUN_LOGGER = "loreley_crawler.crawl.run"

@@ -1,4 +1,9 @@
-"""Connector が返す値(interface 3.2・4章)。いずれも変更できない。"""
+"""Connector が返す値(interface 3.2・4章)。いずれも変更できない。
+
+対象のキー(`str`)は、1 つの実行の中で探索の対象を一意に表し、プロセスをまたいで同じ対象を指す
+(Web は正規化した URL、FS は `root` からの相対パスで、`root` は空文字列)。キーと `locator` は
+保存して後で使うので、再起動で変わる値(ファイルディスクリプタ、inode、一覧の位置など)にしない。
+"""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -10,14 +15,15 @@ class DocumentRef:
     """列挙が返す 1 件分の参照。
 
     - `external_id`: 規則適用前の値(interface 5.1)。規則の適用は `documents` が行う
-    - `locator`: Connector が `fetch` で文書を再解決するための値。本体は中身を見ない
+    - `locator`: Connector が `fetch` で文書を再解決するための値。本体は中身を見ない。保存して
+      後で使うので、文字列にする
     - `size_hint`: 取得前に分かる原本のバイト数(任意)
     - `display_name`: ログに出してよい対象の表示形(任意)。Connector が秘密を伏せて整形した値を
       入れる。同一性の判定・取得・記録には使わない
     """
 
     external_id: str
-    locator: object
+    locator: str
     size_hint: int | None = None
     display_name: str | None = None
 
@@ -79,17 +85,42 @@ class EnumerationSkip:
     consecutive_count: int
 
 
-@dataclass(frozen=True)
-class Completed:
-    """列挙の完了の目印。`next()` が返す。
+class ExplorationOrder(StrEnum):
+    """`crawl` が探索の対象を取り出す順。"""
 
-    Python の反復の終わり(`StopIteration`)を完了に使わない。終端なしで途切れた列挙を、完了と
-    区別するため(interface 3.3 の 1)。
+    OLDEST_FIRST = "oldest_first"  # 見つけた順(幅優先)
+    NEWEST_FIRST = "newest_first"  # 新しく見つけた方から(深さ優先)
+
+
+@dataclass(frozen=True)
+class FoundTarget:
+    """`explore` が返す、次に調べる対象。発見済みかどうかは `crawl` が判定する。"""
+
+    key: str
+
+
+@dataclass(frozen=True)
+class VisitedTarget:
+    """応答を見て処理済みになった対象(Web の転送の途中と最終の URL)。
+
+    `failure` は、応答を見てスキップと決めた理由。Connector だけが解釈する ASCII の文字列。
     """
 
-    # 認証値を含みうるため範囲外にした URL の件数(interface 3.3 の 8)。観測のためだけで、列挙の
-    # 成否・削除を変えない。該当しない Connector(FS)は既定の 0 のまま。
+    key: str
+    failure: str | None = None
+
+
+@dataclass(frozen=True)
+class TargetExplored:
+    """1 つの対象を調べ終えた目印。`explore` の最後に必ず 1 つ返す。
+
+    これを返さずに終わった探索は、終わったとみなさない(interface 3.3 の 1)。
+    """
+
+    # この探索で応答を見て処理済みにしたキー。対象自身を含めてよい。
+    visited: tuple[VisitedTarget, ...] = ()
+    # 処理量の上限(`max_counted_targets`)に数える。
+    counted: bool = False
+    # 認証値を含みうるため範囲外にした URL のうち、この探索で新しく数えた件数(interface 3.3 の
+    # 8)。観測のためだけで、列挙の成否・削除を変えない。
     secret_url_excluded_count: int = 0
-    # 管理者が指定した処理量の上限(Web の `max_pages`)で列挙を打ち切ったときの、上限の値
-    # (interface 3.3 の 2a・9)。打ち切らなかったときと、上限を持たない Connector(FS)は None。
-    truncated_at_page_limit: int | None = None

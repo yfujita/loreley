@@ -11,7 +11,9 @@ from collections.abc import Callable
 import pytest
 
 from loreley_crawler.common.errors import StoreUnexpectedResponseError
-from loreley_crawler.connectors.interface import Completed, DocumentRef
+from loreley_crawler.connectors.interface import (
+    DocumentRef,
+)
 from loreley_crawler.documents import DocumentsSettings
 from loreley_crawler.infrastructure.indexer_client import (
     FailureType,
@@ -30,6 +32,7 @@ from tests.fakes.fake_indexer_client import (
     REGISTER_DOCUMENTS,
     START_CRAWL,
 )
+from tests.fakes.session_stream import Completed
 from tests.jobs.support import JOB_ID, SOURCE_ID
 
 BODY = "SENTINEL_BODY_c1d2e3"

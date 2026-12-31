@@ -10,7 +10,6 @@ import pytest
 
 from loreley_crawler.common.errors import StoreUnexpectedResponseError
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     DocumentRef,
     ErrorCategory,
@@ -23,6 +22,7 @@ from tests.crawl.support import CrawlEnv, crawl_env, document_id_of
 from tests.fakes import in_memory_repository as ops
 from tests.fakes.fake_connector import FETCH, fetched_document
 from tests.fakes.fake_indexer_client import REGISTER_DOCUMENTS
+from tests.fakes.session_stream import Completed
 from tests.jobs.support import SOURCE_ID
 
 

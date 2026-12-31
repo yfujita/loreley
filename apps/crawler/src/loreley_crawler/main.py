@@ -210,6 +210,7 @@ def assemble(
                 indexer_client=backends.indexer_client,
                 document_records=document_records,
                 job_history=job_history,
+                crawl_state_store=backends.crawl_state_store,
                 clock=clock,
                 settings=config.crawl,
                 documents_settings=config.documents,

@@ -9,7 +9,6 @@ import pytest
 from loreley_crawler.common.log_context import log_context
 from loreley_crawler.connectors.filesystem import FileSystemSettings
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorError,
     DocumentRef,
     ErrorCategory,
@@ -20,7 +19,8 @@ from tests.connectors.filesystem.support import (
     drain_all,
     write_file,
 )
-from tests.fakes.fake_fs_ops import IS_DIR, OPEN, SCANDIR, STAT, ScriptedFsOps
+from tests.fakes.fake_fs_ops import IS_DIR, OPEN, SCANDIR, ScriptedFsOps
+from tests.fakes.session_stream import Completed, open_stream, without_stage
 
 LOGGER_PREFIX = "loreley_crawler.connectors.filesystem."
 MAX_BYTES = 10_000
@@ -34,7 +34,9 @@ def capture_info(caplog: pytest.LogCaptureFixture) -> None:
 
 
 def messages(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [r.getMessage() for r in caplog.records if r.name.startswith(LOGGER_PREFIX)]
+    return [
+        without_stage(r.getMessage()) for r in caplog.records if r.name.startswith(LOGGER_PREFIX)
+    ]
 
 
 def targets(caplog: pytest.LogCaptureFixture, prefix: str) -> list[str]:
@@ -42,12 +44,12 @@ def targets(caplog: pytest.LogCaptureFixture, prefix: str) -> list[str]:
 
 
 def warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    return [without_stage(r.getMessage()) for r in caplog.records if r.levelno == logging.WARNING]
 
 
 def fail_twice(connector) -> None:
     """列挙が失敗し、呼び直しても同じ失敗になることを確かめる。"""
-    stream = connector.enumerate()
+    stream = open_stream(connector)
     with pytest.raises(Exception) as first:  # 分類前の例外も対象
         while not isinstance(stream.next(), Completed):
             pass
@@ -70,7 +72,7 @@ def test_the_directory_is_logged_before_it_is_read(
             SCANDIR, lambda: logged.append(targets(caplog, SCANNING)), key=str(directory)
         )
 
-    drain(connector.enumerate())
+    drain(open_stream(connector))
 
     assert logged == [["."], [".", "docs"]]
 
@@ -102,7 +104,7 @@ def test_every_scanned_directory_is_logged_and_no_excluded_name(
     write_file(tmp_path, "SECRET-NAME-skipped/c.md")
     write_file(tmp_path, "SECRET-NAME-d.rst")
 
-    drain(create_connector(tmp_path, exclude_patterns=["SECRET-NAME-skipped"]).enumerate())
+    drain(open_stream(create_connector(tmp_path, exclude_patterns=["SECRET-NAME-skipped"])))
 
     assert sorted(targets(caplog, SCANNING)) == [".", "docs", "docs/deep"]
     assert "directories=3" in caplog.text
@@ -125,12 +127,12 @@ def test_every_line_of_the_connector_carries_the_log_context(
     connector = create_connector(tmp_path)
 
     with log_context(job_id="J"):
-        refs, _ = drain(connector.enumerate())
+        refs, _ = drain(open_stream(connector))
         connector.fetch(refs[0], MAX_BYTES)
 
     logged = messages(caplog)
     assert len(logged) == 3  # 走査・件数・読み取り
-    assert all(message.startswith("[job_id=J] ") for message in logged)
+    assert all(message.startswith("[job_id=J") for message in logged)
 
 
 # --- #31 列挙の失敗 ---
@@ -164,7 +166,7 @@ def test_skipped_targets_are_not_warned_by_the_connector(
     connector = create_connector(tmp_path, fs)
     fs.behavior.inject(SCANDIR, OSError(errno.EIO, "io"), key=str(tmp_path / "docs"), times=None)
 
-    drain_all(connector.enumerate())
+    drain_all(open_stream(connector))
 
     assert warnings(caplog) == []
     assert targets(caplog, SCANNING) == [".", "docs"]
@@ -177,7 +179,6 @@ def test_skipped_targets_are_not_warned_by_the_connector(
         (SCANDIR, {}, errno.EIO, "reason=source_unreachable"),
         (SCANDIR, {}, errno.EACCES, "reason=source_access_denied"),
         (SCANDIR, {}, errno.ENOENT, "reason=source_not_found"),
-        (STAT, {"follow_symlinks": True}, errno.EIO, "reason=source_unreachable"),
         (
             SCANDIR,
             {},
@@ -198,7 +199,7 @@ def test_a_failed_root_is_warned_without_its_absolute_path(
     connector = create_connector(tmp_path, fs, **config)
     fs.behavior.inject(operation, OSError(code, "SECRET message"), key=str(tmp_path), times=None)
 
-    stream = connector.enumerate()
+    stream = open_stream(connector)
     for _ in range(2):
         with pytest.raises((ConnectorError, OSError)):
             stream.next()
@@ -230,8 +231,8 @@ def test_a_completed_or_closed_enumeration_is_not_warned(
     write_file(tmp_path, "b.md")
     connector = create_connector(tmp_path)
 
-    drain(connector.enumerate())
-    stream = connector.enumerate()
+    drain(open_stream(connector))
+    stream = open_stream(connector)
     stream.next()
     stream.close()
     with pytest.raises(RuntimeError):
@@ -248,7 +249,7 @@ def test_a_keyboard_interrupt_is_not_warned_as_a_failed_enumeration(
     fs.behavior.inject(SCANDIR, KeyboardInterrupt(), key=str(tmp_path))
 
     with pytest.raises(KeyboardInterrupt):
-        connector.enumerate().next()
+        open_stream(connector).next()
 
     assert warnings(caplog) == []
 
@@ -262,7 +263,7 @@ def test_a_name_with_a_newline_stays_on_one_line(
     write_file(tmp_path, "x\ny/a\nb.md", b"SECRET content")
     connector = create_connector(tmp_path)
 
-    refs, _ = drain(connector.enumerate())
+    refs, _ = drain(open_stream(connector))
     [ref] = refs
     connector.fetch(ref, MAX_BYTES)
 
@@ -294,7 +295,7 @@ def test_long_paths_are_truncated(tmp_path: Path, caplog: pytest.LogCaptureFixtu
     write_file(tmp_path, "directory-name/file-name.md")
     connector = create_connector(tmp_path, settings=FileSystemSettings(message_path_max_chars=8))
 
-    refs, _ = drain(connector.enumerate())
+    refs, _ = drain(open_stream(connector))
     connector.fetch(refs[0], MAX_BYTES)
 
     assert refs[0].display_name == "director"

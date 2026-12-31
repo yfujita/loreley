@@ -18,12 +18,10 @@ from pathlib import Path
 import pytest
 
 from loreley_crawler.connectors.interface import (
-    Completed,
     Connector,
     ConnectorError,
     DocumentRef,
     EnumerationSkip,
-    EnumerationStream,
     ErrorCategory,
     ErrorScope,
 )
@@ -32,6 +30,7 @@ from tests.connectors.filesystem.support import create_connector, drain, write_f
 from tests.connectors.web import site_support as web_support
 from tests.fakes.fake_connector import FakeConnector, enumeration_skip
 from tests.fakes.fake_fs_ops import SCANDIR, ScriptedFsOps
+from tests.fakes.session_stream import Completed, SessionStream, open_stream
 
 CONTENTS = {"a.txt": b"alpha", "docs/b.md": b"# beta", "empty.txt": b""}
 
@@ -127,14 +126,14 @@ def external_ids(refs: list[DocumentRef]) -> set[str]:
 def test_the_enumeration_returns_every_document_and_then_completes(
     subject: ContractSubject,
 ) -> None:
-    refs, terminal = drain(subject.create_connector().enumerate())
+    refs, terminal = drain(open_stream(subject.create_connector()))
 
     assert external_ids(refs) == set(subject.contents)
     assert terminal == Completed()
 
 
 def test_next_after_completed_keeps_returning_completed(subject: ContractSubject) -> None:
-    stream = subject.create_connector().enumerate()
+    stream = open_stream(subject.create_connector())
     drain(stream)
 
     assert stream.next() == Completed()
@@ -143,7 +142,7 @@ def test_next_after_completed_keeps_returning_completed(subject: ContractSubject
 def test_an_enumeration_that_cannot_list_everything_fails_instead_of_completing(
     subject: ContractSubject,
 ) -> None:
-    stream = subject.create_failing_connector().enumerate()
+    stream = open_stream(subject.create_failing_connector())
 
     _, terminal = drain(stream)
 
@@ -155,7 +154,7 @@ def test_an_enumeration_that_cannot_list_everything_fails_instead_of_completing(
 
 
 def test_closing_midway_never_turns_into_completion(subject: ContractSubject) -> None:
-    stream = subject.create_connector().enumerate()
+    stream = open_stream(subject.create_connector())
     first = stream.next()
 
     stream.close()
@@ -169,13 +168,13 @@ def test_the_connector_fetches_after_the_stream_is_closed_and_enumerates_again(
     subject: ContractSubject,
 ) -> None:
     connector = subject.create_connector()
-    stream = connector.enumerate()
+    stream = open_stream(connector)
     ref = stream.next()
     stream.close()
     assert isinstance(ref, DocumentRef)
 
     assert connector.fetch(ref, 1024).content == subject.contents[ref.external_id]
-    refs, terminal = drain(connector.enumerate())
+    refs, terminal = drain(open_stream(connector))
     assert (external_ids(refs), terminal) == (set(subject.contents), Completed())
 
 
@@ -224,7 +223,7 @@ def skipping_connector(request: pytest.FixtureRequest, tmp_path: Path) -> Iterat
 def test_the_enumeration_continues_after_a_skip_and_completes(
     skipping_connector: Connector,
 ) -> None:
-    stream = skipping_connector.enumerate()
+    stream = open_stream(skipping_connector)
     items = []
     while (item := stream.next()) != Completed():
         items.append(item)
@@ -240,7 +239,7 @@ def test_the_enumeration_continues_after_a_skip_and_completes(
 
 def test_the_same_ref_can_be_fetched_twice(subject: ContractSubject) -> None:
     connector = subject.create_connector()
-    refs, _ = drain(connector.enumerate())
+    refs, _ = drain(open_stream(connector))
 
     for ref in refs:
         first = connector.fetch(ref, 1024)
@@ -252,7 +251,7 @@ def test_the_same_ref_can_be_fetched_twice(subject: ContractSubject) -> None:
 def test_content_hash_and_size_come_from_the_fetched_bytes(subject: ContractSubject) -> None:
     connector = subject.create_connector()
     fetcher = DocumentFetcher(connector, settings=DocumentsSettings(max_raw_bytes=1024))
-    refs, _ = drain(connector.enumerate())
+    refs, _ = drain(open_stream(connector))
 
     for ref in refs:
         prepared = fetcher.fetch(ref)
@@ -288,7 +287,7 @@ def test_the_metadata_has_the_required_fields(subject: ContractSubject) -> None:
 # --- #8 ストリーミング ---
 
 
-def num_refs_kept_after_draining(stream: EnumerationStream, *, expected_count: int) -> int:
+def num_refs_kept_after_draining(stream: SessionStream, *, expected_count: int) -> int:
     """列挙を終えた後も、参照が残っている `DocumentRef` の数。"""
     returned: list[weakref.ref[DocumentRef]] = []
     while True:
@@ -309,7 +308,7 @@ def num_refs_kept_after_draining(stream: EnumerationStream, *, expected_count: i
 def test_the_file_system_connector_does_not_keep_the_refs_it_returned(tmp_path: Path) -> None:
     for index in range(300):
         write_file(tmp_path, f"dir{index % 7}/{index}.txt")
-    stream = create_connector(tmp_path).enumerate()
+    stream = open_stream(create_connector(tmp_path))
 
     assert num_refs_kept_after_draining(stream, expected_count=300) == 0
 
@@ -318,6 +317,6 @@ def test_the_web_connector_does_not_keep_the_refs_it_returned() -> None:
     names = [f"{index}.html" for index in range(100)]
     pages = {f"/{name}": web_support.html() for name in names}
     with web_support.site({"/": web_index(*names), **pages}) as web:
-        stream = web_support.create_connector(web).enumerate()
+        stream = open_stream(web_support.create_connector(web))
 
         assert num_refs_kept_after_draining(stream, expected_count=100) == 0

@@ -14,7 +14,6 @@ import pytest
 
 from loreley_crawler.connectors.filesystem import DirEntryLike
 from loreley_crawler.connectors.interface import (
-    Completed,
     ConnectorInterrupted,
     EnumerationSkip,
     EnumerationSkipReason,
@@ -29,6 +28,7 @@ from tests.fakes.fake_fs_ops import (
     STAT,
     ScriptedFsOps,
 )
+from tests.fakes.session_stream import Completed, open_stream
 
 ENUMERATION_LOGGER = "loreley_crawler.connectors.filesystem.enumeration"
 
@@ -42,7 +42,7 @@ def denied() -> OSError:
 
 
 def enumerate_all(connector) -> tuple[set[str], list[EnumerationSkip]]:
-    refs, skips, terminal = drain_all(connector.enumerate())
+    refs, skips, terminal = drain_all(open_stream(connector))
     assert terminal == Completed(), terminal
     return {ref.external_id for ref in refs}, skips
 
@@ -153,7 +153,7 @@ def test_the_root_that_cannot_be_read_any_more_fails_instead_of_skipping(
     fs.behavior.before(operation, lose_the_share, key=str(tmp_path / path))
     fs.behavior.inject(operation, denied(), key=str(tmp_path / path))
 
-    _, skips, terminal = drain_all(connector.enumerate())
+    _, skips, terminal = drain_all(open_stream(connector))
 
     assert skips == []
     assert terminal.category is category
@@ -425,7 +425,7 @@ def test_running_out_of_resources_is_raised_without_retry_or_skip(
     fs = ScriptedFsOps()
     connector = create_connector(tmp_path, fs)
     fs.behavior.inject(operation, io_error(code), key=str(tmp_path / path), times=None)
-    stream = connector.enumerate()
+    stream = open_stream(connector)
 
     # 分類しないので、共通処理が `connector_internal_error` にする。
     for _ in range(2):
@@ -451,7 +451,7 @@ def test_an_interruption_is_neither_a_skip_nor_a_failure(
 
     connector = create_connector(tmp_path, fs, interrupt=lambda: bool(interrupted), sleep=cancel)
     fs.behavior.inject(SCANDIR, io_error(), key=str(tmp_path / "docs"), times=None)
-    stream = connector.enumerate()
+    stream = open_stream(connector)
     if not cancel_while_waiting:
         interrupted.append(True)
 

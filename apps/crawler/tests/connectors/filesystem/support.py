@@ -15,13 +15,12 @@ from loreley_crawler.connectors.filesystem import (
     FsOps,
 )
 from loreley_crawler.connectors.interface import (
-    Completed,
     Connector,
     ConnectorError,
     DocumentRef,
     EnumerationSkip,
-    EnumerationStream,
 )
+from tests.fakes.session_stream import Completed, SessionStream, open_stream
 
 SOURCE_ID = "src-fs"
 
@@ -95,7 +94,7 @@ def write_file(root: Path, relative_path: str, content: bytes = b"content") -> P
 
 
 def drain_all(
-    stream: EnumerationStream,
+    stream: SessionStream,
 ) -> tuple[list[DocumentRef], list[EnumerationSkip], Completed | ConnectorError]:
     """終端(`Completed` か列挙の失敗)まで `next()` を呼ぶ。"""
     refs: list[DocumentRef] = []
@@ -113,7 +112,7 @@ def drain_all(
             refs.append(item)
 
 
-def drain(stream: EnumerationStream) -> tuple[list[DocumentRef], Completed | ConnectorError]:
+def drain(stream: SessionStream) -> tuple[list[DocumentRef], Completed | ConnectorError]:
     """`drain_all` のうち、スキップがないことも確かめる(スキップを期待しないテスト用)。"""
     refs, skips, terminal = drain_all(stream)
     assert skips == [], skips
@@ -122,7 +121,7 @@ def drain(stream: EnumerationStream) -> tuple[list[DocumentRef], Completed | Con
 
 def enumerate_ids(connector: Connector) -> set[str]:
     """列挙が `Completed` で終わることを確かめ、`external_id` の集合を返す(順序は規定しない)。"""
-    refs, terminal = drain(connector.enumerate())
+    refs, terminal = drain(open_stream(connector))
     assert terminal == Completed(), terminal
     ids = {ref.external_id for ref in refs}
     assert len(ids) == len(refs)  # `follow_symlinks=false` なら同じパスを 2 度返さない
@@ -130,7 +129,7 @@ def enumerate_ids(connector: Connector) -> set[str]:
 
 
 def enumeration_failure(connector: Connector) -> ConnectorError:
-    refs, terminal = drain(connector.enumerate())
+    refs, terminal = drain(open_stream(connector))
     assert isinstance(terminal, ConnectorError), (refs, terminal)
     return terminal
 
