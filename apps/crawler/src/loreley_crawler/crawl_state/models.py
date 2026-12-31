@@ -215,6 +215,7 @@ class AddedDocuments:
 @dataclass(frozen=True)
 class RunTotals:
     pending_targets: int
+    pending_retry_targets: int  # `pending_targets` のうち、スキップから戻して調べ直していないもの
     counted_targets: int
     secret_url_excluded_count: int
     pending_documents: int

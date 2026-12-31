@@ -575,6 +575,7 @@ class CrawlRun:
         for chunk in self._exploration.remaining_chunks():
             self._process_chunk(chunk)
         self._check_source_after_resumed_skips()
+        self._reject_forced_deletion_after_resumed_skips()
 
     def _check_source_if_due(self) -> None:
         """再試行の失敗が続いたら、データソースに届くことを確かめる(crawl-state の 5.6)。"""
@@ -592,6 +593,27 @@ class CrawlRun:
         num_skips = self._tally.skipped_count + self._enumeration_skips.count
         if is_resumed and num_skips > 0:
             self._exploration.ensure_source_available()
+
+    def _reject_forced_deletion_after_resumed_skips(self) -> None:
+        """強制削除の再開で、調べられない対象が残っていれば、完了にしない(crawl-state の 5.6)。
+
+        対象の先の未発見の文書は削除から除外できない。再試行のスキップは連続の上限に数えないので、
+        大きな停止でもここに到達し、`force_delete` は Indexer の割合・件数のしきい値も通り抜ける。
+        """
+        is_resumed = isinstance(self._resume_decision, ResumableRun)
+        if not is_resumed or not self.snapshot.force_delete:
+            return
+        # 打ち切りで調べ直せなかった対象も残りに数える。今回のスキップには現れない。
+        num_unchecked = (
+            self._enumeration_skips.count + self._exploration.summarize().pending_retry_targets
+        )
+        if num_unchecked > 0:
+            raise CrawlFailure(
+                FailureReason.ENUMERATION_FAILED,
+                f"{ErrorCategory.ENUMERATION_INCOMPLETE.value}: "
+                f"強制削除を指定して再開したが、調べられない対象が {num_unchecked} 件残った。"
+                "取得元を確認して再開し直すか、再開せずに起動する",
+            )
 
     def _confirm_completion(self) -> None:
         """未処理の対象・文書が残っていないことを確かめる(crawl-state の 6.1)。

@@ -16,6 +16,7 @@ from loreley_crawler.connectors.interface import (
     EnumerationSession,
     EnumerationSkipReason,
     ErrorCategory,
+    TargetExplored,
 )
 from tests.connectors.filesystem.support import (
     create_connector,
@@ -758,7 +759,7 @@ def test_a_link_to_a_directory_with_the_same_inode_on_another_device_is_not_a_lo
     real = fs.stat(str(tmp_path / "a"))
     # `up` は `a` と同じ inode だが、別のデバイスにあるように見せる(別の共有の同じ inode 番号)。
     other_device = FileStat(stat.S_IFDIR | 0o755, 0, 0, real.device + 1, real.inode)
-    fs.behavior.inject(STAT, other_device, key=str(link))
+    fs.behavior.inject(STAT, other_device, key=str(link), times=None)
 
     ids = enumerate_ids(create_connector(tmp_path, fs, follow_symlinks=True))
 
@@ -793,6 +794,36 @@ def test_a_directory_replaced_by_a_link_outside_the_root_is_not_listed(
     assert skip.message.startswith("場所が変わった")
     assert str(tmp_path) not in skip.message
     assert fs.behavior.calls_of(SCANDIR)[-1].key != str(root / "sub")
+
+
+@pytest.mark.parametrize(("found", "replaced"), [("sub", "sub"), ("a/sub", "a")])
+def test_a_directory_replaced_by_a_link_to_an_ancestor_is_not_listed(
+    tmp_path: Path, found: str, replaced: str
+) -> None:
+    root = tmp_path / "root"
+    write_file(root, f"{found}/inside.md")
+    write_file(root, "sub/a.md")
+    fs = ScriptedFsOps()
+    connector = create_connector(root, fs, follow_symlinks=True)
+    session = open_resumed(connector)
+    # 見つけた後(中断の間)に、経路が root へのリンクに替わる。
+    shutil.rmtree(root / replaced)
+    os.symlink(root, root / replaced)
+
+    items = list(session.explore(found))
+
+    assert items == [TargetExplored()]
+    assert str(root / found) not in [call.key for call in fs.behavior.calls_of(SCANDIR)]
+
+
+def test_a_directory_replaced_by_a_link_to_a_sibling_is_listed(tmp_path: Path) -> None:
+    write_file(tmp_path, "other/a.md")
+    os.symlink(tmp_path / "other", tmp_path / "sub")
+    connector = create_connector(tmp_path, follow_symlinks=True)
+
+    items = list(open_resumed(connector).explore("sub"))
+
+    assert [item.external_id for item in items[:-1]] == ["sub/a.md"]
 
 
 def test_a_linked_directory_is_skipped_when_an_ancestor_cannot_be_checked(tmp_path: Path) -> None:

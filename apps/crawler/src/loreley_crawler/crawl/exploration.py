@@ -78,6 +78,7 @@ _TAKE_ORDERS = {
 }
 # `next` の終わりの目印。`StopIteration` は、内部エラーに変換されないように送出させない。
 _END = object()
+_MISSING_DOCUMENTS_DETAIL = "保存した未処理の文書を取り出せない(クロール状態の不整合)"
 
 ExplorationEvent = DocumentRef | EnumerationSkip | list[EnumeratedDocument]
 
@@ -110,6 +111,8 @@ class Exploration:
         self._counted_targets = 0
         self._next_seq = 1
         self._last_taken_seq = 0
+        # 前の試行から引き継いだ記録の `seq` の上限。
+        self._inherited_max_seq = 0
         self._is_truncated = False
 
         self._queue = _TargetQueue()
@@ -164,6 +167,7 @@ class Exploration:
         self._pending_documents = totals.pending_documents
         self._counted_targets = totals.counted_targets
         self._next_seq = max(totals.max_seq, len(targets)) + 1
+        self._inherited_max_seq = totals.max_seq
         self._tally.carry_over(totals)
         self._check_enumeration_limit()
         return totals
@@ -478,8 +482,15 @@ class Exploration:
             if documents[0].seq <= self._last_taken_seq:
                 raise RuntimeError("the outcomes of the taken documents were not saved")
             self._last_taken_seq = documents[-1].seq
+        elif self._pending_documents > 0:
+            # 件数が減らないまま取り出し続けないように、記録の欠落は失敗にする。
+            raise CrawlFailure(FailureReason.INTERNAL_ERROR, _MISSING_DOCUMENTS_DETAIL)
         self._pending_documents -= len(documents)
-        return [_to_enumerated(document) for document in documents]
+        return [
+            # 引き継いだ大きさは、中断の間の更新で古くなりうるので、取得で判定し直す。
+            _to_enumerated(document, keeps_size_hint=document.seq > self._inherited_max_seq)
+            for document in documents
+        ]
 
     # --- 共通 ---
 
@@ -578,11 +589,11 @@ def _digest_of(key: str) -> bytes:
     return hashlib.sha256(key.encode("utf-8", "surrogatepass")).digest()[:16]
 
 
-def _to_enumerated(document: PendingDocument) -> EnumeratedDocument:
+def _to_enumerated(document: PendingDocument, *, keeps_size_hint: bool) -> EnumeratedDocument:
     ref = DocumentRef(
         external_id=document.external_id,
         locator=document.locator,
-        size_hint=document.size_hint,
+        size_hint=document.size_hint if keeps_size_hint else None,
         display_name=document.display_name,
     )
     return EnumeratedDocument(

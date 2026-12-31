@@ -62,6 +62,7 @@ def test_registered_documents_are_counted_by_their_change() -> None:
 
 def test_the_counts_start_from_the_saved_state() -> None:
     totals = RunTotals(
+        pending_retry_targets=0,
         pending_targets=0,
         counted_targets=0,
         secret_url_excluded_count=0,

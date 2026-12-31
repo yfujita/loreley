@@ -290,6 +290,8 @@ class MemoryCrawlStateStore(CrawlStateStore):
 
         return RunTotals(
             pending_targets=sum(t.status is TargetStatus.PENDING for t in targets),
+            # 印は確定で消えるので、残っている印は未処理の対象のもの。
+            pending_retry_targets=sum(r == ref for r, _ in self.data.retry_targets),
             counted_targets=sum(t.counted for t in targets),
             secret_url_excluded_count=sum(t.secret_url_excluded_count for t in targets),
             pending_documents=count_status(DocumentStatus.PENDING),

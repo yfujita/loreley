@@ -186,6 +186,8 @@ class _Walker:
         directory = _Directory(path, relative_path)
         self.scanning_path = self._display_path(relative_path or ".")
         entries = self._read_directory(directory)
+        if entries is None:
+            return
         if isinstance(entries, EnumerationSkip):
             yield entries
             return
@@ -212,7 +214,8 @@ class _Walker:
         if first_entry is None:
             raise ConnectorError.of(ErrorCategory.SOURCE_UNREACHABLE, _EMPTY_ROOT_ON_RESUME)
 
-    def _read_directory(self, directory: _Directory) -> list[DirEntryLike] | EnumerationSkip:
+    def _read_directory(self, directory: _Directory) -> list[DirEntryLike] | EnumerationSkip | None:
+        """エントリの一覧。祖先へのループになっていて走査しないときは None。"""
         # 応答しない共有でも対象が分かるように、読み取りの前に出す。
         logger.info("scanning a directory: path=%s", self.scanning_path)
         # 全件読み切って閉じる。走査の途中で fd を開いたままにしない(9.2)。
@@ -225,6 +228,12 @@ class _Walker:
         if relocated is not None:
             return relocated
         try:
+            if self.config.follow_symlinks and self.retrier.run(
+                partial(self._has_become_ancestor_loop, directory)
+            ):
+                self.consecutive_skips = 0
+                self.summary.ignored_ancestor_loop += 1
+                return None
             return self.retrier.run(list_entries)
         except OSError as error:
             failure = error
@@ -247,6 +256,28 @@ class _Walker:
             RELOCATED_MESSAGE, directory.relative_path, max_chars=self.path_max_chars
         )
         return self._record_skip(EnumerationSkipReason.NOT_FOUND, message, directory.relative_path)
+
+    def _has_become_ancestor_loop(self, directory: _Directory) -> bool:
+        """見つけた後で、経路が祖先へのリンクに差し替わったか(FS 4.2。4.7)。
+
+        判定の規則は、見つけたときと同じ(リンクで入るディレクトリが、手前のどれかと同じ)。
+        """
+        real_path = self.fs.realpath_strict(directory.path)
+        if real_path == join_path(self.root_real, directory.relative_path):
+            return False  # 経路にリンクがない
+        path = self.config.root
+        parent_real = self.root_real
+        ancestors = {self._device_and_inode(path)}
+        for name in directory.relative_path.split("/"):
+            path = join_path(path, name)
+            real = self.fs.realpath_strict(path)
+            identity = self._device_and_inode(path)
+            is_link = real != join_path(parent_real, name)
+            if is_link and identity in ancestors:
+                return True
+            ancestors.add(identity)
+            parent_real = real
+        return False
 
     def _list(self, path: str) -> list[DirEntryLike]:
         with self.fs.scandir(path) as iterator:

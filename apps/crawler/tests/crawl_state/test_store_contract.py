@@ -445,6 +445,7 @@ def test_settling_documents_records_the_status_and_the_registration_result(
 
     assert store.summarize(REF) == RunTotals(
         pending_targets=0,
+        pending_retry_targets=0,
         counted_targets=0,
         secret_url_excluded_count=0,
         pending_documents=1,
@@ -606,6 +607,8 @@ def test_returned_items_are_marked_as_retries_until_they_are_settled_again(
 
     expected = ({"skipped": True, "fresh": False}, {"a": True, "b": False})
     assert marks() == expected
+    # 件数に入るのは、戻した対象だけ(`fresh` と文書は数えない)。
+    assert store.summarize(REF).pending_retry_targets == 1
     added = store.add_targets(REF, new_targets(["skipped", "fresh", "new"], first_seq=10))
     assert {key: target.is_retry for key, target in added.items()} == {
         "skipped": True,
@@ -620,6 +623,7 @@ def test_returned_items_are_marked_as_retries_until_they_are_settled_again(
     store.settle_targets(REF, [settlement("skipped")])
     store.settle_documents(REF, [DocumentOutcome("a", DocumentStatus.PENDING)])
     assert marks() == ({"fresh": False, "new": False}, {"a": False, "b": False})
+    assert store.summarize(REF).pending_retry_targets == 0
 
 
 def test_the_totals_of_a_run_without_records_are_all_zero(store: CrawlStateStore) -> None:
@@ -627,7 +631,7 @@ def test_the_totals_of_a_run_without_records_are_all_zero(store: CrawlStateStore
     store.add_documents(OTHER_RUN, new_documents(["a"]))
     save_new_run(store)
 
-    assert store.summarize(REF) == RunTotals(*[0] * 12)
+    assert store.summarize(REF) == RunTotals(*[0] * 13)
 
 
 # --- 前の書き込みが見える ---

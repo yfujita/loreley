@@ -369,6 +369,15 @@ class OpenSearchCrawlStateStore(CrawlStateStore):
         # キーは `RunTotals` の項目名。
         count_queries = {
             "pending_targets": count_query(target, "status", TargetStatus.PENDING.value),
+            "pending_retry_targets": build_record_query(
+                RecordFilter(
+                    equals={
+                        "record_type": target,
+                        "status": TargetStatus.PENDING.value,
+                        "is_retry": True,
+                    }
+                )
+            ),
             "counted_targets": count_query(target, "counted", True),
             "pending_documents": count_query(document, "status", DocumentStatus.PENDING.value),
             "created": count_query(document, "change", RegisteredChange.CREATED.value),
