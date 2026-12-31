@@ -213,7 +213,7 @@ class RunTotals:
 | `take_pending_targets(ref, *, limit, order) -> list[str]` | `pending` を `seq` の順(古い順か新しい順)に、最大 `limit` 件 |
 | `add_documents(ref, documents) -> AddedDocuments` | `pending` で作る。同じ `document_id` があれば、`external_id` が同じなら重複として無視、違えば `collided` に入れる |
 | `add_invalid_documents(ref, documents)` | `invalid` で作る。同じ `external_id` があれば何もしない |
-| `settle_documents(ref, outcomes)` | 状態と登録結果を書く。`status=PENDING` は未処理に戻す。**記録がない `document_id` があれば、作らずに `StoreUnexpectedResponseError`**(記録の欠落を隠さないため) |
+| `settle_documents(ref, outcomes)` | 状態と登録結果を書く。`status=PENDING` は未処理に戻す。**記録がない `document_id` があれば、作らずに `StoreUnexpectedResponseError`**(記録の欠落を隠さないため)。この例外で失敗した実行は `unresumable`(`state_count_mismatch`)にする |
 | `take_pending_documents(ref, *, limit) -> list[PendingDocument]` | `pending` を `seq` の古い順に |
 | `find_document_statuses(ref, document_ids) -> dict[str, DocumentStatus]` | ID で読む。ないものは入れない |
 | `iterate_document_ids(ref, status) -> Iterator[list[str]]` | その状態の `document_id` を、`seq` の古い順にページで返す |
@@ -267,6 +267,7 @@ class RunTotals:
 ### 4.1 流れ
 
 ```
+(新規なら、この前に save_run(5.4)。再開の R0〜R3 は下の準備の中)
 準備: session = connector.open_enumeration(resumed=…)   # 未処理の対象がなくても必ず呼ぶ
       (再開なら、ここで 5.5 の R1〜R3)
       起点を add_targets(毎回。登録済みなら何も起きない)
@@ -405,7 +406,7 @@ class RunTotals:
 | R1 | `save_run`(今の `job_id`、試行 +1、最終更新、`expected_enumerated_count` = 判定の順 8 で数えた列挙数) |
 | R2 | `return_skipped_to_pending` を 0 件になるまで繰り返す。中断の原因(サイトの停止など)で飛ばした対象を取りこぼさないため |
 | R3 | `registered` と `oversize` の文書すべてに `last-seen` を送り直す。`registered` が `not_found` なら `pending` に戻す |
-| R4 | 起点の登録と `summarize`(4.1 の準備)。引き継いだ件数をジョブ記録に書く |
+| R4 | 起点の登録と `summarize`(4.1 の準備)。引き継いだ件数をジョブ記録に書く。**数え直した列挙数が R1 で書いた値と違えば**、6.4 の失敗と同じ扱い(`internal_error`、`state_count_mismatch`)にする(R1〜R4 の間に文書は増えないので、一致するのが正しい) |
 
 - 連続スキップの件数(列挙・取得・登録)は 0 から数える。
 - R3 は `last-seen` の上限(500 件)ごとに送り、間で取り消し・所有権を確認する。10,000 件ごとに INFO で件数を出す。
@@ -441,6 +442,8 @@ class RunTotals:
 ### 6.3 失敗・取り消し
 
 現在の処理に、2.2.1 の `unresumable` の書き込みだけを足す。保存待ちは書き出さない(再開時に調べ直す)。
+
+失敗・取り消しで終えるときは、可能なら今の列挙数を `expected_enumerated_count` に書く(書けなくても、結果は変えない)。欠落を検出できない期間を狭めるためである。
 
 ### 6.4 件数の確認(採用した案。CS-P-13)
 
@@ -580,7 +583,7 @@ class RunTotals:
 | OpenSearch 実装 | Bulk の部分失敗(429・400)、応答の喪失の後の再送、版の競合、refresh が `failed=0`・`successful<total` のとき、`_mget` の項目エラー、`timed_out`、索引がない。例外で終わった Bulk の後の検索が、先に refresh する |
 | 停止の総当たり | ストアと Indexer への呼び出しの k 回目で止め、再開した結果が、止めなかった結果と同じになる(すべての k)。Web・FS の両方。スキップ・サイズ超過・転送・識別子エラーを含める。再開中の再停止も行う。`created`・`updated` の内訳は比べない(4.4)。`max_pages` に達しないデータで行う(7章)。スキップは、再開の後も同じ結果になるものを使う |
 | 再開の判定 | 5.2 の表の全行と、順序。`remove_run` に失敗した成功済みの実行が、再開されない |
-| 記録の欠落 | 文書の記録を 1 件消してから終わらせると、6.4 で失敗し、終了通知を送らない。**その直後(`unresumable` を書く前)に止めても、`unresumable` の書き込みを失敗させても、再開の指定で新規になる**。E3 の `save_run` が失敗したら、終了通知を送らない。中断中に 1 件消しても、再開しない |
+| 記録の欠落 | 文書の記録を 1 件消してから終わらせると、6.4 で失敗し、終了通知を送らない。**その直後(`unresumable` を書く前)に止めても、`unresumable` の書き込みを失敗させても、再開の指定で新規になる**。E3 の `save_run` が失敗したら、終了通知を送らない。中断中に 1 件消しても、再開しない。R3 の間に 1 件消すと、R4 で失敗する。足した直後の文書を消してから `settle_documents` を呼ぶと、`state_count_mismatch` になる |
 | 完了の判定 | 未処理が残る状態で 6.1 に来たら、`internal_error` になり、終了通知を送らず、`active` のまま |
 | 削除の安全 | TTL を超える中断の後の再開で、処理済みの文書が残る。R3 の途中で止めても、削除が起きない |
 | ループ | 起点の登録前の停止で 0 件の完了にならない。`max_pages` に達するデータで、中断の有無によらず、数えた件数が上限と同じで、打ち切りになる(URL の集合は比べない)。FS が深さ優先のまま。FS で `root` がスキップの状態から再開しても、確定済みのサブディレクトリを走査し直さない。未処理の対象がなくても `open_enumeration` を呼ぶ。`find_visited` の中のストアの例外が `store_unavailable` になる |
