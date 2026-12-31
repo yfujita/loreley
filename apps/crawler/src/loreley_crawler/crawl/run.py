@@ -1,10 +1,12 @@
 """`CrawlRun`: 1 つのクロールジョブの実行状態と、実行開始の後の段階(module 4.5)。
 
 実行開始(`prepare_crawl`)が整えたものを受けて、次の段階を進める。段階の順は architecture 4.5:
+- 手順 8 の後半: `decide_resume`(再開するかの判定と、ジョブ記録の `resume`)
 - 手順 9: `send_start_notice`(開始通知)
-- 手順 9a・10: `process_chunks`(実行の記録を書き、探索(`Exploration`)を進めながら、チャンク処理
-  (`last-seen` -> 取得 -> バッチ登録を、取得と登録を交互に)を行う。列挙中のスキップは集計して続け、
-  連続が上限に達したら打ち切る。最後に、未処理が残っていないことを確かめる)
+- 手順 9a・10: `process_chunks`(新規なら実行の記録を書き、再開なら保存した状態を引き継いでから、
+  探索(`Exploration`)を進めながら、チャンク処理(`last-seen` -> 取得 -> バッチ登録を、取得と登録を
+  交互に)を行う。列挙中のスキップは集計して続け、連続が上限に達したら打ち切る。最後に、未処理が
+  残っていないことを確かめる)
 - 手順 11: `finalize_registration`(識別子エラーと 0 件列挙の警告、登録結果の `partial=false` での
   確定)、`purge_document_records`(スキップ記録・原本サイズ超過記録の整理)、`send_finish_notice`
   (終了通知の固定・送信。202 は受理の確認ではない。受理されたら実行の記録を消す)
@@ -24,7 +26,7 @@ Store 層の異常を `StoreUnavailableError` などで送出する。どう終�
 
 import logging
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -35,6 +37,7 @@ from loreley_crawler.connectors.interface import (
     EnumerationSkip,
     ErrorCategory,
 )
+from loreley_crawler.crawl import resume
 from loreley_crawler.crawl.batch_registration import (
     BatchBuilder,
     BatchRegistrar,
@@ -49,6 +52,7 @@ from loreley_crawler.crawl.fetch_stage import FetchStage
 from loreley_crawler.crawl.finish_notice import FinishNotice, fixed_instant
 from loreley_crawler.crawl.indexer_calls import IndexerCaller
 from loreley_crawler.crawl.outcomes import DocumentOutcomeRecorder
+from loreley_crawler.crawl.resume import NewRun, ResumableRun
 from loreley_crawler.crawl.run_record import RunRecord, call_store
 from loreley_crawler.crawl.skip_counter import ConsecutiveSkipCounter
 from loreley_crawler.crawl.snapshot import SettingsSnapshot
@@ -84,6 +88,7 @@ from loreley_crawler.jobs import (
     DocumentRecordType,
     FailureReason,
     JobContext,
+    loggable_id,
 )
 
 logger = ContextLogger(logging.getLogger(__name__))
@@ -163,6 +168,9 @@ class CrawlRun:
         self._start_notice_sent = False
         self._finish_send_started = False
         self._is_closed = False
+        self._resume_decision: NewRun | ResumableRun | None = None
+        # ジョブ記録の `resume`(architecture 3.3.1)。判定の後に作る。
+        self._resume_record: dict[str, Any] = {}
         # 探索と文書処理を終えた時点の、保存した状態の件数。
         self._totals: RunTotals | None = None
         self._confirmed_registration: dict[str, Any] | None = None
@@ -223,6 +231,31 @@ class CrawlRun:
 
     # --- 段階 ---
 
+    def decide_resume(self) -> None:
+        """再開するか新規にするかを決めて、ジョブ記録に書く(crawl-state の 5.2・5.3)。
+
+        状態はまだ変えない(開始通知を送れないクロールが、中断した実行を消さないため)。
+        """
+        decision = resume.decide_resume(
+            requested=self._prepared.resume_if_available,
+            load_run=lambda: call_store(
+                self._context, lambda: self._store.load_run(self.source_id)
+            ),
+            compatibility=self._compatibility(),
+            now=self._clock.now(),
+            max_age=timedelta(seconds=self._settings.crawl_resume_max_age_seconds),
+            has_job_succeeded=lambda job_id: self._dependencies.job_history.has_succeeded(
+                job_id, retrier=self._context.retrier(LOCAL_CHECKS)
+            ),
+            count_enumerated=lambda ref: (
+                call_store(self._context, lambda: self._store.summarize(ref)).enumerated
+            ),
+        )
+        self._resume_decision = decision
+        self._resume_record = _resume_record_of(decision, job_id=self._context.job_id)
+        self._context.update({"resume": self._resume_record})
+        _log_crawl_mode(self._resume_record)
+
     def send_start_notice(self) -> None:
         """開始通知(手順 9)。失敗は `CrawlFailure`(`indexer_unavailable`・`indexer_rejected`)。"""
         self._indexer.start_crawl()
@@ -231,14 +264,18 @@ class CrawlRun:
     def process_chunks(self) -> None:
         """探索が終わり、すべての応答を確認し終えるまで、チャンクを処理する(手順 9a・10)。
 
-        実行の記録は、開始通知が成功した後に書く(Indexer が止まっていて始められないクロールが、
-        前の実行の状態を消さないため)。列挙の失敗は、以降のチャンクを処理せず `CrawlFailure` に
-        する。それまでに登録した文書はそのまま残る(architecture 4.6)。
+        `decide_resume` の後に呼ぶ。実行の記録は、開始通知が成功した後に書く(Indexer が止まって
+        いて始められないクロールが、前の実行の状態を消さないため)。列挙の失敗は、以降のチャンクを
+        処理せず `CrawlFailure` にする。それまでに登録した文書はそのまま残る(architecture 4.6)。
         """
-        self._run_record.start_new(
-            compatibility=self._compatibility(), started_at=self.snapshot.crawl_started_at
-        )
+        if self._resume_decision is None:
+            raise RuntimeError("decide_resume has not been called")
         try:
+            match self._resume_decision:
+                case NewRun():
+                    self._start_new()
+                case ResumableRun() as resumable:
+                    self._start_resumed(resumable)
             self._explore_and_process()
         except ConnectorError as error:
             raise _enumeration_failure(error) from None
@@ -335,11 +372,7 @@ class CrawlRun:
             and totals.oversize == self._tally.oversize_count
         )
         if not is_consistent:
-            raise CrawlFailure(
-                FailureReason.INTERNAL_ERROR,
-                COUNT_CHECK_FAILED_DETAIL,
-                unresumable_reason="state_count_mismatch",
-            )
+            raise _count_check_failure()
 
     def record_abnormal_end(self, unresumable_reason: str | None) -> None:
         """失敗・取り消しで終えることを、実行の記録に残す(crawl-state の 6.3)。"""
@@ -487,9 +520,46 @@ class CrawlRun:
             max_raw_bytes=self._dependencies.documents_settings.max_raw_bytes,
         )
 
-    def _explore_and_process(self) -> None:
+    def _start_new(self) -> None:
+        self._run_record.start_new(
+            compatibility=self._compatibility(), started_at=self.snapshot.crawl_started_at
+        )
         self._exploration.open(resumed=False)
         self._exploration.prepare()
+
+    def _start_resumed(self, resumable: ResumableRun) -> None:
+        """保存した状態を引き継ぐ(crawl-state の 5.5 の R0〜R4)。"""
+        # 列挙を開けない(マウント外れなど)ときに、状態を何も変えないよう、最初に行う。
+        self._exploration.open(resumed=True)
+        self._run_record.resume(resumable.stored, enumerated_count=resumable.enumerated_count)
+        resume.return_skipped(self._context, self._store, self._run_record.ref)
+        resume.resend_last_seen(
+            context=self._context,
+            store=self._store,
+            ref=self._run_record.ref,
+            report_last_seen=self._indexer.report_last_seen,
+        )
+        totals = self._exploration.prepare()
+        self._record_inherited_counts(totals)
+        # 手順の間に文書は増えないので、違えば記録が欠けた。
+        if totals.enumerated != resumable.enumerated_count:
+            raise _count_check_failure()
+
+    def _record_inherited_counts(self, totals: RunTotals) -> None:
+        inherited = {
+            "inherited_registered_count": totals.created + totals.updated + totals.unchanged,
+            "inherited_pending_document_count": totals.pending_documents,
+            "inherited_pending_target_count": totals.pending_targets,
+        }
+        self._resume_record = {**self._resume_record, **inherited}
+        self._context.update({"resume": self._resume_record})
+        logger.info(
+            "inherited from the interrupted crawl: registered=%d pending_documents=%d "
+            "pending_targets=%d",
+            *inherited.values(),
+        )
+
+    def _explore_and_process(self) -> None:
         for event in self._exploration.explore():
             match event:
                 case EnumerationSkip():
@@ -598,6 +668,57 @@ class CrawlRun:
             return tuple(document_id for page in pages for document_id in page)
 
         return call_store(self._context, read)
+
+
+def _resume_record_of(decision: NewRun | ResumableRun, *, job_id: str) -> dict[str, Any]:
+    """判定の結果。引き継いだ件数は、再開の準備の後に入れる。"""
+    match decision:
+        case NewRun(reason=reason):
+            record = {
+                "run_id": job_id,
+                "mode": "new",
+                "new_run_reason": None if reason is None else reason.value,
+                "resumed_from_job_id": None,
+                "attempt": 1,
+            }
+        case ResumableRun(stored=stored):
+            record = {
+                "run_id": stored.state.ref.run_id,
+                "mode": "resumed",
+                "new_run_reason": None,
+                "resumed_from_job_id": stored.state.job_id,
+                "attempt": stored.state.attempt + 1,
+            }
+    return {
+        **record,
+        "inherited_registered_count": None,
+        "inherited_pending_document_count": None,
+        "inherited_pending_target_count": None,
+    }
+
+
+def _log_crawl_mode(record: dict[str, Any]) -> None:
+    if record["mode"] == "resumed":
+        logger.info(
+            "crawl mode: mode=resumed run_id=%s resumed_from=%s attempt=%d",
+            loggable_id(record["run_id"]),
+            loggable_id(record["resumed_from_job_id"]),
+            record["attempt"],
+        )
+    else:
+        logger.info(
+            "crawl mode: mode=new run_id=%s reason=%s",
+            loggable_id(record["run_id"]),
+            record["new_run_reason"] or "-",
+        )
+
+
+def _count_check_failure() -> CrawlFailure:
+    return CrawlFailure(
+        FailureReason.INTERNAL_ERROR,
+        COUNT_CHECK_FAILED_DETAIL,
+        unresumable_reason="state_count_mismatch",
+    )
 
 
 def _enumeration_failure(error: ConnectorError) -> CrawlFailure:

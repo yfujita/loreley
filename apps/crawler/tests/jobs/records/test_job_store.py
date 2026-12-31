@@ -45,6 +45,7 @@ def test_a_queued_job_has_the_fields_of_architecture_3_3_1() -> None:
         owner=OWNER,
         force_delete=True,
         rewrite_mode=False,
+        resume_if_available=False,
         queued_at=DEFAULT_NOW,
     )
 
@@ -59,6 +60,7 @@ def test_a_queued_job_has_the_fields_of_architecture_3_3_1() -> None:
         "queued_at": "2026-11-13T00:00:00.000Z",
         "force_delete": True,
         "rewrite_mode": False,
+        "resume_if_available": False,
     }
 
 

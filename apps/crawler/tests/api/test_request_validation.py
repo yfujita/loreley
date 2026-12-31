@@ -125,6 +125,16 @@ def test_rewrite_mode_must_be_a_strict_boolean(api: ApiEnv, value: object) -> No
     ]
 
 
+@pytest.mark.parametrize("value", ["true", 1, None, {}])
+def test_resume_if_available_must_be_a_strict_boolean(api: ApiEnv, value: object) -> None:
+    api.jobs.seed_source()
+
+    assert errors_of(api.post(CRAWL, {"resume_if_available": value})) == [
+        {"field": "resume_if_available", "reason": "type"}
+    ]
+    assert api.jobs.job_ids() == []
+
+
 def test_an_unknown_field_of_the_crawl_request_is_400_unknown_field(api: ApiEnv) -> None:
     api.jobs.seed_source()
 

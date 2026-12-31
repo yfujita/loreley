@@ -19,6 +19,8 @@ from loreley_crawler.infrastructure.opensearch import Repository
 from loreley_crawler.jobs.records import (
     DocumentRecordStore,
     DocumentRecordType,
+    JobRecordStore,
+    JobStatus,
     OversizeDetector,
     PreviousCrawl,
     SkipStage,
@@ -116,6 +118,17 @@ class JobHistory:
 
     def __init__(self, repository: Repository) -> None:
         self._repository = repository
+        self._job_store = JobRecordStore(repository)
+
+    def has_succeeded(self, job_id: str, *, retrier: Retrier) -> bool:
+        """ジョブが `succeeded`・`partially_succeeded` で終わったか。記録がなければ偽。"""
+        record = retrier.run(
+            lambda: self._job_store.fetch(job_id), is_retryable_error=is_store_unavailable
+        )
+        return record is not None and record.status in (
+            JobStatus.SUCCEEDED,
+            JobStatus.PARTIALLY_SUCCEEDED,
+        )
 
     def find_previous_completed_crawl(
         self, *, source_id: str, excluding_job_id: str, max_jobs: int, retrier: Retrier

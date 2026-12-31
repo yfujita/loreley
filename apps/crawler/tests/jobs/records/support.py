@@ -52,6 +52,7 @@ def job_fields(job_id: str = "job-20261113T000000Z-00000001", **overrides: Any) 
         owner=OWNER,
         force_delete=False,
         rewrite_mode=False,
+        resume_if_available=False,
         queued_at=DEFAULT_NOW,
     )
     fields.update(overrides)

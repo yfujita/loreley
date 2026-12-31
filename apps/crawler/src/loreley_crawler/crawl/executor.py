@@ -149,8 +149,9 @@ class CrawlExecutor:
         return CrawlRun(prepared=prepared, context=context, dependencies=self._dependencies)
 
     def _run_until_finish_notice(self, run: CrawlRun) -> None:
-        """開始通知 -> 探索とチャンク処理 -> 登録結果の確定 -> 件数の確認 -> 整理
+        """再開の判定 -> 開始通知 -> 探索とチャンク処理 -> 登録結果の確定 -> 件数の確認 -> 整理
         (手順 9〜11 の前半)。"""
+        run.decide_resume()
         run.send_start_notice()
         run.process_chunks()
         run.finalize_registration()

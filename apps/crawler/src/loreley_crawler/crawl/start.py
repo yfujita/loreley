@@ -66,6 +66,7 @@ class PreparedCrawl:
     connector: Connector
     connector_type: str
     connector_config_digest: str
+    resume_if_available: bool
 
 
 def prepare_crawl(
@@ -76,6 +77,7 @@ def prepare_crawl(
     connector_registry: ConnectorRegistry,
 ) -> PreparedCrawl:
     source_id = record.source_id
+    resume_if_available = _job_flag(record, "resume_if_available")
     started_at = context.start_running()
 
     source = _read_usable_source_once(context, source_reader, source_id)
@@ -101,6 +103,7 @@ def prepare_crawl(
         connector=connector,
         connector_type=source.connector_type,
         connector_config_digest=_digest_of_config(source.connector_config),
+        resume_if_available=resume_if_available,
     )
 
 

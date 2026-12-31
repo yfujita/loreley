@@ -9,7 +9,8 @@
 | 0 | `running` にし、設定を `status=deleting` にする(設定がなくても進める) |
 | 1 | Indexer のソース削除 1(discard。そのソースの終端でない削除結果を `discarded` にする) |
 | 2 | Indexer のソース削除 2(そのソースの文書をすべて削除) |
-| 3 | そのソースの `skip`・`oversize` 記録を削除(他のソースの記録・ロック・ジョブ記録は消さない) |
+| 3 | そのソースの `skip`・`oversize` 記録を削除(他のソースの記録・ロック・ジョブ記録は消さない)。|
+|   | 続けて、そのソースのクロール状態を削除(実行の記録が先に消える) |
 | 4 | Indexer のソース削除 3(削除記録の削除) |
 | 5 | 設定の削除(`status=deleting` のときだけ) |
 | 6 | 最終状態 `succeeded` を記録(ロック文書の削除は Job Runner が最後に行う) |
@@ -92,6 +93,7 @@ class SourceDeleteExecutor:
             context, "delete_documents", lambda: client.delete_documents(source_id, lock=lock)
         )
         self._delete_document_records(context, source_id)  # 順 3
+        self._delete_crawl_state(context, source_id)
         call_indexer(
             context,
             "delete_deletion_records",
@@ -115,6 +117,17 @@ class SourceDeleteExecutor:
         self._dependencies.document_records.delete_all_of_source(
             source_id=source_id, retrier=context.retrier(STORE_CHECKS)
         )
+
+    def _delete_crawl_state(self, context: JobContext, source_id: str) -> None:
+        # 少しずつ消し、1 回ごとに所有を確かめる。
+        retrier = context.retrier(STORE_CHECKS)
+        while retrier.run(
+            lambda: self._dependencies.crawl_state_store.delete_source(
+                source_id, limit=self._dependencies.crawl_state_delete_batch_size
+            ),
+            is_retryable_error=is_store_unavailable,
+        ):
+            pass
 
     def _delete_source_config(self, context: JobContext, source_id: str) -> None:
         result = context.retrier(STORE_CHECKS).run(

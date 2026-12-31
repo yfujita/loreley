@@ -11,7 +11,7 @@ import pytest
 
 from loreley_crawler import main as main_module
 from loreley_crawler.common.errors import StoreUnavailableError
-from loreley_crawler.crawl import CrawlExecutor
+from loreley_crawler.crawl import CrawlExecutor, CrawlStateCleaner
 from loreley_crawler.jobs import JobType
 from loreley_crawler.jobs.locks import LockStore
 from loreley_crawler.jobs.locks.lock_document import new_lock_fields
@@ -100,6 +100,20 @@ def test_the_jobs_settings_with_the_owner_reach_the_recovery_and_the_runner() ->
 
     assert components.recovery._owner == "crawler-77"
     assert components.runner._owner == "crawler-77"
+
+
+def test_the_job_runner_cleans_up_the_crawl_state_with_the_configured_settings() -> None:
+    config = make_config(crawl_resume_max_age_seconds=3_600, bulk_delete_batch_size=50)
+    fakes = Fakes()
+
+    components, _ = make_components(fakes, config=config)
+
+    cleaner: Any = components.runner._between_jobs
+    assert isinstance(cleaner, CrawlStateCleaner)
+    assert cleaner._store is fakes.crawl_state
+    assert (cleaner._max_age, cleaner._delete_batch_size) == (timedelta(hours=1), 50)
+    delete_dependencies = components.runner._executors[JobType.SOURCE_DELETE]._dependencies
+    assert delete_dependencies.crawl_state_store is fakes.crawl_state
 
 
 # --- ハートビートは専用の Repository ---

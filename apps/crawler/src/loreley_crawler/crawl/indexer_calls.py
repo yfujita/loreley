@@ -81,10 +81,15 @@ class IndexerCaller:
             )
         )
 
-    def report_last_seen(self, document_ids: Sequence[str]) -> None:
-        """`last-seen` を要請する。上限以下に分割する。`update_conflict` は上限付きでリトライ。"""
+    def report_last_seen(self, document_ids: Sequence[str]) -> list[str]:
+        """`last-seen` を要請する。上限以下に分割する。`update_conflict` は上限付きでリトライ。
+
+        索引になかった(`not_found`)`document_id` を返す。
+        """
+        missing_ids: list[str] = []
         for ids in batched(document_ids, self._last_seen_max_ids):
-            self._report_last_seen_of(list(ids))
+            missing_ids.extend(self._report_last_seen_of(list(ids)))
+        return missing_ids
 
     def register_documents(self, documents: Sequence[DocumentToRegister]) -> BatchResults:
         """バッチ登録(1 回の要請。リクエスト全体の失敗のリトライを含む)。文書単位の結果を返す。"""
@@ -130,12 +135,19 @@ class IndexerCaller:
         self._context.record_lock_not_owned()
         raise OwnershipLost(LOSS_LOCK_NOT_OWNED)
 
-    def _report_last_seen_of(self, document_ids: list[str]) -> None:
+    def _report_last_seen_of(self, document_ids: list[str]) -> list[str]:
         pending_ids = document_ids
+        missing_ids: list[str] = []
         for attempt in range(1, self.max_attempts + 1):
-            pending_ids = self._conflicting_ids(self._report_once(pending_ids))
+            results = self._report_once(pending_ids)
+            missing_ids.extend(
+                entry.document_id
+                for entry in results.entries
+                if entry.result is LastSeenResult.NOT_FOUND
+            )
+            pending_ids = self._conflicting_ids(results)
             if not pending_ids:
-                return
+                return missing_ids
             if attempt < self.max_attempts:
                 self.wait_before_resend(attempt)
         raise CrawlFailure(

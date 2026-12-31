@@ -90,6 +90,7 @@ def test_a_manual_crawl_is_accepted_with_a_queued_job_and_its_lock() -> None:
         "queued_at": "2026-11-13T00:00:00.000Z",
         "force_delete": True,
         "rewrite_mode": True,
+        "resume_if_available": False,
     }
     lock = env.lock_body()
     assert lock is not None
@@ -98,6 +99,17 @@ def test_a_manual_crawl_is_accepted_with_a_queued_job_and_its_lock() -> None:
         ADMITTED_JOB_ID,
         None,
     )
+
+
+def test_the_manual_crawl_records_the_resume_option() -> None:
+    env = make_env()
+    env.seed_source()
+
+    result = make_admission(env).accept_manual_crawl(SOURCE_ID, resume_if_available=True)
+
+    assert isinstance(result, Accepted)
+    assert result.job.resume_if_available is True
+    assert env.job_body(ADMITTED_JOB_ID)["resume_if_available"] is True
 
 
 def test_the_manual_crawl_defaults_both_flags_to_false() -> None:

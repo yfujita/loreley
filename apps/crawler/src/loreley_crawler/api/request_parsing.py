@@ -47,7 +47,7 @@ FIELD_NAME_MAX_CHARS = 100
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 _BODY = "body"
 
-_CRAWL_OPTION_FIELDS = ("force_delete", "rewrite_mode")
+_CRAWL_OPTION_FIELDS = ("force_delete", "rewrite_mode", "resume_if_available")
 # `schedule_cron` は省略できる(null = 手動のみ)。`description` も省略できる(null = 未設定)。
 _REQUIRED_SETTING_FIELDS = ("connector_config", "ttl", "ratio_threshold", "min_delete_count")
 _SETTING_FIELDS = (*_REQUIRED_SETTING_FIELDS, "schedule_cron", "description")
@@ -62,6 +62,7 @@ _READ_ONLY_ON_UPDATE = (*_SERVER_SET_FIELDS, "source_id", "connector_type")
 class CrawlOptions:
     force_delete: bool
     rewrite_mode: bool
+    resume_if_available: bool
 
 
 # --- パスの検証 ---
@@ -104,6 +105,7 @@ def parse_crawl_options(body: bytes) -> CrawlOptions:
     return CrawlOptions(
         force_delete=fields.get("force_delete", False),
         rewrite_mode=fields.get("rewrite_mode", False),
+        resume_if_available=fields.get("resume_if_available", False),
     )
 
 

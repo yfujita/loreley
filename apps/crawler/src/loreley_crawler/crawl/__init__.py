@@ -8,6 +8,8 @@
 状態・結果の型: `CrawlRun`(探索・集計・警告・識別子エラーの例)、`RegistrationTally`、
 `SettingsSnapshot`、`CrawlFailure`(理由コードと説明)、
 `FinishNotice`、`PollingResult`・`DeletionConfirmation`。
+
+ジョブの合間に呼ぶ、クロール状態の掃除が `CrawlStateCleaner`。
 """
 
 from loreley_crawler.crawl.dependencies import CrawlDependencies
@@ -19,6 +21,7 @@ from loreley_crawler.crawl.settings import CrawlSettings
 from loreley_crawler.crawl.skip_counter import ConsecutiveSkipCounter
 from loreley_crawler.crawl.snapshot import SettingsSnapshot
 from loreley_crawler.crawl.start import PreparedCrawl
+from loreley_crawler.crawl.state_cleanup import CrawlStateCleaner
 from loreley_crawler.crawl.status_polling import DeletionConfirmation, PollingResult
 from loreley_crawler.crawl.tally import RegistrationTally
 
@@ -29,6 +32,7 @@ __all__ = [
     "CrawlFailure",
     "CrawlRun",
     "CrawlSettings",
+    "CrawlStateCleaner",
     "DeletionConfirmation",
     "FinishNotice",
     "PollingResult",

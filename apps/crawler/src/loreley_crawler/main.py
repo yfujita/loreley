@@ -57,7 +57,7 @@ from loreley_crawler.config import (
     warn_about_unchecked_indexer_limits,
 )
 from loreley_crawler.connectors.registry import ConnectorRegistry, create_connector_registry
-from loreley_crawler.crawl import CrawlDependencies, CrawlExecutor
+from loreley_crawler.crawl import CrawlDependencies, CrawlExecutor, CrawlStateCleaner
 from loreley_crawler.crawl_state import CrawlStateStore
 from loreley_crawler.infrastructure.indexer_client import HttpIndexerClient, IndexerClient
 from loreley_crawler.infrastructure.opensearch import (
@@ -221,6 +221,8 @@ def assemble(
                 source_store=source_store,
                 indexer_client=backends.indexer_client,
                 document_records=document_records,
+                crawl_state_store=backends.crawl_state_store,
+                crawl_state_delete_batch_size=config.repository.bulk_delete_batch_size,
             )
         ),
     }
@@ -247,6 +249,12 @@ def assemble(
             read_maintenance_flag=read_maintenance_flag,
             clock=clock,
             retrier=retrier,
+            between_jobs=CrawlStateCleaner(
+                store=backends.crawl_state_store,
+                clock=clock,
+                resume_max_age_seconds=config.crawl.crawl_resume_max_age_seconds,
+                delete_batch_size=config.repository.bulk_delete_batch_size,
+            ),
         ),
         scheduler=Scheduler(
             settings=config.scheduler,

@@ -40,6 +40,7 @@ def test_a_manual_crawl_is_accepted_with_202_and_the_job_fields(api: ApiEnv) -> 
         "trigger": "manual",
         "force_delete": False,
         "rewrite_mode": False,
+        "resume_if_available": False,
         "queued_at": QUEUED_AT,
     }
     job = api.jobs.job_body(ADMITTED_JOB_ID)
@@ -67,6 +68,18 @@ def test_force_delete_and_rewrite_mode_are_recorded_on_the_job(api: ApiEnv) -> N
     assert (response.json()["force_delete"], response.json()["rewrite_mode"]) == (True, True)
     job = api.jobs.job_body(ADMITTED_JOB_ID)
     assert (job["force_delete"], job["rewrite_mode"]) == (True, True)
+
+
+def test_the_resume_option_is_recorded_on_the_job_and_returned(api: ApiEnv) -> None:
+    api.jobs.seed_source()
+
+    response = api.post(CRAWL, {"resume_if_available": True})
+
+    assert response.status_code == 202
+    assert response.json()["resume_if_available"] is True
+    job = api.jobs.job_body(ADMITTED_JOB_ID)
+    assert job["resume_if_available"] is True
+    assert (job["force_delete"], job["rewrite_mode"]) == (False, False)
 
 
 def test_each_flag_is_passed_to_the_job_independently(api: ApiEnv) -> None:

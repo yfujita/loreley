@@ -95,7 +95,6 @@ class Exploration:
         self._connector = connector
         self._store = store
         self._run_record = run_record
-        self._ref: RunRef = run_record.ref
         self._tally = tally
         self._settings = settings
         self._documents_settings = documents_settings
@@ -120,6 +119,11 @@ class Exploration:
         self._find_failure: Exception | None = None
 
     @property
+    def _ref(self) -> RunRef:
+        # 再開では、列挙を開いた後で、引き継ぐ実行のものに変わる。
+        return self._run_record.ref
+
+    @property
     def enumerated_count(self) -> int:
         """列挙した文書の数。`document_id` の重複を除く(`enumerated_count`。architecture 7.5)。"""
         return self._enumerated_count
@@ -138,7 +142,7 @@ class Exploration:
             _check_session(session)
         self._session = session
 
-    def prepare(self) -> None:
+    def prepare(self) -> RunTotals:
         """起点を登録し、保存した状態から件数と連番の初期値を取る(crawl-state の 4.1)。"""
         session = self._require_session()
         with self._calling_connector():
@@ -158,6 +162,7 @@ class Exploration:
         self._next_seq = max(totals.max_seq, len(targets)) + 1
         self._tally.carry_over(totals)
         self._check_enumeration_limit()
+        return totals
 
     def explore(self) -> Iterator[ExplorationEvent]:
         """探索を進め、見つけた文書・スキップ・処理するチャンクを順に返す。

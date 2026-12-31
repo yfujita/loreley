@@ -1,4 +1,4 @@
-"""クロール状態の実行の記録と、状態ストアの呼び出し(crawl-state の 4.3・5.4・6章)。"""
+"""クロール状態の実行の記録と、状態ストアの呼び出し(crawl-state の 4.3・5.4・5.5・6章)。"""
 
 import logging
 from collections.abc import Callable
@@ -34,7 +34,10 @@ def call_store[T](
 
 
 class RunRecord:
-    """1 つのジョブが進める実行の記録。`enumerated_count` はジョブが数えた列挙数を返す。"""
+    """1 つのジョブが進める実行の記録。`enumerated_count` はジョブが数えた列挙数を返す。
+
+    `ref` は、新規の実行のもの。再開(`resume`)した後は、引き継いだ実行のものになる。
+    """
 
     def __init__(
         self,
@@ -71,6 +74,18 @@ class RunRecord:
             expected_enumerated_count=0,
         )
         self._save(state, expected=existing, checks=LOCAL_CHECKS)
+
+    def resume(self, stored: StoredRun, *, enumerated_count: int) -> None:
+        """保存された実行を、今のジョブのものにする(crawl-state の 5.5 の R1)。"""
+        self._ref = stored.state.ref
+        state = replace(
+            stored.state,
+            job_id=self._context.job_id,
+            attempt=stored.state.attempt + 1,
+            updated_at=self._clock.now(),
+            expected_enumerated_count=enumerated_count,
+        )
+        self._save(state, expected=stored, checks=LOCAL_CHECKS)
 
     def save_expected_count(self) -> None:
         """列挙数と最終更新を書く(crawl-state の 6.2 の E3)。失敗は呼び出し側に伝える。"""
@@ -117,7 +132,11 @@ class RunRecord:
         state = replace(
             stored.state,
             updated_at=self._clock.now(),
-            expected_enumerated_count=self._enumerated_count(),
+            # 実行の中で文書は増えるだけなので、減らして書かない。再開の準備の途中で終えるジョブは
+            # まだ数えていないため、そのまま書くと、記録の欠落を見つける手がかりが消える。
+            expected_enumerated_count=max(
+                stored.state.expected_enumerated_count, self._enumerated_count()
+            ),
         )
         if unresumable_reason is not None:
             state = replace(
