@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from loreley_crawler.connectors.filesystem import FileStat, FileSystemSettings
+from loreley_crawler.connectors.filesystem import FileStat, FileSystemSettings, fetch
+from loreley_crawler.connectors.filesystem.config import DEFAULT_EXTENSIONS
 from loreley_crawler.connectors.filesystem.fetch import mime_type_of
 from loreley_crawler.connectors.interface import (
     Connector,
@@ -79,6 +80,12 @@ def test_the_metadata_follows_the_design(tmp_path: Path) -> None:
         ("a.htm", "text/html"),
         ("a.pdf", "application/pdf"),
         ("A.PDF", "application/pdf"),
+        ("a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        ("a.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        ("a.PPTX", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        ("a.csv", "text/csv"),
+        ("a.tsv", "text/tab-separated-values"),
+        ("a.xlsm", "application/octet-stream"),
         ("a.rst", "application/octet-stream"),  # include_patterns で追加した拡張子
         ("noextension", "application/octet-stream"),
         ("a.tar.gz", "application/octet-stream"),
@@ -86,6 +93,24 @@ def test_the_metadata_follows_the_design(tmp_path: Path) -> None:
 )
 def test_mime_types_follow_the_extension_table(file_name: str, mime_type: str) -> None:
     assert mime_type_of(file_name) == mime_type
+
+
+def test_every_default_extension_has_a_mime_type() -> None:
+    assert set(fetch._MIME_TYPES_BY_EXTENSION) == DEFAULT_EXTENSIONS
+
+
+@pytest.mark.parametrize(
+    ("file_name", "content"),
+    [("a.docx", b"PK\x03\x04\x00\xff"), ("a.csv", "名前,部署\r\n".encode("cp932"))],
+)
+def test_office_and_delimited_originals_are_not_converted(
+    tmp_path: Path, file_name: str, content: bytes
+) -> None:
+    write_file(tmp_path, file_name, content)
+
+    fetched = create_connector(tmp_path).fetch(ref_of(file_name), MAX_BYTES)
+
+    assert fetched.content == content
 
 
 def test_an_added_extension_is_fetched_as_octet_stream_without_rejection(tmp_path: Path) -> None:

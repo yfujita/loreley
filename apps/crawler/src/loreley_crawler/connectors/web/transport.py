@@ -68,7 +68,15 @@ logger = ContextLogger(logging.getLogger("loreley_crawler.connectors.web"))
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
-_ACCEPT = "text/html,application/xhtml+xml,text/plain,text/markdown,application/pdf;q=0.9,*/*;q=0.1"
+# 同じ URL で出し分けるサイトからは、リンクを辿れる HTML を受けたいので、ほかは q を下げる。
+_ACCEPT = (
+    "text/html,application/xhtml+xml,text/plain,text/markdown,"
+    "application/pdf;q=0.9,text/csv;q=0.9,text/tab-separated-values;q=0.9,"
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document;q=0.9,"
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;q=0.9,"
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation;q=0.9,"
+    "*/*;q=0.1"
+)
 # `br`・`zstd` は追加のライブラリが要るので受け付けない。
 _ACCEPT_ENCODING = "gzip, deflate"
 _DECODABLE_ENCODINGS = frozenset({"gzip", "x-gzip", "deflate"})

@@ -226,6 +226,9 @@ curl -X POST "http://<crawler>/sources" -H 'Content-Type: application/json' -d '
 ```
 
 - `connector_config` の項目(`root`・`include_patterns`・`exclude_patterns`・`follow_symlinks`・`include_hidden`)は FileSystem Connector 設計書(`connector-file-system-v0.3.md`)。`root` は、コンテナ内の絶対パス(`:ro` マウント先。3 章)。`ttl` は期限の秒数(例は 30 日)。`ratio_threshold`・`ttl`・`min_delete_count` は削除の判定に使う値で、Crawler は範囲を検証しない(0 以上 1 未満など。設計書では Admin API の領域。誤った値の影響は、`apps/indexer/README.md` の 9 章)。
+- ファイルシステムが既定で取り込む拡張子は `.txt`・`.md`・`.markdown`・`.html`・`.htm`・`.pdf`・`.docx`・`.xlsx`・`.pptx`・`.csv`・`.tsv`(大文字小文字は区別しない。固定)。旧形式の Office(`.doc`・`.xls`・`.ppt`)とマクロ有効形式(`.docm`・`.xlsm`・`.pptm`)は対象外。CSV・TSV の文字コードは UTF-8 か CP932 で、UTF-16 で保存したファイルは本文の抽出に失敗する。
+  - **既存のデータソースへの影響**: `.docx`・`.xlsx`・`.pptx`・`.csv`・`.tsv` は、設定を変えなくても、更新後の次のクロールから取り込まれる。要約が有効なら本文が LLM に送られる。取り込みたくなければ、更新の前に `exclude_patterns`(例: `**/*.csv`)を設定する。
+  - Office が編集中に作る一時ファイル(`~$報告書.docx` など)も拡張子に一致し、本文の抽出に失敗する。除くには `exclude_patterns` に `**/~$*` を指定する。
 - `description` は文字列または `null`(文字列以外は 400 の `type`、孤立サロゲートを含むと `format`)。Crawler は長さ・前後の空白を検証・加工せず、そのまま保存する(上限と空白の除去は Admin API)。`PUT /sources/{source_id}` は全置換なので、省略すると `null` で上書きされる。同じ内容かの判定(再送の 200・不一致の 409、更新の変更なし)にも含める。Indexer への開始通知には含めない。
 - 登録に成功すると 201(`status: active`)。同じ内容の再送は 200。例のリクエストは、`file_system` の Connector を組み込んだ API を単体テストの fake 上で動かして、201 になることを確認した。
 - **定期起動を有効にする**: `schedule_cron` に、標準の 5 項目の cron 式(分 時 日 月 曜日。例の `0 3 * * *` は毎日 03:00)を指定する(登録または `PUT /sources/{source_id}` の全置換で)。秒つきの 6 項目や `@daily` などの別名は受け付けず、400(`invalid_request`。`details.errors` の `schedule_cron` が、不正な式なら `format`、文字列でなければ `type`)になる。時刻は `LORELEY_CRAWLER_TIMEZONE`(未設定は UTC。全ソース共通)の暦で解釈する。式の解釈は cronsim に任せるので、英語名(`MON`・`JAN`)や `L` などの拡張も通る。夏時間のあるタイムゾーンでの存在しない・2 回ある時刻の扱いも cronsim に従う(運用は UTC・`Asia/Tokyo` の想定)。Scheduler は、前回の判定時刻(プロセスの起動時刻から始まり、判定のたびに進む)より後で最初に式に合う時刻が現在以前なら、1 回だけ起動する。**Crawler が動いていない間(停止・再起動・起動時の回復)に過ぎた時刻は起動しない**。ロック保持中・メンテナンス中などで見送った時刻も取り返さない。直前の手動クロールや設定の更新時刻は判定に使わない
@@ -450,7 +453,7 @@ docker run --rm -e LORELEY_REQUIRE_LINUX_NAMES=1 -v "$PWD":/work:ro \
 
 ## 11. Web Connector
 
-`connector_type` が `web` のデータソースは、起点の URL からリンクをたどって、範囲内の HTML・テキスト・Markdown・PDF を取り込む。設計の正本は `docs/v0.x/system-design/crawler/connector/connector-web-v0.x.md`(版番号が最大のもの。以下 web。v0.5〜v0.7 は v0.4 への追補なので、4 つを組で読み、食い違う箇所は版番号が大きいものを正とする)。
+`connector_type` が `web` のデータソースは、起点の URL からリンクをたどって、範囲内の HTML・テキスト・Markdown・PDF・Word・Excel・PowerPoint(`.docx`・`.xlsx`・`.pptx`)・CSV・TSV を取り込む(形式の判定は 11.1)。設計の正本は `docs/v0.x/system-design/crawler/connector/connector-web-v0.x.md`(版番号が最大のもの。以下 web。v0.5 以降は v0.4 への追補なので、組で読み、食い違う箇所は版番号が大きいものを正とする)。
 
 - 対象は、**認証なしでアクセスできる HTTP・HTTPS のサイト**だけ。JavaScript は実行しない
 - データソースを登録できる人は、信頼できる人に限る。Crawler から届くホストに、登録した人が接続させられる(11.6 の最初の項目)
@@ -493,6 +496,11 @@ rm ~/loreley-cookies.txt
 | `request_interval_seconds` | | `1.0` | 同じホストへの要求の最小間隔(0.5〜60) |
 | `max_pages` | | `10000` | 1 回の列挙で要求する範囲内の URL の数の上限(1〜100,000)。達すると、そこで打ち切って成功にする(11.2) |
 | `obey_robots` | | `true` | robots.txt・`<meta name="robots">`・`X-Robots-Tag` に従うか。`false` はサイトの管理者の了解を得て使う |
+
+**対象の形式**: 応答の `Content-Type` で判定する。`Content-Type` がない・`application/octet-stream`・`text/plain` のときだけ、URL のパスの拡張子(`.md`・`.markdown`・`.html`・`.htm`・`.txt`・`.pdf`・`.docx`・`.xlsx`・`.pptx`・`.csv`・`.tsv`)で補正する。CSV の別名(`application/csv`・`text/comma-separated-values`)は `text/csv` にする。HTML・テキスト・Markdown・CSV・TSV は UTF-8 に変換し、PDF と Office 文書は変換しない。
+
+- それ以外の `Content-Type` は拡張子があっても対象にしない。たとえば `.docx` が `application/zip`、`.csv` が `application/vnd.ms-excel` で返るサイトは取り込めないので、サーバ側で正式な MIME を返すようにする。ファイル名が `Content-Disposition` にしかないダウンロード用の URL も、`Content-Type` が `application/octet-stream` なら対象外。
+- **既存のデータソースへの影響**: 設定を変えなくても、次のクロールから上の新しい形式が取り込まれ、要約が有効なら本文が LLM に送られる(取り込みたくないものは `exclude_prefixes` で範囲から外す)。`text/plain` で返る `.csv`・`.tsv` は、これまでテキストとして登録していたので、`updated` になる。
 
 **範囲の決まり方**: `include_prefixes` を省くと、起点のパスのディレクトリが範囲になる。`/docs/index.html`・`/docs/`・`/docs` はどれも `/docs/` 配下。拡張子のないページ(例: `/wiki/Main_Page`)を起点にすると、その配下だけが範囲になるので、兄弟のページも含めるには `include_prefixes` に `/wiki/` までを指定する。接頭辞にクエリは書けない。画像・CSS・JavaScript・圧縮ファイルなどの拡張子は、要求せずに範囲外にする。サイトマップは使わない。
 

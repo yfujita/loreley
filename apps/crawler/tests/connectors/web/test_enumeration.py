@@ -718,9 +718,10 @@ def test_page_directives_control_documents_and_links(page, expected: list[str]) 
     assert found == expected
 
 
-def test_x_robots_tag_noindex_applies_to_non_html_documents() -> None:
-    pdf = reply(b"%PDF", content_type="application/pdf", headers=("X-Robots-Tag: noindex",))
-    with site({"/": html("/a.pdf"), "/a.pdf": pdf}) as web:
+@pytest.mark.parametrize("content_type", ["application/pdf", "text/csv"])
+def test_x_robots_tag_noindex_applies_to_non_html_documents(content_type: str) -> None:
+    hidden = reply(b"a,b", content_type=content_type, headers=("X-Robots-Tag: noindex",))
+    with site({"/": html("/a"), "/a": hidden}) as web:
         found = enumerate_paths(web, create_connector(web))
 
     assert found == ["/"]
@@ -765,6 +766,29 @@ def test_lists_target_mime_types_without_reading_bodies_that_are_not_html() -> N
     assert hints["/b"] is None
     assert hints["/"] is not None
     assert "/f" not in web.requested_paths
+
+
+@pytest.mark.parametrize(
+    ("path", "content_type"),
+    [
+        ("/a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        ("/a.xlsx", "application/octet-stream"),
+        ("/a.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        ("/a.csv", "text/csv"),
+        ("/a.tsv", "text/plain"),
+    ],
+)
+def test_lists_office_and_delimited_documents_without_reading_their_bodies(
+    path: str, content_type: str
+) -> None:
+    # 本文は申告より短い。読んでいれば途中切断になる。
+    unread = reply(
+        b"", content_type=content_type, headers=("Content-Length: 500",), content_length=False
+    )
+    with site({"/": html(path), path: unread}) as web:
+        found = enumerate_paths(web, create_connector(web))
+
+    assert found == ["/", path]
 
 
 def test_a_compressed_pdf_has_no_size_hint() -> None:

@@ -39,6 +39,11 @@ _MIME_TYPES_BY_EXTENSION = {
     ".html": "text/html",
     ".htm": "text/html",
     ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".csv": "text/csv",
+    ".tsv": "text/tab-separated-values",
 }
 # 対応外の拡張子(包含パターンで追加したもの・拡張子なし)。拒否はしない(CI-P-16)。
 FALLBACK_MIME_TYPE = "application/octet-stream"

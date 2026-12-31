@@ -16,6 +16,9 @@ from loreley_crawler.connectors.web.content import (
 )
 
 PAGE_URL = "https://wiki.example/docs/page"
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 FETCHED_AT = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
 
 
@@ -50,6 +53,16 @@ def build(
         ("text/markdown", "text/markdown"),
         ("text/x-markdown", "text/x-markdown"),
         (" application/pdf ; x=y", "application/pdf"),
+        (DOCX, DOCX),
+        (XLSX.upper(), XLSX),
+        (f"{PPTX}; x=y", PPTX),
+        ("text/csv", "text/csv"),
+        ("TEXT/CSV; charset=Shift_JIS", "text/csv"),
+        ("application/csv", "text/csv"),
+        ("text/comma-separated-values", "text/csv"),
+        ("text/tab-separated-values", "text/tab-separated-values"),
+        ("application/zip", None),
+        ("application/vnd.ms-excel", None),
         ("image/png", None),
         ("application/json", None),
         ("application/octet-stream", None),
@@ -71,6 +84,11 @@ def test_the_mime_type_of_a_content_type(content_type: str | None, mime_type: st
         ("a.html", "text/html"),
         ("a.HTM", "text/html"),
         ("a.txt", "text/plain"),
+        ("a.docx", DOCX),
+        ("a.XLSX", XLSX),
+        ("a.pptx", PPTX),
+        ("a.csv", "text/csv"),
+        ("a.Tsv", "text/tab-separated-values"),
         ("a.tar.md", "text/markdown"),
         (".md", "text/markdown"),
     ],
@@ -89,6 +107,21 @@ def test_only_the_extension_of_the_last_segment_corrects_the_type(url: str) -> N
 
 def test_the_query_is_not_an_extension() -> None:
     assert resolve_mime_type(None, url="https://a.example/get?file=a.pdf") is None
+    assert resolve_mime_type(None, url="https://a.example/get?file=a.csv") is None
+
+
+@pytest.mark.parametrize(
+    ("content_type", "name", "mime_type"),
+    [
+        ("text/html", "a.docx", "text/html"),  # ログイン画面・エラー画面は申告に従う
+        ("application/zip", "a.docx", None),
+        ("application/vnd.ms-excel", "a.csv", None),
+    ],
+)
+def test_the_extension_does_not_override_a_specific_content_type(
+    content_type: str, name: str, mime_type: str | None
+) -> None:
+    assert resolve_mime_type(content_type, url=f"https://a.example/{name}") == mime_type
 
 
 def test_a_specific_content_type_is_not_corrected() -> None:
@@ -183,10 +216,29 @@ def test_text_is_converted_and_is_not_parsed_as_html(mime_type: str) -> None:
     assert built.document.metadata.title == "page"
 
 
-def test_a_pdf_is_not_converted() -> None:
+@pytest.mark.parametrize("mime_type", ["text/csv", "text/tab-separated-values"])
+@pytest.mark.parametrize("encoding", ["cp932", "utf-16", "utf-8-sig"])
+def test_delimited_text_is_converted_to_utf8(mime_type: str, encoding: str) -> None:
+    built = build("名前,部署\r\n山田,営業\r\n".encode(encoding), mime_type=mime_type)
+
+    assert built.document.content == "名前,部署\r\n山田,営業\r\n".encode()
+    assert built.html is None
+    assert built.document.metadata.title == "page"
+
+
+def test_a_meta_charset_inside_a_csv_is_not_used() -> None:
+    text = '<meta charset="euc-jp">,日本'
+
+    built = build(text.encode("cp932"), mime_type="text/csv")
+
+    assert built.document.content == text.encode()
+
+
+@pytest.mark.parametrize("mime_type", ["application/pdf", DOCX, XLSX, PPTX])
+def test_a_binary_document_is_not_converted(mime_type: str) -> None:
     received = "日本".encode("cp932")
 
-    built = build(received, mime_type="application/pdf")
+    built = build(received, mime_type=mime_type)
 
     assert built.document.content == received
     assert built.html is None
@@ -282,6 +334,12 @@ def test_the_size_hint_of_a_cached_page_is_the_converted_size() -> None:
     [
         ("application/pdf", None, 100),
         ("application/pdf", "gzip", None),
+        (DOCX, None, 100),
+        (XLSX, None, 100),
+        (PPTX, None, 100),
+        (DOCX, "gzip", None),
+        ("text/csv", None, None),
+        ("text/tab-separated-values", None, None),
         ("text/plain", None, None),
         ("text/markdown", None, None),
         ("text/html", None, None),  # 保持できなかった HTML

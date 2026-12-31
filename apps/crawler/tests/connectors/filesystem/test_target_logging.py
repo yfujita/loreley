@@ -100,7 +100,7 @@ def test_every_scanned_directory_is_logged_and_no_excluded_name(
     write_file(tmp_path, "a.md")
     write_file(tmp_path, "docs/deep/b.md")
     write_file(tmp_path, "SECRET-NAME-skipped/c.md")
-    write_file(tmp_path, "SECRET-NAME-d.docx")
+    write_file(tmp_path, "SECRET-NAME-d.rst")
 
     drain(create_connector(tmp_path, exclude_patterns=["SECRET-NAME-skipped"]).enumerate())
 

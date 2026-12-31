@@ -27,7 +27,21 @@ _KNOWN_ITEMS = frozenset(
 )
 
 # 既定の拡張子(Q2。確定。CFS-K-3)。固定の集合で、設定項目にしない(案。CFS-P-2)。
-DEFAULT_EXTENSIONS = frozenset({".txt", ".md", ".markdown", ".html", ".htm", ".pdf"})
+DEFAULT_EXTENSIONS = frozenset(
+    {
+        ".txt",
+        ".md",
+        ".markdown",
+        ".html",
+        ".htm",
+        ".pdf",
+        ".docx",
+        ".xlsx",
+        ".pptx",
+        ".csv",
+        ".tsv",
+    }
+)
 
 
 @dataclass(frozen=True)
