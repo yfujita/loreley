@@ -43,6 +43,8 @@ DELETIONS_INDEX = "loreley-deletions"
 JOBS_INDEX = os.environ.get("LORELEY_JOBS_INDEX_NAME", "loreley-jobs")
 SOURCES_INDEX = os.environ.get("LORELEY_SOURCES_INDEX_NAME", "loreley-sources")
 MAINTENANCE_RECORD_ID = "maintenance"
+# クロール状態の索引(Crawler の途中再開が使う)。
+CRAWL_STATE_INDEX = os.environ.get("LORELEY_CRAWL_STATE_INDEX_NAME", "loreley-crawl-state")
 
 # --- 検索対象のディレクトリ ---
 # ホスト側は compose の `CRAWLER_DOCUMENTS_DIR`(スクリプトが export する)と同じ場所。
@@ -228,9 +230,11 @@ class OpenSearchProbe:
 
     # --- 検索インデックス(文書) ---
 
-    def source_documents(self, source_id: str) -> list[dict[str, Any]]:
+    def source_documents(
+        self, source_id: str, *, size: int = SEARCH_PAGE_SIZE
+    ) -> list[dict[str, Any]]:
         """`source_id` の索引済み文書(`_id` は `document_id`)。"""
-        return self.search(SEARCH_INDEX, {"term": {"source_id": source_id}})
+        return self.search(SEARCH_INDEX, {"term": {"source_id": source_id}}, size=size)
 
     def source_document_ids(self, source_id: str) -> set[str]:
         return {hit["_id"] for hit in self.source_documents(source_id)}
@@ -260,21 +264,24 @@ class OpenSearchProbe:
         (api 3.1)ので、使うのは前提作りだけ(Indexer の結合テストの `force_last_seen_at` と
         同じ前例)。更新した件数を返す。
         """
-        hits = self.source_documents(source_id)
-        # search の取得上限で黙って打ち切ると、書き換え漏れが「削除されない文書」に見える。
-        assert len(hits) < SEARCH_PAGE_SIZE, (
-            f"{source_id} has {len(hits)} documents, at or over the search limit "
-            f"{SEARCH_PAGE_SIZE}; force_last_seen_at would skip some of them"
+        self.refresh(SEARCH_INDEX)
+        response = self._http.post(
+            f"/{SEARCH_INDEX}/_update_by_query",
+            params={"refresh": "true"},
+            json={
+                "query": {"term": {"source_id": source_id}},
+                "script": {
+                    "source": "ctx._source.last_seen_at = params.value",
+                    "params": {"value": iso(value)},
+                },
+            },
         )
-        document_ids = sorted(hit["_id"] for hit in hits)
-        for document_id in document_ids:
-            response = self._http.post(
-                f"/{SEARCH_INDEX}/_update/{document_id}",
-                params={"refresh": "true"},
-                json={"doc": {"last_seen_at": iso(value)}},
-            )
-            assert response.status_code == 200, f"force last_seen_at failed: {response.text[:300]}"
-        return len(document_ids)
+        assert response.status_code == 200, f"force last_seen_at failed: {response.text[:300]}"
+        body = response.json()
+        assert not body["failures"] and body["updated"] == body["total"], (
+            f"force last_seen_at must update every document: {body}"
+        )
+        return int(body["updated"])
 
     # --- loreley-jobs(ジョブ・ロック・スキップ記録・原本サイズ超過記録・メンテナンスフラグ) ---
 
@@ -321,6 +328,18 @@ class OpenSearchProbe:
             f"delete maintenance failed: {response.text[:300]}"
         )
 
+    # --- loreley-crawl-state(途中再開の状態) ---
+
+    def fetch_crawl_run(self, source_id: str) -> dict[str, Any] | None:
+        """`source_id` の実行の記録(ID は `run-{source_id}`)。中断した実行がなければ None。"""
+        return self.fetch_source(CRAWL_STATE_INDEX, f"run-{source_id}")
+
+    def count_crawl_state(self, source_id: str, **terms: str) -> int:
+        """`source_id` の記録の件数(`terms` の項目で絞る)。"""
+        all_terms = {"source_id": source_id, **terms}
+        filters = [{"term": {name: value}} for name, value in all_terms.items()]
+        return self.count(CRAWL_STATE_INDEX, {"bool": {"filter": filters}})
+
     # --- loreley-deletions(Indexer の削除結果) ---
 
     def fetch_deletion_result(self, job_id: str) -> dict[str, Any] | None:
@@ -354,8 +373,10 @@ class CrawlerApi:
     def update_source(self, source_id: str, body: dict[str, Any]) -> httpx.Response:
         return self._client.put(f"/sources/{source_id}", json=body)
 
-    def start_crawl(self, source_id: str) -> httpx.Response:
-        return self._client.post(f"/sources/{source_id}/crawl-jobs")
+    def start_crawl(self, source_id: str, *, resume_if_available: bool = False) -> httpx.Response:
+        # 指定しないときは本文を送らない(省略が `false` であることも、ほかのテストが確かめる)。
+        body = {"resume_if_available": True} if resume_if_available else None
+        return self._client.post(f"/sources/{source_id}/crawl-jobs", json=body)
 
     def start_source_delete(self, source_id: str) -> httpx.Response:
         return self._client.post(f"/sources/{source_id}/delete-jobs")

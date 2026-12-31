@@ -42,7 +42,7 @@ Linux の `vm.max_map_count` と SELinux(bind mount のラベル)は未確認(`d
 リポジトリのルートで、スクリプトを実行する。スタックの起動、起動の待機、pytest、後始末(`down -v` と `data/` の削除)までを行う。
 
 ```sh
-scripts/run-api-integration-test.sh                  # 全件(305 テスト。うち 5 MiB 級・実測の 19 テストは既定で skip)
+scripts/run-api-integration-test.sh                  # 全件(306 テスト。うち 5 MiB 級・実測の 19 テストは既定で skip)
 scripts/run-api-integration-test.sh --keep           # 終了後もスタックと data/ を残す(デバッグ用)
 scripts/run-api-integration-test.sh -k test_30       # 1 ファイルだけ(ファイル名の語で絞る)
 scripts/run-api-integration-test.sh -k "test_30 or test_40"   # 複数ファイル
@@ -157,6 +157,7 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 | AIT-12 | `test_10_sources.py` | 2・4・5・6・8・11 | 未登録ソースへの操作: EP-04・05・06 は 404 `source_config_not_found`、EP-02・11 は 404、EP-08 は 200 `released=false` |
 | AIT-20 | `test_20_crawl.py` | 6・10・2・9・5・8・1 | クロール起動(202)→ `running` を観測。実行中: EP-02 `held_crawl`、EP-06 再送・EP-05 は 409 `lock_held`、EP-08 は 409 `lock_in_use`(ID 指定で読むロックと 409 を先に確認し、検索で読む EP-02 の最終クロールと EP-09 の実行中ジョブは反映を待って後に確認)。終了後: EP-10 `succeeded`・登録件数・削除結果、EP-02・01 の更新。実行中の 409 で再送した `force_delete=true` が走行中のジョブに適用されていないこと(EP-10 の `force_delete`・`rewrite_mode` が `false`)。OpenSearch のジョブ記録と突き合わせる |
 | AIT-21 | `test_20_crawl.py` | 6・10・1 | `force_delete=true`・`rewrite_mode=true` の中継。クロール A(4 件)→ 2 件削除 → 通常のクロール B は割合ルールで削除が止まる → `force_delete=true` のクロール C で削除される。TTL は実時間で待つ(約 55 秒) |
+| AIT-22 | `test_20_crawl.py` | 6・10 | 中断した実行の状態がないソースで `resume_if_available=true`(クロール前と、完了したクロールの後の 2 回)。202 と EP-10 の `resume_if_available=true`、EP-10 の `resume` が `mode=new`・`new_run_reason=no_saved_state`。途中で止めて再開する流れは Crawler の結合テスト(CIT-70・71)が確かめる |
 | AIT-30 | `test_30_queries.py` | 1 | EP-01 の全行の `last_crawl`・`last_completed_at`・`document_count` を、OpenSearch 直読みの独立計算と照合(2 回・1 回・0 回クロールした 3 ソースと、`loreley-jobs` に `crawl` のジョブ記録と文書を持つ登録済みソースが 11 件以上になるまで md 1 件のソースを実際にクロールして補った状態の全ソース。`terms` 集計の既定 `size`(10)を超える数のジョブ・文書を持つ行が返ることを、独立計算側と api の応答側の両方で確認する。登録だけでクロールしないソースは `terms` のバケットを作らず検出力がないので、補いに使わない)。`source_id` 昇順 |
 | AIT-31 | `test_30_queries.py` | 9・10 | `source_id`・`status` の絞り込みと `total`、`sort=queued_at`/`-queued_at` の順序逆転、範囲外ページは `items=[]`、`window_limit=10000`、`latest_for_source` |
 | AIT-32 | `test_30_queries.py` | 12 | EP-12 の `indices`・`shards`・`nodes`・`cluster` を `_cat/*`・`_cluster/health` の直読みと照合 |

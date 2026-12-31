@@ -1,4 +1,4 @@
-"""AIT-20・AIT-21: クロールの起動から完了まで(EP-06 と、実行中・完了後の EP-01・02・05・08・09・10)。
+"""AIT-20・AIT-21・AIT-22: クロールの起動から完了まで(EP-06 と、実行中・完了後の EP-01・02・05・08・09・10)。
 
 目的:
     Admin API の EP-06 で起動したクロールが、実 Crawler・実 Indexer・実 OpenSearch の上で最後まで
@@ -7,6 +7,8 @@
         (409 `lock_held`・`lock_in_use`)を確かめ、終了後にジョブ詳細・ロック・一覧が更新されること
       - AIT-21: `force_delete=true`・`rewrite_mode=true` が Crawler・Indexer まで中継され、割合ルールで
         止まった削除が、強制削除で実行されること
+      - AIT-22: 中断した実行の状態がないソースで再開を指定すると、新規のクロールになり、その理由が
+        ジョブ詳細に出ること
     単体テストでは、実行中のロックの状態(実際にリースを持つジョブ)、実 Indexer が返す削除結果、
     実時間での TTL の経過を確認できない。
 
@@ -16,7 +18,8 @@
     - crawler-architecture-v0.6.md 4.5(ジョブの実行)、5.1(ロック)、7.5〜7.7(終了通知・削除結果の確認)
     - indexer-architecture-v0.11.md 9.2(強制削除モード)、9.3(割合ルール)、9.7(削除判定の順序)
 
-扱うシナリオ: AIT-20(実行中と完了後の状態)、AIT-21(`force_delete`・`rewrite_mode` の中継)
+扱うシナリオ: AIT-20(実行中と完了後の状態)、AIT-21(`force_delete`・`rewrite_mode` の中継)、
+AIT-22(状態がないときの再開指定)
 
 検索で読む EP(EP-01・09 と、EP-02 の最終クロール・文書数)は、書き込みの反映が最大約 1 秒遅れる
 (admin-api-architecture AAA-P-6)。ID 指定で読む EP-10・ロック(EP-02 の `lock`)は即時なので、
@@ -344,6 +347,53 @@ def test_force_delete_and_rewrite_mode_reach_the_indexer_and_delete_what_the_rat
         api, source_id, lambda row: row["document_count"] == 2, what="EP-01 counting 2 after C"
     )
     assert row_after_c["document_count"] == 2, "EP-01 must count the 2 remaining"
+
+
+def test_resume_without_saved_state_starts_a_new_crawl_and_reports_the_reason(
+    api: AdminApi, opensearch: OpenSearchProbe, registered_source: SourceDirectory
+) -> None:
+    """【何を確認するか】(AIT-22)
+    再開できる状態がないときに `resume_if_available=true` で起動すると、拒否せず新規のクロールになり、
+    指定と理由が EP-06 の応答と EP-10 に出ること。完了した実行は、再開の対象に残らないこと。
+
+    【前提と手順】
+    前提: 登録済みで、一度もクロールしていないソースに md ファイル 1 つ。
+    手順:
+      1. 再開を指定してクロールし、完了まで待つ。
+      2. もう一度、再開を指定してクロールする。
+
+    【期待する結果とその根拠】
+    - どちらも 202 の `resume_if_available=true`、`succeeded` で、EP-10 の `resume` は `mode=new`・
+      `new_run_reason=no_saved_state`・`attempt=1`・`run_id` が自分の `job_id`・再開元と引き継ぎの件数は
+      null(crawl-state 5.2)。2 回目も同じなのは、完了した実行の記録が消えるため(crawl-state 6.2)。
+
+    【単体テストでは確認できず実機で確認する点】
+    指定が Admin API から実 Crawler まで届くことと、実 OpenSearch の状態の索引に前の実行が残らないこと。
+    """
+    source_id = registered_source.source_id
+    registered_source.write("alpha.md", b"# alpha\n\ntext of alpha\n")
+
+    for attempt in ("never crawled", "after a completed crawl"):
+        accepted = expect_json(api.start_crawl(source_id, {"resume_if_available": True}), 202)
+        assert accepted["resume_if_available"] is True, f"{attempt}: {accepted}"
+        job_id = accepted["job_id"]
+        job = wait_for_job_terminal(api, job_id)
+        wait_for_lock_released(opensearch, source_id)
+
+        assert job["status"] == "succeeded", (
+            f"{attempt}: {job['status']} {job['failure_reason']} {job['failure_detail']}"
+        )
+        assert job["resume_if_available"] is True, f"{attempt}: {job}"
+        assert job["resume"] == {
+            "run_id": job_id,
+            "mode": "new",
+            "new_run_reason": "no_saved_state",
+            "resumed_from_job_id": None,
+            "attempt": 1,
+            "inherited_registered_count": None,
+            "inherited_pending_document_count": None,
+            "inherited_pending_target_count": None,
+        }, f"{attempt}: a crawl without saved state must be new: {job['resume']}"
 
 
 def _assert_held_by_the_running_crawl(api: AdminApi, source_id: str, job_id: str) -> None:

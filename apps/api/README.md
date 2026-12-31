@@ -69,11 +69,11 @@
 | EP-03 | `POST /sources` | データソース登録 |
 | EP-04 | `PUT /sources/{source_id}` | データソース更新(全置換) |
 | EP-05 | `POST /sources/{source_id}/delete-jobs` | データソース削除ジョブの起動・再実行(再実行は任意クエリ `rerun_of` に削除ジョブ ID を指定する。指定時だけ、対象が `deleting` で最新の削除ジョブが指定と一致し `failed` であることを検証し、満たさなければ 409 `delete_rerun_not_allowed`。指定なしは検証しない) |
-| EP-06 | `POST /sources/{source_id}/crawl-jobs` | クロールの手動起動 |
+| EP-06 | `POST /sources/{source_id}/crawl-jobs` | クロールの手動起動。本文の `resume_if_available`(既定 `false`)で、中断したクロールの途中再開を指定する |
 | EP-07 | `POST /jobs/{job_id}/cancel` | ジョブの取消 |
 | EP-08 | `DELETE /sources/{source_id}/lock` | ロック解放 |
 | EP-09 | `GET /jobs` | ジョブ一覧 |
-| EP-10 | `GET /jobs/{job_id}` | ジョブ詳細 |
+| EP-10 | `GET /jobs/{job_id}` | ジョブ詳細。`resume_if_available`(指定)と `resume`(再開したか、新規にした理由、再開元、引き継いだ件数)を含む。再開の条件は [apps/crawler](../crawler/README.md#中断したクロールの再開) |
 | EP-11 | `GET /sources/{source_id}/documents` | 文書の確認(タブごと) |
 | EP-12 | `GET /opensearch/cluster` | OpenSearch のクラスタ状態 |
 | EP-13 | `GET /dashboard` | コンポーネントの死活 |

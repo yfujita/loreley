@@ -7,7 +7,6 @@
 
 import base64
 import os
-import subprocess
 from typing import Any
 
 import httpx
@@ -227,24 +226,3 @@ def search_phrase(opensearch: OpenSearchProbe, source_id: str, phrase: str) -> l
         }
     }
     return sorted(hit["_source"]["external_id"] for hit in opensearch.search(SEARCH_INDEX, query))
-
-
-def fetch_crawler_logs() -> str:
-    """起動中の Crawler のコンテナのログ(標準出力と標準エラー出力)。"""
-    container_id = _run_docker(
-        "ps",
-        "-q",
-        "--filter",
-        "label=com.docker.compose.project=loreley-it",
-        "--filter",
-        "label=com.docker.compose.service=crawler",
-    ).strip()
-    assert container_id, "the crawler container of loreley-it must be running"
-    return _run_docker("logs", container_id)
-
-
-def _run_docker(*arguments: str) -> str:
-    result = subprocess.run(
-        ["docker", *arguments], capture_output=True, text=True, timeout=60, check=True
-    )
-    return result.stdout + result.stderr
