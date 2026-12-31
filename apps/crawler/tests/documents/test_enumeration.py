@@ -133,6 +133,7 @@ def test_the_settings_are_validated() -> None:
         DocumentRef("a", "a"),
         DocumentRef("a", "a", size_hint=3, display_name="docs/a.md"),
         EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", 1),
+        EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", 0, is_retry=True),
         FoundTarget("a"),
         TargetExplored(),
         TargetExplored(
@@ -168,6 +169,8 @@ def test_the_values_of_the_contract_are_accepted(item: object) -> None:
         EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", -1),
         EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", True),
         EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", 1.0),  # type: ignore[arg-type]
+        EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", -1, is_retry=True),
+        EnumerationSkip(EnumerationSkipReason.OTHER, "m", "d", 1, is_retry=1),  # type: ignore[arg-type]
         FoundTarget(""),
         FoundTarget(1),  # type: ignore[arg-type]
         TargetExplored(visited=[]),  # type: ignore[arg-type]

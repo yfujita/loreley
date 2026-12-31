@@ -14,6 +14,7 @@ import pytest
 
 from loreley_crawler.connectors.filesystem import DirEntryLike
 from loreley_crawler.connectors.interface import (
+    ConnectorError,
     ConnectorInterrupted,
     EnumerationSkip,
     EnumerationSkipReason,
@@ -492,3 +493,38 @@ def test_the_summary_counts_the_skips_and_retries(
     enumerate_all(connector)
 
     assert "directories=2 documents=1 skipped=1 retries=1 " in caplog.text
+
+
+# --- 再試行 ----------------------------------------------------------------------------------
+
+
+def test_a_skip_in_a_retried_directory_is_marked_and_does_not_count(tmp_path: Path) -> None:
+    fs = ScriptedFsOps()
+    for name in ("a", "b", "c"):
+        write_file(tmp_path, f"{name}/file.txt")
+        fs.behavior.inject(
+            SCANDIR, PermissionError(13, "denied"), key=str(tmp_path / name), times=None
+        )
+    connector = create_connector(tmp_path, fs)
+    session = connector.open_enumeration(find_visited=lambda _key: None, resumed=False)
+
+    def skip_of(name: str, *, is_retry: bool) -> tuple[int, bool]:
+        items = session.explore(name, is_retry=is_retry)
+        (skip,) = [item for item in items if isinstance(item, EnumerationSkip)]
+        return skip.consecutive_count, skip.is_retry
+
+    assert skip_of("a", is_retry=True) == (0, True)
+    assert skip_of("b", is_retry=False) == (1, False)
+    assert skip_of("c", is_retry=True) == (1, True)
+
+
+def test_the_source_check_fails_when_the_root_has_become_empty(tmp_path: Path) -> None:
+    entry = write_file(tmp_path, "file.txt")
+    connector = create_connector(tmp_path)
+    session = connector.open_enumeration(find_visited=lambda _key: None, resumed=False)
+    session.ensure_source_available()
+
+    entry.unlink()
+
+    with pytest.raises(ConnectorError):
+        session.ensure_source_available()

@@ -87,7 +87,7 @@ class _TargetSession(EnumerationSession):
     def start_targets(self) -> Sequence[str]:
         return self._connector.start
 
-    def explore(self, target: str) -> Iterator[object]:
+    def explore(self, target: str, *, is_retry: bool = False) -> Iterator[object]:
         self._connector.explored_keys.append(target)
         items = self._connector.targets.get(target, ())
         for item in items:
@@ -98,6 +98,9 @@ class _TargetSession(EnumerationSession):
         has_explored = any(isinstance(item, TargetExplored) for item in items)
         if not has_explored and self._connector.append_explored:
             yield TargetExplored(counted=True)
+
+    def ensure_source_available(self) -> None:
+        raise AssertionError("ensure_source_available is not used")
 
     def close(self) -> None:
         pass

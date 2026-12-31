@@ -81,7 +81,8 @@ def timeout() -> ConnectionTimeout:
 
 
 def pending_keys(store: OpenSearchCrawlStateStore) -> list[str]:
-    return store.take_pending_targets(REF, limit=100, order=TakeOrder.OLDEST_FIRST)
+    targets = store.take_pending_targets(REF, limit=100, order=TakeOrder.OLDEST_FIRST)
+    return [target.key for target in targets]
 
 
 def bulk_action_counts(transport: FakeOpenSearchTransport) -> list[int]:
@@ -114,7 +115,7 @@ def test_a_temporary_item_failure_is_reported_and_the_retry_completes(
     with pytest.raises(StoreUnavailableError, match="bulk_incomplete"):
         harness.store.add_targets(REF, targets)
 
-    assert harness.store.add_targets(REF, targets) == {"a", "b", "c", "d"}
+    assert set(harness.store.add_targets(REF, targets)) == {"a", "b", "c", "d"}
     assert pending_keys(harness.store) == ["a", "b", "c", "d"]
 
 

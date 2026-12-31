@@ -28,6 +28,8 @@ class EnumeratedDocument:
     document_id: str
     external_id: str  # Indexer に送る最終形
     ref: DocumentRef
+    # 前にスキップして、再開で処理し直している(失敗しても連続スキップに数えない)。
+    is_retry: bool = False
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,10 @@ def _check_enumeration_skip(skip: EnumerationSkip) -> None:
         raise TypeError("reason of an EnumerationSkip must be an EnumerationSkipReason")
     if not isinstance(skip.message, str) or not isinstance(skip.display_name, str):
         raise TypeError("message and display_name of an EnumerationSkip must be strings")
-    if type(skip.consecutive_count) is not int or skip.consecutive_count < 1:
+    if type(skip.is_retry) is not bool:
+        raise TypeError("is_retry of an EnumerationSkip must be a bool")
+    minimum_count = 0 if skip.is_retry else 1
+    if type(skip.consecutive_count) is not int or skip.consecutive_count < minimum_count:
         raise TypeError("consecutive_count of an EnumerationSkip must be a positive int")
 
 

@@ -18,6 +18,7 @@ from loreley_crawler.crawl_state import (
     KnownTarget,
     NewDocument,
     PendingDocument,
+    PendingTarget,
     RunRef,
     RunState,
     RunStatus,
@@ -181,6 +182,10 @@ def settlement_of(source: Mapping[str, Any]) -> TargetSettlement:
     )
 
 
+def pending_target_of(source: Mapping[str, Any]) -> PendingTarget:
+    return PendingTarget(key=decode_text(source["key"]), is_retry=source.get("is_retry", False))
+
+
 def known_target_of(source: Mapping[str, Any]) -> KnownTarget:
     target = settlement_of(source)
     return KnownTarget(status=target.status, visited=target.visited, failure=target.failure)
@@ -227,6 +232,7 @@ def pending_document_of(source: Mapping[str, Any]) -> PendingDocument:
         size_hint=source.get("size_hint"),
         display_name=source.get("display_name"),
         seq=source["seq"],
+        is_retry=source.get("is_retry", False),
     )
 
 
@@ -240,9 +246,8 @@ def invalid_document_of(source: Mapping[str, Any]) -> InvalidDocument:
 
 
 def apply_outcome(source: Mapping[str, Any], outcome: DocumentOutcome) -> dict[str, Any]:
-    applied = {
-        name: value for name, value in source.items() if name not in ("change", "extract_failed")
-    }
+    replaced_names = ("change", "extract_failed", "is_retry")
+    applied = {name: value for name, value in source.items() if name not in replaced_names}
     applied["status"] = outcome.status.value
     if outcome.status is DocumentStatus.REGISTERED:
         if outcome.change is not None:
@@ -252,7 +257,9 @@ def apply_outcome(source: Mapping[str, Any], outcome: DocumentOutcome) -> dict[s
 
 
 def reset_to_pending(source: Mapping[str, Any]) -> dict[str, Any]:
-    """探索対象・文書を `pending` に戻し、付随する項目を初期値にする。"""
+    """`skipped` の探索対象・文書を `pending` に戻し、付随する項目を初期値にして、再試行の印を
+    付ける。
+    """
     if source["record_type"] == TARGET_RECORD:
         target = replace(
             settlement_of(source),
@@ -262,8 +269,11 @@ def reset_to_pending(source: Mapping[str, Any]) -> dict[str, Any]:
             counted=False,
             secret_url_excluded_count=0,
         )
-        return _target_source(RunRef(source["source_id"], source["run_id"]), target)
-    return apply_outcome(source, DocumentOutcome(source["document_id"], DocumentStatus.PENDING))
+        reset = _target_source(RunRef(source["source_id"], source["run_id"]), target)
+    else:
+        outcome = DocumentOutcome(source["document_id"], DocumentStatus.PENDING)
+        reset = apply_outcome(source, outcome)
+    return {**reset, "is_retry": True}
 
 
 def _without_missing_values(source: Mapping[str, Any]) -> dict[str, Any]:

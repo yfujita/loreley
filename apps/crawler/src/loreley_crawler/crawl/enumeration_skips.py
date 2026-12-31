@@ -27,6 +27,10 @@ class EnumerationSkipLog:
         target = format_display_text(skip.display_name, max_chars=FAILURE_DETAIL_MAX_CHARS)
         self._examples.append({"reason": skip.reason.value, "target": target})
 
+    @property
+    def count(self) -> int:
+        return self._counts_by_reason.total()
+
     def to_warning_details(self) -> dict[str, Any] | None:
         """警告の項目(JSON の型)。スキップがなければ None。"""
         if not self._counts_by_reason:

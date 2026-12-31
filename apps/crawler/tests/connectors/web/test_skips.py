@@ -11,7 +11,9 @@ import threading
 import pytest
 
 from loreley_crawler.connectors.interface import (
+    ConnectorError,
     ConnectorInterrupted,
+    EnumerationSession,
     EnumerationSkip,
     EnumerationSkipReason,
     ErrorCategory,
@@ -605,3 +607,59 @@ def test_the_summary_counts_the_skipped_pages(caplog: pytest.LogCaptureFixture) 
     ]
     assert "404・410=0 エラーでスキップ=2 認証値で範囲外=" in summary
     assert web_log_messages(caplog.records, logging.WARNING) == []
+
+
+# --- 再試行と、起点の確認 ---------------------------------------------------------------------
+
+
+def open_session(web, *, resumed: bool = False) -> EnumerationSession:
+    connector = create_connector(web)
+    return connector.open_enumeration(find_visited=lambda _key: None, resumed=resumed)
+
+
+def test_a_skip_of_a_retried_url_is_marked_and_does_not_count() -> None:
+    pages = {"/": html(), "/a": FORBIDDEN, "/b": FORBIDDEN, "/c": FORBIDDEN}
+    with site(pages) as web:
+        session = open_session(web)
+
+        def skip_of(path: str, *, is_retry: bool) -> tuple[int, bool]:
+            items = session.explore(web.url(path), is_retry=is_retry)
+            (skip,) = [item for item in items if isinstance(item, EnumerationSkip)]
+            return skip.consecutive_count, skip.is_retry
+
+        assert skip_of("/a", is_retry=True) == (0, True)
+        assert skip_of("/b", is_retry=False) == (1, False)
+        assert skip_of("/c", is_retry=True) == (1, True)
+
+
+def test_the_source_check_requests_only_the_start_urls() -> None:
+    with site({"/": html("/a"), "/a": html()}) as web:
+        session = open_session(web)
+
+        session.ensure_source_available()
+
+    assert web.requested_paths == ["/"]
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [SERVER_ERROR, FORBIDDEN, error_status("404 Not Found"), redirect("http://other.invalid/")],
+    ids=["500", "403", "404", "out-of-scope"],
+)
+def test_a_failing_start_url_fails_the_source_check_and_the_resumed_enumeration(broken) -> None:
+    with site({"/": broken}) as web:
+        session = open_session(web)
+
+        with pytest.raises(ConnectorError):
+            session.ensure_source_available()
+        with pytest.raises(ConnectorError):
+            open_session(web, resumed=True)
+
+
+def test_a_start_url_denied_by_robots_fails_the_source_check() -> None:
+    denying = reply("User-agent: *\nDisallow: /\n", content_type="text/plain")
+    with site({"/robots.txt": denying, "/": html()}) as web:
+        session = open_session(web)
+
+        with pytest.raises(ConnectorError):
+            session.ensure_source_available()

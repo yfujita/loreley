@@ -112,6 +112,14 @@ class NewTarget:
 
 
 @dataclass(frozen=True)
+class PendingTarget:
+    """未処理の対象。`is_retry` は、`skipped` から戻したもの(確定するまで保たれる)。"""
+
+    key: str
+    is_retry: bool = False
+
+
+@dataclass(frozen=True)
 class TargetSettlement:
     """探索対象の確定。`status` は `DONE` か `SKIPPED`。`seq` は、記録がなくて作るときだけ使う。"""
 
@@ -166,7 +174,12 @@ class NewDocument(_DocumentFields):
 
 @dataclass(frozen=True)
 class PendingDocument(_DocumentFields):
-    """保存されていて、取得・登録を終えていない文書。"""
+    """保存されていて、取得・登録を終えていない文書。
+
+    `is_retry` は、`skipped` から戻したもの(確定するまで保たれる)。
+    """
+
+    is_retry: bool = False
 
 
 @dataclass(frozen=True)

@@ -77,12 +77,15 @@ class EnumerationSkip:
     - `consecutive_count`: この対象を含む、連続してスキップした件数(1 以上)。データソースから
       正常に読めたら Connector が数え直す(データソースに触れない判定では戻さない)。上限との
       比較は `crawl` がするので、Connector は上限を知らずに申告を続ける
+    - `is_retry`: 再試行の対象(`explore` の `is_retry`)の中のスキップ。連続の件数に数えないので
+      (増やしも 0 に戻しもしない)、`consecutive_count` は直前までの値(0 以上)
     """
 
     reason: EnumerationSkipReason
     message: str
     display_name: str
     consecutive_count: int
+    is_retry: bool = False
 
 
 class ExplorationOrder(StrEnum):

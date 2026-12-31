@@ -115,6 +115,7 @@ CrawlRun(crawl) ── CrawlStateStore(crawl_state。抽象) ◁── OpenSearc
 | `failure` | 応答を見てスキップと決めた理由。Connector だけが解釈する文字列。なければ null |
 | `counted` | 処理量の上限(Web の `max_pages`)に数えた |
 | `secret_url_excluded_count` | この対象を調べて、新しく数えた「認証値を含むため除いた URL」の件数 |
+| `is_retry` | 再開で `skipped` から戻し、まだ確定していない(再試行の印。5.6) |
 
 ```
 pending ──調べた(スキップなし)──▶ done
@@ -137,6 +138,8 @@ pending ──調べた(スキップなし)──▶ done
 | `oversize` | 原本サイズ超過 | `last-seen` を送り直す。状態は変えない |
 | `skipped` | 取得か登録でスキップした | `pending` に戻す |
 | `invalid` | 識別子エラー。`document_id` がない | そのまま。件数と例だけに使う |
+
+- 再開で `skipped` から戻した文書は、次に結果を書く(`settle_documents`)まで `is_retry` が真(5.6)。`last-seen` の `not_found` で戻した文書には、印を付けない。
 
 - `oversize` にも `last-seen` を送る理由: 以前の版が検索インデックスにある文書は、Indexer が「見つかった文書」に数える。送らないと件数の照合が合わず、削除が止まる。`not_found` は、索引にない正常な場合なので戻さない。
 
@@ -174,11 +177,12 @@ class TargetSettlement:  # seq は、記録がなくて作るときだけ使う
     key: str; seq: int; status: TargetStatus   # DONE か SKIPPED
     visited: bool; failure: str | None; counted: bool; secret_url_excluded_count: int
 class KnownTarget:       status: TargetStatus; visited: bool; failure: str | None
+class PendingTarget:     key: str; is_retry: bool
 
 class NewDocument:       document_id: str; external_id: str; locator: str
                          size_hint: int | None; display_name: str | None; seq: int
 class InvalidDocument:   external_id: str; display_external_id: str; error_message: str; seq: int
-class PendingDocument:   # NewDocument と同じ項目
+class PendingDocument:   # NewDocument と同じ項目と、is_retry: bool
 class DocumentOutcome:   document_id: str; status: DocumentStatus    # INVALID 以外
                          change: RegisteredChange | None; extract_failed: bool
 class AddedDocuments:    added_count: int; collided: NewDocument | None
@@ -207,18 +211,18 @@ class RunTotals:
 | `list_runs() -> list[StoredRun]` | 全ソースの実行の記録(掃除用)。形式を読めないものは含めない |
 | `save_run(state, *, expected) -> StoredRun` | `expected`(`StoredRun`・`MalformedRun`・None)が None なら作成、あればその版のときだけ置き換える |
 | `remove_run(run) -> None` | その版のときだけ消す。すでになければ成功 |
-| `add_targets(ref, targets) -> set[str]` | `pending` で作る。同じキーがあれば**何もしない**(状態を問わない)。渡したキーのうち、**呼び出しの後に `pending` であるもの**を返す(今回作ったものと、前からあって未処理のもの) |
+| `add_targets(ref, targets) -> dict[str, PendingTarget]` | `pending` で作る。同じキーがあれば**何もしない**(状態を問わない)。渡したキーのうち、**呼び出しの後に `pending` であるもの**を、キーで引ける形で返す(今回作ったものと、前からあって未処理のもの。後者は再試行の印も返す) |
 | `find_target(ref, key) -> KnownTarget \| None` | キーで読む |
 | `settle_targets(ref, settlements)` | `pending` なら確定する。記録がなければ、確定した状態で作る。確定済みで `visited` が偽の記録は、`visited` が真の確定でだけ置き換える(`counted` は論理和、`secret_url_excluded_count` は合計)。それ以外の確定済みは変えない |
-| `take_pending_targets(ref, *, limit, order) -> list[str]` | `pending` を `seq` の順(古い順か新しい順)に、最大 `limit` 件 |
+| `take_pending_targets(ref, *, limit, order) -> list[PendingTarget]` | `pending` を `seq` の順(古い順か新しい順)に、最大 `limit` 件 |
 | `add_documents(ref, documents) -> AddedDocuments` | `pending` で作る。同じ `document_id` があれば、`external_id` が同じなら重複として無視、違えば `collided` に入れる |
 | `add_invalid_documents(ref, documents)` | `invalid` で作る。同じ `external_id` があれば何もしない |
-| `settle_documents(ref, outcomes)` | 状態と登録結果を書く。`status=PENDING` は未処理に戻す。**記録がない `document_id` があれば、作らずに `StoreUnexpectedResponseError`**(記録の欠落を隠さないため)。この例外で失敗した実行は `unresumable`(`state_count_mismatch`)にする |
+| `settle_documents(ref, outcomes)` | 状態と登録結果を書く。`status=PENDING` は未処理に戻す。**記録がない `document_id` があれば、作らずに `DocumentRecordMissingError`**(`StoreUnexpectedResponseError` の派生。記録の欠落を隠さないため)。この例外で失敗した実行は `unresumable`(`state_count_mismatch`)にする |
 | `take_pending_documents(ref, *, limit) -> list[PendingDocument]` | `pending` を `seq` の古い順に |
 | `find_document_statuses(ref, document_ids) -> dict[str, DocumentStatus]` | ID で読む。ないものは入れない |
 | `iterate_document_ids(ref, status) -> Iterator[list[str]]` | その状態の `document_id` を、`seq` の古い順にページで返す |
 | `list_invalid_documents(ref, *, limit) -> list[InvalidDocument]` | 古い順に最大 `limit` 件(警告の例) |
-| `return_skipped_to_pending(ref, *, limit) -> int` | `skipped` の対象と文書を、合わせて最大 `limit` 件 `pending` に戻し、付随する項目を初期値に戻す。戻した件数を返す |
+| `return_skipped_to_pending(ref, *, limit) -> int` | `skipped` の対象と文書を、合わせて最大 `limit` 件 `pending` に戻し、付随する項目を初期値に戻して、再試行の印を付ける。印は、確定(`settle_*`)するまで保たれる。戻した件数を返す |
 | `summarize(ref) -> RunTotals` | 件数 |
 | `delete_unreferenced_items(*, limit) -> int` | `active` な実行のものでない対象・文書を、最大 `limit` 件消す |
 | `delete_source(source_id, *, limit) -> int` | **先に実行の記録を消し**(なければ何もしない)、次にそのソースの対象・文書を最大 `limit` 件消す。消した対象・文書の件数を返す。途中で落ちても、欠けた `active` な実行が残らない |
@@ -271,7 +275,7 @@ class RunTotals:
 準備: session = connector.open_enumeration(resumed=…)   # 未処理の対象がなくても必ず呼ぶ
       (再開なら、ここで 5.5 の R1〜R3)
       起点を add_targets(毎回。登録済みなら何も起きない)
-      totals = summarize() → 連番・各件数の初期値。列挙数が上限を超えていれば EnumerationTooLargeError
+      totals = summarize() → 連番・各件数の初期値。列挙数が上限を超えていれば enumeration_too_large で失敗
 繰り返す:
   1. 手元の列が空なら、保存待ちを書き出し(4.3)、take_pending_targets で補う
      補っても空なら、探索は終わり
@@ -306,6 +310,7 @@ class RunTotals:
 
 - FS を深さ優先のままにする理由: 幅優先にすると、連続スキップの件数の意味が変わる。読めるディレクトリの下に読めないディレクトリが 1 つずつある共有では、深さ優先なら間に正常な読み取りが挟まるが、幅優先では 20 件続いて失敗になる(採用した案。CS-P-7)。
 - 別の対象の転送先として確定したキーは、列からも外す。
+- FS は、キーから走査を始めるので、途中がディレクトリへのリンクになっている対象は、開く前に実パスを確認する(`follow_symlinks=false` では `fetch_not_found`)。親を走査した時点の判定に頼れないため。
 
 ### 4.3 保存待ちの書き出し(採用した案。CS-P-8)
 
@@ -322,7 +327,7 @@ class RunTotals:
 - 「件数の更新」は、実行の記録の `updated_at` と `expected_enumerated_count`(ジョブが数えた今の列挙数)を書くこと。前回から 60 秒以上たっていれば行う。文書の結果を書き出した後(4.4)にも、同じ条件で行う。
 - 落ちたときに調べ直す対象は、この条件の分まで。Web では、対象サイトへの要求が最大 20 件ほど増える。
 - 子の作成は、書いたことを確かめたキーのキャッシュ(SHA-256 の先頭 16 バイト。最大 50,000 件、古いものから捨てる)にあれば省く(4.2 の列にも入れない。書いたときに入れたか、確定済みと分かっているため)。共通のナビゲーションのリンクを、ページごとに書かないため。外れても、`add_targets` が無視するだけで結果は変わらない。
-- 文書を `add_documents` した後、`added_count` を列挙数に足す。列挙数が `max_enumerated_documents` を超えたら `EnumerationTooLargeError`。`collided` があれば `external_id_collision`。同じ書き出しの中での重複・衝突は、送る前に同じ規則で判定する。
+- 文書を `add_documents` した後、`added_count` を列挙数に足す。列挙数が `max_enumerated_documents` を超えたら `enumeration_too_large` で失敗する。`collided` があれば `external_id_collision`。同じ書き出しの中での重複・衝突は、送る前に同じ規則で判定する。
 - `EnumerationSkip` の集計・WARN・連続の上限の判定(architecture v0.9 の 4.5・6.3)は、`explore` から受け取った時点で行う。上限に達したら、書き出さずに失敗させる。
 
 **ストアの問い合わせ(Web の転送先の判定)**: Connector に渡す `find_visited(key)` は、保存待ち → ストア(`find_target`)の順に探す。Connector の中でストアの例外や取り消しが起きると、想定外の例外として変換されてしまうので、次のようにする。
@@ -336,6 +341,8 @@ class RunTotals:
 2. `external_id` に規則を適用し直して最終形を作る(純関数。結果は保存しない)。
 3. `last-seen` → 取得 → バッチ登録(順序と規則は現在のまま。architecture 4.6)。
 4. 結果を保存待ちにし、100 件・5 秒・チャンクの終わりのどれかで `settle_documents`。
+
+取り出した文書の結果が保存されないまま、同じ文書をもう一度取り出したら、不具合として `RuntimeError` にする(終わらないループを防ぐ)。
 
 - スキップ記録・原本サイズ超過記録(`loreley-jobs`)は、状態より先に書く(現在の書き込みの直後に状態を書く)。
 - 登録の応答を受けてから状態を書くまでに落ちると、再開後に同じ文書を登録し直す。Indexer の登録は冪等で、結果は `unchanged` になりうる。**再開したジョブの `created_count`・`updated_count` は、その分だけ少なく出ることがある**(列挙数・登録数・削除の判断には影響しない)。
@@ -402,15 +409,36 @@ class RunTotals:
 
 | 順 | 内容 |
 | --- | --- |
-| R0 | `open_enumeration(resumed=True)`。失敗したら、状態を何も変えずにジョブを失敗させる。もう一度再開できる |
+| R0 | `open_enumeration(resumed=True)`。この中で、データソースに届くことを確かめる(FS は root の確認、Web は起点の要求。5.6)。失敗したら、状態を何も変えずにジョブを失敗させる。もう一度再開できる |
 | R1 | `save_run`(今の `job_id`、試行 +1、最終更新、`expected_enumerated_count` = 判定の順 8 で数えた列挙数) |
-| R2 | `return_skipped_to_pending` を 0 件になるまで繰り返す。中断の原因(サイトの停止など)で飛ばした対象を取りこぼさないため |
+| R2 | `return_skipped_to_pending` を 0 件になるまで繰り返す。中断の原因(サイトの停止など)で飛ばした対象を取りこぼさないため。戻したものには再試行の印が付く(5.6) |
 | R3 | `registered` と `oversize` の文書すべてに `last-seen` を送り直す。`registered` が `not_found` なら `pending` に戻す |
 | R4 | 起点の登録と `summarize`(4.1 の準備)。引き継いだ件数をジョブ記録に書く。**数え直した列挙数が R1 で書いた値と違えば**、6.4 の失敗と同じ扱い(`internal_error`、`state_count_mismatch`)にする(R1〜R4 の間に文書は増えないので、一致するのが正しい) |
 
-- 連続スキップの件数(列挙・取得・登録)は 0 から数える。
+- 連続スキップの件数(列挙・取得・登録)は 0 から数える。再試行の失敗は数えない(5.6)。
 - R3 は `last-seen` の上限(500 件)ごとに送り、間で取り消し・所有権を確認する。10,000 件ごとに INFO で件数を出す。
 - どこで落ちても、次の再開が R0 からやり直す。各手順は冪等。
+
+### 5.6 再試行と、データソースの確認(採用した案。CS-P-16)
+
+再開で処理し直す、前にスキップした対象・文書(再試行)は、成功した分が処理済みになって抜けているので、失敗だけが続いて並ぶ。通常どおり数えると、失敗し続ける項目が上限(20 件)以上あるソースは、再開のたびに失敗し、完了できない。そこで、次のようにする。
+
+- 再試行の失敗は、連続スキップ数(列挙・取得・登録)に**数えない**。増やしも 0 に戻しもしない。
+- 成功は、通常どおり 0 に戻す。
+- 印(`is_retry`)は状態に保存するので、再開したジョブをさらに止めても保たれる。確定(結果を書く)で消える。
+- `not_found` で戻した登録済みの文書は、前に失敗していないので、通常どおり数える。
+- 列挙の側は、`explore(target, is_retry=True)` で Connector に伝える(interface v0.9 の 3章)。その中の `EnumerationSkip` は `is_retry` が真で、Connector の連続の件数は増えない。
+
+数えないことで、再開の後にデータソース全体が止まっても、連続の上限では止まらなくなる。止まったまま完了すると、列挙できなかった先の文書は、終了通知の除外にも `last-seen` にも入らず、期限削除の対象になる。そこで、`EnumerationSession.ensure_source_available()`(FS は root を読めて空でないこと、Web は起点の要求が通常の列挙と同じ判定を通ること)を、次の時点で呼ぶ。失敗は `enumeration_failed` で、終了通知は送らず、実行は `active` のまま(もう一度再開できる)。
+
+| 時点 | 対象のジョブ |
+| --- | --- |
+| R0(準備) | 再開 |
+| 再試行の失敗(列挙・取得・登録を合わせて数える)が、取得・登録の成功を挟まず `consecutive_skip_limit` 件になるたび | 再開(再試行があるのは再開だけ) |
+| 列挙と文書処理を終えた後、終了の手順(6.2)の前。列挙のスキップか文書のスキップが 1 件でもあるとき | 再開 |
+
+- **残る限界**: 起点は応答するのに、一部の配下だけが止まっている場合は、この確認では分からない。再試行が失敗のまま完了しうる。スキップした文書は終了通知の除外に入るので消えないが、スキップしたページ・ディレクトリの先の、まだ見つけていない文書は守られない(Indexer の割合・最小件数のしきい値だけが止める)。再試行は数えないので、新規クロールなら連続の上限で失敗する規模の部分的な停止でも、再開では完了しうる。疑わしいときは、新規で起動する。
+- 確認の要求は、Web では起点の数だけ対象サイトに増える。
 
 ---
 
@@ -423,6 +451,8 @@ class RunTotals:
 - `pending_documents == 0`
 - `pending_targets == 0`、または上限で打ち切った
 
+再開したジョブでスキップがあれば、この前にデータソースの確認(5.6)を通す。
+
 **成り立たなければ、終了通知 `enumeration_completed` を送らず、`internal_error` で失敗させる**。ループには戻らない。4.1 の終わりの条件を満たした後なので、ここで成り立たないのは不具合だけ。実行は `active` のままで、再開すれば未処理の分から続く。
 
 ### 6.2 手順
@@ -431,9 +461,9 @@ class RunTotals:
 | --- | --- |
 | E1 | 警告の組み立て。`page_limit_reached` は打ち切りの有無、`secret_urls_excluded` は `summarize` の合計、`invalid_external_id` は件数と `list_invalid_documents(limit=20)` から作る |
 | E2 | 登録結果を `summarize` の値で確定する(`partial=false`) |
-| E3 | **`save_run` で `expected_enumerated_count` を書く**(60 秒の間隔によらず、必ず)。失敗したら、終了通知へ進まずにジョブを失敗させる。その後に件数の確認(6.4) |
+| E3 | **`save_run` で `expected_enumerated_count` を書く**(60 秒の間隔によらず、必ず。記録済みの値より小さくは書かない)。失敗したら、終了通知へ進まずにジョブを失敗させる。その後に件数の確認(6.4) |
 | E4 | スキップ記録・原本サイズ超過記録の整理。対象の ID をページごとに `find_document_statuses` で調べ、今回も同じ種類の結果だったものだけ残す |
-| E5 | 終了通知の ID 一覧を `iterate_document_ids` で読み、通知の内容を固定して送る(手順は現在のまま) |
+| E5 | 終了通知の ID 一覧を `iterate_document_ids` で読み(`seq` の順、すなわち列挙した順)、通知の内容を固定して送る(手順は現在のまま) |
 | E6 | **202 を受けたら `remove_run`**。その後にポーリング |
 
 - E6 に失敗しても、ジョブの結果を変えない(WARN)。残った記録は、5.2 の順 2 で再開の対象から外れ、次の新規の開始か、期限切れで片づく。E6 の前に落ちた場合はジョブが失敗になるので再開でき、7章のとおり安全。
@@ -443,7 +473,7 @@ class RunTotals:
 
 現在の処理に、2.2.1 の `unresumable` の書き込みだけを足す。保存待ちは書き出さない(再開時に調べ直す)。
 
-失敗・取り消しで終えるときは、可能なら今の列挙数を `expected_enumerated_count` に書く(書けなくても、結果は変えない)。欠落を検出できない期間を狭めるためである。
+失敗・取り消しで終えるときは、可能なら今の列挙数を `expected_enumerated_count` に書く(書けなくても、結果は変えない)。欠落を検出できない期間を狭めるためである。どの書き込みでも、記録済みの値より小さくは書かない(実行の中で文書は増えるだけで、再開の準備の途中で終えるジョブはまだ数えていないため)。
 
 ### 6.4 件数の確認(採用した案。CS-P-13)
 
@@ -484,6 +514,7 @@ class RunTotals:
 | 202 の後、`remove_run` の前 | 同上 | 同上 |
 | `remove_run` の後、ポーリング中 | 実行なし | 新規になる(`no_saved_state`)。クロールは完了していて、失うものはない |
 | 再開の手順 R0〜R4 の途中 | 戻す処理・`last-seen` が途中まで | R0 からやり直す |
+| 再試行の処理の途中 | 未確定の再試行は、印の付いた `pending` | 印の付いたまま処理する |
 | 掃除の途中 | 参照されない対象・文書 | 次の掃除で消える |
 
 削除が誤って起きない理由(導出。Indexer のコードは変えない):
@@ -506,7 +537,7 @@ class RunTotals:
 | 更新(登録済みの文書) | 古い内容のまま | 更新する |
 | 更新(未処理の文書) | 新しい内容で登録する | — |
 | 削除(登録済みの文書) | 検索に残る。`last_seen_at` も新しくなるので、消えるのは次のクロールの後、TTL が過ぎてから | 列挙されず、期限の後に消える |
-| 削除(未処理の文書・対象) | スキップになる。連続の上限(20 件)に達すると失敗する。その場合は新規で起動する | — |
+| 削除(未処理の文書・対象) | スキップになる。連続の上限(20 件)に達すると失敗する。もう一度再開すると、スキップした分は再試行になり数えないので、先へ進む(5.6) | — |
 | 移動・改名 | 移動元は「削除」、移動先は「追加」と同じ | 正しくなる |
 | 文字の正規化だけが違う名前への改名(NFD → NFC など) | そのディレクトリを調べ直すと、`document_id` が同じで元の `external_id` が違うので、`external_id_collision` で失敗し、再開できなくなる。何も削除しない。新規で起動する | 正しくなる |
 | ディレクトリがリンクに差し替わった | root の外は読まない。スキップになる(FS v0.8 の 4.7) | リンクの規則に従う |
@@ -536,7 +567,7 @@ class RunTotals:
 
 **ソース削除**: 順 3(スキップ記録などの削除)の後に、`delete_source` を 0 が返るまで繰り返す(実行の記録が先に消える)。所有権を 1 回ごとに確かめる。失敗したらジョブを `failed` にし、再実行で続きから消す(既存の規則)。
 
-**メンテナンス中**: 再開も起動の 1 つなので、既存の規則で拒否・失敗になる。状態は消えない。
+**メンテナンス中**: 再開も起動の 1 つなので、既存の規則で拒否・失敗になる。中断した実行の状態は消えない(掃除はメンテナンス中も動くが、消すのは `active` でない実行の分だけ)。
 
 ---
 
@@ -583,6 +614,7 @@ class RunTotals:
 | OpenSearch 実装 | Bulk の部分失敗(429・400)、応答の喪失の後の再送、版の競合、refresh が `failed=0`・`successful<total` のとき、`_mget` の項目エラー、`timed_out`、索引がない。例外で終わった Bulk の後の検索が、先に refresh する |
 | 停止の総当たり | ストアと Indexer への呼び出しの k 回目で止め、再開した結果が、止めなかった結果と同じになる(すべての k)。Web・FS の両方。スキップ・サイズ超過・転送・識別子エラーを含める。再開中の再停止も行う。`created`・`updated` の内訳は比べない(4.4)。`max_pages` に達しないデータで行う(7章)。スキップは、再開の後も同じ結果になるものを使う |
 | 再開の判定 | 5.2 の表の全行と、順序。`remove_run` に失敗した成功済みの実行が、再開されない |
+| 再試行 | 上限以上の失敗し続ける文書(取得の失敗・登録の拒否)・ディレクトリ・ページがあっても、再開して完了する(停止の総当たりにも含める)。再開中の再停止で印が保たれる。`not_found` で戻した文書は数える。成功で 0 に戻る。再開の時点・再試行の途中・残りが少ないときのデータソース全体の停止で、終了通知を送らず `enumeration_failed` になる |
 | 記録の欠落 | 文書の記録を 1 件消してから終わらせると、6.4 で失敗し、終了通知を送らない。**その直後(`unresumable` を書く前)に止めても、`unresumable` の書き込みを失敗させても、再開の指定で新規になる**。E3 の `save_run` が失敗したら、終了通知を送らない。中断中に 1 件消しても、再開しない。R3 の間に 1 件消すと、R4 で失敗する。足した直後の文書を消してから `settle_documents` を呼ぶと、`state_count_mismatch` になる |
 | 完了の判定 | 未処理が残る状態で 6.1 に来たら、`internal_error` になり、終了通知を送らず、`active` のまま |
 | 削除の安全 | TTL を超える中断の後の再開で、処理済みの文書が残る。R3 の途中で止めても、削除が起きない |
@@ -627,6 +659,7 @@ class RunTotals:
 | CS-P-13 | ストアの件数を、ジョブが別に数えた値と比べる。その値を実行の記録にも残し、再開の判定で比べる | 6.4・5.2 | ジョブの中だけで比べる。ジョブをまたぐ欠落に気づかず、誤削除になりうる |
 | CS-P-14 | 中断中の変更に対する保証の範囲 | 7.1 | 再開時に全件を照合する。新規クロールと同じ負荷になる |
 | CS-P-15 | 掃除はジョブの合間に、少しずつ行う | 8章 | 開始時・完了時にジョブの中で消す。開始が遅れ、完了の後もロックが残る |
+| CS-P-16 | 再開で処理し直すスキップは連続の件数に数えず、代わりにデータソースに届くことを確かめる | 5.6 | 数える。失敗し続ける項目が上限以上あるソースは、再開が完了しない。一時的な失敗だけ数える案も、直らない 500・時間切れで同じになる |
 
 ### 12.3 未決
 

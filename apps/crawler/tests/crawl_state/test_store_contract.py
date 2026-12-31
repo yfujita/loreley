@@ -99,6 +99,12 @@ def store(harness: Harness) -> CrawlStateStore:
     return harness.store
 
 
+def pending_keys(
+    store: CrawlStateStore, *, limit: int, order: TakeOrder = TakeOrder.OLDEST_FIRST
+) -> list[str]:
+    return [t.key for t in store.take_pending_targets(REF, limit=limit, order=order)]
+
+
 # --- 実行 ---
 
 
@@ -203,9 +209,9 @@ def test_added_targets_are_pending_and_adding_them_again_gives_the_same_result(
 ) -> None:
     targets = new_targets(["a", "b", "c", "d", "a"])
 
-    assert store.add_targets(REF, targets) == {"a", "b", "c", "d"}
-    assert store.add_targets(REF, targets) == {"a", "b", "c", "d"}
-    assert store.take_pending_targets(REF, limit=10, order=TakeOrder.OLDEST_FIRST) == [
+    assert set(store.add_targets(REF, targets)) == {"a", "b", "c", "d"}
+    assert set(store.add_targets(REF, targets)) == {"a", "b", "c", "d"}
+    assert pending_keys(store, limit=10, order=TakeOrder.OLDEST_FIRST) == [
         "a",
         "b",
         "c",
@@ -217,10 +223,10 @@ def test_adding_a_settled_target_does_not_return_it_to_pending(store: CrawlState
     store.add_targets(REF, new_targets(["a", "b"]))
     store.settle_targets(REF, [settlement("a")])
 
-    assert store.add_targets(REF, new_targets(["a", "b", "c"], first_seq=10)) == {"b", "c"}
+    assert set(store.add_targets(REF, new_targets(["a", "b", "c"], first_seq=10))) == {"b", "c"}
 
     assert store.find_target(REF, "a") == KnownTarget(TargetStatus.DONE, False, None)
-    assert store.take_pending_targets(REF, limit=10, order=TakeOrder.OLDEST_FIRST) == ["b", "c"]
+    assert pending_keys(store, limit=10, order=TakeOrder.OLDEST_FIRST) == ["b", "c"]
 
 
 def test_a_target_that_was_never_added_is_not_found(store: CrawlStateStore) -> None:
@@ -233,9 +239,7 @@ def test_a_target_that_was_never_added_is_not_found(store: CrawlStateStore) -> N
 def test_keys_with_lone_surrogates_are_returned_unchanged(store: CrawlStateStore) -> None:
     store.add_targets(REF, new_targets([SURROGATE_TEXT]))
 
-    assert store.take_pending_targets(REF, limit=1, order=TakeOrder.OLDEST_FIRST) == [
-        SURROGATE_TEXT
-    ]
+    assert pending_keys(store, limit=1, order=TakeOrder.OLDEST_FIRST) == [SURROGATE_TEXT]
     assert store.find_target(REF, SURROGATE_TEXT) is not None
 
 
@@ -251,9 +255,9 @@ def test_pending_targets_are_taken_in_the_order_of_seq_up_to_the_limit(
 ) -> None:
     store.add_targets(REF, new_targets(["a", "b", "c", "d", "e"]))
 
-    assert store.take_pending_targets(REF, limit=4, order=order) == expected
+    assert pending_keys(store, limit=4, order=order) == expected
     # 取り出しは状態を変えない。
-    assert store.take_pending_targets(REF, limit=4, order=order) == expected
+    assert pending_keys(store, limit=4, order=order) == expected
 
 
 def test_settling_records_the_outcome_of_a_pending_or_unknown_target(
@@ -574,13 +578,48 @@ def test_skipped_targets_and_documents_return_to_pending_in_limited_steps(
 
     assert steps == [3, 1]
     assert store.find_target(REF, "skipped") == KnownTarget(TargetStatus.PENDING, False, None)
-    assert store.take_pending_targets(REF, limit=10, order=TakeOrder.OLDEST_FIRST) == [
+    assert pending_keys(store, limit=10, order=TakeOrder.OLDEST_FIRST) == [
         "skipped",
         "also-skipped",
     ]
     totals = store.summarize(REF)
     assert (totals.counted_targets, totals.secret_url_excluded_count) == (1, 0)
     assert (totals.pending_documents, totals.skipped, totals.created) == (2, 0, 1)
+
+
+def test_returned_items_are_marked_as_retries_until_they_are_settled_again(
+    store: CrawlStateStore,
+) -> None:
+    store.add_targets(REF, new_targets(["skipped", "fresh"]))
+    store.settle_targets(REF, [settlement("skipped", status=TargetStatus.SKIPPED)])
+    store.add_documents(REF, new_documents(["a", "b"], first_seq=3))
+    store.settle_documents(REF, [DocumentOutcome("a", DocumentStatus.SKIPPED)])
+    store.return_skipped_to_pending(REF, limit=10)
+
+    def marks() -> tuple[dict[str, bool], dict[str, bool]]:
+        targets = store.take_pending_targets(REF, limit=10, order=TakeOrder.OLDEST_FIRST)
+        documents = store.take_pending_documents(REF, limit=10)
+        return (
+            {target.key: target.is_retry for target in targets},
+            {document.document_id: document.is_retry for document in documents},
+        )
+
+    expected = ({"skipped": True, "fresh": False}, {"a": True, "b": False})
+    assert marks() == expected
+    added = store.add_targets(REF, new_targets(["skipped", "fresh", "new"], first_seq=10))
+    assert {key: target.is_retry for key, target in added.items()} == {
+        "skipped": True,
+        "fresh": False,
+        "new": False,
+    }
+    # 追加し直しても、次の戻しがあっても、印は変わらない。
+    store.add_documents(REF, new_documents(["a"], first_seq=20))
+    assert store.return_skipped_to_pending(REF, limit=10) == 0
+    assert marks()[1] == expected[1]
+
+    store.settle_targets(REF, [settlement("skipped")])
+    store.settle_documents(REF, [DocumentOutcome("a", DocumentStatus.PENDING)])
+    assert marks() == ({"fresh": False, "new": False}, {"a": False, "b": False})
 
 
 def test_the_totals_of_a_run_without_records_are_all_zero(store: CrawlStateStore) -> None:
@@ -606,7 +645,7 @@ def test_a_new_instance_sees_the_writes_of_the_previous_one(harness: Harness) ->
     assert reopened.list_runs() == [run]
     totals = reopened.summarize(REF)
     assert (totals.pending_targets, totals.pending_documents, totals.max_seq) == (1, 1, 3)
-    assert reopened.take_pending_targets(REF, limit=10, order=TakeOrder.OLDEST_FIRST) == ["b"]
+    assert pending_keys(reopened, limit=10) == ["b"]
     assert document_ids_of(harness.reopen(), REF, DocumentStatus.PENDING) == ["d"]
 
 
@@ -618,7 +657,7 @@ def test_each_read_reflects_the_writes_made_just_before_it(store: CrawlStateStor
     assert store.summarize(REF).pending_targets == 2
 
     store.settle_targets(REF, [settlement("a")])
-    assert store.take_pending_targets(REF, limit=10, order=TakeOrder.OLDEST_FIRST) == ["b"]
+    assert pending_keys(store, limit=10, order=TakeOrder.OLDEST_FIRST) == ["b"]
 
 
 # --- 削除 ---

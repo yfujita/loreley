@@ -36,6 +36,7 @@ from loreley_crawler.crawl_state.models import (
     NewDocument,
     NewTarget,
     PendingDocument,
+    PendingTarget,
     RunRef,
     RunState,
     RunTotals,
@@ -83,11 +84,11 @@ class CrawlStateStore(ABC):
     # --- 探索対象 ---
 
     @abstractmethod
-    def add_targets(self, ref: RunRef, targets: Sequence[NewTarget]) -> set[str]:
+    def add_targets(self, ref: RunRef, targets: Sequence[NewTarget]) -> dict[str, PendingTarget]:
         """`pending` で作る。同じキーがあれば、状態を問わず何もしない。
 
-        渡したキーのうち、呼び出しの後に `pending` であるものを返す(今回作ったものと、前から
-        あって未処理のもの)。
+        渡したキーのうち、呼び出しの後に `pending` であるものを、キーで引けるように返す(今回
+        作ったものと、前からあって未処理のもの)。
         """
 
     @abstractmethod
@@ -101,8 +102,10 @@ class CrawlStateStore(ABC):
         """
 
     @abstractmethod
-    def take_pending_targets(self, ref: RunRef, *, limit: int, order: TakeOrder) -> list[str]:
-        """`pending` のキーを、`order` の順に最大 `limit` 件返す。状態は変えない。"""
+    def take_pending_targets(
+        self, ref: RunRef, *, limit: int, order: TakeOrder
+    ) -> list[PendingTarget]:
+        """`pending` の対象を、`order` の順に最大 `limit` 件返す。状態は変えない。"""
 
     # --- 文書 ---
 
@@ -154,6 +157,8 @@ class CrawlStateStore(ABC):
     def return_skipped_to_pending(self, ref: RunRef, *, limit: int) -> int:
         """`skipped` の対象と文書を、合わせて最大 `limit` 件 `pending` に戻し、付随する項目を
         初期値に戻す。戻した件数を返す。
+
+        戻したものは `is_retry` が真になり、確定(`settle_*`)するまで保たれる。
         """
 
     @abstractmethod

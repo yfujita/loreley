@@ -120,6 +120,10 @@ class _Summary:
     form_excluded: DistinctUrlCounter = field(default_factory=DistinctUrlCounter)
 
 
+def _read_no_body(head: ResponseHead) -> BodyLimit | None:
+    return None
+
+
 class WebEnumerationSession(EnumerationSession):
     """列挙 1 回分。`ensure_connector_open` は、`Connector` が閉じていれば例外を送出する。"""
 
@@ -159,6 +163,8 @@ class WebEnumerationSession(EnumerationSession):
         self._start_indexes = {url: index for index, url in enumerate(config.start_urls)}
         # サイトから正常に読めたことが確かな応答で 0 に戻す(Web 6.9)。
         self._consecutive_skips = 0
+        # 調べている URL が、前にスキップしたものの調べ直し(そのスキップは数えない)。
+        self._is_retry = False
         # 処理中の URL。列挙が失敗したときに、どこで失敗したかをログに出すためにも使う。
         self._visiting_url: str | None = None
         # 処理中の URL の間だけ覚える、`find_visited` の結果。
@@ -179,9 +185,10 @@ class WebEnumerationSession(EnumerationSession):
         return self._start_urls
 
     def explore(
-        self, target: str
+        self, target: str, *, is_retry: bool = False
     ) -> Iterator[FoundTarget | DocumentRef | EnumerationSkip | TargetExplored]:
         self._ensure_usable()
+        self._is_retry = is_retry
         items = self._explore(target)
         while True:
             try:
@@ -196,6 +203,36 @@ class WebEnumerationSession(EnumerationSession):
                 return
             yield item
             self._ensure_usable()
+
+    def ensure_source_available(self) -> None:
+        """起点を要求する。通常の列挙と同じく、起点の失敗は `ConnectorError`。
+
+        確定済みの起点は調べ直さないので、サイト全体の停止は、ここでしか分からない。本文は読まず、
+        リンクもたどらない。
+        """
+        self._ensure_usable()
+        for url, start_index in self._start_indexes.items():
+            raise_if_interrupted(self._interrupt)
+            self._check_start_url(url, start_index)
+
+    def _check_start_url(self, url: str, start_index: int) -> None:
+        failure: RequestFailure
+        try:
+            if not self._robots.is_allowed(url, retrier=self._retrier):
+                raise RequestRefused(Refusal.ROBOTS_DENIED)
+            target = to_request_target(url)
+            response = self._retrier.run(
+                lambda: self._transport.request(
+                    target, follow=self._follow, body_policy=_read_no_body
+                ),
+                display_url=to_display_url(url),
+            )
+        except (TransportError, RequestRefused, RobotsUnavailable) as error:
+            failure = error
+        else:
+            judge_enumeration_status(response.status, url, start_index=start_index)
+            return
+        judge_enumeration_failure(failure, url, start_index=start_index)
 
     def finish_exploration(self, *, truncated: bool) -> None:
         self._log_summary("Completed", page_limit=self.max_counted_targets if truncated else None)
@@ -242,12 +279,14 @@ class WebEnumerationSession(EnumerationSession):
 
     def _skip(self, skipped: PageSkipped) -> EnumerationSkip:
         self._summary.skipped += 1
-        self._consecutive_skips += 1
+        if not self._is_retry:
+            self._consecutive_skips += 1
         return EnumerationSkip(
             reason=skipped.failure.reason,
             message=skipped.failure.message_for(skipped.url),
             display_name=to_display_url(skipped.url),
             consecutive_count=self._consecutive_skips,
+            is_retry=self._is_retry,
         )
 
     def _visit(self, url: str, visited: list[VisitedTarget]) -> Iterator[FoundTarget | DocumentRef]:

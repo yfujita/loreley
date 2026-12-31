@@ -30,7 +30,8 @@ class EnumerationSession(ABC):
 
     対象の待ち行列、発見済み・処理済みの管理、処理量の計数、完了の判定は `crawl` が行う。連続
     スキップの件数、リトライの残り、ログ用の件数は、このセッションが持つ(保存しないので、再開
-    すると初期値から始まる)。
+    すると初期値から始まる)。再開で調べ直す対象(前にスキップしたもの)の中のスキップは、連続の
+    件数に数えない(成功した後の調べ直しが続くと、失敗だけが並ぶため)。
     """
 
     order: ExplorationOrder
@@ -43,9 +44,13 @@ class EnumerationSession(ABC):
 
     @abstractmethod
     def explore(
-        self, target: str
+        self, target: str, *, is_retry: bool = False
     ) -> Iterator[FoundTarget | DocumentRef | EnumerationSkip | TargetExplored]:
         """`target` を調べ、見つけたものを順に返して、`TargetExplored` で終える。
+
+        `is_retry` は、前にスキップした対象の調べ直しなら真。その中の `EnumerationSkip` は
+        `is_retry` を真にし、連続の件数を増やしも 0 に戻しもしない。データソースから正常に読めた
+        ときは、通常どおり 0 に戻す。
 
         - 起点の失敗と続けられない失敗は `ConnectorError`。例外の後、このセッションは使えない
         - 起点以外の対象を判定できないときは、`EnumerationSkip` を返して続ける(3.3 の 2b)
@@ -53,6 +58,14 @@ class EnumerationSession(ABC):
           なかったものを `EnumerationSkip` で申告したときだけ
         - 同じ対象を何度でも調べられる。発見済みの判定はしない
         - 見つけたものを全件ためずに返す
+        """
+
+    @abstractmethod
+    def ensure_source_available(self) -> None:
+        """データソース全体に今も届くことを確かめる。届かなければ `ConnectorError`。
+
+        `crawl` が再開したクロールで呼ぶ(`explore` の戻り値を受け取っている途中のこともある)。
+        再試行の失敗は連続の件数に数えないので、ソース全体の停止をここで見つける。
         """
 
     def finish_exploration(self, *, truncated: bool) -> None:  # noqa: B027

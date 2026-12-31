@@ -44,6 +44,7 @@ from loreley_crawler.crawl_state import (
     NewDocument,
     NewTarget,
     PendingDocument,
+    PendingTarget,
     RunRef,
     RunTotals,
     TakeOrder,
@@ -201,6 +202,12 @@ class Exploration:
         while chunk := self._take_chunk():
             yield chunk
 
+    def ensure_source_available(self) -> None:
+        """データソースに届くことを Connector に確かめさせる。失敗は `ConnectorError`。"""
+        session = self._require_session()
+        with self._calling_connector():
+            session.ensure_source_available()
+
     def summarize(self) -> RunTotals:
         return self._call_store(lambda: self._store.summarize(self._ref))
 
@@ -211,11 +218,12 @@ class Exploration:
 
     # --- 対象を調べる ---
 
-    def _explore_target(self, key: str) -> Iterator[DocumentRef | EnumerationSkip]:
+    def _explore_target(self, target: PendingTarget) -> Iterator[DocumentRef | EnumerationSkip]:
+        key = target.key
         self._exploring = key
         has_skip = False
         explored = TargetExplored()
-        for item in self._items_of(key):
+        for item in self._items_of(target):
             match item:
                 case TargetExplored():
                     explored = item
@@ -240,12 +248,12 @@ class Exploration:
         self._exploring = None
 
     def _items_of(
-        self, key: str
+        self, target: PendingTarget
     ) -> Iterator[FoundTarget | DocumentRef | EnumerationSkip | TargetExplored]:
-        """`explore(key)` の戻り値を、形を確かめながら 1 件ずつ返す。"""
+        """`explore` の戻り値を、形を確かめながら 1 件ずつ返す。"""
         session = self._require_session()
         with self._calling_connector():
-            items = iter(session.explore(key))
+            items = iter(session.explore(target.key, is_retry=target.is_retry))
         is_explored = False
         while True:
             self._context.check(LOCAL_CHECKS)
@@ -403,7 +411,7 @@ class Exploration:
         if not self._new_targets:
             return
         targets = list(self._new_targets.values())
-        pending_keys = self._call_store(lambda: self._store.add_targets(self._ref, targets))
+        pending = self._call_store(lambda: self._store.add_targets(self._ref, targets))
         for target in targets:
             self._written_keys.add(target.key)
         self._new_targets.clear()
@@ -411,9 +419,9 @@ class Exploration:
             return
         # 確定済みの子は返らないので、調べ直した親の配下を、もう一度たどらない。
         self._queue.push_newest(
-            target.key
+            pending[target.key]
             for target in targets
-            if target.key in pending_keys
+            if target.key in pending
             and target.key != self._exploring
             and target.key not in self._settlements
         )
@@ -436,10 +444,10 @@ class Exploration:
         session = self._require_session()
         order = _TAKE_ORDERS[session.order]
         limit = self._settings.crawl_state_target_page_size
-        keys = self._call_store(
+        targets = self._call_store(
             lambda: self._store.take_pending_targets(self._ref, limit=limit, order=order)
         )
-        self._queue.refill(keys)
+        self._queue.refill(targets)
 
     def _take_chunk(self) -> list[EnumeratedDocument]:
         limit = self._settings.chunk_size
@@ -492,41 +500,39 @@ class Exploration:
 
 
 class _TargetQueue:
-    """次に調べるキーの手元の列。先頭から取り出し、同じキーは 1 つだけ持つ。"""
+    """次に調べる対象の手元の列。先頭から取り出し、同じキーは 1 つだけ持つ。"""
 
     def __init__(self) -> None:
         self._keys: deque[str] = deque()
-        self._members: set[str] = set()
+        self._targets: dict[str, PendingTarget] = {}
 
     def __len__(self) -> int:
         return len(self._keys)
 
-    def refill(self, keys: Sequence[str]) -> None:
-        """取り出す順に並んだキーを、空の列に入れる。"""
-        for key in keys:
-            self._keys.append(key)
-            self._members.add(key)
+    def refill(self, targets: Sequence[PendingTarget]) -> None:
+        """取り出す順に並んだ対象を、空の列に入れる。"""
+        for target in targets:
+            self._keys.append(target.key)
+            self._targets[target.key] = target
 
-    def push_newest(self, keys: Iterable[str]) -> None:
-        """見つけた順に並んだキーを、後に見つけたものから取り出すように入れる。"""
-        for key in keys:
-            if key in self._members:
+    def push_newest(self, targets: Iterable[PendingTarget]) -> None:
+        """見つけた順に並んだ対象を、後に見つけたものから取り出すように入れる。"""
+        for target in targets:
+            if target.key in self._targets:
                 continue
-            self._keys.appendleft(key)
-            self._members.add(key)
+            self._keys.appendleft(target.key)
+            self._targets[target.key] = target
         while len(self._keys) > _MAX_QUEUED_TARGETS:
-            self._members.discard(self._keys.pop())
+            del self._targets[self._keys.pop()]
 
-    def pop(self) -> str:
-        key = self._keys.popleft()
-        self._members.discard(key)
-        return key
+    def pop(self) -> PendingTarget:
+        return self._targets.pop(self._keys.popleft())
 
     def discard(self, key: str) -> None:
-        if key not in self._members:
+        if key not in self._targets:
             return
         self._keys.remove(key)
-        self._members.discard(key)
+        del self._targets[key]
 
 
 class _WrittenKeys:
@@ -561,7 +567,10 @@ def _to_enumerated(document: PendingDocument) -> EnumeratedDocument:
         display_name=document.display_name,
     )
     return EnumeratedDocument(
-        document.document_id, apply_external_id_rules(document.external_id), ref
+        document.document_id,
+        apply_external_id_rules(document.external_id),
+        ref,
+        is_retry=document.is_retry,
     )
 
 

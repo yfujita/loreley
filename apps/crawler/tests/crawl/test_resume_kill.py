@@ -7,7 +7,7 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -133,7 +133,51 @@ def scripted_worlds(tmp_path: Path) -> Iterator[WorldFactory]:
     yield build
 
 
-WORLDS = {"file_system": fs_worlds, "web": web_worlds, "scripted": scripted_worlds}
+# --- 連続の上限より多いスキップ ---
+
+
+@contextmanager
+def retry_worlds(tmp_path: Path) -> Iterator[WorldFactory]:
+    """連続の上限(3)以上の失敗(取得の失敗と登録の拒否)を、成功と交互に置く。調べ直すと失敗
+    だけが並ぶので、再試行を数えると再開が失敗し続ける(crawl-state の 5.6)。
+    """
+    # 段階ごとに、まとめて調べ直すことになる並び(登録の拒否の間に取得の失敗があると、取得の
+    # 成功で段階の件数が戻り、上限に届かない)。
+    unreadable = ("x1", "x2", "x3")
+    rejected = ("r1", "r2", "r3")
+    succeeding = ("a", "b", "c", "d", "e", "f", "g")
+    names = ("a", "x1", "b", "x2", "c", "x3", "d", "big", "r1", "e", "r2", "f", "r3", "g")
+    documents = {name: fetched_document(name.encode(), title=name) for name in names}
+    documents["big"] = fetched_document(b"x" * (MAX_RAW_BYTES + 1))
+    assert set(names) == {*unreadable, *rejected, *succeeding, "big"}
+
+    def build() -> World:
+        refs = [DocumentRef(external_id=name, locator=name) for name in names]
+        connector = FakeConnector([*refs, Completed()], documents)
+        for name in unreadable:
+            connector.behavior.inject(
+                FETCH,
+                ConnectorError.of(ErrorCategory.FETCH_PERMISSION_DENIED, "denied"),
+                key=name,
+                times=None,
+            )
+        world = World(FakeConnectorType(connector), DocumentsSettings(max_raw_bytes=MAX_RAW_BYTES))
+        world.settings = replace(world.settings, consecutive_skip_limit=3)
+        for name in rejected:
+            world.indexer.registration_failures[name] = FailureType.DOCUMENT_REJECTED
+        for name in ("gone", "big", "x1"):
+            world.seed_indexed(name, document_id_of(name))
+        return world
+
+    yield build
+
+
+WORLDS = {
+    "file_system": fs_worlds,
+    "web": web_worlds,
+    "scripted": scripted_worlds,
+    "retries": retry_worlds,
+}
 
 
 # --- 比較 ---

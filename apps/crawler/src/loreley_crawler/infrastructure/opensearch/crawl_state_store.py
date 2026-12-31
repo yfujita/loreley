@@ -27,6 +27,7 @@ from loreley_crawler.crawl_state import (
     NewDocument,
     NewTarget,
     PendingDocument,
+    PendingTarget,
     RegisteredChange,
     RunRef,
     RunState,
@@ -165,7 +166,7 @@ class OpenSearchCrawlStateStore(CrawlStateStore):
 
     # --- 探索対象 ---
 
-    def add_targets(self, ref: RunRef, targets: Sequence[NewTarget]) -> set[str]:
+    def add_targets(self, ref: RunRef, targets: Sequence[NewTarget]) -> dict[str, PendingTarget]:
         targets_by_id: dict[str, NewTarget] = {}
         for target in targets:
             targets_by_id.setdefault(records.target_record_id(ref.run_id, target.key), target)
@@ -176,12 +177,16 @@ class OpenSearchCrawlStateStore(CrawlStateStore):
             ]
         )
         existing = self._fetch_existing(conflicted)
-        return {
-            target.key
+        pending = {
+            target.key: PendingTarget(target.key)
             for record_id, target in targets_by_id.items()
             if record_id not in conflicted
-            or existing[record_id].source["status"] == TargetStatus.PENDING
         }
+        for record in existing.values():
+            if record.source["status"] == TargetStatus.PENDING:
+                known = records.pending_target_of(record.source)
+                pending[known.key] = known
+        return pending
 
     def find_target(self, ref: RunRef, key: str) -> KnownTarget | None:
         record_id = records.target_record_id(ref.run_id, key)
@@ -209,13 +214,15 @@ class OpenSearchCrawlStateStore(CrawlStateStore):
 
         self._update_records(list(settlements_by_id), desired)
 
-    def take_pending_targets(self, ref: RunRef, *, limit: int, order: TakeOrder) -> list[str]:
+    def take_pending_targets(
+        self, ref: RunRef, *, limit: int, order: TakeOrder
+    ) -> list[PendingTarget]:
         hits = self._search_records(
             _run_items_filter(ref, records.TARGET_RECORD, status=TargetStatus.PENDING),
             [SortKey("seq", descending=order is TakeOrder.NEWEST_FIRST)],
             limit,
         )
-        return [records.decode_text(hit.source["key"]) for hit in hits]
+        return [records.pending_target_of(hit.source) for hit in hits]
 
     # --- 文書 ---
 

@@ -11,7 +11,7 @@
 - 取得は `documents`(`locator` → `FetchedDocument`)で決める。`max_bytes` を超える原本は
   `oversize` にする。一時的な失敗などは `behavior.inject(FETCH, error, key=str(locator))`。
 - `FakeBehavior` の操作名: `NEXT`・`FETCH`・`CONNECTOR_CLOSE`・`STREAM_CLOSE`・
-  `VALIDATE_CONFIG`・`CREATE`。
+  `VALIDATE_CONFIG`・`CREATE`・`CHECK_SOURCE`。
 """
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -37,6 +37,7 @@ from tests.fakes.behavior import FakeBehavior
 from tests.fakes.session_stream import Completed
 
 NEXT = "next"
+CHECK_SOURCE = "check_source"
 FETCH = "fetch"
 CONNECTOR_CLOSE = "connector_close"
 STREAM_CLOSE = "stream_close"
@@ -85,7 +86,7 @@ class FakeEnumerationSession(EnumerationSession):
     def start_targets(self) -> tuple[str, ...]:
         return ("0",)
 
-    def explore(self, target: str) -> Iterator[object]:
+    def explore(self, target: str, *, is_retry: bool = False) -> Iterator[object]:
         if self.closed:
             raise RuntimeError("enumeration session is closed")
         if self._failure is not None:
@@ -112,6 +113,9 @@ class FakeEnumerationSession(EnumerationSession):
         # 秘密の URL の件数は、完了の対象で 1 回だけ申告する。
         secret_count = self._completion.secret_url_excluded_count if self._num_counted == 1 else 0
         yield TargetExplored(counted=True, secret_url_excluded_count=secret_count)
+
+    def ensure_source_available(self) -> None:
+        self._connector.behavior.enter(CHECK_SOURCE)
 
     def close(self) -> None:
         self._connector.behavior.enter(STREAM_CLOSE)

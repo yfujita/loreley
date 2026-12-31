@@ -109,6 +109,7 @@ class CrawlRun:
         self._settings = dependencies.settings
         self._tally = RegistrationTally()
         skip_counter = ConsecutiveSkipCounter(self._settings.consecutive_skip_limit)
+        self._skip_counter = skip_counter
         self._clock = dependencies.clock
         self._store = dependencies.crawl_state_store
         self._run_record = RunRecord(
@@ -566,12 +567,31 @@ class CrawlRun:
                     self._record_enumeration_skip(event)
                 case list():
                     self._process_chunk(event)
+            self._check_source_if_due()
         # 対処を要するものほど画面で先に並ぶように、その順に足す。
         self._warn_about_enumeration_skips()
         self._warn_about_page_limit()
         self._warn_about_secret_urls()
         for chunk in self._exploration.remaining_chunks():
             self._process_chunk(chunk)
+        self._check_source_after_resumed_skips()
+
+    def _check_source_if_due(self) -> None:
+        """再試行の失敗が続いたら、データソースに届くことを確かめる(crawl-state の 5.6)。"""
+        if self._skip_counter.is_source_check_due:
+            self._exploration.ensure_source_available()
+            self._skip_counter.record_source_available()
+
+    def _check_source_after_resumed_skips(self) -> None:
+        """再開したクロールでスキップがあれば、終了通知の前に、データソースに届くことを確かめる。
+
+        起点は確定済みで調べ直さないので、サイト全体が止まっても、残りが少ないと完了してしまう
+        (列挙できなかった先の文書は、除外されずに期限削除の対象になる)。
+        """
+        is_resumed = isinstance(self._resume_decision, ResumableRun)
+        num_skips = self._tally.skipped_count + self._enumeration_skips.count
+        if is_resumed and num_skips > 0:
+            self._exploration.ensure_source_available()
 
     def _confirm_completion(self) -> None:
         """未処理の対象・文書が残っていないことを確かめる(crawl-state の 6.1)。
@@ -600,6 +620,8 @@ class CrawlRun:
                 _log_text(skip.display_name),
                 _log_text(skip.message),
             )
+        if skip.is_retry:
+            self._skip_counter.record_retry_skip()
         limit = self._settings.consecutive_skip_limit
         if skip.consecutive_count >= limit:
             # スキップ記録を持たないので、`skip_limit_exceeded`(文書の確認へ導く)にしない。
@@ -622,6 +644,7 @@ class CrawlRun:
         for document in chunk:
             prepared = self._fetch_stage.fetch(document)
             if prepared is None:
+                self._check_source_if_due()
                 continue
             pending = PendingDocument.of(document, prepared)
             if batch.would_exceed_bytes(pending):
@@ -637,6 +660,7 @@ class CrawlRun:
     def _register(self, pending: list[PendingDocument]) -> None:
         self._registrar.register(pending)
         self._flush_registration()
+        self._check_source_if_due()
 
     def _flush_registration(self) -> None:
         """集計をジョブ記録に反映する(バッチの応答ごと・チャンクの終わり。変わったときだけ)。"""

@@ -75,7 +75,6 @@ class WebConnector(Connector):
         self._is_closed = False
 
     def open_enumeration(self, *, find_visited: FindVisited, resumed: bool) -> EnumerationSession:
-        # 再開の前に確かめることはないので、`resumed` は使わない。
         # 前の列挙で読んだ内容を、この列挙の後の取得で返さない。
         self._cache.clear()
         self._session = WebEnumerationSession(
@@ -91,6 +90,9 @@ class WebConnector(Connector):
             ensure_connector_open=partial(self._ensure_open, ErrorScope.SOURCE),
             find_visited=find_visited,
         )
+        if resumed:
+            # 確定済みの起点は調べ直さないので、サイトが止まったまま続けないように、ここで確かめる。
+            self._session.ensure_source_available()
         return self._session
 
     def fetch(self, ref: DocumentRef, max_bytes: int) -> FetchedDocument:

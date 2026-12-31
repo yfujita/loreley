@@ -163,3 +163,31 @@ def test_default_settings_are_the_provisional_values_of_architecture_11() -> Non
     assert settings.batch_max_raw_bytes == 32 * 1024 * 1024
     assert settings.consecutive_skip_limit == 20
     assert settings.invalid_id_example_limit == 20
+
+
+def test_retry_skips_neither_count_nor_reset_the_consecutive_skips() -> None:
+    counter = ConsecutiveSkipCounter(3)
+    counter.record_skip(SkipStage.FETCH)
+    counter.record_skip(SkipStage.FETCH)
+
+    for _ in range(5):
+        counter.record_retry_skip()
+
+    assert counter.record_skip(SkipStage.FETCH) is True
+
+
+def test_a_source_check_is_due_after_that_many_retry_skips_without_a_success() -> None:
+    counter = ConsecutiveSkipCounter(3)
+
+    def due_after_each_of(num_skips: int) -> list[bool]:
+        due = []
+        for _ in range(num_skips):
+            counter.record_retry_skip()
+            due.append(counter.is_source_check_due)
+        return due
+
+    assert due_after_each_of(3) == [False, False, True]
+    counter.record_source_available()
+    assert due_after_each_of(2) == [False, False]
+    counter.record_success(SkipStage.INDEX)
+    assert due_after_each_of(3) == [False, False, True]

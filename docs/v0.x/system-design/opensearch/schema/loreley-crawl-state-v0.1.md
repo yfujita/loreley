@@ -61,6 +61,7 @@
 | `visited`、`counted` | boolean | する | |
 | `failure` | keyword | しない | Connector だけが解釈する文字列 |
 | `secret_url_excluded_count` | integer | する | 合計を求める |
+| `is_retry` | boolean | する | `skipped` から戻して、まだ確定していないときだけ真(crawl-state の 5.6) |
 
 ### 3.4 `document`
 
@@ -74,6 +75,7 @@
 | `change` | keyword | する | `created` / `updated` / `unchanged`。`registered` だけ |
 | `extract_failed` | boolean | する | `registered` だけ |
 | `error_message` | keyword | しない | `invalid` だけ |
+| `is_retry` | boolean | する | 3.3 と同じ |
 
 **ASCII の JSON 文字列**: `json.dumps(value, ensure_ascii=True)` の結果。FS の名前は孤立サロゲートを含みうるので、そのままでは OpenSearch に送れない。`\udc80` の形にして送り、`json.loads` で同じ値に戻す。
 
@@ -129,6 +131,7 @@
       "key":                       { "type": "keyword", "index": false, "doc_values": false },
       "visited":                   { "type": "boolean" },
       "counted":                   { "type": "boolean" },
+      "is_retry":                  { "type": "boolean" },
       "failure":                   { "type": "keyword", "index": false, "doc_values": false },
       "secret_url_excluded_count": { "type": "integer" },
 

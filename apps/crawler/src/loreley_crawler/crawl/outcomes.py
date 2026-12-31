@@ -89,6 +89,7 @@ class DocumentOutcomeRecorder:
         self, document: EnumeratedDocument, *, stage: SkipStage, failure_name: str, attempts: int
     ) -> None:
         """文書をスキップする。連続が規定の件数に達したら `CrawlFailure`(`skip_limit_exceeded`)。
+        再試行の文書は、連続に数えない。
 
         `failure_name` は失敗の分類名(interface 6.2)か Indexer の失敗種別名。
         """
@@ -104,6 +105,9 @@ class DocumentOutcomeRecorder:
         )
         self._tally.record_skipped()
         self._settle(DocumentOutcome(document.document_id, DocumentStatus.SKIPPED))
+        if document.is_retry:
+            self._skip_counter.record_retry_skip()
+            return
         if self._skip_counter.record_skip(stage):
             raise CrawlFailure(
                 FailureReason.SKIP_LIMIT_EXCEEDED,

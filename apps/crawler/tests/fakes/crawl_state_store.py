@@ -23,6 +23,7 @@ from loreley_crawler.crawl_state import (
     NewDocument,
     NewTarget,
     PendingDocument,
+    PendingTarget,
     RegisteredChange,
     RunRef,
     RunState,
@@ -46,6 +47,7 @@ class _Document:
     status: DocumentStatus = DocumentStatus.PENDING
     change: RegisteredChange | None = None
     extract_failed: bool = False
+    is_retry: bool = False
 
 
 @dataclass
@@ -55,6 +57,8 @@ class MemoryCrawlStateData:
     targets: dict[tuple[RunRef, str], TargetSettlement] = field(default_factory=dict)
     documents: dict[tuple[RunRef, str], _Document] = field(default_factory=dict)
     invalid_documents: dict[tuple[RunRef, str], InvalidDocument] = field(default_factory=dict)
+    # `skipped` から戻して、まだ確定していない対象。
+    retry_targets: set[tuple[RunRef, str]] = field(default_factory=set)
     next_version: int = 0
 
 
@@ -112,7 +116,7 @@ class MemoryCrawlStateStore(CrawlStateStore):
 
     # --- 探索対象 ---
 
-    def add_targets(self, ref: RunRef, targets: Sequence[NewTarget]) -> set[str]:
+    def add_targets(self, ref: RunRef, targets: Sequence[NewTarget]) -> dict[str, PendingTarget]:
         self.behavior.enter("add_targets")
         for target in targets:
             self.data.targets.setdefault(
@@ -128,7 +132,7 @@ class MemoryCrawlStateStore(CrawlStateStore):
                 ),
             )
         return {
-            target.key
+            target.key: self._pending_target(ref, target.key)
             for target in targets
             if self.data.targets[(ref, target.key)].status is TargetStatus.PENDING
         }
@@ -151,8 +155,11 @@ class MemoryCrawlStateStore(CrawlStateStore):
             else:
                 settled = merge_settlements(current, settlement)
             self.data.targets[(ref, settlement.key)] = settled
+            self.data.retry_targets.discard((ref, settlement.key))
 
-    def take_pending_targets(self, ref: RunRef, *, limit: int, order: TakeOrder) -> list[str]:
+    def take_pending_targets(
+        self, ref: RunRef, *, limit: int, order: TakeOrder
+    ) -> list[PendingTarget]:
         self.behavior.enter("take_pending_targets")
         require_positive_limit(limit)
         pending = sorted(
@@ -164,7 +171,7 @@ class MemoryCrawlStateStore(CrawlStateStore):
             key=lambda target: target.seq,
             reverse=order is TakeOrder.NEWEST_FIRST,
         )
-        return [target.key for target in pending[:limit]]
+        return [self._pending_target(ref, target.key) for target in pending[:limit]]
 
     # --- 文書 ---
 
@@ -207,7 +214,7 @@ class MemoryCrawlStateStore(CrawlStateStore):
         self.behavior.enter("take_pending_documents")
         require_positive_limit(limit)
         return [
-            PendingDocument(**vars(stored.document))
+            PendingDocument(**vars(stored.document), is_retry=stored.is_retry)
             for stored in self._documents_of(ref, DocumentStatus.PENDING)[:limit]
         ]
 
@@ -260,9 +267,11 @@ class MemoryCrawlStateStore(CrawlStateStore):
                 counted=False,
                 secret_url_excluded_count=0,
             )
+            self.data.retry_targets.add(key)
         documents = self._documents_of(ref, DocumentStatus.SKIPPED)[: limit - len(targets)]
         for stored in documents:
             stored.status = DocumentStatus.PENDING
+            stored.is_retry = True
         return len(targets) + len(documents)
 
     def summarize(self, ref: RunRef) -> RunTotals:
@@ -312,6 +321,9 @@ class MemoryCrawlStateStore(CrawlStateStore):
 
     # --- 内部 ---
 
+    def _pending_target(self, ref: RunRef, key: str) -> PendingTarget:
+        return PendingTarget(key, is_retry=(ref, key) in self.data.retry_targets)
+
     def _load(self, source_id: str) -> StoredRun | MalformedRun | None:
         current = self.data.runs.get(source_id)
         if current is None:
@@ -340,4 +352,5 @@ class MemoryCrawlStateStore(CrawlStateStore):
         ][:limit]
         for records, key in items:
             del records[key]
+            self.data.retry_targets.discard(key)
         return len(items)

@@ -31,6 +31,7 @@
       "key":                       { "type": "keyword", "index": false, "doc_values": false },
       "visited":                   { "type": "boolean" },
       "counted":                   { "type": "boolean" },
+      "is_retry":                  { "type": "boolean" },
       "failure":                   { "type": "keyword", "index": false, "doc_values": false },
       "secret_url_excluded_count": { "type": "integer" },
 

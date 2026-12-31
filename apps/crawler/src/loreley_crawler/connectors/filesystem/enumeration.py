@@ -167,9 +167,14 @@ class _Walker:
     # 共有から読めたことが確かなときだけ 0 に戻す。一覧の名前と種別だけの判定は、共有が止まった
     # 後も成功するので、戻さない(FS 4.6)。
     consecutive_skips: int = 0
+    # 走査中のディレクトリが、前にスキップしたものの調べ直し(中のスキップは数えない)。
+    is_retry: bool = False
 
-    def walk(self, relative_path: str) -> Iterator[FoundTarget | DocumentRef | EnumerationSkip]:
+    def walk(
+        self, relative_path: str, *, is_retry: bool
+    ) -> Iterator[FoundTarget | DocumentRef | EnumerationSkip]:
         """1 つのディレクトリを走査する。サブディレクトリは `FoundTarget` で返す。"""
+        self.is_retry = is_retry
         is_root = relative_path == ""
         path = self.config.root if is_root else join_path(self.config.root, relative_path)
         directory = _Directory(path, relative_path)
@@ -260,13 +265,15 @@ class _Walker:
         self, reason: EnumerationSkipReason, message: str, relative_path: str
     ) -> EnumerationSkip:
         self._ensure_root_readable()
-        self.consecutive_skips += 1
+        if not self.is_retry:
+            self.consecutive_skips += 1
         self.summary.skipped += 1
         return EnumerationSkip(
             reason=reason,
             message=message,
             display_name=self._display_path(relative_path),
             consecutive_count=self.consecutive_skips,
+            is_retry=self.is_retry,
         )
 
     def _ensure_root_readable(self) -> None:
@@ -408,10 +415,10 @@ class FileSystemEnumerationSession(EnumerationSession):
         return ("",)
 
     def explore(
-        self, target: str
+        self, target: str, *, is_retry: bool = False
     ) -> Iterator[FoundTarget | DocumentRef | EnumerationSkip | TargetExplored]:
         self._ensure_usable()
-        items = self._walker.walk(target)
+        items = self._walker.walk(target, is_retry=is_retry)
         while True:
             try:
                 item = next(items, None)
@@ -426,6 +433,10 @@ class FileSystemEnumerationSession(EnumerationSession):
             yield item
             self._ensure_usable()
         yield TargetExplored()
+
+    def ensure_source_available(self) -> None:
+        self._ensure_usable()
+        self._walker.ensure_root_has_entries()
 
     def finish_exploration(self, *, truncated: bool) -> None:
         if not self._is_summary_logged:
