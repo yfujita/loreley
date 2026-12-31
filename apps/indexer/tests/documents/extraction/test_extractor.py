@@ -142,7 +142,7 @@ def test_corrupt_pdf_fails(extractor: TextExtractor, raw: bytes) -> None:
 
 def test_encrypted_pdf_fails_even_though_it_is_otherwise_valid(extractor: TextExtractor) -> None:
     result = extractor.extract(encrypted_pdf("Secret text"), "application/pdf")
-    assert failure_reason(result) is ExtractionFailureReason.ENCRYPTED_PDF
+    assert failure_reason(result) is ExtractionFailureReason.ENCRYPTED_DOCUMENT
 
 
 def test_pdf_pages_are_joined_with_newlines(extractor: TextExtractor) -> None:
@@ -156,7 +156,7 @@ def test_pdf_with_only_an_owner_password_is_also_rejected_as_encrypted(
     """開くのにパスワードが要らない(所有者パスワードだけの)暗号化 PDF も、暗号化として拒否する。"""
     raw = encrypted_pdf("Readable text", user_password="")
     result = extractor.extract(raw, "application/pdf")
-    assert failure_reason(result) is ExtractionFailureReason.ENCRYPTED_PDF
+    assert failure_reason(result) is ExtractionFailureReason.ENCRYPTED_DOCUMENT
 
 
 def test_corrupt_html_is_a_failed_extraction(
@@ -311,7 +311,7 @@ def test_mime_type_parameters_and_case_are_ignored(
 
 @pytest.mark.parametrize(
     "mime_type",
-    ["application/msword", "image/png", "application/octet-stream", "", "text", "text/csv"],
+    ["application/msword", "image/png", "application/octet-stream", "", "text", "application/csv"],
 )
 def test_unknown_mime_type_fails(extractor: TextExtractor, mime_type: str) -> None:
     result = extractor.extract(b"abc", mime_type)

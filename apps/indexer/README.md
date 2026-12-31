@@ -1,10 +1,10 @@
 # Loreley Indexer
 
-社内ドキュメントの登録・削除判定・削除実行・要約生成を担うコンポーネント。Crawler から HTTP で呼ばれる。設計は `docs/v0.x/system-design/indexer/`(`indexer-architecture-v0.13.md`(以下 arch)、`indexer-api-v0.9.md`(以下 api)、`indexer-module-structure-v0.5.md`)を正とし、本書は起動・設定・運用の要点をまとめる。
+社内ドキュメントの登録・削除判定・削除実行・要約生成を担うコンポーネント。Crawler から HTTP で呼ばれる。設計は `docs/v0.x/system-design/indexer/`(`indexer-architecture-v0.13.md` とその追補 `indexer-architecture-v0.14.md`(2 つを組で以下 arch)、`indexer-api-v0.9.md`(以下 api)、`indexer-module-structure-v0.6.md`)を正とし、本書は起動・設定・運用の要点をまとめる。
 
 ## 1. 概要
 
-- **責務**: 抽出・正規化(txt / Markdown / HTML / PDF)と検索インデックスへの登録、`last_seen_at` の部分更新、クロール結果(`loreley-deletions`)の管理、削除の判断・実行(Deletion Manager)、要約生成。検索インデックスと削除記録を書き換える唯一のコンポーネント
+- **責務**: 抽出・正規化(txt / Markdown / HTML / PDF / Word / Excel / PowerPoint / CSV / TSV。9 章)と検索インデックスへの登録、`last_seen_at` の部分更新、クロール結果(`loreley-deletions`)の管理、削除の判断・実行(Deletion Manager)、要約生成。検索インデックスと削除記録を書き換える唯一のコンポーネント
 - **MVP の前提**: 単一ホスト・単一 Indexer・直列実行・認証なし。ソース単位のロック・削除ワーカー・起床通知はプロセス内にあり、**複数プロセス・複数 Indexer は対象外**(arch 13.2)
 - **認証・認可がない**: Crawler と同じ内部ネットワークにだけ置き、ホストや外部に公開しない(api 3.1)。`DELETE` でソースの文書の全削除まで呼べる
 - **他モジュールとの関係**: Crawler とメッセージブローカーなしで HTTP で直接通信する(本書 4 章)。OpenSearch の検索インデックス(`loreley-documents`)と Store 層(`loreley-deletions`、`loreley-jobs`)に読み書きする。`loreley-jobs`(ロック・メンテナンスフラグ)は**読み取りのみ**。Indexer はインデックスの作成・マッピング定義をしない
@@ -313,12 +313,96 @@ Crawler の義務の要点(詳細は api 4.1・4.4):
 - **判定フェーズの全体異常**(OpenSearch の障害など): 結果は `running` のまま、走査ごとにやり直す。待ちは `DELETION_POLL_INTERVAL_SECONDS` から倍々で `DELETION_POLL_BACKOFF_MAX_SECONDS` まで伸ばし、連続失敗の 1・2・4・8… 回目だけ WARNING を出す。連続失敗で `failed` にはしない(上限なし)
 - **要約**: 7 章のとおり、先頭の一部だけを要約する・直らない失敗は繰り返し送る・メンテナンス解除後の再開が最悪で上限間隔遅れる
 - **巨大な HTML の処理時間**: 小さな要素が大量にある 20 MiB 級の HTML は、抽出に約 40 秒かかる(同じ大きさのテキストは約 0.5 秒)。登録はソース単位のロックを握ったまま抽出するため、その間、同じソースの `last-seen` と登録が待たされ、Crawler のタイムアウトと再送が重なりうる(正しさには影響しない)
-- **抽出**: 対応は txt・Markdown・HTML・PDF。文字コードは UTF-8(BOM 可)の厳密デコード → CP932 の厳密デコードのみで、どちらも失敗すれば `extract_failed`(UTF-16・EUC-JP などの誤判定は完全には防げず、文字化けした本文として登録されうる)。日本語 PDF の抽出品質は未検証
+- **抽出**: 対応形式・対象外・安全上限・既知の制約は、この章の後半の「本文の抽出」
 - **メンテナンスフラグの不正値は fail-closed**(6 章)。形式は Crawler 設計の確定時に再確認する。不正値のままだと削除と要約の書き戻しが止まり続ける
 - **`ValueError`**: ドメインの形式不正以外の `ValueError`(バグなど)も 400 `invalid_request` になり、Crawler には「リクエスト不正」としか伝わらない。サーバ側の手がかりは WARNING `domain rejected the request: error=... origin=ファイル:行 関数名`
+- **抽出失敗のログ**: 登録で抽出に失敗した文書は、WARNING `extraction failed: document_id=... reason=...` を出す(理由は API の応答と索引には出ない。失敗し続ける文書はクロールのたびに出る)。壊れた ZIP・XML などの想定できる破損は、理由 `corrupt_document` だけを出す。Office 文書の抽出で想定外の例外が出たときは、その直前に MIME タイプ・原本の大きさ・例外の型・トレースバックも WARNING で出す。例外の内容には、原本の一部が含まれうる
 - **ログ**: `opensearch`・`opensearchpy`(`.trace`・`.helpers` を含む)・`urllib3`・`httpx2`・`httpcore2` のロガーは**ERROR 以上しか出ない**(ID を含む URL・本文を出さないため。`LOG_LEVEL=DEBUG` でも同じ)。ライブラリ由来の警告(接続の死活など)は出ない。500 のログは `error`・`error_type`・`origin` だけを出す。`crawl_id` は本文でも秘密でもないジョブ ID なので、`crawl_runs` のログ(削除の完了・失敗、未知の `crawl_id` の終了通知など)には出る。API 層のログには ID を出さない
 - **404 の応答が JSON の配列・文字列・`null` のとき**(`Content-Type: application/json`): opensearch-py が想定外の例外(`AttributeError`)を送出し、通常の失敗の経路(`TransportError`)を外れる。API では 500 `internal_error` になる(ログは `origin` だけで、本文・ID は出ない)。OpenSearch 本体はこの形を返さないが、プロキシ・誤設定のエンドポイントが返しうる。実機確認(U-31)の対象
 - **同一の `crawl_id`** を別の `source_id` で同時に開始通知すると、結果の作成が競合しうる(`crawl_id` はジョブ ID で一意という前提。単一 Crawler の MVP では起きない)
+
+### 本文の抽出
+
+#### 対応する形式
+
+| 形式 | 受け付ける MIME | 本文になるもの |
+| --- | --- | --- |
+| テキスト・Markdown | `text/plain`・`text/markdown`・`text/x-markdown` | 原文 |
+| HTML | `text/html` | script・style を除くテキスト |
+| PDF | `application/pdf` | 全ページのテキスト |
+| Word(`.docx`) | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` | 段落と表(文書順)。テキストボックスは、含む段落の後に出す |
+| Excel(`.xlsx`) | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` | シート名と、行ごとのセルの値。数式は保存されている計算結果(保存がなければ空) |
+| PowerPoint(`.pptx`) | `application/vnd.openxmlformats-officedocument.presentationml.presentation` | スライドの表示順の、図形・グループ・表のテキスト |
+| CSV・TSV | `text/csv`・`text/tab-separated-values` | 行ごとの欄の値 |
+
+- MIME は Crawler が決める。Indexer は中身から形式を推定せず、別名(`application/csv` など)も受け付けない。`mime_type` と中身が違えば `extract_failed`
+- 表の行は 1 行にし、セルをタブで区切る。行末の空のセルと、空の行・段落は出さない。Excel のシートの間と PowerPoint のスライドの間には空行を入れる
+- Excel の日付・時刻は `YYYY-MM-DD`・`YYYY-MM-DD HH:MM:SS`・`HH:MM:SS`、期間は `H:MM:SS`。表示の書式(%・通貨・桁区切り)は再現しない(15% は `0.15`)
+- 非表示のもの(Word の隠し文字、Excel の非表示のシート・行・列、PowerPoint の非表示のスライド)も本文になる
+- CSV の引用符の閉じ忘れなどで、1 つの欄が 131,072 文字を超えるときは、復号した文字列の全体をそのまま本文にする
+
+#### 対象外(本文にならないもの)
+
+- Office 文書の、ヘッダー・フッター(PowerPoint のスライド番号・日付を含む)、脚注・文末脚注、コメント、発表者ノート、変更履歴の削除分、ルビの読み、マクロ、埋め込みファイル、画像、グラフ・SmartArt の文字、段落の自動番号、ハイパーリンクの URL
+- 旧形式(`.doc`・`.xls`・`.ppt`)、画像・スキャン PDF の OCR
+
+#### 文字コード
+
+- テキスト系(CSV・TSV を含む)は、UTF-8(BOM 可)の厳密デコード → CP932 の厳密デコードのみ。どちらも失敗すれば `extract_failed`(EUC-JP などの誤判定は完全には防げず、文字化けした本文として登録されうる)
+- **UTF-16・UTF-32 の CSV・TSV**(Excel の「Unicode テキスト」など)は、File System Connector のソースでは `extract_failed` になる。Web Connector のソースでは、Crawler が UTF-8 に変換して送るので読める。File System で取り込むには、UTF-8 か Shift_JIS(CP932)で保存し直す
+- 日本語 PDF の抽出品質は未検証
+
+#### 失敗と打ち切り
+
+- 破損、暗号化(パスワードつき)、下の安全上限の超過は `index_status=extract_failed` にし(タイトルとメタデータは登録される)、同じバッチのほかの文書は処理を続ける
+- 過去に `extract_failed` で登録された文書は、次のクロールで毎回再抽出される。追加の操作なしで本文が入る
+- 本文が `MAX_CONTENT_BYTES` を超えたら、残りを読まずに切り詰めて `truncated=true` にする。Excel は、走査量の上限に達したときも、途中までを `truncated=true` で登録する
+
+#### 安全上限(コードの定数。環境変数では変えられない)
+
+| 対象 | 上限 |
+| --- | --- |
+| ZIP の項目数 | 10,000 |
+| 木に展開する 1 部品(docx・pptx の部品、関係の部品、Excel のブック) | 32 MiB、かつ `<` が 4,000,000 個 |
+| 逐次に読む 1 部品(Excel のシート・スタイル・共有文字列) | 128 MiB(共有文字列は 64 MiB) |
+| 1 文書で読む合計 | docx・pptx は 64 MiB、xlsx は 128 MiB |
+| Excel の走査量(スタイル・共有文字列・全シートの要素数) | 5,000,000 |
+| XML の名前空間の宣言の値 | 128 バイト |
+| Excel のシート・スタイル・共有文字列の、`<` から次の `<` まで(開始タグと後ろの文字) | 1 MiB |
+| 関係(rels)を持つ部品の名前 | 256 文字 |
+
+- 画像などの読まない部品は、大きさの上限に数えない
+- DTD を持つ部品、UTF-8 以外の XML の部品、名前空間の宣言や部品の名前が上限より長いものは、破損として扱う。外部参照はたどらず、マクロは実行しない
+- 値の根拠と読み方は arch 4.5.7。定数は `documents/extraction/office/package.py`
+
+#### 既存のデータソースへの影響
+
+- **対応形式が増えるので、既存のデータソースでも、次のクロールから上の形式の文書が取り込まれ、処理時間が増える**。要約が有効なら、足した形式の本文も LLM に送られる(7 章)。取り込みたくないものは、データソースの除外の設定(`exclude_patterns` など)で除く
+- Office が開いているファイルの横に作る一時ファイル(`~$報告書.docx` など)は、中身が Office 文書ではないので `extract_failed` として並ぶ。除くには、File System のソースの `exclude_patterns` に `**/~$*` を足す
+
+#### 処理時間とメモリの実測
+
+開発用 Mac の Docker(Linux コンテナ、CPU 3・メモリ約 6.8 GiB、Python 3.12.16、lxml 6.2.1)で、合成した原本を 1 件ずつ測った値(本文の上限は既定の 5 MiB。最大メモリはプロセス全体の常駐で、起動分の約 50〜70 MiB を含む)。保証値ではない。Word・Excel・PowerPoint で保存した実ファイルでは測っていない。
+
+| 原本 | 時間 | 最大メモリ |
+| --- | --- | --- |
+| xlsx: 数値 20 列 × 13 万行(15.6 MiB) | 約 12 秒 | 228 MiB |
+| xlsx: 共有文字列 80 万件(15.5 MiB) | 約 9 秒 | 186 MiB |
+| xlsx: 日付だけの 40 万行(3.8 MiB) | 約 6 秒 | 106 MiB |
+| xlsx: 書式だけの空セル 500 万個(9.5 MiB。走査量の上限で打ち切り) | 約 23 秒 | 271 MiB |
+| docx: 日本語の段落(15.6 MiB) | 約 1 秒 | 190 MiB |
+| pptx: 1,000 スライド(2.1 MiB) | 約 1 秒 | 79 MiB |
+| CSV: 値のある 20 MiB 級 | 約 1〜4 秒 | 260 MiB 以下 |
+| CSV: 区切りだけの 20 MiB | 約 12〜13 秒 | 355 MiB |
+| 細工した xlsx(原本 10 MiB 未満) | 長いもので約 30 秒 | 約 510 MiB |
+| 細工した docx・pptx(原本 1 MiB 未満) | 長いもので約 22 秒 | 約 1.1 GiB |
+
+#### 既知の制約と残るリスク
+
+- **1 バッチの抽出が、登録の応答待ち(Crawler の既定 300 秒)を超えうる**: 通常の内容の文書は、1 バッチの上限(原本合計 32 MiB)いっぱいでも、上の実測からは 100 秒前後に収まる見込み(導出)。一方、1 件に 20〜30 秒かかる細工した小さなファイルや、空のセルばかりの xlsx が 1 バッチに多数並ぶと超える。**超える組み合わせは、次のクロールでも同じように失敗し、自然には直らない**(抽出の結果を持ち越さず、毎回抽出するため)。そのソースのジョブは `failed` を繰り返すので、原因のファイルを、データソースの除外の設定(`exclude_patterns` など)で除く
+- **細工した Office 文書は、大きなメモリを使いうる**: 空の要素だけの部品(docx・pptx)で約 0.6 GiB、属性だけを大量に持つ部品(docx・pptx の本文の部品、xlsx のブック・関係の部品も 1 部品分は同じ)で約 1.1 GiB(docx・pptx の実測。xlsx で同じ形の大きなタグは、`<` から次の `<` までの上限で拒否する)。Indexer のコンテナにメモリの上限を設けるときは、これを見込む
+- 抽出の時間による打ち切りはない(結果が負荷で変わらないようにするため)。抽出中はソース単位のロックを握ったままになる
+- Python 3.12 の古いパッチ版では、結合文字が大量に並ぶ本文の正規化(NFC)に、長さの 2 乗の時間がかかる(開発機の 3.12.11 で 8 万文字に約 3 秒。コンテナの 3.12.16 では起きない)。ローカル実行では Python を更新する
 
 ## 10. テスト方針
 
