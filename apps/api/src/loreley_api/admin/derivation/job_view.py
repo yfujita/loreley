@@ -86,6 +86,52 @@ def read_warnings(source: Document) -> list[dict[str, object]]:
     ]
 
 
+def read_resume_if_available(source: Document, job_type: JobType | None) -> bool | None:
+    """ソース削除の記録は常に `false` だが、指定できない操作なので `null` にする。"""
+    if job_type is JobType.SOURCE_DELETE:
+        return None
+    return read_bool(source.get("resume_if_available"))
+
+
+@dataclass(frozen=True)
+class ResumeView:
+    run_id: str
+    mode: str
+    new_run_reason: str | None
+    resumed_from_job_id: str | None
+    attempt: int
+    inherited_registered_count: int | None
+    inherited_pending_document_count: int | None
+    inherited_pending_target_count: int | None
+
+
+def read_resume(source: Document, job_type: JobType | None) -> ResumeView | None:
+    """`source_delete`、判定の前、古いジョブは `None`。
+
+    `run_id`・`mode`・`attempt` が読めなければ、判定の結果として意味がないので全体を `None` にする。
+    """
+    if job_type is JobType.SOURCE_DELETE:
+        return None
+    resume = read_mapping(source.get("resume"))
+    if resume is None:
+        return None
+    run_id = read_non_empty_str(resume.get("run_id"))
+    mode = read_non_empty_str(resume.get("mode"))
+    attempt = read_int(resume.get("attempt"))
+    if run_id is None or mode is None or attempt is None:
+        return None
+    return ResumeView(
+        run_id=run_id,
+        mode=mode,
+        new_run_reason=read_non_empty_str(resume.get("new_run_reason")),
+        resumed_from_job_id=read_non_empty_str(resume.get("resumed_from_job_id")),
+        attempt=attempt,
+        inherited_registered_count=read_int(resume.get("inherited_registered_count")),
+        inherited_pending_document_count=read_int(resume.get("inherited_pending_document_count")),
+        inherited_pending_target_count=read_int(resume.get("inherited_pending_target_count")),
+    )
+
+
 @dataclass(frozen=True)
 class RegistrationView:
     enumerated_count: int | None

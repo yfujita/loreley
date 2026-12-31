@@ -24,6 +24,7 @@ from loreley_api.admin.schemas.jobs import (
     JobListItem,
     JobListResponse,
     Registration,
+    Resume,
 )
 from loreley_api.admin.services.job_brief import brief_fields
 from loreley_api.admin.services.stalled_check import RunningJob, StalledCheck, StalledOutcome
@@ -166,6 +167,8 @@ class JobQueryService:
                 brief.status, record.source
             ),
             warnings=job_view.read_warnings(record.source),
+            resume_if_available=job_view.read_resume_if_available(record.source, brief.job_type),
+            resume=_resume_of(record, brief),
             registration=_registration_of(record, brief),
             deletion=deletion,
             unavailable=top_level_unavailable(
@@ -266,6 +269,13 @@ def _cause_of(
             return source_failure
         case None:
             return None
+
+
+def _resume_of(record: StoredRecord, brief: JobBriefView) -> Resume | None:
+    resume = job_view.read_resume(record.source, brief.job_type)
+    if resume is None:
+        return None
+    return Resume.model_validate(resume, from_attributes=True)
 
 
 def _registration_of(record: StoredRecord, brief: JobBriefView) -> Registration | None:

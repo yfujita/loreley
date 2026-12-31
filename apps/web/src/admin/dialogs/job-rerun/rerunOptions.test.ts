@@ -5,10 +5,12 @@ import { inheritedOption, rerunAppearance, toStartOptions } from './rerunOptions
 describe('toStartOptions(EP-06 に送る指定。null は false。FARC-P-46)', () => {
   it('値があるときはそのまま渡す(requested と同じ値が options_applied で返る)', () => {
     expect(toStartOptions({ forceDelete: true, rewriteMode: false })).toEqual({
+      resumeIfAvailable: false,
       forceDelete: true,
       rewriteMode: false,
     })
     expect(toStartOptions({ forceDelete: false, rewriteMode: true })).toEqual({
+      resumeIfAvailable: false,
       forceDelete: false,
       rewriteMode: true,
     })
@@ -16,10 +18,12 @@ describe('toStartOptions(EP-06 に送る指定。null は false。FARC-P-46)', (
 
   it('null(記録なし・読めない)は false。破壊的な指定(強制削除)を推測で付けない', () => {
     expect(toStartOptions({ forceDelete: null, rewriteMode: null })).toEqual({
+      resumeIfAvailable: false,
       forceDelete: false,
       rewriteMode: false,
     })
     expect(toStartOptions({ forceDelete: null, rewriteMode: true })).toEqual({
+      resumeIfAvailable: false,
       forceDelete: false,
       rewriteMode: true,
     })

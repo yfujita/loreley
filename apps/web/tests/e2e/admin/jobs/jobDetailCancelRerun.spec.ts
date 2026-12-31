@@ -198,6 +198,9 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
       'データソース demo-handbook の失敗したジョブ job-fail を、同じ指定で新しいジョブとして起動します',
     )
     await expect(dlg.getByRole('checkbox')).toHaveCount(0)
+    await expect(dlg).toContainText(
+      '最初から実行します。途中から再開するには、データソースの「クロール起動」を使ってください。',
+    )
     // 実行ボタンは、指定がなくても「同じ指定で再実行」(jobs 2.10)
     await dlg.getByRole('button', { name: '同じ指定で再実行', exact: true }).click()
 
@@ -206,6 +209,7 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
     expect(api.requests.find((r) => r.path.endsWith('/crawl-jobs'))?.bodyJson).toEqual({
       force_delete: false,
       rewrite_mode: false,
+      resume_if_available: false,
     })
     // 二重送信しない
     expect(api.callCount(CRAWL)).toBe(1)
@@ -249,6 +253,7 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
     expect(api.requests.find((r) => r.path.endsWith('/crawl-jobs'))?.bodyJson).toEqual({
       force_delete: true,
       rewrite_mode: true,
+      resume_if_available: false,
     })
   })
 
@@ -275,6 +280,7 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
     expect(api.requests.find((r) => r.path.endsWith('/crawl-jobs'))?.bodyJson).toEqual({
       force_delete: false,
       rewrite_mode: false,
+      resume_if_available: false,
     })
   })
 
@@ -321,6 +327,7 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
       expect(api.requests.find((r) => r.path.endsWith('/crawl-jobs'))?.bodyJson).toEqual({
         force_delete: flags.forceDelete,
         rewrite_mode: flags.rewriteMode,
+        resume_if_available: false,
       })
     })
   }

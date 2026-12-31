@@ -70,9 +70,13 @@ class HttpCrawlerClient:
         return self._exchange(routes.start_delete_job(source_id), None, _ACCEPTED_STATUS)
 
     def start_crawl(
-        self, source_id: str, *, force_delete: bool, rewrite_mode: bool
+        self, source_id: str, *, force_delete: bool, rewrite_mode: bool, resume_if_available: bool
     ) -> CrawlerResult:
-        payload = payloads.crawl_payload(force_delete=force_delete, rewrite_mode=rewrite_mode)
+        payload = payloads.crawl_payload(
+            force_delete=force_delete,
+            rewrite_mode=rewrite_mode,
+            resume_if_available=resume_if_available,
+        )
         return self._exchange(routes.start_crawl(source_id), payload, _ACCEPTED_STATUS)
 
     def cancel_job(self, job_id: str) -> CrawlerResult:

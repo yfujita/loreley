@@ -680,6 +680,7 @@ def test_a_delete_job_is_started_for_the_source_of_the_path_without_options(
         "trigger": "manual",
         "force_delete": None,
         "rewrite_mode": None,
+        "resume_if_available": None,
         "queued_at": "2026-11-24T01:02:03.456Z",
     }
     # 削除ジョブを起動する 1 回だけで、クロールの起動などは呼ばれない。

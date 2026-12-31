@@ -100,15 +100,20 @@ class FakeCrawlerClient:
         return self._reply("start_delete_job", source_id, CrawlerSucceeded(202, body))
 
     def start_crawl(
-        self, source_id: str, *, force_delete: bool, rewrite_mode: bool
+        self, source_id: str, *, force_delete: bool, rewrite_mode: bool, resume_if_available: bool
     ) -> CrawlerResult:
         self._record(
             "start_crawl",
             source_id=source_id,
             force_delete=force_delete,
             rewrite_mode=rewrite_mode,
+            resume_if_available=resume_if_available,
         )
-        options = {"force_delete": force_delete, "rewrite_mode": rewrite_mode}
+        options = {
+            "force_delete": force_delete,
+            "rewrite_mode": rewrite_mode,
+            "resume_if_available": resume_if_available,
+        }
         body = _accepted_body(source_id, "crawl", options)
         return self._reply("start_crawl", source_id, CrawlerSucceeded(202, body))
 

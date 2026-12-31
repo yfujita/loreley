@@ -26,7 +26,7 @@ class CrawlCommandService:
         self._relay = relay
 
     async def start_crawl(
-        self, source_id: str, *, force_delete: bool, rewrite_mode: bool
+        self, source_id: str, *, force_delete: bool, rewrite_mode: bool, resume_if_available: bool
     ) -> JobAccepted:
         """EP-06。409 `lock_held` には、要求した指定を `requested` に載せる(B 2.7)。"""
         succeeded = await self._relay.send(
@@ -36,9 +36,14 @@ class CrawlCommandService:
                 source_id,
                 force_delete=force_delete,
                 rewrite_mode=rewrite_mode,
+                resume_if_available=resume_if_available,
             ),
             lock_source_id=source_id,
-            requested=RequestedOptions(force_delete=force_delete, rewrite_mode=rewrite_mode),
+            requested=RequestedOptions(
+                force_delete=force_delete,
+                rewrite_mode=rewrite_mode,
+                resume_if_available=resume_if_available,
+            ),
         )
         accepted = to_job_accepted(succeeded.body, has_options=True)
         if accepted is None:

@@ -25,9 +25,15 @@ def update_payload(settings: CrawlerSourceSettings) -> dict[str, Any]:
     return _settings_fields(settings)
 
 
-def crawl_payload(*, force_delete: bool, rewrite_mode: bool) -> dict[str, Any]:
-    """既定の `false` も省略せず、2 項目を常に明示する(B 4.1)。"""
-    return {"force_delete": force_delete, "rewrite_mode": rewrite_mode}
+def crawl_payload(
+    *, force_delete: bool, rewrite_mode: bool, resume_if_available: bool
+) -> dict[str, Any]:
+    """既定の `false` も省略せず、3 項目を常に明示する(B 4.1)。"""
+    return {
+        "force_delete": force_delete,
+        "rewrite_mode": rewrite_mode,
+        "resume_if_available": resume_if_available,
+    }
 
 
 def encode_json(payload: dict[str, Any]) -> bytes:

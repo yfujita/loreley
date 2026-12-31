@@ -422,12 +422,18 @@ def test_a_lock_held_of_start_crawl_reports_the_options_that_were_not_applied() 
     error = translate_error(
         START_CRAWL,
         rejected(409, "lock_held", {"existing_job": EXISTING_JOB}),
-        requested=RequestedOptions(force_delete=False, rewrite_mode=True),
+        requested=RequestedOptions(
+            force_delete=False, rewrite_mode=True, resume_if_available=False
+        ),
     )
 
     assert error.details is not None
     assert error.details["options_applied"] is False
-    assert error.details["requested"] == {"force_delete": False, "rewrite_mode": True}
+    assert error.details["requested"] == {
+        "force_delete": False,
+        "rewrite_mode": True,
+        "resume_if_available": False,
+    }
 
 
 def test_a_lock_held_of_start_crawl_needs_the_requested_options() -> None:

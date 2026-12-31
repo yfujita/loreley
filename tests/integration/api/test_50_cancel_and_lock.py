@@ -248,9 +248,11 @@ def test_orphan_lock_is_shown_refuses_a_crawl_is_released_by_ep08_and_the_next_c
     details = refused["details"]
     assert details["lock_state"] == "orphan", f"lock_state must tell the orphan: {details}"
     assert details["options_applied"] is False, f"the options must not be applied: {details}"
-    assert details["requested"] == {"force_delete": False, "rewrite_mode": True}, (
-        f"requested must echo the options: {details}"
-    )
+    assert details["requested"] == {
+        "force_delete": False,
+        "rewrite_mode": True,
+        "resume_if_available": False,
+    }, f"requested must echo the options: {details}"
     assert details["existing_job"]["job_id"] == finished_job_id, (
         f"existing_job must be the job of the lock: {details}"
     )

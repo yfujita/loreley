@@ -120,6 +120,7 @@ class JobAccepted(ResponseModel):
     # 記録した指定。`source_delete` は Crawler の応答に含まれないので `null`。
     force_delete: bool | None
     rewrite_mode: bool | None
+    resume_if_available: bool | None
     queued_at: str
 
 

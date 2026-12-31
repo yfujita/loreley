@@ -9,10 +9,15 @@ import { ROUTE_STUBS } from '../../../../../tests/support/admin/routeStubs'
 
 import RegistrationCard from './RegistrationCard.vue'
 
-async function mountCard(phase: Registration['phase']) {
+async function mountCard(phase: Registration['phase'], resumed = false) {
   const { wrapper } = await mountInLayout(RegistrationCard, {
     routes: ROUTE_STUBS,
-    props: { registration: registration({ phase }), sourceId: 'demo-handbook', queued: false },
+    props: {
+      registration: registration({ phase }),
+      sourceId: 'demo-handbook',
+      queued: false,
+      resumed,
+    },
   })
   return wrapper
 }
@@ -36,4 +41,15 @@ describe('RegistrationCard: 状態タグ', () => {
       expect(wrapper.find('.registration-card__phase').exists()).toBe(false)
     },
   )
+})
+
+describe('RegistrationCard: 再開したジョブの補足', () => {
+  it.each([
+    [true, true],
+    [false, false],
+  ])('resumed=%s: 中断の前の分を含む補足の有無', async (resumed, shown) => {
+    const wrapper = await mountCard('final', resumed)
+
+    expect(wrapper.text().includes('中断の前に処理した文書を含む件数です。')).toBe(shown)
+  })
 })

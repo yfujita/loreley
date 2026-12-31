@@ -45,11 +45,14 @@ def create_crawl_operations_router(crawl_commands: CrawlCommandService) -> APIRo
     async def start_crawl(
         source_id: SourceIdPath,
         _query: Annotated[None, Depends(reject_any_query)],
-        # 本文なし・`{}` は、どちらも `force_delete=false`・`rewrite_mode=false`。
+        # 本文なし・`{}` は、どちらも全項目が `false`。
         body: Annotated[StartCrawlBody, Depends(read_start_crawl_body)],
     ) -> JobAccepted:
         return await crawl_commands.start_crawl(
-            source_id, force_delete=body.force_delete, rewrite_mode=body.rewrite_mode
+            source_id,
+            force_delete=body.force_delete,
+            rewrite_mode=body.rewrite_mode,
+            resume_if_available=body.resume_if_available,
         )
 
     # 200(実行待ちを取り消した)または 202(実行中への取消要求の受付)は、Crawler のものを引き継ぐ。

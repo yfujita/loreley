@@ -100,9 +100,15 @@ def test_a_lone_surrogate_in_the_description_is_encoded_for_the_crawler_to_rejec
 def test_both_crawl_options_are_always_sent_explicitly(
     force_delete: bool, rewrite_mode: bool
 ) -> None:
-    payload = payloads.crawl_payload(force_delete=force_delete, rewrite_mode=rewrite_mode)
+    payload = payloads.crawl_payload(
+        force_delete=force_delete, rewrite_mode=rewrite_mode, resume_if_available=False
+    )
 
-    assert payload == {"force_delete": force_delete, "rewrite_mode": rewrite_mode}
+    assert payload == {
+        "force_delete": force_delete,
+        "rewrite_mode": rewrite_mode,
+        "resume_if_available": False,
+    }
 
 
 def test_the_json_is_ascii_utf8_with_booleans_not_numbers() -> None:
@@ -119,3 +125,11 @@ def test_a_lone_surrogate_is_encodable_and_left_to_the_crawler_to_reject() -> No
 def test_a_non_finite_number_is_a_bug_and_is_not_sent(value: float) -> None:
     with pytest.raises(ValueError, match="Out of range float values"):
         payloads.encode_json({"ratio_threshold": value})
+
+
+def test_the_crawl_payload_sends_the_resume_option_as_it_is() -> None:
+    payload = payloads.crawl_payload(
+        force_delete=False, rewrite_mode=False, resume_if_available=True
+    )
+
+    assert payload["resume_if_available"] is True

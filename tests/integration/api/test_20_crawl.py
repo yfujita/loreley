@@ -368,9 +368,11 @@ def _assert_held_by_the_running_crawl(api: AdminApi, source_id: str, job_id: str
     )
     details = crawl_conflict["details"]
     assert details["options_applied"] is False, f"the options must not be applied: {details}"
-    assert details["requested"] == {"force_delete": True, "rewrite_mode": False}, (
-        f"requested must echo the options: {details}"
-    )
+    assert details["requested"] == {
+        "force_delete": True,
+        "rewrite_mode": False,
+        "resume_if_available": False,
+    }, f"requested must echo the options: {details}"
     _assert_existing_job(details, job_id)
 
     delete_conflict = expect_error(

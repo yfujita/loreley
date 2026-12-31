@@ -55,11 +55,15 @@ const confirmed = ref(false)
 
 const dialog = useOperationDialog<StartInput, JobAccepted>({
   operation: 'startCrawl',
-  // 本文は常に両方を明示する(E 7.5)。null は false で送る(`toStartOptions`)。
+  // 本文は常に全項目を明示する(E 7.5)。null は false で送る(`toStartOptions`)。
   execute: ({ sourceId, options }) =>
     startCrawl.mutateAsync({
       path: { source_id: sourceId },
-      body: { force_delete: options.forceDelete, rewrite_mode: options.rewriteMode },
+      body: {
+        force_delete: options.forceDelete,
+        rewrite_mode: options.rewriteMode,
+        resume_if_available: options.resumeIfAvailable,
+      },
     }),
   precheck: async () => {
     try {
@@ -158,6 +162,9 @@ defineExpose({ open })
         }}</span>
       </dd>
     </dl>
+    <p class="job-rerun__from-start text-caption-sm text-on-surface-variant">
+      最初から実行します。途中から再開するには、データソースの「クロール起動」を使ってください。
+    </p>
 
     <ConsequenceBox
       v-if="options.forceDelete"
@@ -181,6 +188,9 @@ defineExpose({ open })
 </template>
 
 <style scoped>
+.job-rerun__from-start {
+  margin: 0;
+}
 .job-rerun__inherited {
   display: grid;
   gap: 4px;

@@ -362,6 +362,45 @@ test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
     expect(detailRight).toBeLessThanOrEqual(375)
   })
 
+  test('途中から再開したジョブ: 回数・再開元へのリンク・引き継いだ件数・登録結果の補足。320px で横にはみ出さない', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    const detail = jobDetails.resumed()
+    const previousJobId = detail.resume!.resumed_from_job_id!
+    await openJob(page, 'job-resumed', crawl('job-resumed', detail), {
+      [jobDetailKey(previousJobId)]: jsonResponse(crawl(previousJobId, jobDetails.succeeded())),
+    })
+
+    const resume = page.getByTestId('j2-resume')
+    await expect(resume).toContainText('途中から再開(3 回目の実行)')
+    await expect(resume).toContainText(
+      '引き継ぎ: 登録済み 41,230 件 / 未処理の文書 412 件 / 未探索の対象 1,890 件',
+    )
+    await expect(page.getByTestId('j2-registration')).toContainText(
+      '中断の前に処理した文書を含む件数です。',
+    )
+    await expectNoHorizontalOverflow(page)
+
+    await resume.getByRole('link', { name: previousJobId }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`/admin/jobs/${previousJobId}$`))
+  })
+
+  test('再開を指定して最初から開始したジョブ: 理由を出し、登録結果の補足は出さない', async ({
+    page,
+  }) => {
+    await openJob(page, 'job-new', crawl('job-new', jobDetails.resumeFellBackToNew()))
+
+    const resume = page.getByTestId('j2-resume')
+    await expect(resume).toContainText('指定あり(最初から開始)')
+    await expect(resume).toContainText('理由: 強制削除・再書き込みの指定が前回と違います')
+    await expect(resume.getByRole('link')).toHaveCount(0)
+    await expect(page.getByTestId('j2-registration')).not.toContainText(
+      '中断の前に処理した文書を含む件数です。',
+    )
+  })
+
   test('警告のない成功したジョブには、警告カードを出さない', async ({ page }) => {
     await openJob(page, 'job-ok', crawl('job-ok', jobDetails.succeeded()))
 

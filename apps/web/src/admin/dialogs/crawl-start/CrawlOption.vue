@@ -1,17 +1,20 @@
 <script setup lang="ts">
-// DLG-1 の起動オプション 1 つ(強制削除モード・再書き込みモード。admin-view 7.6): 枠付きの行(チェックボックス+タイトル+1 行の説明)。
-// オンにすると、その枠の色が変わり、影響の警告枠と確認チェックが開く(確認するまで実行できない)。
+// DLG-1 の起動オプション 1 つ(途中から再開・強制削除モード・再書き込みモード。admin-view 7.6): 枠付きの行(チェックボックス+タイトル+説明)。
+// `warning` を持つ指定は、オンにすると枠の色が変わり、影響の警告枠と確認チェックが開く(確認するまで実行できない)。
 import ConfirmCheck from '@/admin/components/confirm-dialog/ConfirmCheck.vue'
 import ConsequenceBox from '@/shared/ui/confirm-dialog/ConsequenceBox.vue'
 
 defineProps<{
   title: string
   description: string
-  /** `error`=強制削除(赤)、`warning`=再書き込み(琥珀) */
-  tone: 'error' | 'warning'
-  consequenceTitle: string
-  consequences: readonly string[]
-  confirmLabel: string
+  /** 影響の警告と確認が要る指定だけが持つ */
+  warning?: {
+    /** `error`=強制削除(赤)、`warning`=再書き込み(琥珀) */
+    tone: 'error' | 'warning'
+    consequenceTitle: string
+    consequences: readonly string[]
+    confirmLabel: string
+  }
   /** 実行中・拒否の後は変更できない */
   disabled?: boolean
 }>()
@@ -27,7 +30,10 @@ function onToggle(value: boolean | null): void {
 </script>
 
 <template>
-  <div class="crawl-option" :class="enabled ? `crawl-option--on-${tone}` : undefined">
+  <div
+    class="crawl-option"
+    :class="enabled && warning ? `crawl-option--on-${warning.tone}` : undefined"
+  >
     <v-checkbox
       :model-value="enabled"
       color="primary"
@@ -43,9 +49,13 @@ function onToggle(value: boolean | null): void {
         </span>
       </template>
     </v-checkbox>
-    <div v-if="enabled" class="crawl-option__more">
-      <ConsequenceBox :tone="tone" :title="consequenceTitle" :items="consequences" />
-      <ConfirmCheck v-model="confirmed" :label="confirmLabel" :disabled="disabled" />
+    <div v-if="enabled && warning" class="crawl-option__more">
+      <ConsequenceBox
+        :tone="warning.tone"
+        :title="warning.consequenceTitle"
+        :items="warning.consequences"
+      />
+      <ConfirmCheck v-model="confirmed" :label="warning.confirmLabel" :disabled="disabled" />
     </div>
   </div>
 </template>

@@ -360,6 +360,7 @@ def test_the_admin_api_relays_to_the_configured_crawler_url_and_closes_the_clien
         "trigger": "manual",
         "force_delete": False,
         "rewrite_mode": True,
+        "resume_if_available": False,
         "queued_at": "2026-11-24T00:00:00.000Z",
     }
 

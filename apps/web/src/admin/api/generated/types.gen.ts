@@ -529,6 +529,10 @@ export type JobAccepted = {
      */
     queued_at: string;
     /**
+     * Resume If Available
+     */
+    resume_if_available: boolean | null;
+    /**
      * Rewrite Mode
      */
     rewrite_mode: boolean | null;
@@ -645,6 +649,11 @@ export type JobDetailResponse = {
      * Rerunnable
      */
     rerunnable: boolean | null;
+    resume: Resume | null;
+    /**
+     * Resume If Available
+     */
+    resume_if_available: boolean | null;
     /**
      * Rewrite Mode
      */
@@ -1041,6 +1050,10 @@ export type RequestedOptions = {
      */
     force_delete: boolean;
     /**
+     * Resume If Available
+     */
+    resume_if_available: boolean;
+    /**
      * Rewrite Mode
      */
     rewrite_mode: boolean;
@@ -1052,6 +1065,46 @@ export type RequestedOptions = {
  * `rerun_blocked_reason`(B 2.9。`source_missing` は案 AAPI-P-41)。
  */
 export type RerunBlockedReason = 'not_crawl' | 'not_failed' | 'stalled' | 'superseded' | 'source_deleting' | 'source_missing';
+
+/**
+ * Resume
+ *
+ * 再開の判定の結果。`mode` は `new`・`resumed`。知らない値も通すので、列挙型にしない。
+ */
+export type Resume = {
+    /**
+     * Attempt
+     */
+    attempt: number;
+    /**
+     * Inherited Pending Document Count
+     */
+    inherited_pending_document_count: number | null;
+    /**
+     * Inherited Pending Target Count
+     */
+    inherited_pending_target_count: number | null;
+    /**
+     * Inherited Registered Count
+     */
+    inherited_registered_count: number | null;
+    /**
+     * Mode
+     */
+    mode: string;
+    /**
+     * New Run Reason
+     */
+    new_run_reason: string | null;
+    /**
+     * Resumed From Job Id
+     */
+    resumed_from_job_id: string | null;
+    /**
+     * Run Id
+     */
+    run_id: string;
+};
 
 /**
  * Role
@@ -1337,13 +1390,17 @@ export type SourceStatus = 'active' | 'deleting';
 /**
  * StartCrawlBody
  *
- * EP-06 の本文。本文なし・`{}` は、どちらも既定の `false`(B 4.1)。
+ * EP-06 の本文。本文なし・`{}` は、どちらも全項目が既定の `false`(B 4.1)。
  */
 export type StartCrawlBody = {
     /**
      * Force Delete
      */
     force_delete?: boolean;
+    /**
+     * Resume If Available
+     */
+    resume_if_available?: boolean;
     /**
      * Rewrite Mode
      */

@@ -11,6 +11,7 @@ import type {
   JobListResponse,
   Registration,
   ReleaseLockResponse,
+  Resume,
 } from '@/admin/api'
 
 export const QUEUED_AT = '2026-11-22T01:00:00.000Z'
@@ -177,6 +178,21 @@ export function deletion(overrides: Partial<Deletion> = {}): Deletion {
   } satisfies Deletion
 }
 
+/** EP-10 の `resume`(既定は、途中から再開した 3 回目の実行)。 */
+export function resumeResult(overrides: Partial<Resume> = {}): Resume {
+  return {
+    run_id: 'job-20261120T010203Z-3fa9c2d1',
+    mode: 'resumed',
+    new_run_reason: null,
+    resumed_from_job_id: 'job-20261121T080000Z-91bc0e77',
+    attempt: 3,
+    inherited_registered_count: 41_230,
+    inherited_pending_document_count: 412,
+    inherited_pending_target_count: 1_890,
+    ...overrides,
+  } satisfies Resume
+}
+
 export function jobDetail(overrides: Partial<JobDetailResponse> = {}): JobDetailResponse {
   return {
     ...jobBrief(),
@@ -189,6 +205,8 @@ export function jobDetail(overrides: Partial<JobDetailResponse> = {}): JobDetail
     registration: registration(),
     deletion: null,
     warnings: [],
+    resume_if_available: false,
+    resume: null,
     unavailable: {},
     ...overrides,
   } satisfies JobDetailResponse
@@ -349,6 +367,22 @@ export const jobDetails = {
       registration: null,
       deletion: deletion({ current_state: 'not_found', current: null }),
     }),
+  /** 途中から再開したジョブ */
+  resumed: () => jobDetail({ resume_if_available: true, resume: resumeResult() }),
+  /** 再開を指定したが、最初から開始したジョブ */
+  resumeFellBackToNew: () =>
+    jobDetail({
+      resume_if_available: true,
+      resume: resumeResult({
+        mode: 'new',
+        new_run_reason: 'options_changed',
+        resumed_from_job_id: null,
+        attempt: 1,
+        inherited_registered_count: null,
+        inherited_pending_document_count: null,
+        inherited_pending_target_count: null,
+      }),
+    }),
   /** 取消が終了通知の後に受け付けられた(「取消は削除を止めていません」) */
   cancelledAfterFinishNotice: () =>
     jobDetail({ status: 'cancelled', cancel_after_finish_notice: true }),
@@ -365,6 +399,7 @@ export const jobAccepted = {
       trigger: 'manual',
       force_delete: false,
       rewrite_mode: false,
+      resume_if_available: false,
       queued_at: '2026-11-22T02:00:00.000Z',
       ...overrides,
     }) satisfies JobAccepted,
@@ -377,6 +412,7 @@ export const jobAccepted = {
       trigger: 'manual',
       force_delete: null,
       rewrite_mode: null,
+      resume_if_available: null,
       queued_at: '2026-11-22T02:01:00.000Z',
       ...overrides,
     }) satisfies JobAccepted,

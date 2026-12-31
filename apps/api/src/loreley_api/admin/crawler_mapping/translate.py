@@ -55,6 +55,7 @@ class RequestedOptions:
 
     force_delete: bool
     rewrite_mode: bool
+    resume_if_available: bool
 
 
 def needs_lock_state(operation: CrawlerOperation, result: CrawlerResult) -> bool:
@@ -162,6 +163,7 @@ def _details_of(
         "requested": {
             "force_delete": requested.force_delete,
             "rewrite_mode": requested.rewrite_mode,
+            "resume_if_available": requested.resume_if_available,
         },
         **lock_details,
     }

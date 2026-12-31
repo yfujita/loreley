@@ -50,9 +50,13 @@ def relay(
 def send_crawl(relay: CrawlerRelay, crawler: FakeCrawlerClient) -> Awaitable[CrawlerSucceeded]:
     return relay.send(
         START_CRAWL,
-        lambda: crawler.start_crawl("docs", force_delete=True, rewrite_mode=False),
+        lambda: crawler.start_crawl(
+            "docs", force_delete=True, rewrite_mode=False, resume_if_available=False
+        ),
         lock_source_id="docs",
-        requested=RequestedOptions(force_delete=True, rewrite_mode=False),
+        requested=RequestedOptions(
+            force_delete=True, rewrite_mode=False, resume_if_available=False
+        ),
     )
 
 
@@ -140,7 +144,10 @@ async def test_a_conflict_without_a_source_to_read_the_lock_of_is_a_programming_
 
     with pytest.raises(ValueError):
         await relay.send(
-            START_CRAWL, lambda: crawler.start_crawl("docs", force_delete=False, rewrite_mode=False)
+            START_CRAWL,
+            lambda: crawler.start_crawl(
+                "docs", force_delete=False, rewrite_mode=False, resume_if_available=False
+            ),
         )
 
 
@@ -219,7 +226,9 @@ async def test_an_unexpected_failure_of_the_crawler_is_logged_as_a_warning_with_
     with pytest.raises(AdminApiError):
         await relay.send(
             START_CRAWL,
-            lambda: crawler.start_crawl(SENTINEL, force_delete=False, rewrite_mode=False),
+            lambda: crawler.start_crawl(
+                SENTINEL, force_delete=False, rewrite_mode=False, resume_if_available=False
+            ),
             lock_source_id=SENTINEL,
         )
 

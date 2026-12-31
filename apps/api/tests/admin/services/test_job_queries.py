@@ -399,6 +399,8 @@ async def test_a_failed_latest_crawl_of_an_active_source_is_rerunnable(
         "rerun_blocked_reason": None,
         "cancel_after_finish_notice": False,
         "warnings": [{"code": "invalid_external_id", "count": 2}],
+        "resume_if_available": None,
+        "resume": None,
         "registration": {
             "enumerated_count": 1300,
             "created_count": 12,

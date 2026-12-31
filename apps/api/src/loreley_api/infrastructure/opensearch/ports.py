@@ -55,6 +55,8 @@ JOB_DETAIL_FIELDS: tuple[str, ...] = (
     "confirmation",
     "settings_snapshot",
     "finish_notice.send_started_at",
+    "resume_if_available",
+    "resume",
 )
 LOCK_FIELDS: tuple[str, ...] = (
     "record_type",

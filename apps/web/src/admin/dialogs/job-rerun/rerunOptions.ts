@@ -4,6 +4,7 @@
 import {
   crawlStartAppearance,
   type CrawlStartAppearance,
+  type CrawlStartOptions,
 } from '@/admin/dialogs/crawl-start/crawlOptions'
 
 export type RerunFlags = {
@@ -19,9 +20,13 @@ export function inheritedOption(value: boolean | null): InheritedOption {
   return value ? 'on' : 'off'
 }
 
-/** EP-06 に送る指定。null は false。 */
-export function toStartOptions(flags: RerunFlags): { forceDelete: boolean; rewriteMode: boolean } {
-  return { forceDelete: flags.forceDelete === true, rewriteMode: flags.rewriteMode === true }
+/** EP-06 に送る指定。null は false。再実行は最初から始めるので、再開は元のジョブの指定にかかわらず false。 */
+export function toStartOptions(flags: RerunFlags): CrawlStartOptions {
+  return {
+    resumeIfAvailable: false,
+    forceDelete: flags.forceDelete === true,
+    rewriteMode: flags.rewriteMode === true,
+  }
 }
 
 export type RerunAppearance = CrawlStartAppearance
