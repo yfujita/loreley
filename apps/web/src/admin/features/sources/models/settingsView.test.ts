@@ -40,7 +40,7 @@ describe('buildSourceSettingsRows(S2 の設定値。sources 1.4)', () => {
       kind: 'patterns',
       count: 0,
       emptyText: 'なし(既定の拡張子だけが対象)',
-      note: '既定の拡張子: .txt .md .markdown .html .htm .pdf(固定)',
+      note: '既定の拡張子: .txt .md .markdown .html .htm .pdf .docx .xlsx .pptx .csv .tsv(固定)',
     })
     expect(byKey(rows, 'excludePatterns')).toMatchObject({
       count: 0,

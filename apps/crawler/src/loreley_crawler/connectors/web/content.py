@@ -15,6 +15,13 @@ from loreley_crawler.connectors.web.html_links import HtmlPage, parse_html
 
 HTML_MIME_TYPE = "text/html"
 _PDF_MIME_TYPE = "application/pdf"
+_CSV_MIME_TYPE = "text/csv"
+_TSV_MIME_TYPE = "text/tab-separated-values"
+_OFFICE_MIME_TYPES_BY_EXTENSION = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
 _MIME_TYPES_BY_CONTENT_TYPE = {
     "text/html": HTML_MIME_TYPE,
     "application/xhtml+xml": HTML_MIME_TYPE,
@@ -22,6 +29,11 @@ _MIME_TYPES_BY_CONTENT_TYPE = {
     "text/markdown": "text/markdown",
     "text/x-markdown": "text/x-markdown",
     "application/pdf": _PDF_MIME_TYPE,
+    **{mime_type: mime_type for mime_type in _OFFICE_MIME_TYPES_BY_EXTENSION.values()},
+    "text/csv": _CSV_MIME_TYPE,
+    "application/csv": _CSV_MIME_TYPE,
+    "text/comma-separated-values": _CSV_MIME_TYPE,
+    "text/tab-separated-values": _TSV_MIME_TYPE,
 }
 _MIME_TYPES_BY_EXTENSION = {
     "md": "text/markdown",
@@ -30,11 +42,25 @@ _MIME_TYPES_BY_EXTENSION = {
     "html": HTML_MIME_TYPE,
     "htm": HTML_MIME_TYPE,
     "txt": "text/plain",
+    **_OFFICE_MIME_TYPES_BY_EXTENSION,
+    "csv": _CSV_MIME_TYPE,
+    "tsv": _TSV_MIME_TYPE,
 }
 # サーバが種類を判別できないときに返しがちな値。このときだけ拡張子で補正する。
 _UNSPECIFIC_CONTENT_TYPES = frozenset({"", "application/octet-stream", "text/plain"})
 # UTF-8 に変換する MIME(9.5)。
-_TEXT_MIME_TYPES = frozenset({HTML_MIME_TYPE, "text/plain", "text/markdown", "text/x-markdown"})
+_TEXT_MIME_TYPES = frozenset(
+    {
+        HTML_MIME_TYPE,
+        "text/plain",
+        "text/markdown",
+        "text/x-markdown",
+        _CSV_MIME_TYPE,
+        _TSV_MIME_TYPE,
+    }
+)
+# 受信したバイト列がそのまま原本になる MIME。`Content-Length` を原本の大きさの見積もりに使える。
+_BINARY_MIME_TYPES = frozenset({_PDF_MIME_TYPE, *_OFFICE_MIME_TYPES_BY_EXTENSION.values()})
 
 _TITLE_MAX_CHARS = 512
 # これより前は、サーバの既定値や誤設定(1970-01-01 など)とみなす。閾値を変えると、既存の文書の
@@ -147,11 +173,11 @@ def size_hint_of(
 
     `cached_num_bytes` は、保持できた(変換後の)内容の大きさ。保持していなければ None。
     超えて見積もると、取得せずに原本サイズ超過になる。テキストは変換で小さくなりうるので、
-    `Content-Length` は、変換しない PDF だけで使う。
+    `Content-Length` は、変換しない PDF と Office 文書だけで使う。
     """
     if cached_num_bytes is not None:
         return cached_num_bytes
-    if mime_type != _PDF_MIME_TYPE:
+    if mime_type not in _BINARY_MIME_TYPES:
         return None
     return declared_body_size(content_encoding=content_encoding, content_length=content_length)
 

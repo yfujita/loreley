@@ -11,6 +11,7 @@ HTTP の形式検証と base64 のデコードは api 層(P5)の責務で、こ�
 OpenSearch の全体異常(`UnavailableError`)は文書単位の失敗にせず伝播させる(api 層が 503)。
 """
 
+import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -47,6 +48,8 @@ from loreley_indexer.infrastructure.opensearch import (
     Updated,
     Written,
 )
+
+logger = logging.getLogger(__name__)
 
 _FAILURE_MESSAGES = {
     FailureType.LOCK_NOT_OWNED: "the crawler does not own the source lock",
@@ -139,6 +142,11 @@ class DocumentRegistrar:
                 detail=_UNENCODABLE_METADATA_DETAIL,
             )
         extraction = self._extractor.extract(document.raw_content, document.mime_type)
+        if isinstance(extraction, ExtractionFailed):
+            # API の応答と索引には理由が出ないので、調査できるようにログに残す。
+            logger.warning(
+                "extraction failed: document_id=%s reason=%s", document_id, extraction.reason
+            )
 
         # 最初の読み出しに続けて、読み直しは `write_conflict_max_rereads` 回まで。
         for _ in range(self._config.write_conflict_max_rereads + 1):

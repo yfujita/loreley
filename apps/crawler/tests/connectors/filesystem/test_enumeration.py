@@ -44,21 +44,23 @@ ENUMERATION_LOGGER = "loreley_crawler.connectors.filesystem.enumeration"
 
 
 def test_only_the_default_extensions_are_returned(tmp_path: Path) -> None:
-    for name in ["a.txt", "b.md", "c.markdown", "d.html", "e.htm", "f.pdf", "G.PDF", "H.Md"]:
+    included = ["a.txt", "b.md", "c.markdown", "d.html", "e.htm", "f.pdf", "G.PDF", "H.Md"]
+    included += ["n.docx", "o.xlsx", "p.pptx", "q.csv", "r.tsv", "S.DOCX"]
+    for name in included:
         write_file(tmp_path, name)
-    for name in ["i.docx", "noextension", "j.tar.gz", "k.txt.bak", "l.rst", "m."]:
+    for name in ["i.doc", "noextension", "j.tar.gz", "k.txt.bak", "l.rst", "m.", "t.xlsm"]:
         write_file(tmp_path, name)
 
-    assert enumerate_ids(create_connector(tmp_path)) == {
-        "a.txt",
-        "b.md",
-        "c.markdown",
-        "d.html",
-        "e.htm",
-        "f.pdf",
-        "G.PDF",
-        "H.Md",
-    }
+    assert enumerate_ids(create_connector(tmp_path)) == set(included)
+
+
+def test_office_temporary_files_are_listed_unless_excluded(tmp_path: Path) -> None:
+    write_file(tmp_path, "a.docx")
+    write_file(tmp_path, "docs/~$a.docx")
+
+    assert enumerate_ids(create_connector(tmp_path)) == {"a.docx", "docs/~$a.docx"}
+    excluding = create_connector(tmp_path, exclude_patterns=["**/~$*"])
+    assert enumerate_ids(excluding) == {"a.docx"}
 
 
 def test_a_name_that_is_only_a_leading_dot_has_no_extension(tmp_path: Path) -> None:
@@ -108,7 +110,7 @@ def test_enumeration_can_run_twice_on_the_same_connector(tmp_path: Path) -> None
 def test_include_patterns_add_to_the_default_extensions(tmp_path: Path) -> None:
     write_file(tmp_path, "a.txt")
     write_file(tmp_path, "docs/b.rst")
-    write_file(tmp_path, "c.docx")
+    write_file(tmp_path, "c.log")
 
     connector = create_connector(tmp_path, include_patterns=["**/*.rst"])
 
@@ -120,13 +122,13 @@ def test_include_patterns_with_a_directory_pattern_include_every_extension(
 ) -> None:
     # 設計上の注意: `docs/**` のようなパターンは、拡張子を問わず配下の全ファイルを対象にする。
     write_file(tmp_path, "docs/a.bin")
-    write_file(tmp_path, "docs/sub/b.docx")
+    write_file(tmp_path, "docs/sub/b.log")
     write_file(tmp_path, "other/c.bin")
     write_file(tmp_path, "other/d.txt")
 
     connector = create_connector(tmp_path, include_patterns=["docs/**"])
 
-    assert enumerate_ids(connector) == {"docs/a.bin", "docs/sub/b.docx", "other/d.txt"}
+    assert enumerate_ids(connector) == {"docs/a.bin", "docs/sub/b.log", "other/d.txt"}
 
 
 def test_include_patterns_are_matched_against_the_whole_relative_path(tmp_path: Path) -> None:
@@ -432,7 +434,7 @@ def test_an_empty_root_completes_with_no_documents(tmp_path: Path) -> None:
 def test_a_root_where_everything_is_out_of_scope_completes_with_no_documents(
     tmp_path: Path,
 ) -> None:
-    write_file(tmp_path, "a.docx")
+    write_file(tmp_path, "a.rst")
     write_file(tmp_path, ".hidden.md")
     write_file(tmp_path, "skip/b.md")
 
@@ -608,7 +610,7 @@ def test_a_summary_without_file_names_is_logged_when_the_enumeration_completes(
     write_file(tmp_path, "SECRET-NAME-a.md")
     write_file(tmp_path, "sub/SECRET-NAME-b.md")
     write_file(tmp_path, ".SECRET-NAME-hidden.md")
-    write_file(tmp_path, "SECRET-NAME-c.docx")
+    write_file(tmp_path, "SECRET-NAME-c.rst")
     write_file(tmp_path, "SECRET-NAME-skipped/d.md")
     connector = create_connector(tmp_path, exclude_patterns=["SECRET-NAME-skipped"])
     caplog.set_level(logging.INFO, logger=ENUMERATION_LOGGER)

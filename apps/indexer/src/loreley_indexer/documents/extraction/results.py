@@ -9,8 +9,19 @@ class ExtractionFailureReason(StrEnum):
 
     UNSUPPORTED_MIME_TYPE = "unsupported_mime_type"
     UNDECODABLE_TEXT = "undecodable_text"  # UTF-8 でも CP932 でも読めない、または読めたと言えない
-    ENCRYPTED_PDF = "encrypted_pdf"
-    CORRUPT_DOCUMENT = "corrupt_document"  # PDF・HTML を構文解析できない
+    ENCRYPTED_DOCUMENT = "encrypted_document"  # 暗号化された PDF・Office 文書
+    EXPANDED_SIZE_EXCEEDED = "expanded_size_exceeded"  # Office 文書の展開後の上限超過
+    CORRUPT_DOCUMENT = "corrupt_document"  # 構文解析できない、形式と中身が違う
+
+
+@dataclass(frozen=True)
+class RawText:
+    """形式ごとの抽出の結果(正規化・切り詰めの前)。"""
+
+    text: str
+    # 最後まで読まずに止めた。止めた後の正規化で本文が上限以下に縮むことがあるので、
+    # 呼び出し側は本文の長さから推測せず、これを `truncated` に反映する(arch 4.5.9)。
+    stopped_early: bool = False
 
 
 @dataclass(frozen=True)

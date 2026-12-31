@@ -304,3 +304,25 @@ PR #3 のレビューの指摘 1〜3 に対応した(指摘 4 のインデック
 - 設計書の `crawler-architecture-v0.5.md` 12 章の #44 の (e)「Crawler の登録・更新が 500 になる」は、400 拒否からの導出で、実機では確認していない
 - この章の実行は 2026-12-02 の記録で、今の `main` での再実行ではない(再実行しない方針は Issue #48 のユーザー回答 Q3。2026-12-06)
 - 出典: `agent_tasks/_archive/20261202_add_datasource_description/` の 0008・0011
+
+## 11. Office 文書と CSV・TSV の対象への追加(#178。2026-12-31)
+
+タスク `20261231_office_csv_extraction` で、FileSystem Connector の既定の拡張子と Web Connector の対象 `Content-Type` に docx・xlsx・pptx・CSV・TSV を足した(`connector-file-system-v0.7.md`・`connector-web-v0.9.md`)。CIT-20 を広げ、CIT-66 を足した(全 49 件)。1〜10 章の結果は変えず、追記する。
+
+| 項目 | 内容 |
+| --- | --- |
+| 実施日・実施者 | 2026-12-31。Claude Code(code-implementer)。ユーザー指示のもとで実施 |
+| 実施した時点のコード | 基準コミット `41b67b0` の作業ツリー(本タスクの変更は未コミット) |
+| ホスト・環境 | macOS 15.8.3(x86_64)・Docker 20.10.13・compose v2.3.3・uv 0.13.8・pytest 9.2.0(Python 3.13.4)・OpenSearch 3.9.0(kuromoji・icu) |
+| 実行 | `scripts/run-crawler-integration-test.sh` |
+| 結果 | **49 passed in 272.35s**、終了コード 0。実行後に `loreley-it` のコンテナ・ボリューム・ロック・`data/` なし |
+| 再実行 | 並行していたレビューで `apps/indexer` が直されたため、直した後のコードで再実行し、**49 passed in 271.04s**、終了コード 0 |
+| 最終確認 | レビュー指摘の修正(Indexer)がすべて入ったコードで実行し、**49 passed in 271.19s**、終了コード 0 |
+| ログ | `tests/integration/crawler/results/pytest-20261231-093916.log`・`pytest-20261231-095312.log`(再実行。`.gitignore` の対象) |
+
+| テスト | 確認したこと |
+| --- | --- |
+| `test_20_crawl.py`(CIT-20。変更) | 取り込みが 5 件 → 10 件(5 形式を追加)。5 形式は日本語でも検索できる。対象外の例は `.csv` から `.json` に差し替え。件数照合は 10 == 10 + 0 |
+| `test_60_web_indexing.py`(CIT-66。追加) | 5 形式を、正式な `Content-Type` と、`application/octet-stream` + URL の拡張子の両方で索引し、日本語で検索できる。`charset` の宣言がない CP932 の CSV が UTF-8 に変換される |
+
+未実施: 原本サイズ上限に近い Office 文書のクロール(このテストは上限が 64 KiB)、Office 製品で保存した実ファイル。

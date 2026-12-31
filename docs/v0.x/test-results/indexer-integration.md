@@ -243,3 +243,26 @@ OpenSearch と opensearch-py の更新(タスク `20261113_upgrade_opensearch`)�
 - ロックの解除に失敗したときに終了コード 11 になる経路は、`scripts/lib/it-common.sh` を `source` した関数レベルの確認(ロックの親ディレクトリを書き込み不可にして解除を失敗させた)だけで、スクリプトを通した実機の再現はしていない
 - Linux ホストは未確認のまま
 - 既知のリスク: ロックの `mkdir` が成功してから `lock_acquired` を立てるまでの間にシグナルを受けると、ロックが残る(残った場合は手動で解除する)
+
+## 11. Office 文書と CSV・TSV の本文抽出の追加(#178。2026-12-31)
+
+タスク `20261231_office_csv_extraction` で、docx・xlsx・pptx・CSV・TSV の本文抽出を Indexer に足し(`indexer-architecture-v0.14.md` 4.5)、結合テストを 7 件足した(40 件 → 47 件)。1〜10 章の結果は変えず、追記する。
+
+| 項目 | 内容 |
+| --- | --- |
+| 実施日・実施者 | 2026-12-31。Claude Code(code-implementer)。ユーザー指示のもとで実施 |
+| 実施した時点のコード | 基準コミット `41b67b0` の作業ツリー(本タスクの変更は未コミット) |
+| ホスト・環境 | macOS 15.8.3(x86_64)・Docker 20.10.13・compose v2.3.3・uv 0.13.8・pytest 9.2.0(Python 3.13.4)・OpenSearch 3.9.0(kuromoji・icu) |
+| 実行 | `scripts/run-indexer-integration-test.sh` |
+| 結果 | **47 passed in 17.50s**、終了コード 0。実行後に `loreley-it` のコンテナ・ボリューム・ロックなし |
+| 再実行 | 並行していたレビューで `apps/indexer` が直されたため、直した後のコードで再実行し、**47 passed in 20.11s**、終了コード 0 |
+| 最終確認 | レビュー指摘の修正がすべて入ったコードで実行し、**47 passed in 18.16s**、終了コード 0 |
+| ログ | `tests/integration/indexer/results/pytest-20261231-093718.log`・`pytest-20261231-095113.log`(再実行。`.gitignore` の対象) |
+
+| 追加したテスト(`test_10_registration.py`) | 確認したこと |
+| --- | --- |
+| IT-10 の 5 件(`test_registers_each_supported_format_…` の `sample.docx`・`xlsx`・`pptx`・`csv`・`tsv`) | 日本語の本文が、段落は行、セルはタブ、シート・スライドの間は空行の形で `content` に入り、日本語の語順どおりの連なりで検索に当たる |
+| IT-11(`test_broken_and_encrypted_office_files_…`) | 途中で切れた docx と暗号化した xlsx が `extract_failed` になり、同じバッチの前後の正常な文書は `indexed` |
+| 再登録(`test_a_document_that_failed_with_a_generic_mime_type_…`) | `application/octet-stream` で `extract_failed` になった docx を、同じ原本のまま正式な MIME タイプで登録すると `updated`・`indexed`・本文あり |
+
+未実施: Word・Excel・PowerPoint で保存した実ファイル(サンプルは python-docx・openpyxl・python-pptx で作成)、大きな文書の時間・メモリ(このテストは原本の上限が 64 KiB)。

@@ -63,7 +63,11 @@ def test_sends_only_the_fixed_headers_and_drops_set_cookie() -> None:
         "Host": f"127.0.0.1:{server.port}",
         "User-Agent": "Loreley-Crawler/0.1",
         "Accept": "text/html,application/xhtml+xml,text/plain,text/markdown,"
-        "application/pdf;q=0.9,*/*;q=0.1",
+        "application/pdf;q=0.9,text/csv;q=0.9,text/tab-separated-values;q=0.9,"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document;q=0.9,"
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;q=0.9,"
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation;q=0.9,"
+        "*/*;q=0.1",
         "Accept-Encoding": "gzip, deflate",
         "Connection": "close",
     }
