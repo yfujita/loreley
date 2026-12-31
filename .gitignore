@@ -29,3 +29,7 @@ deploy/compose/.env.sw?
 .claude/audit/
 agent_tasks/**/audit/
 .claude/settings.local.json
+
+# Crawler の性能ハーネス(tests/performance/)の実行で出る
+tests/performance/*/__pycache__/
+tests/performance/*/.ruff_cache/
