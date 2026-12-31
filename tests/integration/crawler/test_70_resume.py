@@ -1,4 +1,4 @@
-"""CIT-70・CIT-71: クロール中の Crawler の強制終了と、再開(`resume_if_available`)。
+"""CIT-90・CIT-91: クロール中の Crawler の強制終了と、再開(`resume_if_available`)。
 
 目的:
     クロールの途中で Crawler が `SIGKILL` で落ちても、起動し直して再開を指定すると、保存した進捗から
@@ -76,7 +76,7 @@ LISTING_SIZE = 1_000
 def test_web_crawl_killed_midway_is_resumed_without_losing_or_wrongly_deleting_documents(
     crawler_api: CrawlerApi, opensearch: OpenSearchProbe, source_id: str, web_site: WebSite
 ) -> None:
-    """【何を確認するか】(CIT-70)
+    """【何を確認するか】(CIT-90)
     Web のクロールを探索の途中で `SIGKILL` し、起動し直して再開すると、完了し、文書の欠落・重複・
     誤削除がなく、保存した状態が消えること。
 
@@ -85,7 +85,7 @@ def test_web_crawl_killed_midway_is_resumed_without_losing_or_wrongly_deleting_d
     手順:
       1. 1 回目のクロール(13 件)の後、全文書を期限切れにし、起点から `removed` へのリンクを消す。
       2. `gate` が応答を返し終えないようにして 2 回目を起動する。`gate` への要求を観測したら
-         (それより先へは進めない)、状態を確かめて Crawler を `SIGKILL` する。
+         Crawler を一時停止し、途中であることを確かめてから `SIGKILL` する。
       3. `gate` を通常の応答に戻し、Crawler を起動し、再開を指定して起動する。
 
     【期待する結果とその根拠】
@@ -126,6 +126,8 @@ def test_web_crawl_killed_midway_is_resumed_without_losing_or_wrongly_deleting_d
         poll_interval_secs=INTERRUPTION_POLL_INTERVAL_SECONDS,
         what="the crawl reaching the gate page",
     )
+    # 確かめている間に 1 要求の期限が切れて先へ進まないよう、凍結してから状態を読む。
+    pause_crawler()
     _assert_stopped_midway(opensearch, source_id, interrupted_job_id)
     assert opensearch.count_crawl_state(source_id, record_type="target", status="pending") > 0, (
         "the gate page and the pages after it must still be unexplored"
@@ -155,7 +157,7 @@ def test_file_crawl_killed_midway_is_resumed_without_losing_or_wrongly_deleting_
     opensearch: OpenSearchProbe,
     registered_source: SourceDirectory,
 ) -> None:
-    """【何を確認するか】(CIT-71)
+    """【何を確認するか】(CIT-91)
     File System のクロールを途中で `SIGKILL` し、起動し直して再開すると、完了し、文書の欠落・重複・
     誤削除がなく、保存した状態が消えること。
 

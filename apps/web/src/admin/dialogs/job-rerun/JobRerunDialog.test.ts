@@ -66,7 +66,7 @@ describe('JobRerunDialog(DLG-4)', () => {
     expect(dialog()?.textContent).toContain('job-5')
     expect(dialog()?.textContent).toContain('同じ指定で新しいジョブとして起動します')
     expect(dialog()?.textContent).toContain(
-      '最初から実行します。途中から再開するには、データソースの「クロール起動」を使ってください。',
+      '最初から実行します。中断したクロールの途中の状態は破棄されます。途中から再開するには、データソースの「クロール起動」を使ってください。',
     )
     expect(confirmCheck()).toBeNull()
     expect(dialog()?.querySelector('.confirm-dialog--warning')).toBeNull()

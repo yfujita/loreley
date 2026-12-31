@@ -140,13 +140,13 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 - `wait_for_idle`(各テストの前後のジョブの待ち)は、通常は 503 を許さず失敗にする。`LORELEY_IT_SEARCH_HEAVY=1` か `LORELEY_IT_SEARCH_MEASURE=1` のときだけ、5 MiB 級の文書を読んだ後の 429 由来の 503 を回復待ちとして許し、時間切れのメッセージに観測した 503 の回数(`unavailable_count`)を含める
 - Search の結果の記録は [docs/v0.x/test-results/search-api-integration.md](../../../docs/v0.x/test-results/search-api-integration.md)(5 MiB 級の機能テスト・実測の `[observed]`、429 の裏付けの結果を含む)
 - `--keep` で残したスタックに対して pytest を繰り返すと、テストが作るソース(`it-` で始まる。削除しない。Search のシナリオも 1 回の実行で 4 つ足す(SIT-92 の 2 つと SIT-93・SIT-97 の 1 つずつ)。合成文書は削除される)が積み上がる。`support.py` の `OpenSearchProbe` は、ソースの全件を 1 回の検索(上限 100 件)で読み、上限に達するとアサートで失敗する(AIT-30 の全行照合など)。**100 件に達する前に、`down -v` でスタックごと作り直す**
-- 窓を見逃したときのテスト(AIT-20・50・60)は、見逃したことが分かるメッセージで失敗する。待ちが上限を超えたときは、最後に観測した状態が付く
+- 窓を見逃したときのテスト(AIT-20・23・50・60)は、見逃したことが分かるメッセージで失敗する。待ちが上限を超えたときは、最後に観測した状態が付く
 - 障害系は、設計が複数の値を許す箇所の実測値を `[observed]` 付きで出力する(`-rP` でログに残る)
 - 実行結果の記録は [docs/v0.x/test-results/admin-api-integration.md](../../../docs/v0.x/test-results/admin-api-integration.md)
 
 ## シナリオ一覧
 
-各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 41 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 62 テスト(`test_80_search.py` の 17 テストと、`test_81_search_japanese.py` の 45 テスト)。合計 103 テスト。スタックに接続しない基盤の確認(`test_05_guards.py`。85 テスト。下の「基盤の確認」)があり、通常の全件は 188 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
+各テストの docstring に、【何を確認するか】【前提と手順】【期待する結果とその根拠(設計書の章)】【単体テストでは確認できず実機で確認する点】がある。EP は `admin-api-v0.1.md` の通し番号(EP-01〜14)と、`admin-api-v0.3.md` で追加した EP-15。Admin API のシナリオ(AIT)は全部で 43 テスト(AIT-11 のパラメータ 2 件、AIT-76 のパラメータ 5 件、AIT-61・AIT-93 を含む)。EP-01〜15 のすべてを、少なくとも 1 つのシナリオが実コンポーネント経由で呼ぶ。Search API のシナリオ(SIT。下の表)は 62 テスト(`test_80_search.py` の 17 テストと、`test_81_search_japanese.py` の 45 テスト)。合計 105 テスト。スタックに接続しない基盤の確認(`test_05_guards.py`。85 テスト。下の「基盤の確認」)があり、通常の全件は 190 テスト。このほかに、**環境変数で有効にしたときだけ動く** 5 MiB 級の機能テスト(13 テスト。`test_85_search_long_text.py`)と実測(6 テスト。`test_86_search_measurements.py`)がある(「5 MiB 級の機能テストと実測」)。
 
 | ID | ファイル | EP | 何を確認するか |
 | --- | --- | --- | --- |
@@ -157,7 +157,8 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・Indexer 
 | AIT-12 | `test_10_sources.py` | 2・4・5・6・8・11 | 未登録ソースへの操作: EP-04・05・06 は 404 `source_config_not_found`、EP-02・11 は 404、EP-08 は 200 `released=false` |
 | AIT-20 | `test_20_crawl.py` | 6・10・2・9・5・8・1 | クロール起動(202)→ `running` を観測。実行中: EP-02 `held_crawl`、EP-06 再送・EP-05 は 409 `lock_held`、EP-08 は 409 `lock_in_use`(ID 指定で読むロックと 409 を先に確認し、検索で読む EP-02 の最終クロールと EP-09 の実行中ジョブは反映を待って後に確認)。終了後: EP-10 `succeeded`・登録件数・削除結果、EP-02・01 の更新。実行中の 409 で再送した `force_delete=true` が走行中のジョブに適用されていないこと(EP-10 の `force_delete`・`rewrite_mode` が `false`)。OpenSearch のジョブ記録と突き合わせる |
 | AIT-21 | `test_20_crawl.py` | 6・10・1 | `force_delete=true`・`rewrite_mode=true` の中継。クロール A(4 件)→ 2 件削除 → 通常のクロール B は割合ルールで削除が止まる → `force_delete=true` のクロール C で削除される。TTL は実時間で待つ(約 55 秒) |
-| AIT-22 | `test_20_crawl.py` | 6・10 | 中断した実行の状態がないソースで `resume_if_available=true`(クロール前と、完了したクロールの後の 2 回)。202 と EP-10 の `resume_if_available=true`、EP-10 の `resume` が `mode=new`・`new_run_reason=no_saved_state`。途中で止めて再開する流れは Crawler の結合テスト(CIT-70・71)が確かめる |
+| AIT-22 | `test_20_crawl.py` | 6・10 | 中断した実行の状態がないソースで `resume_if_available=true`(クロール前と、完了したクロールの後の 2 回)。202 と EP-10 の `resume_if_available=true`、EP-10 の `resume` が `mode=new`・`new_run_reason=no_saved_state`。強制終了からの再開は Crawler の結合テスト(CIT-90・91)が確かめる |
+| AIT-23 | `test_20_crawl.py` | 6・7・10 | md 400 件のクロールを、登録が 100 件以上になったら取り消し(202 → `cancelled`)、`resume_if_available=true` で起動する。EP-10 の `resume` が `mode=resumed`・`resumed_from_job_id` は取り消したジョブ・`attempt=2`・引き継ぎの件数(登録済み 100 件以上、残りは未処理の文書、未処理の探索対象 0)で、索引は 400 件になる |
 | AIT-30 | `test_30_queries.py` | 1 | EP-01 の全行の `last_crawl`・`last_completed_at`・`document_count` を、OpenSearch 直読みの独立計算と照合(2 回・1 回・0 回クロールした 3 ソースと、`loreley-jobs` に `crawl` のジョブ記録と文書を持つ登録済みソースが 11 件以上になるまで md 1 件のソースを実際にクロールして補った状態の全ソース。`terms` 集計の既定 `size`(10)を超える数のジョブ・文書を持つ行が返ることを、独立計算側と api の応答側の両方で確認する。登録だけでクロールしないソースは `terms` のバケットを作らず検出力がないので、補いに使わない)。`source_id` 昇順 |
 | AIT-31 | `test_30_queries.py` | 9・10 | `source_id`・`status` の絞り込みと `total`、`sort=queued_at`/`-queued_at` の順序逆転、範囲外ページは `items=[]`、`window_limit=10000`、`latest_for_source` |
 | AIT-32 | `test_30_queries.py` | 12 | EP-12 の `indices`・`shards`・`nodes`・`cluster` を `_cat/*`・`_cluster/health` の直読みと照合 |
@@ -308,6 +309,7 @@ Search のシナリオは、検索インデックスのエイリアス(`loreley-
 ## テスト設計上の注意
 
 - **データの分離**: `source_id` はテストごとに作る(`it-` で始まり、半角英数字・`-` だけ。フィクスチャ `source_id`)。テストはデータ(OpenSearch 上のソース・文書・記録)を**削除しない**(削除を確認する AIT-60・AIT-61・AIT-91 と、合成文書(`it-search-`。上の安全条件)を除く)。後始末はスタックごと `down -v` で消すことに任せている。EP-15 のテスト(AIT-78)は、データは変えないが、`_flush`・`_refresh` の実行(flush・refresh の回数が増える)と、スクロールのコンテキスト(`?scroll=1m`。1 分で消える)の副作用を起こす。**開発用のスタックに向けて実行しない**
+- **取り消せる間への依存(AIT-23)**: 終了通知の送信より前に取り消す必要があるため、400 件の登録(20 件ずつ 20 バッチ)のうち、100 件に達した直後に取り消す。残りのバッチの登録より取り消しが遅い環境では、見逃したことが分かるメッセージで失敗する
 - **窓への依存(AIT-20・50・60)**: 実行中のジョブを観測・操作できるのは、ジョブがロックを持つ間だけ。Crawler は終了通知の直後に Indexer の削除結果を 1 回読み、その後ポーリング間隔ごとに読むため、ロックを持つ時間はほぼその間隔になる。そこで `compose.test.yaml` で Crawler のポーリング間隔を **10 秒**(Crawler IT は 2 秒)にして、HTTP 数回の操作(1 秒未満)が収まる窓を作っている。Indexer の削除ワーカーの走査間隔は **5 秒**(既定 2 秒、Crawler IT は 1 秒)にしている。これは、Crawler の最初の確認までに Indexer の削除が終わって窓が閉じる競合に備える保険で、実測では削除ワーカーは終了通知の受理で起床し、`crawl_started_at` から削除判定の開始まで 0.4〜1.1 秒だった(走査間隔を待たない)。5 秒にした効果は未検証で、値を変えたときは再検証が要る。クロール 1 回は約 10〜12 秒かかる。操作の前に `running`(AIT-50 は `finish_notice.send_started_at` も)を観測し、窓を見逃したときは、見逃したことが分かるメッセージで失敗する。極端に遅い環境では失敗しうる。値を変えるときは、`compose.test.yaml` のコメントと `support.py` の待ちの定数も確認する
 - **検索で読む EP の反映遅れ**: EP-01・09・11、EP-02 の最終クロール・最終完了時刻(`last_completed_at`)・文書数は、検索で読むので、書き込みの反映が遅れうる。設計(AAA-P-6)は、遅れを**最大約 1 秒と推測**している(`refresh_interval` が既定の 1 秒のはずという推測)。この IT では、少なくとも 1 回の取りこぼし(EP-03 直後の EP-01 でソースが見えない)を観測したが、**最大遅延は測っておらず、`refresh_interval` の設定値も読んでいない**(結果文書 4.4・5.3)。ID 指定で読む EP-10 のジョブ本体とロックは即時。待ちの方針: **確認する値は、読む EP ごとに待ち条件に含める**(間隔 0.3 秒・上限 10 秒でポーリングしてから確認する。アサートの値は曲げない)。AIT-20 の不安定さ(結果文書 4.6 の 4 回目の失敗)は、この条件の不足(`last_completed_at` と文書数を待ち条件に入れていなかった)だった。EP-10 の `latest_for_source`・`rerunnable`(再実行の可否)、EP-02 の `delete_job` は、テストのコメントでは検索の結果から導くとされ、これらも待ち条件に含めている
 - **OpenSearch への直接書き込みは前提作りだけ**: 次の 2 か所に限る(Search の合成文書は別。上の「合成文書の安全条件」)。判定は Admin API と実 Crawler の応答で行う。形式は crawler-architecture 3.3・5.1 と `infra/opensearch/schema/jobs.json` に合わせている。**Crawler・Indexer の内部の記録形式に依存する**(形式が変わるとテストが壊れ、変更に気づける)

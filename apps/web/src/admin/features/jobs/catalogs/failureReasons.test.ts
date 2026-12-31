@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { describeFailure } from './failureReasons'
+import { describeFailure, RESUME_ADVICE } from './failureReasons'
 
 const OFFERED = { rerunOffered: true }
 const NOT_OFFERED = { rerunOffered: false }
@@ -16,6 +16,7 @@ describe('describeFailure(jobs 2.5。失敗の見出し・詳細・次の行動)
         text: '取得元の設定とアクセスを確認してから、再実行してください。',
         link: 'source-edit',
       },
+      resumeAdvice: RESUME_ADVICE,
     })
   })
 
@@ -32,6 +33,7 @@ describe('describeFailure(jobs 2.5。失敗の見出し・詳細・次の行動)
       title: '失敗しました(brand_new_reason)',
       detail: 'x',
       advice: null,
+      resumeAdvice: null,
     })
   })
 
@@ -40,6 +42,7 @@ describe('describeFailure(jobs 2.5。失敗の見出し・詳細・次の行動)
       title: '失敗しました',
       detail: null,
       advice: null,
+      resumeAdvice: null,
     })
     expect(describeFailure('constructor', null, OFFERED).advice).toBeNull()
   })
@@ -135,5 +138,36 @@ describe('describeFailure: 「再実行」の操作が出ていないとき(reru
         '再実行',
       )
     }
+  })
+})
+
+describe('describeFailure: 途中から再開する案内(crawl-state 2.2.1)', () => {
+  it.each([
+    'enumeration_failed',
+    'indexer_unavailable',
+    'indexer_rejected',
+    'skip_limit_exceeded',
+    'conflict_unresolved',
+    'lock_lost',
+    'maintenance',
+    'finish_notice_failed',
+    'internal_error',
+    'store_unavailable',
+    'crawler_restart',
+    'lock_released',
+  ])('再開できる理由(%s): 再実行できるときだけ出す', (code) => {
+    expect(describeFailure(code, null, OFFERED).resumeAdvice).toBe(RESUME_ADVICE)
+    expect(describeFailure(code, null, NOT_OFFERED).resumeAdvice).toBeNull()
+  })
+
+  it.each([
+    'external_id_collision',
+    'enumeration_too_large',
+    'document_id_mismatch',
+    'config_invalid',
+    'brand_new_reason',
+    'constructor',
+  ])('再開できない・直すと最初からになる・未知の理由(%s): 出さない', (code) => {
+    expect(describeFailure(code, null, OFFERED).resumeAdvice).toBeNull()
   })
 })

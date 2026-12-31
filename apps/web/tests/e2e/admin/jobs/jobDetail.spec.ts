@@ -26,6 +26,9 @@ import {
 
 const heading2 = (page: Page) => page.getByRole('heading', { level: 2 })
 
+const RESUME_ADVICE =
+  '途中から再開するには、データソースの「クロール起動」で再開を指定してください。'
+
 test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
   test('実行中: 状態タグ・データソースへのリンク・自動更新の表示・「更新」「取消」。概要・登録結果(集計の途中)・削除結果(待ち)', async ({
     page,
@@ -210,6 +213,11 @@ test.describe('J2 ジョブ詳細: 状態ごとの見え方', () => {
     await expect(alert).toContainText(/^ロックを解放しました\(\d{4}-\d{2}-\d{2} \d{2}:\d{2}\)/)
     await expect(alert).toContainText(
       'ジョブは再起動されません。「再実行」でクロールを起動し直してください。',
+    )
+    await expect(alert).toContainText(RESUME_ADVICE)
+    await expect(alert.getByRole('link', { name: 'データソースの詳細を確認' })).toHaveAttribute(
+      'href',
+      '/admin/sources/demo-handbook',
     )
     await expect(page.getByTestId('j2-alert-failed')).toHaveCount(0)
     await expect(headerAction(page, '再実行')).toBeEnabled()
@@ -713,7 +721,9 @@ test.describe('J2: 失敗アラートの次の行動は、画面に出ている�
     await expect(alert).not.toContainText('再実行')
   })
 
-  test('再実行できる(最新のジョブ): 同じ理由で、再実行を案内する', async ({ page }) => {
+  test('再実行できる(最新のジョブ): 同じ理由で、再実行と途中からの再開を案内し、データソースへ移れる', async ({
+    page,
+  }) => {
     await openJob(
       page,
       'job-fail',
@@ -721,12 +731,15 @@ test.describe('J2: 失敗アラートの次の行動は、画面に出ている�
         ...jobDetails.failedRerunnable(),
         failure_reason: 'indexer_unavailable',
       }),
+      { 'GET /sources/demo-handbook': jsonResponse(sourceDetails.normal()) },
     )
 
     await expect(headerAction(page, '再実行')).toBeEnabled()
-    await expect(page.getByTestId('j2-alert-failed')).toContainText(
-      'しばらくしてから再実行してください。',
-    )
+    const alert = page.getByTestId('j2-alert-failed')
+    await expect(alert).toContainText('しばらくしてから再実行してください。')
+    await expect(alert).toContainText(RESUME_ADVICE)
+    await alert.getByRole('link', { name: 'データソースの詳細を確認' }).click()
+    await expect(page).toHaveURL(/\/admin\/sources\/demo-handbook$/)
   })
 
   for (const [name, base] of [

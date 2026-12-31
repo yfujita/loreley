@@ -386,7 +386,7 @@ docker compose up -d --build    # 起動し直す。opensearch-init が新しい
 
 ## `crawler` サービス
 
-中断したクロールは、手動起動で `resume_if_available` を指定すると途中から再開できる。状態は `loreley-crawl-state`(`opensearch-data` ボリューム内)に保存するので、コンテナを作り直しても残り、`down -v` で消える。定期起動と、再開を指定しない起動は、中断した状態を破棄する。使い方と限界は [apps/crawler](../../apps/crawler/README.md#中断したクロールの再開)。再開できる期間などの Crawler の環境変数(`LORELEY_CRAWLER_CRAWL_RESUME_MAX_AGE_SECONDS` ほか。既定は 7 日)は、`compose.yaml` では渡していないので、変えるときは上書きの compose ファイルで指定する。
+中断したクロールは、手動起動で `resume_if_available` を指定すると途中から再開できる。状態は `loreley-crawl-state`(`opensearch-data` ボリューム内)に保存するので、コンテナを作り直しても残り、`down -v` で消える。定期起動と、再開を指定しない起動は、中断した状態を破棄する。再開を指定しても、設定や起動オプションの違いなどで最初からになった起動は、中断した状態を置き換える。使い方と限界は [apps/crawler](../../apps/crawler/README.md#中断したクロールの再開)。再開できる期間などの Crawler の環境変数(`LORELEY_CRAWLER_CRAWL_RESUME_MAX_AGE_SECONDS` ほか。既定は 7 日)は、`compose.yaml` では渡していないので、変えるときは上書きの compose ファイルで指定する。
 
 - **起動順**: `opensearch` が healthy、`opensearch-init` が正常終了、`indexer` が healthy になってから起動する。`indexer` の healthy を待つのは、起動直後のクロールが失敗しないようにするため(Crawler の設計は Indexer の起動を待たなくても動く)。`restart: unless-stopped`
 - **healthcheck**: イメージの `HEALTHCHECK`(`GET /healthz`、`start-period` 180 秒)をそのまま使う。Crawler は起動時の回復(OpenSearch への読み書き)が終わるまで HTTP を開かないため、healthy まで時間がかかりうる。結合テスト用の上書き(`tests/integration/crawler/compose.test.yaml`)で `interval` と `start_period` だけを指定しても、イメージの `test` は保持された(`docker inspect` で確認)ので、`compose.yaml` に `test` は書いていない

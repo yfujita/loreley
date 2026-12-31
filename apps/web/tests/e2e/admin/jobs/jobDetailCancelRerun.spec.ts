@@ -199,7 +199,7 @@ test.describe('DLG-4 再実行(J2 の見出し)', () => {
     )
     await expect(dlg.getByRole('checkbox')).toHaveCount(0)
     await expect(dlg).toContainText(
-      '最初から実行します。途中から再開するには、データソースの「クロール起動」を使ってください。',
+      '最初から実行します。中断したクロールの途中の状態は破棄されます。途中から再開するには、データソースの「クロール起動」を使ってください。',
     )
     // 実行ボタンは、指定がなくても「同じ指定で再実行」(jobs 2.10)
     await dlg.getByRole('button', { name: '同じ指定で再実行', exact: true }).click()

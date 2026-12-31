@@ -10,6 +10,9 @@
 - `--env` は Crawler の環境変数を足す(設定を替えた比較用)。
 - シナリオごとに、compose のプロジェクト `loreley-perf` を作り直し、終了時に `down -v` する。
 - 結果は `<output-dir>/<label>-<scenario>.json`。
+- OpenSearch の CPU・GC の時間は、ジョブの終了までと、その後の状態の掃除の分(`cleanup_*`)を分ける。
+  検索の応答時間も `during_crawl` と `during_cleanup` に分ける。ヒープ・索引の件数とサイズは、掃除の
+  終わりまでを通して採る。
 
 限界: 1 台での合成データの結果で、実サイト・実ファイルサーバー・実 Indexer の値ではない。
 """
@@ -41,7 +44,8 @@ RSS_INTERVAL_SECS = 0.2
 JOB_TIMEOUT_SECS = 3 * 60 * 60
 CLEANUP_TIMEOUT_SECS = 10 * 60
 IDLE_SEARCHES = 60
-TERMINAL_STATUSES = {"succeeded", "partially_succeeded", "failed", "cancelled"}
+SUCCEEDED_STATUSES = {"succeeded", "partially_succeeded"}
+TERMINAL_STATUSES = SUCCEEDED_STATUSES | {"failed", "cancelled"}
 MIB = 1024 * 1024
 
 
@@ -57,7 +61,7 @@ class Scenario:
 SCENARIOS = {
     "web-small": Scenario("web", 10_000, 1_000),
     "web-large": Scenario("web", 100_000, 1_000),
-    "web-xlarge": Scenario("web", 300_000, 1_000),
+    "web-xlarge": Scenario("web", 300_000, 3_000),
     "fs-small": Scenario("file_system", 10_000, 1_000),
     "fs-large": Scenario("file_system", 100_000, 10_000),
 }
@@ -123,7 +127,12 @@ class CrawlerProcess:
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
-        self._wait_until_listening()
+        try:
+            self._wait_until_listening()
+        except BaseException:
+            # `__enter__` が失敗すると `__exit__` は呼ばれないので、ここで止める。
+            self.stop()
+            raise
         return self
 
     def __exit__(self, *_: object) -> None:
@@ -266,10 +275,19 @@ def run_crawl(
                 accepted = http_json("POST", f"{crawler.url}/sources/{SOURCE_ID}/crawl-jobs")
                 job, sampled_peak_rss = wait_for_job(stack, crawler, accepted["job_id"])
                 wall_secs = time.monotonic() - started
+                if job["status"] not in SUCCEEDED_STATUSES:
+                    # 失敗したクロールは状態を残すので、掃除を待っても終わらない。
+                    raise RuntimeError(
+                        f"the crawl job ended as {job['status']}: "
+                        f"failure_reason={job.get('failure_reason')}; see {crawler.log_path}"
+                    )
                 node_after = stack.node_stats()
+                num_searches_during_job = len(sampler.search_ms)
                 crawler.check_alive()
                 finish_epoch = time.time()
                 cleanup_secs = wait_for_state_cleanup(stack, finish_epoch)
+                # 掃除を待つ間の 1 秒ごとの件数の確認(refresh を含む)の分も入る。
+                node_after_cleanup = stack.node_stats()
             stack.request("POST", "/loreley-*/_flush")
             stack.request("POST", "/loreley-*/_refresh")
             indices_final = stack.store_index_stats()
@@ -307,12 +325,17 @@ def run_crawl(
                 (node_after["cpu_millis"] - node_before["cpu_millis"]) / 1000 / wall_secs, 2
             ),
             "cpu_percent_max": max(sample["cpu_percent"] for sample in sampler.node_samples),
+            "cleanup_gc_millis": node_after_cleanup["gc_millis"] - node_after["gc_millis"],
+            "cleanup_cpu_secs": round(
+                (node_after_cleanup["cpu_millis"] - node_after["cpu_millis"]) / 1000, 1
+            ),
             "indices": summarize_indices(indices_before, sampler.index_samples, indices_final),
             "sampling_errors": idle.num_errors + sampler.num_errors,
         },
         "search": {
             "idle": percentiles(idle.search_ms),
-            "during_crawl": percentiles(sampler.search_ms),
+            "during_crawl": percentiles(sampler.search_ms[:num_searches_during_job]),
+            "during_cleanup": percentiles(sampler.search_ms[num_searches_during_job:]),
         },
         "state_cleanup_secs": cleanup_secs,
     }

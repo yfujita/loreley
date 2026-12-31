@@ -19,6 +19,8 @@ const linkTarget = computed(() => {
       return { name: ROUTE_NAMES.sourceEdit, params: { sourceId: props.sourceId } }
     case 'documents':
       return { name: ROUTE_NAMES.documents, query: { source: props.sourceId } }
+    case 'source-detail':
+      return { name: ROUTE_NAMES.sourceDetail, params: { sourceId: props.sourceId } }
     default:
       return null
   }

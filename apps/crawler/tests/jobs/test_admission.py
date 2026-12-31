@@ -122,7 +122,7 @@ def test_the_manual_crawl_defaults_both_flags_to_false() -> None:
     assert (result.job.force_delete, result.job.rewrite_mode) == (False, False)
 
 
-def test_a_scheduled_crawl_always_has_both_flags_false() -> None:  # テスト観点 #23
+def test_a_scheduled_crawl_never_sets_the_manual_options() -> None:  # テスト観点 #23
     env = make_env()
     env.seed_source()
 
@@ -136,6 +136,7 @@ def test_a_scheduled_crawl_always_has_both_flags_false() -> None:  # テスト�
         False,
         False,
     )
+    assert body["resume_if_available"] is False
 
 
 def test_a_source_delete_is_a_manual_job_without_the_crawl_flags() -> None:

@@ -162,12 +162,12 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 | ID | ファイル | テスト関数 | 何を確認するか |
 | --- | --- | --- | --- |
-| CIT-70 | `test_70_resume.py` | `test_web_crawl_killed_midway_is_resumed_without_losing_or_wrongly_deleting_documents` | Web。応答を返し終えないページで止まっている間に落とす。起動後のジョブは `failed`(`crawler_restart`)で削除なし。再開は `mode=resumed` で完了し、期限切れにした文書は欠落・重複・誤削除がなく、ソースから消した 1 件だけが削除される。中断前に登録したページは要求し直さない。状態は消える |
-| CIT-71 | `test_70_resume.py` | `test_file_crawl_killed_midway_is_resumed_without_losing_or_wrongly_deleting_documents` | File System(300 ファイル)。状態に登録済みができたら一時停止し、途中であることを確かめて落とす。確認する内容は CIT-70 と同じ(要求の確認を除く) |
+| CIT-90 | `test_70_resume.py` | `test_web_crawl_killed_midway_is_resumed_without_losing_or_wrongly_deleting_documents` | Web。応答を返し終えないページで止まっている間に一時停止し、途中であることを確かめて落とす。起動後のジョブは `failed`(`crawler_restart`)で削除なし。再開は `mode=resumed` で完了し、期限切れにした文書は欠落・重複・誤削除がなく、ソースから消した 1 件だけが削除される。中断前に登録したページは要求し直さない。状態は消える |
+| CIT-91 | `test_70_resume.py` | `test_file_crawl_killed_midway_is_resumed_without_losing_or_wrongly_deleting_documents` | File System(300 ファイル)。状態に登録済みができたら一時停止し、途中であることを確かめて落とす。確認する内容は CIT-90 と同じ(要求の確認を除く) |
 
 - 対象のコンテナは、compose のプロジェクト `loreley-it` の `crawler` サービスだけ(ラベルで絞る。`crawler_container.py`)。テストが途中で失敗しても、フィクスチャ `restorable_crawler` が一時停止を解除して起動し直す
 - `compose.test.yaml` の `LORELEY_CRAWLER_CHUNK_SIZE=5` は、少ない文書でも探索の途中で登録が進むようにするためのもので、全テストに効く
-- CIT-71 は、止める前にクロールが終わると失敗する(途中であることを確かめてから落とすため、見逃したまま成功はしない)
+- CIT-91 は、止める前にクロールが終わると失敗する(途中であることを確かめてから落とすため、見逃したまま成功はしない)
 
 ## Web Connector のテスト
 

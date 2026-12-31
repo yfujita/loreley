@@ -163,7 +163,7 @@ defineExpose({ open })
       </dd>
     </dl>
     <p class="job-rerun__from-start text-caption-sm text-on-surface-variant">
-      最初から実行します。途中から再開するには、データソースの「クロール起動」を使ってください。
+      最初から実行します。中断したクロールの途中の状態は破棄されます。途中から再開するには、データソースの「クロール起動」を使ってください。
     </p>
 
     <ConsequenceBox

@@ -26,6 +26,8 @@
 | `crawl/exploration.py` | 新規 | 探索のループ、手元の列、保存待ち、`find_visited`(同 4章) |
 | `crawl/resume.py` | 新規 | 再開の判定(純関数)と、新規・再開の開始(同 5章) |
 | `crawl/state_cleanup.py` | 新規 | `CrawlStateCleaner`(同 8章) |
+| `crawl/run_record.py` | 新規 | `RunRecord`(1 つのジョブが進める実行の記録の読み書き)と、状態ストアの操作を丸ごと再試行する `call_store`(同 4.3・5.4・5.5・6章) |
+| `infrastructure/opensearch/crawl_state_records.py` | 新規 | 記録の ID と、`crawl_state` の型との相互の変換。I/O を持たない(スキーマの 3章・4章) |
 | `tests/fakes/crawl_state_store.py` | 新規 | `MemoryCrawlStateStore`。同じ契約テストを通す |
 
 ---
@@ -50,6 +52,8 @@
 | `indexer_calls.py` | `report_last_seen` が `not_found` の ID を返す |
 | `finish_notice.py` | 変えない。ID の一覧は、呼び出し側がストアから読んで渡す |
 | `dependencies.py`・`settings.py` | `CrawlStateStore` と、crawl-state の 10章の設定を足す |
+| `skip_counter.py` | 再開でやり直した分の失敗を、連続に数えずに別に数える。上限の件数になるたびに、データソースの確認が要ると示す(crawl-state の 5.6) |
+| `failure.py` | `CrawlFailure` に `unresumable_reason`(実行の記録に残す、再開できない理由。同 2.2.1)を足す |
 
 ## 4.6 `source_delete` への追記
 
@@ -58,7 +62,7 @@
 ## 4.7 `documents` への追記
 
 - `DocumentEnumeration`(ストリームの包み)をなくす。残すのは、状態を持たない 2 つの関数: `DocumentRef` に識別子の規則を適用して `EnumeratedDocument` か `InvalidExternalId` にする `admit_document`、Connector が返した値の形を検査する `check_exploration_item`。
-- 重複・衝突・文書数の上限の判定は `crawl/exploration.py` に移る。`EnumerationTooLargeError` は `crawl` に移す。
+- 重複・衝突・文書数の上限の判定は `crawl/exploration.py` に移る。`EnumerationTooLargeError`(と `documents/errors.py`)はなくし、上限の超過は `crawl/exploration.py` が `CrawlFailure`(`enumeration_too_large`。`unresumable_reason` つき)を送出する。
 - `documents` は `crawl_state` に依存しない。型の変換は `crawl` が行う。
 
 ## 4.8 `infrastructure/opensearch` への追記
