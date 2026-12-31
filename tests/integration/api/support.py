@@ -83,6 +83,8 @@ EXPECTED_INDEX_NAMES = frozenset(
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 DOCUMENTS_DIR = Path(os.environ.get("CRAWLER_DOCUMENTS_DIR") or Path(__file__).parent / "data")
 CONTAINER_DOCUMENTS_ROOT = "/data/documents"
+# テストが検索対象のディレクトリへコピーする固定のファイル(samples/README.md)。
+SAMPLES_DIR = Path(__file__).parent / "samples"
 
 # --- 待ち(間隔と上限を明示する。上限を超えたら、最後の状態つきで失敗させる) ---
 # ジョブの完了。compose.test.yaml のポーリング上限(120 秒)より短くし、Crawler の失敗でジョブが

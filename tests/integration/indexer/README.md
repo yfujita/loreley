@@ -132,8 +132,9 @@ Crawler の結合テスト(`scripts/run-crawler-integration-test.sh`)・api の�
 | --- | --- | --- | --- |
 | IT-01 | `test_01_startup.py` | `/healthz` が 200(起動時の整理を終えている)。`loreley-deletions` を読める。検索インデックスがエイリアス `loreley-documents` 経由で見え、`dynamic: strict` で主要項目が定義されている。`loreley-deletions` は `dynamic: strict` で `record_type` などが keyword、`loreley-jobs` は存在し `dynamic: false` | api 1 章、arch 9.8・12 章、search-index 4.1・5.2、loreley-deletions 7 章 |
 | IT-02 | `test_02_document_id.py` | テスト側の `document_id` の独立実装(SHA-256(`source_id` + NUL + `external_id`))が、api 4.3 の応答例、README 6 章の正規化規則、Indexer が実際に返す値と一致する(NFC・`\` → `/` を単独と複合で、先頭 `/` と大文字小文字は区別される)。以降のテストの土台 | api 3.3・4.3、`apps/indexer/README.md` 6 章 |
-| IT-10 | `test_10_registration.py` | txt・Markdown・HTML・PDF を登録すると `ok` / `created`。抽出した `content`、`content_hash`、`text_hash`、`index_status=indexed`、`summary_status=disabled`、`last_seen_at` が保存され、本文の語句で `_search` に当たる。HTML のタグ・script は本文に残らない。日時は UTC・ミリ秒に正規化されて date 型に受理される | api 3.6・4.3、arch 4.2・5 章、search-index 4.1 |
-| IT-11 | `test_10_registration.py` | 壊れた PDF は失敗ではなく `ok` + `extract_failed: true` で登録され、`index_status=extract_failed`。`content`・`text_hash`・要約は持たない | arch K30 |
+| IT-10 | `test_10_registration.py` | txt・Markdown・HTML・PDF・docx・xlsx・pptx・CSV・TSV を登録すると `ok` / `created`(Office 文書と CSV・TSV は日本語の本文が行・タブの形で入り、検索に当たる)。抽出した `content`、`content_hash`、`text_hash`、`index_status=indexed`、`summary_status=disabled`、`last_seen_at` が保存され、本文の語句で `_search` に当たる。HTML のタグ・script は本文に残らない。日時は UTC・ミリ秒に正規化されて date 型に受理される | api 3.6・4.3、arch 4.2・5 章(5 形式は `indexer-architecture-v0.14.md` 4.5)、search-index 4.1 |
+| IT-11 | `test_10_registration.py` | 壊れた PDF は失敗ではなく `ok` + `extract_failed: true` で登録され、`index_status=extract_failed`。`content`・`text_hash`・要約は持たない。壊れた docx・暗号化した xlsx も同様で、同じバッチの正常な docx・pptx は本文つきで登録される | arch K30、v0.14 4.5.8 |
+| - | `test_10_registration.py` | `application/octet-stream` で `extract_failed` になった docx を、次のクロールで同じ原本のまま正式な MIME タイプで登録すると `updated` になり、本文が入る | arch v0.14 4.3 への追記 |
 | IT-12 | `test_10_registration.py` | 同じ内容の再登録は `unchanged` で、全文書き込みをしない(`_seq_no`・`indexed_at` が不変)。`last-seen` を省略した新しいクロールでは `last_seen_at` だけが補われる | arch K27・5 章 |
 | IT-13 | `test_10_registration.py` | 本文が変わった再登録は `updated`。`content`・`text_hash`・`content_hash` が更新され、`last_seen_at` はより新しい値を持つ文書では古い値に戻らない(max 比較) | arch K27・5 章 |
 | IT-14 | `test_10_registration.py` | `MAX_RAW_BYTES`(テスト用に 64 KiB)を超える原本は、文書単位の `failed` / `oversize` で索引されない。同じバッチの他の文書は成功する。すでに索引にある文書は、のちに上限超過で再送されても書き換わらない。終了通知の `oversize_document_ids` に含めると `E_missing` に数えられる(件数照合は IT-30) | api 4.9、arch K65 |
@@ -184,7 +185,7 @@ arch U-31(実機確認が必要な点)のうち、このテストで確認した
 
 ## サンプル文書を追加する
 
-登録に使う固定の原本は `samples/` にある。形式ごとの期待する抽出結果と、PDF の生成方法は [samples/README.md](samples/README.md) を参照。サンプルを追加するときは、そこに期待する抽出結果の要点を書き、検索に使える一意の語を入れる。日本語の PDF は抽出品質が未検証のため使っていない。
+登録に使う固定の原本は `samples/` にある。形式ごとの期待する抽出結果と、PDF の生成方法は [samples/README.md](samples/README.md) を参照。サンプルを追加するときは、そこに期待する抽出結果の要点を書き、検索に使える一意の語を入れる。日本語の PDF は抽出品質が未検証のため使っていない(日本語は Office 文書と CSV・TSV で確認する)。
 
 ## ファイル構成
 

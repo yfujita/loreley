@@ -134,3 +134,19 @@
 - ヒープが大きい環境、OpenSearch が別ホストの環境での挙動。HEAVY・MEASURE を有効にした Linux ホストでの実行(通常範囲は Linux の CI で成功済み)。
 - `limit=100` の全件が 5 MiB 級(100 件)の実測。`type=plain` + `max_analyzer_offset` を実際の API の設定に組み込んだときの api 経由の挙動。
 - `total_opened` の増分の揺れの原因。urllib3「Connection pool is full」の実発生数。設計書の 1,506 を出したコーパス。
+
+## 10. Office 文書の日本語の検索(SIT-97。#178。2026-12-31)
+
+タスク `20261231_office_csv_extraction` で、実パイプラインの docx を Search API で検索・取得するシナリオを 1 件足した。**追加した 1 件だけを実行した**(Search API は変更していない。全件は PR の CI で実行する)。1〜9 章の結果は変えず、追記する。
+
+| 項目 | 内容 |
+| --- | --- |
+| 実施日・実施者 | 2026-12-31。Claude Code(code-implementer)。ユーザー指示のもとで実施 |
+| 実施した時点のコード | 基準コミット `41b67b0` の作業ツリー(本タスクの変更は未コミット) |
+| ホスト・環境 | macOS 15.8.3(x86_64)・Docker 20.10.13・compose v2.3.3・uv 0.13.8・pytest 9.2.0(Python 3.13.4)・OpenSearch 3.9.0(kuromoji・icu) |
+| 実行 | `scripts/run-api-integration-test.sh -k office_document` |
+| 結果 | **1 passed, 304 deselected in 13.51s**、終了コード 0。実行後に `loreley-it` のコンテナ・ボリューム・ロック・`data/` なし |
+| 最終確認 | Indexer の修正がすべて入ったコードで実行し、**1 passed, 304 deselected in 13.17s**、終了コード 0 |
+| ログ | `tests/integration/api/results/pytest-20261231-094906.log`(`.gitignore` の対象) |
+
+確認したこと: 実 Crawler・実 Indexer で索引した docx が、本文の日本語で SEP-01 に当たり(`index_status=indexed`、`digest` に本文の語)、SEP-02 の `content` が段落は行・表のセルはタブ区切りになる。

@@ -68,6 +68,13 @@ SAMPLE_MIME_TYPES = {
     "sample.html": "text/html",
     "sample.pdf": "application/pdf",
     "corrupt.pdf": "application/pdf",
+    "sample.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "sample.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "sample.pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "sample.csv": "text/csv",
+    "sample.tsv": "text/tab-separated-values",
+    "corrupt.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "encrypted.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 
 

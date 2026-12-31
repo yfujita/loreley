@@ -30,7 +30,7 @@
     - 日本語の全文検索の差分: search-api-v0.3.md 3.2・3.3a、search-api-architecture-v0.3.md 4 章・5 章・13 章
       (日本語の確認ケースは test_81_search_japanese.py)
 
-扱うシナリオ: SIT-80〜SIT-96(各テストの docstring)
+扱うシナリオ: SIT-80〜SIT-97(各テストの docstring)
 """
 
 import re
@@ -46,6 +46,7 @@ from support import (
     ADMIN_API_URL,
     READ_LAG_POLL_INTERVAL_SECONDS,
     READ_LAG_TIMEOUT_SECONDS,
+    SAMPLES_DIR,
     SEARCH_API_PREFIX,
     SEARCH_INDEX,
     AdminApi,
@@ -1339,6 +1340,52 @@ def test_a_document_indexed_by_the_real_pipeline_is_searchable_with_an_nfc_title
         "SIT-93 SAPI-U-13 file name on the host is NFD / indexed title is NFC",
         (nfd_name in [p.name for p in directory.host_path.iterdir()], stored["title"] == nfc_name),
     )
+
+
+def test_japanese_text_in_an_office_document_is_searchable_and_fetchable(
+    api: AdminApi,
+    search_api: SearchApi,
+    opensearch: OpenSearchProbe,
+    registered_source: SourceDirectory,
+) -> None:
+    """【何を確認するか】(SIT-97)
+    実 Crawler・実 Indexer で登録した docx の日本語の本文が、Search API で検索でき、取得できること。
+
+    【前提と手順】
+    前提: 登録済みのソースに `samples/sample.docx` を置く。
+    手順: クロール(EP-06)→ 完了を待つ。`source_ids` で絞って、本文の日本語で SEP-01、SEP-02 で全文を取る。
+
+    【期待する結果とその根拠】
+    - SEP-01 で 1 件当たり、`index_status=indexed`、`digest` が本文の語を含む。
+    - SEP-02 の `content` が、段落を行、表のセルをタブで区切った本文(indexer-architecture-v0.14 4.5.2・
+      4.5.3)。
+
+    【単体テストでは確認できず実機で確認する点】
+    ファイルの取得から Indexer の抽出・索引を経て、Search API の検索に当たるまでがつながること。
+    """
+    directory = registered_source
+    directory.write("travel.docx", (SAMPLES_DIR / "sample.docx").read_bytes())
+    run_crawl(api, opensearch, directory.source_id)
+
+    body = poll_until(
+        lambda: search_body(search_api, q="出張旅費の精算", source_ids=[directory.source_id]),
+        lambda result: result["total"] == 1,
+        timeout_secs=READ_LAG_TIMEOUT_SECONDS,
+        poll_interval_secs=READ_LAG_POLL_INTERVAL_SECONDS,
+        what="SEP-01 finding the crawled docx by a Japanese phrase of its body",
+    )
+
+    (item,) = body["items"]
+    assert item["document_id"] == directory.document_id_of("travel.docx"), item
+    assert (item["title"], item["index_status"]) == ("travel.docx", "indexed"), item
+    assert "出張旅費" in "".join(item["digest"]), item["digest"]
+    fetched = expect_json(search_api.fetch_document(item["document_id"]), 200)
+    assert fetched["content"] == (
+        "出張旅費の規程\n"
+        "出張旅費の精算は翌月末までに申請してください。docxmarkerzeta\n"
+        "項目\t担当\n"
+        "承認者\t経理部長"
+    ), fetched["content"]
 
 
 # --- 設計が値を定めていない箇所の観察 ---

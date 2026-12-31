@@ -1,4 +1,4 @@
-"""CIT-60〜CIT-65: Web Connector の主要フローと、文書の同一性・内容(connector-web 13.4)。
+"""CIT-60〜CIT-66: Web Connector の主要フローと、文書の同一性・内容(connector-web 13.4)。
 
 目的:
     実 Indexer・実 OpenSearch と、テスト用の HTTP サーバ(`web-site/server.py`)で、Web のソースの
@@ -7,10 +7,11 @@
 参照する設計書の章:
     - connector-web-v0.4.md 5章(URL の正規化と同一性)、6章(列挙)、9章(メタデータと原本)、
       13.4(結合テストのケース 1〜4・12・13・15)
+    - connector-web-v0.9.md 9.4(Office 文書と CSV・TSV の `Content-Type`、拡張子による補正)
     - indexer-api-v0.11.md 4.3(変更なしの判定。`source_updated_at` は任意)
 
 扱うシナリオ: CIT-60(登録と検索)、CIT-61(変更なし・`Last-Modified` なし)、CIT-62(更新と削除)、
-CIT-63(セッション ID)、CIT-64(URL の表記違い)、CIT-65(文字コード)
+CIT-63(セッション ID)、CIT-64(URL の表記違い)、CIT-65(文字コード)、CIT-66(Office 文書と CSV・TSV)
 """
 
 from support import (
@@ -36,6 +37,16 @@ from web_support import (
 )
 
 LAST_MODIFIED_INSTANT = parse_instant("2026-01-05T03:04:05+00:00")
+
+_OOXML = "application/vnd.openxmlformats-officedocument."
+# (サンプル, 正式な MIME タイプ, 本文にだけある日本語)
+OFFICE_AND_DELIMITED_CASES = (
+    ("sample.docx", f"{_OOXML}wordprocessingml.document", "出張旅費の精算"),
+    ("sample.xlsx", f"{_OOXML}spreadsheetml.sheet", "在宅勤務の申請"),
+    ("sample.pptx", f"{_OOXML}presentationml.presentation", "情報セキュリティの基本"),
+    ("sample.csv", "text/csv", "第一会議室の棚"),
+    ("sample.tsv", "text/tab-separated-values", "内線番号は総務部"),
+)
 
 
 def test_web_documents_of_each_type_are_indexed_and_searchable(
@@ -110,6 +121,61 @@ def test_web_documents_of_each_type_are_indexed_and_searchable(
         assert parse_instant(document["source_updated_at"]) == LAST_MODIFIED_INSTANT, document
         hits = opensearch.search_content(source_id, marker)
         assert [hit["_id"] for hit in hits] == [compute_document_id(source_id, url)], marker
+
+
+def test_web_office_and_delimited_documents_are_indexed_by_content_type_or_extension(
+    crawler_api: CrawlerApi, opensearch: OpenSearchProbe, web_site: WebSite, source_id: str
+) -> None:
+    """【何を確認するか】(CIT-66)
+    docx・xlsx・pptx・CSV・TSV が、正式な `Content-Type` でも、`application/octet-stream` と URL の
+    拡張子でも索引され、日本語で検索できること。CP932 の CSV が文字化けせずに本文になること。
+
+    【前提と手順】
+    起点の HTML が、5 形式を正式な `Content-Type` で返す URL(`official/`)、同じ原本を
+    `application/octet-stream` で返す URL(`generic/`)、CP932 の CSV(`charset` の宣言なし)に
+    リンクする。登録してクロールする。
+
+    【期待する結果とその根拠】
+    `succeeded` で 12 件(起点を含む)が作られ、警告はない。`mime_type` はどちらの URL でも正式な値
+    (connector-web 9.4)、`title` は URL の最後のセグメント、`index_status=indexed`。日本語の連なりは、
+    `official/` と `generic/` の 2 件に命中する。CP932 の CSV は UTF-8 に変換され(9.5)、タブ区切りの
+    本文になる。
+
+    【fake では確認できず実機で確認する点】
+    バイナリの原本が、Crawler の取得からバッチ登録までで壊れずに、実 Indexer で抽出できること。
+    """
+    pages: list[str] = []
+    for file_name, mime_type, _ in OFFICE_AND_DELIMITED_CASES:
+        body = (SAMPLES_DIR / file_name).read_bytes()
+        for directory, content_type in (
+            ("official", mime_type),
+            ("generic", "application/octet-stream"),
+        ):
+            name = f"{directory}/{file_name}"
+            web_site.define(name, respond(body=body, content_type=content_type))
+            pages.append(name)
+    cp932_csv = "品名,取引先\r\n複合機の保守,㈱山田商事\r\n".encode("cp932")
+    web_site.define("cp932.csv", respond(body=cp932_csv, content_type="text/csv"))
+    web_site.define("index.html", html_page(*pages, "cp932.csv"))
+    register_web_source(crawler_api, source_id, [web_site.url("index.html")])
+
+    job = run_crawl(crawler_api, opensearch, source_id)
+
+    assert job["registration"]["created_count"] == 12, job["registration"]
+    assert not job.get("warnings"), f"no warning is expected: {job.get('warnings')}"
+    documents = indexed_documents(opensearch, source_id)
+    for file_name, mime_type, phrase in OFFICE_AND_DELIMITED_CASES:
+        urls = [web_site.url(f"{directory}/{file_name}") for directory in ("generic", "official")]
+        for url in urls:
+            document = documents[url]
+            assert (document["mime_type"], document["title"], document["index_status"]) == (
+                mime_type,
+                file_name,
+                "indexed",
+            ), document
+        assert search_phrase(opensearch, source_id, phrase) == urls, phrase
+    converted = documents[web_site.url("cp932.csv")]
+    assert converted["content"] == "品名\t取引先\n複合機の保守\t㈱山田商事", converted
 
 
 def test_recrawl_without_changes_is_unchanged_with_and_without_last_modified(

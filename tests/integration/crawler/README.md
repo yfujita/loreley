@@ -138,7 +138,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 | CIT-10 | `test_10_source_registration.py` | `test_the_registration_id_changes_only_when_the_source_is_registered_anew` | `registration_id` は同内容の再送・更新で変わらず、削除して同じ ID で登録し直すと変わる | 認証・認可の設計書 3.3 |
 | CIT-10 | `test_10_source_registration.py` | `test_register_source_rejects_an_unknown_connector_config_item` | 未知の `connector_config` 項目は 400 `config_invalid`、保存されない | api 3.3、FS 2 章 |
 | CIT-10 | `test_10_source_registration.py` | `test_start_crawl_of_an_unregistered_source_is_rejected_with_404` | 設定のないソースのクロール起動は 404 `source_config_not_found`、ジョブ記録・ロックは作られない | api 4.1 |
-| CIT-20 | `test_20_crawl.py` | `test_crawl_indexes_the_documents_and_the_counts_reconcile` | txt/md/html/pdf + サブディレクトリの 5 件が索引され、`.csv`・隠しファイルは索引されない。`document_id` が独立実装と一致。`enumerated_count == n_seen + e_missing`(5 == 5 + 0)で `validation_failed` にならない | arch 4.5・7.5〜7.7、FS、Indexer arch 9.6 |
+| CIT-20 | `test_20_crawl.py` | `test_crawl_indexes_the_documents_and_the_counts_reconcile` | txt/md/html/pdf/docx/xlsx/pptx/csv/tsv + サブディレクトリの 10 件が索引され、`.json`・隠しファイルは索引されない。Office 文書と CSV・TSV は日本語で検索できる。`document_id` が独立実装と一致。`enumerated_count == n_seen + e_missing`(10 == 10 + 0)で `validation_failed` にならない | arch 4.5・7.5〜7.7、FS(拡張子は `-v0.7.md`)、Indexer arch 9.6 |
 | CIT-21 | `test_20_crawl.py` | `test_crawl_records_an_oversize_document_and_the_counts_still_reconcile` | Crawler 側の原本サイズ超過(70,000 バイト)が `oversize` 記録になり、`oversize_document_ids` に載って、索引されない。ジョブは `succeeded`、件数照合は 2 == 1 + 1 | arch 6.5・7.5 |
 | CIT-22 | `test_20_crawl.py` | `test_lock_exists_while_the_crawl_runs_and_is_released_afterwards` | 実行中に `lock-{source_id}` が実在し(`owner=crawler-1`、`job_id`、未来の `lease_expires_at`)、終了後に消える | arch 5.1・4.5 |
 | CIT-23 | `test_20_crawl.py` | `test_oversize_record_is_purged_when_the_file_is_removed` | (当初案にない追加)サイズ超過のファイルを消して再クロールすると、その `oversize` 記録が整理される | arch 6.4 の (b) |
@@ -158,11 +158,12 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 
 ## Web Connector のテスト
 
-設計書は `connector-web-v0.4.md`(以下 web。ページのスキップは `connector-web-v0.8.md` 6.9・8.2・13.4)。「ケース」は web 13.4 の番号(14a〜14d は、v0.4 のケース 14 を置き換えた `connector-web-v0.6.md` 13.4 の番号)。29 テスト(パラメータ違いを 1 件ずつ数える)で、ケース 19(FileSystem の回帰)は上の 18 テスト。
+設計書は `connector-web-v0.4.md`(以下 web。ページのスキップは `connector-web-v0.8.md` 6.9・8.2・13.4)。「ケース」は web 13.4 の番号(14a〜14d は、v0.4 のケース 14 を置き換えた `connector-web-v0.6.md` 13.4 の番号)。30 テスト(パラメータ違いを 1 件ずつ数える)で、ケース 19(FileSystem の回帰)は上の 18 テスト。
 
 | ID | ケース | ファイル・テスト関数 | 何を確認するか |
 | --- | --- | --- | --- |
 | CIT-60 | 1 | `test_60_web_indexing.py::test_web_documents_of_each_type_are_indexed_and_searchable` | HTML・テキスト・Markdown・PDF が索引され、検索できる。`external_id`・`url`・`title`・`source_updated_at` |
+| CIT-66 | - | 同 `::test_web_office_and_delimited_documents_are_indexed_by_content_type_or_extension` | docx・xlsx・pptx・CSV・TSV を、正式な `Content-Type` と、`application/octet-stream` + 拡張子の両方で索引し、日本語で検索できる。CP932 の CSV は UTF-8 に変換される |
 | CIT-61 | 2・3 | 同 `::test_recrawl_without_changes_is_unchanged_with_and_without_last_modified` | 再クロールで重複せず `unchanged`。`Last-Modified` のないページは `source_updated_at` の項目がないまま `unchanged`。Search API が null で返すことは api の結合テスト(`test_80_search.py`) |
 | CIT-62 | 4 | 同 `::test_updated_pages_are_updated_and_disappeared_pages_are_deleted_after_the_ttl` | 更新は `updated`。404 になったページ・リンクされなくなったページは、期限の後に削除 |
 | CIT-63 | 12 | 同 `::test_session_ids_in_every_link_are_removed_and_the_recrawl_does_not_duplicate` | 全リンクのセッション ID を除いて列挙し、`external_id` と要求に入らず、再クロールで増えない |
@@ -190,7 +191,7 @@ Indexer の結合テスト(`scripts/run-indexer-integration-test.sh`)・api の�
 ### テスト用の HTTP サーバと元データ
 
 - `web-site/server.py`(Python の標準ライブラリだけ。基盤イメージは Crawler と同じ)。`compose.test.yaml` の `web-site` サービス
-- **サイトの中身は固定のファイルを持たない**。各テストが `PUT /_control/pages` でページと応答(状態コード・ヘッダ・本文・遅延・途中の切断・終わらないヘッダ・セッション ID の置き換え)を定義する。元データはテストのコードにある(`web_support.py` の `html_page`・`text_page`・`respond`・`redirect`)。PDF だけは `samples/sample.pdf`
+- **サイトの中身は固定のファイルを持たない**。各テストが `PUT /_control/pages` でページと応答(状態コード・ヘッダ・本文・遅延・途中の切断・終わらないヘッダ・セッション ID の置き換え)を定義する。元データはテストのコードにある(`web_support.py` の `html_page`・`text_page`・`respond`・`redirect`)。PDF・Office 文書・CSV・TSV は `samples/` のファイル
 - 1 つのページに複数の応答を定義すると、要求のたびに順に返し、最後を繰り返す(「1 回目だけ 503」など)
 - ページは `http://web-site/<source_id>/` の下に置く。`other-site`(範囲外のホスト)と `robots-site`(robots.txt を定義するホスト)は同じサーバの別名。robots.txt はホストの単位なので、使うテストが毎回定義する
 - サーバは受けた要求を記録する(`GET /_control/requests?contains=<語>`)。「要求していない」ことはこの記録で確かめる
@@ -249,7 +250,7 @@ docker compose -p loreley-it -f deploy/compose/compose.yaml -f tests/integration
 
 1. `samples/` にファイルを置く。権限は 0644(ディレクトリは 0755)。検索に使える一意の語を本文に入れる
 2. `samples/README.md` の表に、取り込まれるか・理由・検索用の語を書く
-3. 取り込まれるファイルなら、`test_20_crawl.py` の `INDEXED_SAMPLES` と `MARKERS`、および件数の期待値(`enumerated_count`・`created_count` の 5、`(5, 5, 0)`)を更新する。取り込まれないファイルなら `IGNORED_SAMPLES`・`IGNORED_MARKERS` に足す
+3. 取り込まれるファイルなら、`test_20_crawl.py` の `INDEXED_SAMPLES` と `MARKERS`、および件数の期待値(`enumerated_count`・`created_count` の 10、`(10, 10, 0)`)を更新する。取り込まれないファイルなら `IGNORED_SAMPLES`・`IGNORED_MARKERS` に足す
 4. 大きなファイル(サイズ超過など)は、容量を避けて置かず、テストが実行時に生成する(`support.py` の `OVERSIZE_RAW_BYTES`)
 
 日本語の PDF は抽出品質が未検証のため使っていない。

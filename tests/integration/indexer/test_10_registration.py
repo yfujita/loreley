@@ -2,13 +2,15 @@
 
 目的:
     Crawler 役として文書を登録し、Indexer が実 OpenSearch に書いた内容を直接読んで確かめる。
-    形式別の抽出(txt・Markdown・HTML・PDF)、抽出失敗、再登録(`unchanged`・`updated`)、原本サイズ
+    形式別の抽出(txt・Markdown・HTML・PDF・docx・xlsx・pptx・CSV・TSV)、抽出失敗、再登録(`unchanged`・`updated`)、原本サイズ
     超過、ロック不所有を扱う。fake の単体テストでは確認できない、実マッピング(`dynamic: strict`、
     date 型)・実際の `_seq_no`・実際の検索(`_search`)との組み合わせを実機で確認する。
 
 参照する設計書の章:
     - indexer-api-v0.10.md 3.2(受理条件・ロック所有確認・部分結果)、3.6(日時の正規化)、
       4.2(`last-seen`)、4.3(バッチ登録の手順 (a)(b)(c)・応答)、4.9(原本サイズ超過)
+    - indexer-architecture-v0.14.md 4.3 への追記(再登録)、4.5(Office 文書と CSV・TSV の抽出)、
+      16.2 への追記
     - indexer-architecture-v0.11.md 4.2(抽出・正規化)、4.3(全件処理の手順)、5 章(書き込み種別)、
       K27(変更なしは PUT しない・`last_seen_at` を補う Update)、K30(抽出失敗)、K65(サイズ超過)
     - search-index-v0.10.md 4.1(マッピング)
@@ -101,12 +103,75 @@ FORMAT_CASES = [
         "2026-11-08T12:00:00.000Z",
         "2026-11-08T12:00:00.000Z",
     ),
+    FormatCase(
+        "sample.docx",
+        "docxmarkerzeta",
+        "出張旅費の精算",
+        "2026-11-08T12:00:00Z",
+        "2026-11-08T12:00:00.000Z",
+    ),
+    FormatCase(
+        "sample.xlsx",
+        "xlsxmarkereta",
+        "在宅勤務の申請",
+        "2026-11-08T12:00:00Z",
+        "2026-11-08T12:00:00.000Z",
+    ),
+    FormatCase(
+        "sample.pptx",
+        "pptxmarkertheta",
+        "情報セキュリティの基本",
+        "2026-11-08T12:00:00Z",
+        "2026-11-08T12:00:00.000Z",
+    ),
+    FormatCase(
+        "sample.csv",
+        "csvmarkeriota",
+        "第一会議室の棚",
+        "2026-11-08T12:00:00Z",
+        "2026-11-08T12:00:00.000Z",
+    ),
+    FormatCase(
+        "sample.tsv",
+        "tsvmarkerkappa",
+        "内線番号は総務部",
+        "2026-11-08T12:00:00Z",
+        "2026-11-08T12:00:00.000Z",
+    ),
 ]
+
+# Office 文書と CSV・TSV の期待する本文(arch 4.5.2〜4.5.6)。行は改行、セルはタブで区切り、
+# シート・スライドの間は空行 1 つ。
+EXPECTED_TABULAR_CONTENTS = {
+    "sample.docx": (
+        "出張旅費の規程\n"
+        "出張旅費の精算は翌月末までに申請してください。docxmarkerzeta\n"
+        "項目\t担当\n"
+        "承認者\t経理部長"
+    ),
+    "sample.xlsx": (
+        "勤務表\n氏名\t勤務時間\n山田太郎\t8\n\n申請期限\n在宅勤務の申請は前日まで\txlsxmarkereta"
+    ),
+    "sample.pptx": (
+        "新入社員研修\n情報セキュリティの基本を学びます。pptxmarkertheta\n"
+        "\n"
+        "持ち出し規則\n端末\t条件\n業務用PC\t上長の承認"
+    ),
+    "sample.csv": (
+        "品名\t保管場所\t備考\n"
+        "会議用プロジェクター\t第一会議室の棚\t返却は当日中, 厳守\n"
+        "csvmarkeriota\t3"
+    ),
+    "sample.tsv": "担当者\t連絡先\n佐藤花子\t内線番号は総務部に確認\ntsvmarkerkappa\t4",
+}
 
 
 def _assert_extracted_content(file_name: str, raw: bytes, content: str) -> None:
-    """形式ごとの、抽出後の本文の期待(arch 4.2)。"""
-    if file_name in ("sample.txt", "sample.md"):
+    """形式ごとの、抽出後の本文の期待(arch 4.2・4.5)。"""
+    if file_name in EXPECTED_TABULAR_CONTENTS:
+        expected = EXPECTED_TABULAR_CONTENTS[file_name]
+        assert content == expected, f"{file_name} must be extracted as designed: {content!r}"
+    elif file_name in ("sample.txt", "sample.md"):
         # txt と Markdown は原文のまま(Markdown の記法も解釈しない)。サンプルは正規化で変わらない
         # 形(LF・行末空白なし・NFC)にしてあるので、原文と完全に一致する。
         assert content == raw.decode("utf-8"), f"{file_name} must be stored as-is: {content!r}"
@@ -131,7 +196,7 @@ def test_registers_each_supported_format_and_stores_the_extracted_text(
     case: FormatCase, crawler: CrawlerClient, opensearch: OpenSearchProbe, source_id: str
 ) -> None:
     """【何を確認するか】
-    txt・Markdown・HTML・PDF の各形式を登録すると、抽出した本文・ハッシュ・メタデータ・日時が実
+    txt・Markdown・HTML・PDF・docx・xlsx・pptx・CSV・TSV の各形式を登録すると、抽出した本文・ハッシュ・メタデータ・日時が実
     OpenSearch に正しく保存され、本文の語句で検索に当たること。
 
     【前提と手順】
@@ -149,11 +214,12 @@ def test_registers_each_supported_format_and_stores_the_extracted_text(
     - `source_updated_at` は UTC・ミリ秒に正規化された値(api 3.6)。date 型に受け入れられるので、
       range クエリで検索できる。
     - 抽出後の本文: txt・Markdown は原文のまま、HTML はタグ・script・style なし、PDF は ASCII テキスト
-      (arch 4.2)。
+      (arch 4.2)。docx・xlsx・pptx・CSV・TSV は、日本語の本文が行と列(改行とタブ)の形で入り、
+      日本語の語順どおりの連なりで検索に当たる(arch 4.5.2〜4.5.6)。
 
     【fake では確認できず実機で確認する点】
     実際のマッピング(`dynamic: strict`、date 型、text 型)が Indexer の書き込み項目を受理すること、
-    pypdf・lxml による実際の抽出、日時の正規化が date 型に通ること、`_search` に実際に当たること。
+    コンテナ内の pypdf・lxml・標準ライブラリの csv による実際の抽出、日時の正規化が date 型に通ること、`_search` に実際に当たること。
     """
     document = replace(sample_document(case.file_name), source_updated_at=case.source_updated_at)
     crawl_started_at = ago(minutes=1)
@@ -279,6 +345,91 @@ def test_corrupt_pdf_is_registered_as_extract_failed_without_content(
     assert source["last_seen_at"] == iso(crawl_started_at), (
         f"last_seen_at must be set so that the document counts as seen: {source}"
     )
+
+
+def test_broken_and_encrypted_office_files_do_not_stop_the_other_documents_of_the_batch(
+    crawler: CrawlerClient, opensearch: OpenSearchProbe, source_id: str
+) -> None:
+    """【何を確認するか】(IT-11)
+    壊れた docx と暗号化した xlsx が `extract_failed` で登録され、同じバッチの正常な文書は本文つきで
+    登録されること。
+
+    【前提と手順】
+    前提: 専用の `source_id`。`corrupt.docx` は途中で切れた docx、`encrypted.xlsx` はパスワードで
+    暗号化した xlsx(OLE の複合ファイル)。
+    手順: 正常な docx・壊れた docx・暗号化した xlsx・正常な pptx の順に、1 バッチで登録する。
+
+    【期待する結果とその根拠】
+    4 件とも `status: ok`・`change: created`。壊れた・暗号化した 2 件だけ `extract_failed: true` で、
+    `content`・`text_hash` を持たない(arch 4.5.8、K30)。後ろに並ぶ pptx も登録される。
+
+    【fake では確認できず実機で確認する点】
+    コンテナ内の実際のライブラリが投げる例外を、Indexer が抽出の失敗に分類し、バッチ全体の失敗に
+    しないこと。
+    """
+    healthy_before = sample_document("sample.docx")
+    corrupt = sample_document("corrupt.docx")
+    encrypted = sample_document("encrypted.xlsx")
+    healthy_after = sample_document("sample.pptx")
+    crawl = crawler.begin(source_id, started_at=ago(minutes=1))
+
+    results = crawl.register_ok([healthy_before, corrupt, encrypted, healthy_after])
+
+    assert [(r["status"], r["change"], r["extract_failed"]) for r in results] == [
+        ("ok", "created", False),
+        ("ok", "created", True),
+        ("ok", "created", True),
+        ("ok", "created", False),
+    ], f"only the broken and the encrypted file may fail to extract: {results}"
+    for document in (corrupt, encrypted):
+        source = _fetch_record(opensearch, source_id, document)["_source"]
+        assert source["index_status"] == "extract_failed", f"index_status must say so: {source}"
+        assert "content" not in source and "text_hash" not in source, source
+    for document in (healthy_before, healthy_after):
+        source = _fetch_record(opensearch, source_id, document)["_source"]
+        assert source["index_status"] == "indexed", f"the healthy file must be indexed: {source}"
+        assert source["content"] == EXPECTED_TABULAR_CONTENTS[document.title], source
+
+
+def test_a_document_that_failed_with_a_generic_mime_type_is_extracted_on_the_next_crawl(
+    crawler: CrawlerClient, opensearch: OpenSearchProbe, source_id: str
+) -> None:
+    """【何を確認するか】
+    対応前に `application/octet-stream` で登録されて `extract_failed` になった文書が、次のクロールで
+    同じ原本を正式な MIME タイプで送られると、本文が入ること。
+
+    【前提と手順】
+    前提: クロール 1(2 時間前開始)で、docx を `application/octet-stream` で登録する。
+    手順: クロール 2(1 分前開始)で、同じ原本(`content_hash` が同じ)を docx の MIME タイプで登録する。
+
+    【期待する結果とその根拠】
+    1 回目は `extract_failed: true`。2 回目は `change: updated`・`extract_failed: false` で、
+    `index_status=indexed`・`content`・`mime_type` が更新される(arch 4.3 への追記: `content_hash` が
+    同じでも抽出を飛ばさない)。
+
+    【fake では確認できず実機で確認する点】
+    `content` のない文書を、条件付き PUT で本文ありの文書に置き換えられ、検索に当たること。
+    """
+    document = sample_document("sample.docx")
+    generic = replace(document, mime_type="application/octet-stream")
+    crawl1 = crawler.begin(source_id, started_at=ago(hours=2))
+    first = crawl1.register_ok([generic])[0]
+    assert (first["change"], first["extract_failed"]) == ("created", True), first
+
+    crawl2 = crawler.begin(source_id, started_at=ago(minutes=1))
+    second = crawl2.register_ok([document])[0]
+
+    assert (second["status"], second["change"], second["extract_failed"]) == (
+        "ok",
+        "updated",
+        False,
+    ), f"the same raw content must be extracted with the right MIME type: {second}"
+    source = _fetch_record(opensearch, source_id, document)["_source"]
+    assert source["index_status"] == "indexed", source
+    assert source["mime_type"] == document.mime_type, source
+    assert source["content"] == EXPECTED_TABULAR_CONTENTS["sample.docx"], source
+    hits = opensearch.search_content(source_id, "出張旅費の精算", phrase=True)
+    assert [hit["_id"] for hit in hits] == [document.document_id(source_id)], hits
 
 
 # --- IT-12: 再登録 unchanged ---

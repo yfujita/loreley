@@ -14,6 +14,7 @@
       7.4〜7.7(Indexer への要請、終了通知、削除結果のポーリング、登録結果)
     - crawler-api-v0.6.md 4.1(クロール起動)
     - connector-file-system-v0.3.md(列挙の対象: 既定の拡張子、隠しファイルは対象外)
+    - connector-file-system-v0.7.md(Office 文書と CSV・TSV の既定の拡張子と MIME タイプ)
     - connector-file-system-v0.6.md 4.4・4.6(`root` 以外の読み取りの失敗は飛ばして続ける)
     - indexer-architecture-v0.11.md 9.6(件数照合 `enumerated_count == N_seen + E_missing`)
     - apps/crawler/README.md 8 章(実 Indexer が必要な項目: バッチ応答の `document_id` の照合、件数照合の独立検証)
@@ -46,16 +47,22 @@ from support import (
     wait_for_job,
     wait_for_lock_released,
 )
+from web_support import search_phrase
 
-# samples/ のうち、取り込まれる 5 件と、取り込まれない 2 件(samples/README.md)。
+# samples/ のうち、取り込まれる 10 件と、取り込まれない 2 件(samples/README.md)。
 INDEXED_SAMPLES = (
     "sample.txt",
     "sample.md",
     "sample.html",
     "sample.pdf",
     "nested/sample-nested.txt",
+    "sample.docx",
+    "sample.xlsx",
+    "sample.pptx",
+    "sample.csv",
+    "sample.tsv",
 )
-IGNORED_SAMPLES = ("ignored.csv", ".hidden.txt")
+IGNORED_SAMPLES = ("ignored.json", ".hidden.txt")
 # 取り込まれるファイルごとの検索用の語(samples/README.md)。
 MARKERS = {
     "sample.txt": "txtmarkeralpha",
@@ -63,35 +70,50 @@ MARKERS = {
     "sample.html": "htmlmarkergamma",
     "sample.pdf": "pdfmarkerdelta",
     "nested/sample-nested.txt": "nestedmarkerepsilon",
+    "sample.docx": "docxmarkerzeta",
+    "sample.xlsx": "xlsxmarkereta",
+    "sample.pptx": "pptxmarkertheta",
+    "sample.csv": "csvmarkeriota",
+    "sample.tsv": "tsvmarkerkappa",
+}
+# Office 文書と CSV・TSV の本文にだけある日本語(語順どおりの連なりで検索する)。
+JAPANESE_PHRASES = {
+    "sample.docx": "出張旅費の精算",
+    "sample.xlsx": "在宅勤務の申請",
+    "sample.pptx": "情報セキュリティの基本",
+    "sample.csv": "第一会議室の棚",
+    "sample.tsv": "内線番号は総務部",
 }
 # 取り込まれないファイルの語。命中したら、対象外のファイルが索引された。
-IGNORED_MARKERS = ("csvignoredmarker", "hiddenignoredmarker")
+IGNORED_MARKERS = ("jsonignoredmarker", "hiddenignoredmarker")
 
 
 def test_crawl_indexes_the_documents_and_the_counts_reconcile(
     crawler_api: CrawlerApi, opensearch: OpenSearchProbe, registered_source: SourceDirectory
 ) -> None:
     """【何を確認するか】
-    txt・md・html・pdf とサブディレクトリのファイル(5 件)と、対象外のファイル(`.csv`・隠しファイル)を
-    置いたディレクトリのクロールが、`succeeded` で終わること。5 件だけが検索インデックスに入り、Crawler が
+    txt・md・html・pdf・docx・xlsx・pptx・csv・tsv とサブディレクトリのファイル(10 件)と、対象外の
+    ファイル(`.json`・隠しファイル)を置いたディレクトリのクロールが、`succeeded` で終わること。
+    10 件だけが検索インデックスに入り、日本語の本文が検索できること。Crawler が
     計算した `document_id` が独立実装と一致し、Indexer の件数照合が成立すること。
 
     【前提と手順】
-    前提: 登録済みのソース。ディレクトリに `samples/` の 7 ファイルを置く(外部 ID は相対パス)。
+    前提: 登録済みのソース。ディレクトリに `samples/` の 12 ファイルを置く(外部 ID は相対パス)。
     手順: クロールを起動(202)→ ジョブの完了を待つ → ジョブ記録・検索インデックス・
     `loreley-deletions` の削除結果を、OpenSearch から直接読んで確認する。
 
     【期待する結果とその根拠】
     - ジョブは `succeeded`、`confirmation=confirmed`(削除結果が終端状態になったことを確認できた。
-      architecture 7.6)。`registration` は `enumerated_count=5`・`created_count=5`・それ以外の件数が 0・
+      architecture 7.6)。`registration` は `enumerated_count=10`・`created_count=10`・それ以外の件数が 0・
       `partial=false`(確定済み。7.7)。警告(`warnings`)は出ない。
     - 検索インデックスの文書の `document_id`(= `_id`)の集合が、テスト側の独立実装
-      (SHA-256(`source_id` + NUL + 相対パス))で計算した 5 件と一致する。Crawler と Indexer が同じ値を
+      (SHA-256(`source_id` + NUL + 相対パス))で計算した 10 件と一致する。Crawler と Indexer が同じ値を
       使っている証拠(ずれると、Crawler は `document_id_mismatch` でジョブを失敗させる。CM-U-3)。
     - 検索用の語で、対応する文書が 1 件だけ命中する。対象外の 2 ファイルの語は命中しない(列挙の対象外。
-      CFS-K-3、`include_hidden` の既定は `false`)。
+      CFS-K-3、`include_hidden` の既定は `false`)。Office 文書と CSV・TSV は、日本語の語順どおりの
+      連なりでも、その 1 件だけが命中する(FS 設計書 v0.7 の既定の拡張子と MIME タイプ、Indexer の抽出)。
     - `loreley-deletions` の `deletion_result-{job_id}` は `deleted`。`enumerated_count == n_seen + e_missing`
-      (5 == 5 + 0。件数照合。Indexer arch 9.6)で、`validation_failed` ではない。TTL(600 秒)の期限内なので
+      (10 == 10 + 0。件数照合。Indexer arch 9.6)で、`validation_failed` ではない。TTL(600 秒)の期限内なので
       削除対象は 0(`target_count=0`、`deleted_count=0`)。
     - ジョブ終了時の記録の整理(スキップ・原本サイズ超過記録の全件走査と削除)は、`succeeded` で終わって
       いることから、実 OpenSearch で例外なく完了している(整理の失敗は、ジョブを `failed` にする)。
@@ -100,7 +122,7 @@ def test_crawl_indexes_the_documents_and_the_counts_reconcile(
     Docker のバインドマウント(`:ro`)越しの列挙・取得、実 Indexer のバッチ応答の `document_id` の照合、
     実 OpenSearch での記録の整理(PIT と `search_after`)、Indexer との件数照合(README 8 章)。
     """
-    # ディレクトリに、取り込まれる 5 件と対象外の 2 件を置く
+    # ディレクトリに、取り込まれる 10 件と対象外の 2 件を置く
     for relative_path in (*INDEXED_SAMPLES, *IGNORED_SAMPLES):
         registered_source.copy_sample(relative_path)
     source_id = registered_source.source_id
@@ -113,8 +135,8 @@ def test_crawl_indexes_the_documents_and_the_counts_reconcile(
     assert job["owner"] == CRAWLER_OWNER, f"owner must be {CRAWLER_OWNER}: {job}"
     assert job["confirmation"] == "confirmed", f"the deletion result must be confirmed: {job}"
     expected_registration = {
-        "enumerated_count": 5,
-        "created_count": 5,
+        "enumerated_count": 10,
+        "created_count": 10,
         "updated_count": 0,
         "unchanged_count": 0,
         "skipped_count": 0,
@@ -124,11 +146,11 @@ def test_crawl_indexes_the_documents_and_the_counts_reconcile(
         "partial": False,
     }
     assert job["registration"] == expected_registration, (
-        f"the 5 sample documents must all be created: {job['registration']}"
+        f"the 10 sample documents must all be created: {job['registration']}"
     )
     assert not job.get("warnings"), f"no warning is expected: {job.get('warnings')}"
 
-    # 検索インデックス: 5 件で、document_id がテスト側の独立実装と一致する
+    # 検索インデックス: 10 件で、document_id がテスト側の独立実装と一致する
     expected_ids = {registered_source.external_id_to_document_id(name) for name in INDEXED_SAMPLES}
     assert opensearch.source_document_ids(source_id) == expected_ids, (
         "the indexed document ids must equal the independently computed SHA-256 ids"
@@ -138,6 +160,9 @@ def test_crawl_indexes_the_documents_and_the_counts_reconcile(
         assert [hit["_id"] for hit in hits] == [
             registered_source.external_id_to_document_id(relative_path)
         ], f"{marker} must hit only {relative_path}: {[hit['_id'] for hit in hits]}"
+    for relative_path, phrase in JAPANESE_PHRASES.items():
+        external_ids = search_phrase(opensearch, source_id, phrase)
+        assert external_ids == [relative_path], f"{phrase} must hit {relative_path}: {external_ids}"
     for marker in IGNORED_MARKERS:
         assert opensearch.search_content(source_id, marker) == [], (
             f"{marker} must not be indexed (the file is out of the enumeration target)"
@@ -152,8 +177,8 @@ def test_crawl_indexes_the_documents_and_the_counts_reconcile(
     assert result["enumerated_count"] == result["n_seen"] + result["e_missing"], (
         f"enumerated_count must equal n_seen + e_missing: {result}"
     )
-    assert (result["enumerated_count"], result["n_seen"], result["e_missing"]) == (5, 5, 0), (
-        f"5 enumerated, 5 seen, 0 missing: {result}"
+    assert (result["enumerated_count"], result["n_seen"], result["e_missing"]) == (10, 10, 0), (
+        f"10 enumerated, 10 seen, 0 missing: {result}"
     )
     assert (result["target_count"], result["deleted_count"]) == (0, 0), (
         f"nothing is expired: {result}"
@@ -273,7 +298,7 @@ def test_lock_exists_while_the_crawl_runs_and_is_released_afterwards(
     リース期限が正しいこと。ジョブの終了後にロック文書が消えること。
 
     【前提と手順】
-    前提: 登録済みのソースに 5 件を置く。ポーリング間隔は、Crawler の削除結果のポーリング(2 秒)の間に
+    前提: 登録済みのソースに 10 件を置く。ポーリング間隔は、Crawler の削除結果のポーリング(2 秒)の間に
     ロックが存在する窓ができるよう、compose.test.yaml で短くしてある。
     手順: クロールを起動 → ロックにリース期限が付く(実行が始まる)まで 0.2 秒間隔で観測する → ロック文書の
     内容を確認 → ジョブの完了を待つ → ロック文書が消えるのを待つ。
