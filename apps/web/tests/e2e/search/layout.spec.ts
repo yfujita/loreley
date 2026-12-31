@@ -16,7 +16,7 @@ const NARROW_IDLE_LOGO_WIDTH = 187.77
 
 const searchField = (page: Page) => page.locator('.v-field')
 const keywordInput = (page: Page) => page.getByRole('searchbox', { name: 'キーワード' })
-const logo = (page: Page) => page.getByText('Loreley').locator('..')
+const logo = (page: Page) => page.locator('.app-logo')
 const mascot = (page: Page) => page.locator('header img')
 const sourceFilter = (page: Page) => page.getByTestId('q1-source-filter')
 const sourceFilterLabel = (page: Page) =>

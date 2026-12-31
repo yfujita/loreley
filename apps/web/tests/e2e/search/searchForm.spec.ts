@@ -143,7 +143,7 @@ test('1 段の上部バーで、検索欄は画面の中央にあり、ロゴと
   await page.goto('./?q=経費')
 
   const field = await page.locator('.v-field').boundingBox()
-  const logo = await page.getByText('Loreley').locator('..').boundingBox()
+  const logo = await page.locator('.app-logo').boundingBox()
   expect(Math.round(field!.x + field!.width / 2)).toBeCloseTo(1145 / 2, -1)
   expect(logo!.x + logo!.width).toBeLessThan(field!.x)
   expect(Math.abs(field!.y + field!.height / 2 - (logo!.y + logo!.height / 2))).toBeLessThan(2)

@@ -15,7 +15,13 @@ defineProps<{
 <template>
   <div class="search-shell" :data-view="view">
     <header class="search-shell__header">
-      <AppLogo class="search-shell__logo" label="検索" :size="view === 'idle' ? 'hero' : 'bar'" />
+      <!-- 検索後のロゴは、検索のトップ(未入力の画面)へのリンク。 -->
+      <AppLogo
+        class="search-shell__logo"
+        label="検索"
+        :size="view === 'idle' ? 'hero' : 'bar'"
+        :href="view === 'results' ? '/search/' : undefined"
+      />
       <!-- 後から現れても他の要素が動かないように、流れの外に置く(Tab の順はロゴの次、検索欄の前)。 -->
       <div class="search-shell__actions">
         <div v-if="$slots['chat-link']" class="search-shell__chat-link">
